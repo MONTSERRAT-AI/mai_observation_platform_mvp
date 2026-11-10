@@ -26,6 +26,249 @@ SELECT t.id AS tenant_id, t.name AS tenant_name, c.id AS client_id, c.name AS cl
 
 
 -- ============================================================================
+-- Q-SUMMARY  [RUN THIS FIRST] One consolidated read-only query: one row per check
+-- (every QA/QB/QC/QD/QE, plus the QB4 instrumentation dates and the QB2 Bogota
+-- recount). Fill REPLACE_TENANT_ID / REPLACE_CLIENT_ID once in the `p` CTE below.
+-- Columns: check_id · measures · value · expected · status (OK / REVIEW).
+-- REVIEW rows float to the top. When a check is REVIEW, run its detailed query
+-- (same id) in the sections further down for the breakdown.
+-- ============================================================================
+WITH
+p AS (SELECT 'REPLACE_TENANT_ID'::uuid AS tenant_id, 'REPLACE_CLIENT_ID'::uuid AS client_id),
+
+qa1 AS (SELECT (count(*) FILTER (WHERE o.booked_at < o.lead_at)
+             + count(*) FILTER (WHERE o.qualified_at < o.lead_at)
+             + count(*) FILTER (WHERE o.attended_at < o.booked_at)
+             + count(*) FILTER (WHERE o.paid_at < o.attended_at)) AS v
+        FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id),
+qa2 AS (SELECT (count(*) FILTER (WHERE o.qualified_at IS NULL AND (o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL))
+             + count(*) FILTER (WHERE o.booked_at IS NULL AND (o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL))
+             + count(*) FILTER (WHERE o.attended_at IS NULL AND o.paid_at IS NOT NULL)) AS v
+        FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id),
+qa3 AS (SELECT (count(*) FILTER (WHERE o.stage='paid' AND o.status<>'won')
+             + count(*) FILTER (WHERE o.stage='attended' AND o.status NOT IN ('won','lost'))
+             + count(*) FILTER (WHERE o.status='lost' AND o.lost_reason IS NULL)
+             + count(*) FILTER (WHERE (o.status='open') <> (o.closed_at IS NULL))
+             + count(*) FILTER (WHERE o.lost_reason='otro' AND (o.lost_note IS NULL OR btrim(o.lost_note)=''))) AS v
+        FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id),
+qa4 AS (SELECT count(*) AS v FROM contacts ct CROSS JOIN p
+        WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id
+          AND EXISTS (SELECT 1 FROM appointments a WHERE a.contact_id=ct.id AND a.tenant_id=ct.tenant_id)
+          AND NOT EXISTS (SELECT 1 FROM opportunities o WHERE o.contact_id=ct.id AND o.tenant_id=ct.tenant_id AND o.client_id=ct.client_id)),
+qa5 AS (SELECT count(*) AS v FROM appointments a JOIN opportunities o ON o.id=a.opportunity_id AND o.tenant_id=a.tenant_id CROSS JOIN p
+        WHERE a.tenant_id=p.tenant_id AND a.client_id=p.client_id AND a.status IN ('scheduled','confirmed') AND o.status='open' AND o.stage IN ('lead','qualified')),
+qa6 AS (SELECT (count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM appointments a WHERE a.opportunity_id=o.id AND a.status='completed'))
+             + count(*) FILTER (WHERE o.attended_at IS NULL)) AS v
+        FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.stage='attended'),
+qa7 AS (SELECT
+          count(*) FILTER (WHERE a.opportunity_id IS NOT NULL AND o.id IS NOT NULL AND o.stage IS DISTINCT FROM 'paid') AS not_paid,
+          count(*) FILTER (WHERE a.opportunity_id IS NOT NULL AND o.id IS NULL) AS dangling,
+          count(*) FILTER (WHERE a.contact_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM opportunities o2 WHERE o2.contact_id=a.contact_id AND o2.tenant_id=a.tenant_id)) AS paid_no_opp,
+          count(*) FILTER (WHERE a.contact_id IS NULL) AS guest
+        FROM payments pay JOIN appointments a ON a.id=pay.appointment_id AND a.tenant_id=pay.tenant_id
+        LEFT JOIN opportunities o ON o.id=a.opportunity_id AND o.tenant_id=a.tenant_id CROSS JOIN p
+        WHERE pay.tenant_id=p.tenant_id AND pay.client_id=p.client_id AND pay.status='recorded'),
+qa8 AS (SELECT count(*) AS v FROM (SELECT o.contact_id FROM opportunities o CROSS JOIN p
+          WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.status='open' GROUP BY o.contact_id HAVING count(*)>1) x),
+qa9 AS (SELECT (count(*) FILTER (WHERE o.conversation_id IS NOT NULL AND (
+            SELECT hm.sender FROM handoff_messages hm WHERE hm.conversation_id=o.conversation_id AND hm.occurred_at <= o.closed_at ORDER BY hm.occurred_at DESC LIMIT 1)='user')
+             + count(*) FILTER (WHERE o.stage NOT IN ('lead','qualified'))) AS v
+        FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.status='lost' AND o.lost_reason='no_respondio'),
+qa10 AS (SELECT
+          count(*) FILTER (WHERE o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AS reached,
+          count(*) FILTER (WHERE o.qualified_implicitly) AS implicit,
+          count(*) FILTER (WHERE o.qualified_by='bot') AS by_bot,
+          count(*) FILTER (WHERE o.qualified_at IS NOT NULL AND o.qualification_service IS NULL AND o.qualification_timeframe IS NULL) AS no_evidence
+         FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id),
+qb1 AS (SELECT count(*) AS leads,
+          count(*) FILTER (WHERE o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AS calif,
+          count(*) FILTER (WHERE o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AS reservo,
+          count(*) FILTER (WHERE o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AS asistio,
+          count(*) FILTER (WHERE o.paid_at IS NOT NULL) AS pagos
+        FROM opportunities o JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id
+          LEFT JOIN attribution_touches ft ON ft.id=ct.first_touch_id AND ft.tenant_id=o.tenant_id
+          LEFT JOIN ads ad ON ad.id=ft.ad_id AND ad.tenant_id=o.tenant_id CROSS JOIN p
+        WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id
+          AND COALESCE(o.lead_at,o.created_at) >= '2026-10-01T00:00:00Z' AND COALESCE(o.lead_at,o.created_at) < '2026-11-01T00:00:00Z'
+          AND ct.origin_kind = ANY('{meta_ad,meta_post}') AND (ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')),
+qb2 AS (SELECT
+          count(*) FILTER (WHERE o.op >= '2026-10-01T05:00:00Z' AND o.op < '2026-11-01T05:00:00Z') AS leads_bog,
+          count(*) FILTER (WHERE o.op >= '2026-10-01T05:00:00Z' AND o.op < '2026-11-01T05:00:00Z' AND o.paid_at IS NOT NULL) AS pagos_bog,
+          count(*) FILTER (WHERE o.op >= '2026-10-01T00:00:00Z' AND o.op < '2026-10-01T05:00:00Z') AS sep30_in,
+          count(*) FILTER (WHERE o.op >= '2026-11-01T00:00:00Z' AND o.op < '2026-11-01T05:00:00Z') AS oct31_out
+        FROM (SELECT o.paid_at, COALESCE(o.lead_at,o.created_at) AS op
+          FROM opportunities o JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id
+            LEFT JOIN attribution_touches ft ON ft.id=ct.first_touch_id AND ft.tenant_id=o.tenant_id
+            LEFT JOIN ads ad ON ad.id=ft.ad_id AND ad.tenant_id=o.tenant_id CROSS JOIN p
+          WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id
+            AND ct.origin_kind = ANY('{meta_ad,meta_post}') AND (ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')
+            AND COALESCE(o.lead_at,o.created_at) >= '2026-10-01T00:00:00Z' AND COALESCE(o.lead_at,o.created_at) < '2026-11-01T05:00:00Z') o),
+qb3 AS (SELECT count(*) AS total_leads, count(*) FILTER (WHERE ct.origin_kind = ANY('{meta_ad,meta_post}')) AS ad_leads
+        FROM opportunities o JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id
+          LEFT JOIN attribution_touches ft ON ft.id=ct.first_touch_id AND ft.tenant_id=o.tenant_id
+          LEFT JOIN ads ad ON ad.id=ft.ad_id AND ad.tenant_id=o.tenant_id CROSS JOIN p
+        WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id
+          AND COALESCE(o.lead_at,o.created_at) >= '2026-10-01T00:00:00Z' AND COALESCE(o.lead_at,o.created_at) < '2026-11-01T00:00:00Z'
+          AND (ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')),
+qb4 AS (SELECT
+          (SELECT to_char(s.tracking_started_at,'YYYY-MM-DD') FROM attribution_settings s CROSS JOIN p WHERE s.tenant_id=p.tenant_id AND s.client_id=p.client_id) AS attr,
+          (SELECT to_char(min(o.qualified_at),'YYYY-MM-DD') FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.qualified_by='bot') AS botq,
+          (SELECT to_char(min(pay.paid_at),'YYYY-MM-DD') FROM payments pay CROSS JOIN p WHERE pay.tenant_id=p.tenant_id AND pay.client_id=p.client_id AND pay.status='recorded') AS pay,
+          (SELECT to_char(min(COALESCE(o.lead_at,o.created_at)),'YYYY-MM-DD') FROM opportunities o CROSS JOIN p WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id) AS earliest),
+qb5 AS (SELECT
+          count(*) FILTER (WHERE ot.ad_id IS DISTINCT FROM ft.ad_id AND o.origin_touch_id IS NOT NULL) AS differ,
+          count(*) FILTER (WHERE o.origin_touch_id IS NOT NULL AND ct.first_touch_id IS NULL) AS origin_null
+        FROM opportunities o JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id
+          LEFT JOIN attribution_touches ot ON ot.id=o.origin_touch_id AND ot.tenant_id=o.tenant_id
+          LEFT JOIN attribution_touches ft ON ft.id=ct.first_touch_id AND ft.tenant_id=o.tenant_id CROSS JOIN p
+        WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id),
+qc1 AS (SELECT
+          count(*) FILTER (WHERE ct.stage='new' AND EXISTS (SELECT 1 FROM appointments a WHERE a.contact_id=ct.id AND a.tenant_id=ct.tenant_id AND a.status='completed')) AS new_with_visits,
+          count(*) FILTER (WHERE ct.stage='customer') AS stage_customer,
+          count(*) FILTER (WHERE EXISTS (SELECT 1 FROM appointments a WHERE a.contact_id=ct.id AND a.tenant_id=ct.tenant_id AND a.status='completed')) AS has_visit
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qc2 AS (SELECT count(*) FILTER (WHERE ct.preferred_channel IS NOT NULL) AS non_null, count(*) AS total
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qc3 AS (SELECT
+          count(*) FILTER (WHERE ct.messaging_consent='unknown') AS unk,
+          count(*) FILTER (WHERE ct.messaging_consent='opted_in') AS cin,
+          count(*) FILTER (WHERE ct.messaging_consent='opted_out') AS cout,
+          count(*) FILTER (WHERE ct.messaging_consent='unknown' AND EXISTS (SELECT 1 FROM appointments a WHERE a.contact_id=ct.id AND a.tenant_id=ct.tenant_id AND a.origin='public')) AS booking_unknown
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qc3b AS (SELECT COALESCE(string_agg(DISTINCT COALESCE(ct.consent_source,'(null)'), ', '),'(none)') AS sources
+         FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qc4 AS (SELECT count(*) FILTER (WHERE ct.assigned_to IS NOT NULL) AS with_owner,
+          (SELECT count(*) FROM crm_activity_events e CROSS JOIN p WHERE e.tenant_id=p.tenant_id AND e.client_id=p.client_id AND e.event_type='owner_changed') AS changes
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qc5 AS (SELECT
+          count(*) FILTER (WHERE t.status='open') AS open_t,
+          count(*) FILTER (WHERE t.status='open' AND t.due_at<now()) AS overdue_t,
+          count(*) FILTER (WHERE t.status='completed') AS done_t,
+          count(*) FILTER (WHERE t.status='cancelled') AS cancelled_t
+        FROM crm_tasks t CROSS JOIN p WHERE t.tenant_id=p.tenant_id AND t.client_id=p.client_id),
+qc6 AS (SELECT count(*) FILTER (WHERE ct.do_not_contact) AS dnc, count(*) AS total
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qc7 AS (SELECT count(*) AS v FROM (
+          SELECT a.contact_id, mode() WITHIN GROUP (ORDER BY CASE WHEN a.status='completed' THEN a.staff_id END) AS usual,
+                 count(*) FILTER (WHERE a.status='completed') AS comp
+          FROM appointments a CROSS JOIN p WHERE a.tenant_id=p.tenant_id AND a.client_id=p.client_id AND a.contact_id IS NOT NULL
+          GROUP BY a.contact_id) v LEFT JOIN staff s ON s.id=v.usual
+        WHERE v.comp>0 AND v.usual IS NOT NULL AND s.id IS NULL),
+qc8 AS (SELECT count(*) AS v FROM (SELECT o.contact_id FROM opportunities o CROSS JOIN p
+          WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id GROUP BY o.contact_id HAVING count(*)>1) m),
+qd1 AS (SELECT count(*) FILTER (WHERE c.mode='bot') AS b, count(*) FILTER (WHERE c.mode='pending') AS pend, count(*) FILTER (WHERE c.mode='human') AS hum
+        FROM conversations c CROSS JOIN p WHERE c.tenant_id=p.tenant_id),
+qd2 AS (SELECT
+          count(*) FILTER (WHERE t.to_mode='pending') AS esc,
+          count(*) FILTER (WHERE t.to_mode='bot' AND t.source='platform_rule' AND t.reason_code='auto_return') AS autoret,
+          count(*) FILTER (WHERE t.to_mode='bot' AND t.source='agent') AS manual,
+          count(*) FILTER (WHERE t.to_mode='pending' AND t.source='platform_rule' AND t.reason_code='agent_removed') AS orphan
+        FROM conversation_mode_transitions t CROSS JOIN p WHERE t.tenant_id=p.tenant_id),
+qd3 AS (SELECT count(*) AS stuck, to_char(min(c.updated_at),'YYYY-MM-DD') AS oldest
+        FROM conversations c CROSS JOIN p WHERE c.tenant_id=p.tenant_id AND c.mode='pending'),
+qd4 AS (SELECT count(*) FILTER (WHERE s.auto_return_minutes=0) AS disabled, count(*) AS total
+        FROM inbox_settings s CROSS JOIN p WHERE s.tenant_id=p.tenant_id),
+qd5 AS (SELECT count(*) FILTER (WHERE ct.bot_human_mode='human') AS human, count(*) AS total
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qd6 AS (SELECT
+          count(*) FILTER (WHERE ct.phone_e164 IS NULL) AS phoneless,
+          count(*) FILTER (WHERE ct.phone_e164 IS NULL AND ct.whatsapp_username IS NULL) AS phoneless_no_user,
+          count(*) FILTER (WHERE ct.email IS NOT NULL) AS with_email
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qd7 AS (SELECT
+          count(*) FILTER (WHERE ct.origin_kind='booked_by_contact') AS booked_by,
+          count(*) FILTER (WHERE ct.origin_kind='booked_by_contact' AND ct.origin_ref_contact_id IS NULL) AS ref_null
+        FROM contacts ct CROSS JOIN p WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id),
+qd8 AS (SELECT count(*) AS v FROM contacts ct CROSS JOIN p
+        WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id AND ct.phone_e164 IS NULL AND ct.email IS NULL),
+qe1 AS (SELECT count(*) AS v FROM opportunities o JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id
+          LEFT JOIN attribution_touches ft ON ft.id=ct.first_touch_id AND ft.tenant_id=o.tenant_id
+          LEFT JOIN ads ad ON ad.id=ft.ad_id AND ad.tenant_id=o.tenant_id CROSS JOIN p
+        WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.status<>'lost'
+          AND (ad.is_test IS TRUE OR upper(btrim(ct.name))='TEST')),
+qe2 AS (SELECT count(*) AS v FROM opportunities o JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id CROSS JOIN p
+        WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.status<>'lost' AND ct.origin_kind IS NULL),
+qe3 AS (SELECT count(DISTINCT ct.id) AS v
+        FROM contacts ct JOIN crm_activity_events e ON e.contact_id=ct.id AND e.tenant_id=ct.tenant_id AND e.client_id=ct.client_id CROSS JOIN p
+        WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id AND ct.origin_kind='manual' AND ct.first_touch_id IS NULL
+          AND e.event_type='origin_set' AND (e.detail ? 'ad_id' OR e.detail ? 'campaign_id')),
+qe4 AS (SELECT count(*) AS v FROM contacts ct
+          LEFT JOIN attribution_touches ft ON ft.id=ct.first_touch_id AND ft.tenant_id=ct.tenant_id
+          LEFT JOIN ads ad ON ad.id=ft.ad_id AND ad.tenant_id=ct.tenant_id CROSS JOIN p
+        WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id AND ct.origin_kind = ANY('{meta_ad,meta_post}') AND ad.is_test IS TRUE)
+
+SELECT check_id, measures, value, expected, status FROM (
+  SELECT 'QA1'  AS check_id, 'Stage timestamps out of order'                       AS measures, qa1.v::text AS value, '0' AS expected, CASE WHEN qa1.v=0 THEN 'OK' ELSE 'REVIEW' END AS status, 1 AS ord FROM qa1
+  UNION ALL SELECT 'QA2','Stage reached but an earlier timestamp is NULL', qa2.v::text,'0 (known G-03/B-04)', CASE WHEN qa2.v=0 THEN 'OK' ELSE 'REVIEW' END, 2 FROM qa2
+  UNION ALL SELECT 'QA3','Stage/status + CHECK integrity', qa3.v::text,'0', CASE WHEN qa3.v=0 THEN 'OK' ELSE 'REVIEW' END, 3 FROM qa3
+  UNION ALL SELECT 'QA4','Contacts with appointments but no opportunity', qa4.v::text,'low (incl. intentional skips)', CASE WHEN qa4.v=0 THEN 'OK' ELSE 'REVIEW' END, 4 FROM qa4
+  UNION ALL SELECT 'QA5','Active appointment on a lead/qualified sale (B-04 race)', qa5.v::text,'0', CASE WHEN qa5.v=0 THEN 'OK' ELSE 'REVIEW' END, 5 FROM qa5
+  UNION ALL SELECT 'QA6','Attended with no completed appt / null attended_at', qa6.v::text,'0', CASE WHEN qa6.v=0 THEN 'OK' ELSE 'REVIEW' END, 6 FROM qa6
+  UNION ALL SELECT 'QA7','Payment<->pipeline reconciliation',
+     ('not_paid='||qa7.not_paid::text||' dangling='||qa7.dangling::text||' paid_no_opp='||qa7.paid_no_opp::text||' guest='||qa7.guest::text),
+     '0 (guest informational)', CASE WHEN (qa7.not_paid+qa7.dangling+qa7.paid_no_opp)=0 THEN 'OK' ELSE 'REVIEW' END, 7 FROM qa7
+  UNION ALL SELECT 'QA8','Contacts with >1 open opportunity', qa8.v::text,'0', CASE WHEN qa8.v=0 THEN 'OK' ELSE 'REVIEW' END, 8 FROM qa8
+  UNION ALL SELECT 'QA9','Auto-lost: customer spoke last / wrong stage', qa9.v::text,'0', CASE WHEN qa9.v=0 THEN 'OK' ELSE 'REVIEW' END, 9 FROM qa9
+  UNION ALL SELECT 'QA10','Implicit qualification share (G-02)',
+     ('reached='||qa10.reached::text||' implicit='||qa10.implicit::text||' byBot='||qa10.by_bot::text||' noEvidence='||qa10.no_evidence::text),
+     '(context)', CASE WHEN qa10.no_evidence=0 THEN 'OK' ELSE 'REVIEW' END, 10 FROM qa10
+  UNION ALL SELECT 'QB1','October funnel, Origen=Anuncio (reproduce the board)',
+     (qb1.leads::text||'/'||qb1.calif::text||'/'||qb1.reservo::text||'/'||qb1.asistio::text||'/'||qb1.pagos::text),
+     'leads/calif/reservo/asistio/pagos ~ board 173/9/3', 'REVIEW', 11 FROM qb1
+  UNION ALL SELECT 'QB2','Bogota-window recount + UTC boundary rows (B-01)',
+     ('leadsBog='||qb2.leads_bog::text||' pagosBog='||qb2.pagos_bog::text||' +Sep30='||qb2.sep30_in::text||' -Oct31='||qb2.oct31_out::text),
+     'boundary rows = 0', CASE WHEN (qb2.sep30_in+qb2.oct31_out)=0 THEN 'OK' ELSE 'REVIEW' END, 12 FROM qb2
+  UNION ALL SELECT 'QB3','October ad-attributed vs total leads',
+     ('adLeads='||qb3.ad_leads::text||' of '||qb3.total_leads::text), '(context)', 'OK', 13 FROM qb3
+  UNION ALL SELECT 'QB4','Instrumentation start dates',
+     ('attr='||COALESCE(qb4.attr,'—')||' botQ='||COALESCE(qb4.botq,'—')||' pay='||COALESCE(qb4.pay,'—')||' earliest='||COALESCE(qb4.earliest,'—')),
+     'Oct sound only from the latest date', 'REVIEW', 14 FROM qb4
+  UNION ALL SELECT 'QB5','Ad mis-attribution: opp origin vs contact first touch (B-03)',
+     ('differ='||qb5.differ::text||' originButNull='||qb5.origin_null::text), '0', CASE WHEN (qb5.differ+qb5.origin_null)=0 THEN 'OK' ELSE 'REVIEW' END, 15 FROM qb5
+  UNION ALL SELECT 'QC1','Stage=new with completed visits (G-01)',
+     ('newWithVisits='||qc1.new_with_visits::text||' customer='||qc1.stage_customer::text||' hasVisit='||qc1.has_visit::text),
+     'newWithVisits = 0', CASE WHEN qc1.new_with_visits=0 THEN 'OK' ELSE 'REVIEW' END, 16 FROM qc1
+  UNION ALL SELECT 'QC2','Canal preferido fill-rate (G-05)',
+     (qc2.non_null::text||' of '||qc2.total::text||' set'), '(context; low = G-05)', 'OK', 17 FROM qc2
+  UNION ALL SELECT 'QC3','Consent distribution + discarded booking acceptances (B-02)',
+     ('unknown='||qc3.unk::text||' in='||qc3.cin::text||' out='||qc3.cout::text||' bookingUnknown='||qc3.booking_unknown::text),
+     'bookingUnknown = 0 if consent persisted', CASE WHEN qc3.booking_unknown=0 THEN 'OK' ELSE 'REVIEW' END, 18 FROM qc3
+  UNION ALL SELECT 'QC3b','Consent sources present', ('sources: '||qc3b.sources), 'no booking/public source (confirms B-02)', 'OK', 19 FROM qc3b
+  UNION ALL SELECT 'QC4','Dueño data volume (deletion sizing)',
+     ('owners='||qc4.with_owner::text||' changes='||qc4.changes::text), '(sizing for deletion)', 'OK', 20 FROM qc4
+  UNION ALL SELECT 'QC5','Tareas data volume (deletion sizing)',
+     ('open='||qc5.open_t::text||' overdue='||qc5.overdue_t::text||' done='||qc5.done_t::text||' cancelled='||qc5.cancelled_t::text),
+     '(sizing for deletion)', 'OK', 21 FROM qc5
+  UNION ALL SELECT 'QC6','No contactar volume (inert; G-04)',
+     (qc6.dnc::text||' of '||qc6.total::text), '(inert flag)', 'OK', 22 FROM qc6
+  UNION ALL SELECT 'QC7','Barbero habitual blank despite visits', qc7.v::text,'0', CASE WHEN qc7.v=0 THEN 'OK' ELSE 'REVIEW' END, 23 FROM qc7
+  UNION ALL SELECT 'QC8','Repeat visitors (>1 opportunity)', qc8.v::text,'(context)', 'OK', 24 FROM qc8
+  UNION ALL SELECT 'QD1','Conversations by mode',
+     ('bot='||qd1.b::text||' pending='||qd1.pend::text||' human='||qd1.hum::text), '(context)', 'OK', 25 FROM qd1
+  UNION ALL SELECT 'QD2','Escalations + auto-returns',
+     ('esc='||qd2.esc::text||' autoRet='||qd2.autoret::text||' manual='||qd2.manual::text||' orphan='||qd2.orphan::text),
+     'autoRet>0 if JP-2 firing', CASE WHEN qd2.esc>0 AND qd2.autoret=0 THEN 'REVIEW' ELSE 'OK' END, 26 FROM qd2
+  UNION ALL SELECT 'QD3','Conversations stuck in pending',
+     ('stuck='||qd3.stuck::text||' oldest='||COALESCE(qd3.oldest,'—')), 'low / none old', CASE WHEN qd3.stuck=0 THEN 'OK' ELSE 'REVIEW' END, 27 FROM qd3
+  UNION ALL SELECT 'QD4','Auto-return disabled clients',
+     (qd4.disabled::text||' of '||qd4.total::text||' clients with a row DISABLED'), 'none disabled', CASE WHEN qd4.disabled=0 THEN 'OK' ELSE 'REVIEW' END, 28 FROM qd4
+  UNION ALL SELECT 'QD5','Vestigial bot_human_mode=human (G-13)',
+     (qd5.human::text||' of '||qd5.total::text), '(inert flag)', 'OK', 29 FROM qd5
+  UNION ALL SELECT 'QD6','Phone-less contacts + email coverage',
+     ('phoneless='||qd6.phoneless::text||' (noUsername='||qd6.phoneless_no_user::text||') email='||qd6.with_email::text),
+     '(context)', CASE WHEN qd6.phoneless_no_user=0 THEN 'OK' ELSE 'REVIEW' END, 30 FROM qd6
+  UNION ALL SELECT 'QD7','Third-party booked-by capture (G-12)',
+     ('bookedBy='||qd7.booked_by::text||' refNull='||qd7.ref_null::text), 'refNull = 0', CASE WHEN qd7.ref_null=0 THEN 'OK' ELSE 'REVIEW' END, 31 FROM qd7
+  UNION ALL SELECT 'QD8','Export-invisible contacts (no phone + no email, G-11)', qd8.v::text,'0', CASE WHEN qd8.v=0 THEN 'OK' ELSE 'REVIEW' END, 32 FROM qd8
+  UNION ALL SELECT 'QE1','Test-ad leak onto the board', qe1.v::text,'0', CASE WHEN qe1.v=0 THEN 'OK' ELSE 'REVIEW' END, 33 FROM qe1
+  UNION ALL SELECT 'QE2','NULL-origin opps dropped by Desconocido (G-10)', qe2.v::text,'(context)', CASE WHEN qe2.v=0 THEN 'OK' ELSE 'REVIEW' END, 34 FROM qe2
+  UNION ALL SELECT 'QE3','Manual-origin invisible to ad/campaign filter (G-09)', qe3.v::text,'0', CASE WHEN qe3.v=0 THEN 'OK' ELSE 'REVIEW' END, 35 FROM qe3
+  UNION ALL SELECT 'QE4','Board-vs-list population gap, Origen=Anuncio (G-10)', qe4.v::text,'0', CASE WHEN qe4.v=0 THEN 'OK' ELSE 'REVIEW' END, 36 FROM qe4
+) z
+ORDER BY (status <> 'REVIEW'), ord;
+
+
+-- ============================================================================
 -- SECTION A — PIPELINE INTEGRITY  (opportunities write-path soundness)
 -- ============================================================================
 
