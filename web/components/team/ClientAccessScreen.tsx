@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { changeClientRoleAction, changeMemberRoleAction, reassignMemberClientAction, removeMemberAction } from "@/lib/memberActions";
-import { createInvitationAction, revokeInvitationAction } from "@/lib/inviteActions";
+import { createInvitationAction } from "@/lib/inviteActions";
 import { safeAction } from "@/components/ui/module/safeAction";
 import { canActOnMember, type TeamClientOption, type TeamMemberView, type TeamSiteOption } from "@/components/TeamMembers";
-import type { TeamInviteView } from "@/components/TeamInvitations";
+import { EMAIL_TONE, INVITE_STATE_LABEL, INVITE_STATE_TONE, stateOf, type TeamInviteView } from "@/components/TeamInvitations";
+import { InviteConflictPanel, InviteFeedbackView, feedbackOf, useInviteOps, type InviteConflict, type InviteFeedback } from "./InviteActions";
 import { Alert, Button, Field, INPUT, Segmented, buttonClass } from "@/components/ui/controls";
 import { SYSTEM_ROLE_PERMISSIONS, permissionDef, type PermissionKey, type SystemRoleKey } from "@/lib/permissions/catalog";
 import { RolesPanel } from "./RolesPanel";
@@ -33,13 +34,17 @@ import { useUrlState } from "@/components/ui/module/useUrlState";
  * Roles: the three protected system roles (Dueño, Recepción, Profesional) and the
  * business's own custom roles (tab «Roles y permisos», RolesPanel). What the viewer may do
  * is computed on the SERVER with the delegation rules and arrives as flags and option
- * lists (member.canManage, invite.canRevoke, viewer.assignable); the member and invite
+ * lists (member.canManage, invite.canManage, viewer.assignable); the member and invite
  * actions re-check every call:
  *   - nobody gives a role wider than their own permissions, or acts on a wider one;
  *   - only the agency gives, changes or removes a Dueño, moves a login to another client,
  *     and — only the tenant owner — makes it an admin;
  *   - nobody changes their own access.
- * There is no per-site access and no «last access» in the model, so neither is shown.
+ *
+ * INVITATIONS (INV-1) are always actionable: a pending one can have its link copied, its
+ * email resent, its role changed (revoke + new) or be revoked; an expired one is renewed;
+ * an accepted one opens the account it became. The invite editor never dead-ends on
+ * someone who already has a pending invitation — it offers those actions instead.
  */
 
 /** One tone per system role — none of them the green of «Activo» or the amber of «pendiente».
@@ -65,15 +70,25 @@ function permissionsOfChoice(value: string, roles: RoleView[], systemRoles: Syst
 }
 
 type Row = { kind: "member"; m: TeamMemberView } | { kind: "invite"; i: TeamInviteView };
-const inviteState = (i: TeamInviteView) => (i.status === "pending" && i.isExpired ? "expired" : i.status);
-const INVITE_LABEL: Record<string, string> = { pending: "Invitación pendiente", accepted: "Aceptada", revoked: "Revocada", expired: "Caducada" };
-const INVITE_TONE: Record<string, string> = { pending: "bg-warn-soft text-warn", accepted: "bg-success/15 text-success", revoked: "bg-chip text-muted", expired: "bg-chip text-muted" };
+/** Shown among the accounts: invitations someone can still act on (pending, or expired → renew). */
+const isActionable = (i: TeamInviteView) => !i.superseded && (stateOf(i) === "pending" || stateOf(i) === "expired");
+const manageable = (i: TeamInviteView) => i.canManage ?? i.canRevoke ?? false;
 
 const COLUMNS: ListColumn[] = [
   { key: "who", label: "Usuario" },
   { key: "role", label: "Rol", className: "w-[7.5rem]" },
   { key: "link", label: "Vínculo con el equipo", className: "hidden w-[24%] lg:table-cell" },
   { key: "state", label: "Estado", className: "w-[10rem]" },
+];
+/** «Todas las invitaciones»: everything the list must tell the truth about. */
+const INVITE_COLUMNS: ListColumn[] = [
+  { key: "who", label: "Persona" },
+  { key: "role", label: "Rol", className: "w-[7.5rem]" },
+  { key: "state", label: "Estado", className: "w-[6.5rem]" },
+  { key: "by", label: "Invitó", className: "hidden w-[15%] xl:table-cell" },
+  { key: "sent", label: "Enviada", className: "hidden w-[7.5rem] lg:table-cell" },
+  { key: "mail", label: "Último correo", className: "hidden w-[17%] lg:table-cell" },
+  { key: "exp", label: "Vence", className: "hidden w-[7.5rem] lg:table-cell" },
 ];
 
 export function ClientAccessScreen({
@@ -103,36 +118,38 @@ export function ClientAccessScreen({
 }) {
   const router = useRouter();
   const [tab, setTab] = useUrlState("vista", "");
-  const [pending, start] = useTransition();
   const [filter, setFilter] = useUrlState("rol", "");
   const [query, setQuery] = useUrlState("q", "");
   const [menu, setMenu] = useState<string | null>(null);
   const [open, setOpen] = useState<TeamMemberView | "invite" | null>(null);
+  const [openInvite, setOpenInvite] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<TeamInviteView | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const opener = useRef("invite");
+  const [opener, setOpener] = useState("invite");
+  const ops = useInviteOps(() => router.refresh());
 
-  const pendingInvites = invites.filter((i) => inviteState(i) === "pending");
+  const pendingInvites = invites.filter((i) => stateOf(i) === "pending" && !i.superseded);
+  const listedInvites = invites.filter(isActionable);
   const choiceOf = (m: TeamMemberView) => roleChoiceValue(m.clientRole, m.accessRoleId ?? null);
   const roleFilters = [
     ...systemRoles.map((r) => ({ value: `sys:${r.key}`, label: r.label })),
     ...roles.map((r) => ({ value: `custom:${r.id}`, label: r.name })),
   ];
   const view = filter === INVITES || roleFilters.some((r) => r.value === filter) ? filter : "";
+  const columns = view === INVITES ? INVITE_COLUMNS : COLUMNS;
   const q = query.trim().toLocaleLowerCase("es");
   const rows: Row[] =
     view === INVITES
       ? invites.map((i) => ({ kind: "invite", i }))
       : [
           ...members.filter((m) => !view || choiceOf(m) === view).map((m): Row => ({ kind: "member", m })),
-          ...(view ? [] : pendingInvites.map((i): Row => ({ kind: "invite", i }))),
+          ...(view ? [] : listedInvites.map((i): Row => ({ kind: "invite", i }))),
         ];
   const shown = rows.filter((r) => !q || (r.kind === "member" ? r.m.email : r.i.email).toLocaleLowerCase("es").includes(q));
   const groups: FilterGroup[] = [
     {
       label: "Rol",
       options: [
-        { value: "", label: "Todos los roles", count: members.length + pendingInvites.length },
+        { value: "", label: "Todos los roles", count: members.length + listedInvites.length },
         ...roleFilters.map((r) => ({ ...r, count: members.filter((m) => choiceOf(m) === r.value).length })),
       ],
     },
@@ -152,13 +169,25 @@ export function ClientAccessScreen({
 
   const go = (target: TeamMemberView | "invite") => {
     setMenu(null);
-    opener.current = target === "invite" ? "invite" : target.userId;
+    setOpenInvite(null);
+    setOpener(target === "invite" ? "invite" : target.userId);
     setOpen(target);
+  };
+  const goInvite = (i: TeamInviteView) => {
+    setMenu(null);
+    setOpener(`inv:${i.id}`);
+    setOpenInvite(i.id);
   };
   const close = (saved: boolean) => {
     setOpen(null);
+    setOpenInvite(null);
     if (saved) router.refresh();
-    returnFocus(opener.current);
+    returnFocus(opener);
+  };
+  const memberOf = (userId: string | null | undefined) => (userId ? members.find((m) => m.userId === userId) : undefined);
+  const openMember = (userId: string | null | undefined) => {
+    const m = memberOf(userId);
+    if (m) go(m);
   };
 
   if (open === "invite") {
@@ -175,6 +204,23 @@ export function ClientAccessScreen({
       </ModuleSurface>
     );
   }
+  const detail = openInvite ? invites.find((i) => i.id === openInvite) : undefined;
+  if (detail) {
+    const member = memberOf(detail.acceptedUserId);
+    return (
+      <ModuleSurface label="Usuarios y accesos">
+        <InviteDetail
+          key={detail.id}
+          invite={detail}
+          clientId={clientId}
+          sites={sites}
+          viewer={viewer}
+          onClose={close}
+          onOpenMember={member ? () => go(member) : undefined}
+        />
+      </ModuleSurface>
+    );
+  }
   if (tab === ROLES_TAB) {
     return <RolesPanel clientId={clientId} roles={roles} systemRoles={systemRoles} viewer={viewer} audit={audit} modules={modules} tabs={tabs} />;
   }
@@ -182,11 +228,17 @@ export function ClientAccessScreen({
   const roleChip = (r: string | null, name: string | null | undefined) => (
     <span className={`rounded-full px-2 py-0.5 text-[0.75rem] font-medium ${r ? (ROLE_TONE[r] ?? ROLE_TONE.custom) : "bg-chip text-muted"}`}>{name ?? "—"}</span>
   );
+  const inviteChip = (i: TeamInviteView) => (
+    <span className={`rounded-full px-2 py-0.5 text-[0.7188rem] font-medium ${INVITE_STATE_TONE[stateOf(i)]}`}>{INVITE_STATE_LABEL[stateOf(i)]}</span>
+  );
   const stateChip = (row: Row) =>
     row.kind === "member" ? (
       <span className="rounded-full bg-success/15 px-2 py-0.5 text-[0.7188rem] font-medium text-success">Activo</span>
     ) : (
-      <span className={`rounded-full px-2 py-0.5 text-[0.7188rem] font-medium ${INVITE_TONE[inviteState(row.i)]}`}>{INVITE_LABEL[inviteState(row.i)]}</span>
+      <span className="flex min-w-0 flex-col items-start gap-0.5">
+        {inviteChip(row.i)}
+        {stateOf(row.i) === "pending" && row.i.emailLabel ? <span className={`truncate text-[0.6875rem] ${EMAIL_TONE[row.i.emailTone ?? "muted"]}`}>{row.i.emailLabel}</span> : null}
+      </span>
     );
   const link = (row: Row) =>
     row.kind === "member"
@@ -197,20 +249,64 @@ export function ClientAccessScreen({
         ? `${row.i.schedulingStaffName ?? "—"} · ${row.i.schedulingSiteName ?? "—"}`
         : "—";
   const keyOf = (row: Row) => (row.kind === "member" ? row.m.userId : `inv:${row.i.id}`);
-  const inviteMenu = (i: TeamInviteView, at: "t" | "m") =>
-    inviteState(i) === "pending" && i.canRevoke !== false ? (
+  const inviteMenu = (i: TeamInviteView, at: "t" | "m") => {
+    const state = stateOf(i);
+    const accepted = state === "accepted" && Boolean(memberOf(i.acceptedUserId));
+    const live = manageable(i) && state === "pending" && !i.superseded;
+    const renewable = manageable(i) && state === "expired" && !i.superseded;
+    if (!live && !renewable && !accepted) return null;
+    const pick = (fn: () => void) => () => {
+      setMenu(null);
+      fn();
+    };
+    return (
       <ActionMenu label={`Acciones de la invitación a ${i.email}`} open={menu === `${at}:${i.id}`} onToggle={() => setMenu(menu === `${at}:${i.id}` ? null : `${at}:${i.id}`)} onClose={() => setMenu(null)}>
-        <MenuButton
-          disabled={pending}
-          onClick={() => {
-            setMenu(null);
-            setRevoking(i);
-          }}
-        >
-          Revocar invitación
-        </MenuButton>
+        {live ? (
+          <>
+            <MenuButton disabled={Boolean(ops.busy)} onClick={pick(() => void ops.copy(i.id))}>
+              Copiar enlace
+            </MenuButton>
+            <MenuButton disabled={Boolean(ops.busy)} onClick={pick(() => void ops.resend(i.id))}>
+              Reenviar correo
+            </MenuButton>
+            <MenuButton onClick={pick(() => goInvite(i))}>Cambiar rol…</MenuButton>
+            <MenuButton disabled={Boolean(ops.busy)} onClick={pick(() => setRevoking(i))}>
+              Revocar invitación
+            </MenuButton>
+          </>
+        ) : null}
+        {renewable ? (
+          <MenuButton disabled={Boolean(ops.busy)} onClick={pick(() => void ops.renew(i.id))}>
+            Renovar
+          </MenuButton>
+        ) : null}
+        {accepted ? <MenuButton onClick={pick(() => openMember(i.acceptedUserId))}>Ver cuenta</MenuButton> : null}
       </ActionMenu>
-    ) : null;
+    );
+  };
+  const cellsOf = (row: Row) => {
+    const who = (
+      <span key="w" className="flex min-w-0 items-center gap-2.5">
+        <Avatar name={(row.kind === "member" ? row.m.email : row.i.email).split("@")[0]} size="sm" />
+        <span className="truncate">{row.kind === "member" ? row.m.email : row.i.email}</span>
+        {row.kind === "member" && row.m.isYou ? <span className="shrink-0 rounded bg-chip px-1.5 text-[0.6875rem] font-normal text-muted">Tú</span> : null}
+      </span>
+    );
+    const role = roleChip(row.kind === "member" ? row.m.clientRole : row.i.clientRole, row.kind === "member" ? row.m.roleLabel : row.i.roleLabel);
+    if (view === INVITES && row.kind === "invite") {
+      const i = row.i;
+      return [
+        who,
+        role,
+        inviteChip(i),
+        <span key="b" className="truncate text-muted">{i.invitedByEmail ?? "—"}</span>,
+        <span key="s" className="text-muted">{i.sentLabel}</span>,
+        <span key="e" className={`truncate ${EMAIL_TONE[i.emailTone ?? "muted"]}`} title={i.emailAtLabel ?? undefined}>{i.emailLabel ?? "—"}</span>,
+        <span key="x" className="text-muted">{stateOf(i) === "accepted" || stateOf(i) === "revoked" ? "—" : i.expiryLabel}</span>,
+      ];
+    }
+    return [who, role, <span key="l" className="text-muted">{link(row)}</span>, stateChip(row)];
+  };
 
   return (
     <ModuleSurface label="Usuarios y accesos">
@@ -239,9 +335,9 @@ export function ClientAccessScreen({
       </SurfaceTop>
       {/* Few accounts, few roles: no side menu — the role picker sits by the search. */}
       <SurfaceBody>
-        {error ? (
+        {ops.feedback ? (
           <div className="px-4 pt-3 sm:px-6">
-            <Alert>{error}</Alert>
+            <InviteFeedbackView feedback={ops.feedback} onClose={ops.clear} />
           </div>
         ) : null}
         <div className="px-4 pt-4 sm:px-6">
@@ -268,29 +364,20 @@ export function ClientAccessScreen({
           </NoResults>
         ) : (
           <>
-            <ListTable label="Usuarios y accesos" columns={COLUMNS}>
-              <ListGroup span={COLUMNS.length + 1}>
+            <ListTable label="Usuarios y accesos" columns={columns}>
+              <ListGroup span={columns.length + 1}>
                 {shown.map((row) => (
                   <ListRow
                     key={keyOf(row)}
-                    columns={COLUMNS}
+                    columns={columns}
                     name={row.kind === "member" ? row.m.email : row.i.email}
                     openKey={keyOf(row)}
-                    onOpen={row.kind === "member" ? () => go(row.m) : undefined}
+                    onOpen={row.kind === "member" ? () => go(row.m) : () => goInvite(row.i)}
                     openLabel="Abrir"
                     raised={row.kind === "invite" && menu === `t:${row.i.id}`}
-                    dimmed={row.kind === "invite" && inviteState(row.i) !== "pending"}
+                    dimmed={row.kind === "invite" && stateOf(row.i) !== "pending"}
                     menu={row.kind === "invite" ? inviteMenu(row.i, "t") : null}
-                    cells={[
-                      <span key="w" className="flex min-w-0 items-center gap-2.5">
-                        <Avatar name={(row.kind === "member" ? row.m.email : row.i.email).split("@")[0]} size="sm" />
-                        <span className="truncate">{row.kind === "member" ? row.m.email : row.i.email}</span>
-                        {row.kind === "member" && row.m.isYou ? <span className="shrink-0 rounded bg-chip px-1.5 text-[0.6875rem] font-normal text-muted">Tú</span> : null}
-                      </span>,
-                      roleChip(row.kind === "member" ? row.m.clientRole : row.i.clientRole, row.kind === "member" ? row.m.roleLabel : row.i.roleLabel),
-                      <span key="l" className="text-muted">{link(row)}</span>,
-                      stateChip(row),
-                    ]}
+                    cells={cellsOf(row)}
                   />
                 ))}
               </ListGroup>
@@ -302,16 +389,24 @@ export function ClientAccessScreen({
                     key={keyOf(row)}
                     title={row.kind === "member" ? row.m.email : row.i.email}
                     openKey={keyOf(row)}
-                    subtitle={`${(row.kind === "member" ? row.m.roleLabel : row.i.roleLabel) ?? "—"}${link(row) !== "—" ? ` · ${link(row)}` : ""}`}
-                    badges={stateChip(row)}
-                    onOpen={row.kind === "member" ? () => go(row.m) : undefined}
+                    subtitle={
+                      row.kind === "member"
+                        ? `${row.m.roleLabel ?? "—"}${link(row) !== "—" ? ` · ${link(row)}` : ""}`
+                        : `${row.i.roleLabel ?? "—"} · ${row.i.emailLabel ?? ""}${stateOf(row.i) === "pending" || stateOf(row.i) === "expired" ? ` · vence ${row.i.expiryLabel}` : ""}`
+                    }
+                    badges={row.kind === "member" ? stateChip(row) : inviteChip(row.i)}
+                    onOpen={row.kind === "member" ? () => go(row.m) : () => goInvite(row.i)}
                     openLabel="Abrir"
                     menu={row.kind === "invite" ? inviteMenu(row.i, "m") : null}
                   />
                 ))}
               </MobileGroup>
             </MobileList>
-            <ListFoot>{view === INVITES ? "Las invitaciones caducan a los 7 días." : "Las invitaciones pendientes aparecen al final; las demás, eligiendo «Todas las invitaciones» en el selector de rol."}</ListFoot>
+            <ListFoot>
+              {view === INVITES
+                ? "Las invitaciones vencen a los 7 días; una vencida se renueva con el mismo rol."
+                : "Las invitaciones pendientes y vencidas aparecen al final; el historial completo, eligiendo «Todas las invitaciones» en el selector de rol."}
+            </ListFoot>
           </>
         )}
       </SurfaceBody>
@@ -319,18 +414,13 @@ export function ClientAccessScreen({
         <ConfirmLayer
           id="invite-revoke"
           title={`¿Revocar la invitación a ${revoking.email}?`}
-          body="El enlace deja de funcionar. Puedes volver a invitar a esa persona cuando quieras."
+          body="El enlace deja de funcionar en el acto. Puedes volver a invitar a esa persona cuando quieras."
           confirmLabel="Revocar"
           onCancel={() => setRevoking(null)}
           onConfirm={() => {
             const id = revoking.id;
             setRevoking(null);
-            setError(null);
-            start(async () => {
-              const r = await safeAction(() => revokeInvitationAction(id));
-              if (!r.ok) setError("No se pudo revocar la invitación.");
-              else router.refresh();
-            });
+            void ops.revoke(id);
           }}
         />
       ) : null}
@@ -608,7 +698,51 @@ function MemberEditor({
   );
 }
 
-/** Invite a person to THIS client with a client role (the server re-checks who may grant what). */
+/** Staff site + profile pickers, shared by the invite editor and the invitation detail. */
+function StaffPicker({
+  sites,
+  siteId,
+  staffId,
+  onSite,
+  onStaff,
+}: {
+  sites: TeamSiteOption[];
+  siteId: string;
+  staffId: string;
+  onSite: (siteId: string, firstStaffId: string) => void;
+  onStaff: (staffId: string) => void;
+}) {
+  const site = sites.find((s) => s.id === siteId);
+  if (sites.length === 0) return <Notice tone="warn">No hay sedes con profesionales activos que reciban reservas: crea uno en Agenda → Equipo.</Notice>;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Sede">
+        <select value={siteId} onChange={(e) => onSite(e.target.value, sites.find((s) => s.id === e.target.value)?.staff[0]?.id ?? "")} className={INPUT}>
+          {sites.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Perfil del equipo" hint="Esta cuenta verá solo la agenda de este profesional.">
+        <select value={staffId} onChange={(e) => onStaff(e.target.value)} className={INPUT}>
+          {(site?.staff ?? []).map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </div>
+  );
+}
+
+/**
+ * Invite a person to THIS client with a client role (the server re-checks who may grant
+ * what). INV-1: the result always shows the link with «Copiar enlace» and one line about the
+ * email; a person who already has a pending invitation gets its actions, never an error.
+ */
 function InviteEditor({
   clientId,
   clientLabel,
@@ -626,6 +760,7 @@ function InviteEditor({
   systemRoles: SystemRoleView[];
   onClose: (saved: boolean) => void;
 }) {
+  const router = useRouter();
   const canInviteOwner = viewer.canAssignOwner;
   const choices = viewer.assignable;
   const [email, setEmail] = useState("");
@@ -636,26 +771,27 @@ function InviteEditor({
   const [staffId, setStaffId] = useState(sites[0]?.staff[0]?.id ?? "");
   const [attempted, setAttempted] = useState(false);
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; error?: string; emailSent?: boolean; acceptUrl?: string } | null>(null);
+  const [feedback, setFeedback] = useState<InviteFeedback | null>(null);
+  const [conflict, setConflict] = useState<InviteConflict | null>(null);
   const sent = useRef(false);
-  const dirty = Boolean(email.trim()) && !result?.ok;
+  const created = feedback?.kind === "link";
+  const dirty = Boolean(email.trim()) && !created;
   const guard = useEditorGuard({ dirty: dirty && !sending, onLeave: () => onClose(sent.current) });
   const requestClose = () => {
     if (!sending) guard.requestLeave();
   };
-  const site = sites.find((s) => s.id === siteId);
   const emailError = attempted && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? "Escribe un correo válido." : "";
   const isStaff = role === "sys:staff";
   const staffMissing = isStaff && (!siteId || !staffId);
   const roleOptions = choices.map((c) => ({ value: c.value, label: c.label }));
 
-  const send = async () => {
+  const send = async (replaceInvitationId?: string) => {
     setAttempted(true);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || staffMissing || !choice) return;
     setSending(true);
-    setResult(null);
-    try {
-      const r = await createInvitationAction({
+    setFeedback(null);
+    const r = await safeAction(() =>
+      createInvitationAction({
         email: email.trim(),
         role: "member",
         memberClientId: clientId,
@@ -663,14 +799,17 @@ function InviteEditor({
         accessRoleId: choice.accessRoleId,
         schedulingSiteId: isStaff ? siteId : null,
         schedulingStaffId: isStaff ? staffId : null,
-      });
-      setResult(r);
-      if (r.ok) sent.current = true;
-    } catch {
-      setResult({ ok: false, error: "No se pudo crear la invitación. Inténtalo de nuevo." });
-    } finally {
-      setSending(false);
+        replaceInvitationId,
+      }),
+    );
+    setSending(false);
+    if (!r.ok && "conflict" in r && r.conflict) {
+      setConflict(r.conflict);
+      return;
     }
+    setConflict(null);
+    setFeedback(feedbackOf(r));
+    if (r.ok) sent.current = true;
   };
 
   return (
@@ -691,10 +830,10 @@ function InviteEditor({
         onBack={requestClose}
         changes={dirty ? 1 : 0}
         onCancel={requestClose}
-        onSave={send}
+        onSave={() => void send()}
         saveLabel="Enviar invitación"
         saving={sending}
-        canSave={!result?.ok}
+        canSave={!created}
       />
       <EditorFrame
         layout="rows"
@@ -702,31 +841,38 @@ function InviteEditor({
           { id: "inv-who", label: "Persona", errors: emailError ? 1 : 0 },
           { id: "inv-role", label: "Rol" },
         ]}
-        saveBar={<SaveBar changes={dirty ? 1 : 0} onCancel={requestClose} onSave={send} saving={sending} saveLabel="Enviar" canSave={!result?.ok} />}
+        saveBar={<SaveBar changes={dirty ? 1 : 0} onCancel={requestClose} onSave={() => void send()} saving={sending} saveLabel="Enviar" canSave={!created} />}
       >
-        {result ? (
-          result.ok ? (
-            <div role="status" className="mb-2 flex flex-col gap-2 rounded-sch-card border border-line bg-subtle px-4 py-3 text-[0.8438rem]">
-              <p className="font-semibold">{result.emailSent ? "Invitación enviada." : "Invitación creada, pero el correo no se pudo enviar."}</p>
-              {!result.emailSent && result.error ? <p className="text-muted">{result.error}</p> : null}
-              {result.acceptUrl ? (
-                <p className="text-muted">
-                  Enlace para compartir (caduca en 7 días): <span className="u-mono break-all text-foreground">{result.acceptUrl}</span>
-                </p>
-              ) : null}
-              <Button className="w-fit" onClick={() => guard.leave()}>
-                Volver a la lista
-              </Button>
-            </div>
-          ) : (
-            <div className="mb-2">
-              <Alert>{result.error ?? "No se pudo crear la invitación."} Lo que escribiste se conserva.</Alert>
-            </div>
-          )
+        {conflict ? (
+          <div className="mb-2">
+            <InviteConflictPanel conflict={conflict} replacing={sending} onReplace={() => void send(conflict.invitationId)} onChanged={() => router.refresh()} />
+          </div>
+        ) : null}
+        {feedback?.kind === "link" ? (
+          <div className="mb-2">
+            <InviteFeedbackView feedback={feedback} onClose={() => guard.leave()} />
+          </div>
+        ) : feedback?.kind === "error" ? (
+          <div className="mb-2">
+            <Alert>{feedback.text} Lo que escribiste se conserva.</Alert>
+          </div>
         ) : null}
         <EditorSection id="inv-who" title="Persona" summary={email || "Sin correo"}>
           <Field label="Correo" hint="Recibe un enlace para crear su acceso. Debe entrar con este mismo correo." error={emailError}>
-            <input id="inv-f-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="persona@negocio.com" aria-invalid={Boolean(emailError)} className={INPUT} autoComplete="off" />
+            <input
+              id="inv-f-email"
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setConflict(null);
+              }}
+              placeholder="persona@negocio.com"
+              aria-invalid={Boolean(emailError)}
+              className={INPUT}
+              autoComplete="off"
+              disabled={created}
+            />
           </Field>
         </EditorSection>
         <EditorSection id="inv-role" title="Rol" summary={choice?.label ?? "—"}>
@@ -735,42 +881,249 @@ function InviteEditor({
           </FieldGroup>
           {sensitive.length ? <Notice tone="warn">Este rol incluye capacidades sensibles: {sensitive.map((k) => permissionDef(k).label).join(", ")}.</Notice> : null}
           {isStaff ? (
-            sites.length === 0 ? (
-              <Notice tone="warn">No hay sedes con profesionales activos que reciban reservas: crea uno en Agenda → Equipo.</Notice>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Sede">
-                  <select
-                    value={siteId}
-                    onChange={(e) => {
-                      setSiteId(e.target.value);
-                      setStaffId(sites.find((s) => s.id === e.target.value)?.staff[0]?.id ?? "");
-                    }}
-                    className={INPUT}
-                  >
-                    {sites.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Perfil del equipo" hint="Esta cuenta verá solo la agenda de este profesional.">
-                  <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className={INPUT}>
-                    {(site?.staff ?? []).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-            )
+            <StaffPicker
+              sites={sites}
+              siteId={siteId}
+              staffId={staffId}
+              onSite={(s, first) => {
+                setSiteId(s);
+                setStaffId(first);
+              }}
+              onStaff={setStaffId}
+            />
           ) : null}
           {!canInviteOwner ? <p className="text-xs text-muted">Solo la agencia puede invitar a otro dueño.</p> : null}
         </EditorSection>
       </EditorFrame>
       {guard.asking ? <DiscardChanges onKeep={guard.keepEditing} onDiscard={guard.discard} body="La invitación no se ha enviado. Si sales ahora, se pierde." /> : null}
+    </div>
+  );
+}
+
+/**
+ * One invitation, everything about it, and what can be done: a PENDING one — copy its link,
+ * resend the email, change its role (revoke + new, one action) or revoke it; an EXPIRED one
+ * — renew it (same person, same role, new expiry); an ACCEPTED one — open the account.
+ */
+function InviteDetail({
+  invite,
+  clientId,
+  sites,
+  viewer,
+  onClose,
+  onOpenMember,
+}: {
+  invite: TeamInviteView;
+  clientId: string;
+  sites: TeamSiteOption[];
+  viewer: AccessViewer;
+  onClose: (saved: boolean) => void;
+  onOpenMember?: () => void;
+}) {
+  const router = useRouter();
+  const ops = useInviteOps(() => router.refresh());
+  const state = stateOf(invite);
+  const live = state === "pending" && !invite.superseded;
+  const canEdit = manageable(invite) && live;
+  const current = roleChoiceValue(invite.clientRole, invite.accessRoleId ?? null);
+  const choices: RoleChoice[] = viewer.assignable.some((c) => c.value === current)
+    ? viewer.assignable
+    : [{ value: current, label: invite.roleLabel ?? "—", hint: "", clientRole: (invite.clientRole ?? "setter") as RoleChoice["clientRole"], accessRoleId: invite.accessRoleId ?? null }, ...viewer.assignable];
+  const initialSite = invite.schedulingSiteId ?? sites[0]?.id ?? "";
+  const initial = useMemo(
+    () => ({ role: current, siteId: initialSite, staffId: invite.schedulingStaffId ?? sites.find((s) => s.id === initialSite)?.staff[0]?.id ?? "" }),
+    [current, initialSite, invite.schedulingStaffId, sites],
+  );
+  const [f, setF] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [roleFeedback, setRoleFeedback] = useState<InviteFeedback | null>(null);
+  const [confirmRole, setConfirmRole] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const replaced = roleFeedback?.kind === "link";
+  const changes = canEdit && !replaced ? countChanges(initial, f) : 0;
+  const saved = useRef(false);
+  const guard = useEditorGuard({ dirty: changes > 0 && !saving, onLeave: () => onClose(saved.current) });
+  const choice = choices.find((c) => c.value === f.role);
+  const isStaff = f.role === "sys:staff";
+  const staffMissing = isStaff && (!f.siteId || !f.staffId);
+
+  const changeRole = async () => {
+    if (!choice || staffMissing) return;
+    setConfirmRole(false);
+    setSaving(true);
+    setRoleFeedback(null);
+    const r = await safeAction(() =>
+      createInvitationAction({
+        email: invite.email,
+        role: "member",
+        memberClientId: clientId,
+        clientRole: choice.clientRole,
+        accessRoleId: choice.accessRoleId,
+        schedulingSiteId: isStaff ? f.siteId : null,
+        schedulingStaffId: isStaff ? f.staffId : null,
+        replaceInvitationId: invite.id,
+      }),
+    );
+    setSaving(false);
+    setRoleFeedback(!r.ok && "conflict" in r && r.conflict ? { kind: "error", text: r.conflict.message } : feedbackOf(r));
+    if (r.ok) saved.current = true;
+  };
+
+  const facts: [string, React.ReactNode][] = [
+    ["Rol", `${invite.roleLabel ?? "—"}${invite.clientRole === "staff" ? ` · ${invite.schedulingStaffName ?? "—"} (${invite.schedulingSiteName ?? "—"})` : ""}`],
+    ["Estado", INVITE_STATE_LABEL[state]],
+    ["Invitó", invite.invitedByEmail ?? "—"],
+    ["Enviada", invite.sentLabel],
+    [
+      "Último correo",
+      <span key="m" className={EMAIL_TONE[invite.emailTone ?? "muted"]}>
+        {invite.emailLabel ?? "—"}
+        {invite.emailAtLabel ? ` · ${invite.emailAtLabel}` : ""}
+        {invite.emailCount && invite.emailCount > 1 ? ` · ${invite.emailCount} intentos` : ""}
+      </span>,
+    ],
+    [state === "expired" ? "Venció" : "Vence", state === "accepted" || state === "revoked" ? "—" : invite.expiryLabel],
+    ...(invite.revokedLabel ? ([["Revocada", invite.revokedLabel]] as [string, React.ReactNode][]) : []),
+    ...(invite.acceptedLabel ? ([["Aceptada", invite.acceptedLabel]] as [string, React.ReactNode][]) : []),
+  ];
+
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || (e.target as HTMLElement).closest("select, [role=menu]")) return;
+        e.preventDefault();
+        guard.requestLeave();
+      }}
+    >
+      <EditorHeader
+        title={invite.email}
+        headingId="invite-detail-title"
+        eyebrow="Invitación"
+        chips={<span className={`rounded-full px-2 py-0.5 text-[0.75rem] font-medium ${INVITE_STATE_TONE[state]}`}>{INVITE_STATE_LABEL[state]}</span>}
+        backLabel="Volver a Usuarios y accesos"
+        onBack={() => guard.requestLeave()}
+        changes={changes}
+        onCancel={() => guard.requestLeave()}
+        onSave={() => setConfirmRole(true)}
+        saveLabel="Cambiar rol"
+        saving={saving}
+        canSave={changes > 0 && !staffMissing}
+        readOnly={!canEdit || replaced}
+      />
+      <EditorFrame
+        layout="rows"
+        sections={[
+          { id: "invd-facts", label: "Estado" },
+          ...(manageable(invite) && (live || state === "expired") ? [{ id: "invd-link", label: state === "expired" ? "Renovar" : "Enlace y correo" }] : []),
+          ...(canEdit ? [{ id: "invd-role", label: "Cambiar rol", dirty: changes > 0 }] : []),
+          ...(canEdit ? [{ id: "invd-revoke", label: "Revocar" }] : []),
+        ]}
+        saveBar={canEdit && !replaced ? <SaveBar changes={changes} onCancel={() => guard.requestLeave()} onSave={() => setConfirmRole(true)} saving={saving} saveLabel="Cambiar rol" canSave={changes > 0 && !staffMissing} /> : undefined}
+      >
+        <EditorSection id="invd-facts" title="Estado" summary={INVITE_STATE_LABEL[state]}>
+          <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[0.8438rem]">
+            {facts.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-muted">{k}</dt>
+                <dd className="min-w-0 break-words text-foreground">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {invite.superseded ? <Notice>Hay una invitación más reciente para este correo; esta queda como historial.</Notice> : null}
+          {state === "accepted" ? (
+            onOpenMember ? (
+              <Button className="w-fit" onClick={onOpenMember}>
+                Ver cuenta
+              </Button>
+            ) : (
+              <p className="text-[0.8125rem] text-muted">Esta cuenta ya no tiene acceso a este negocio.</p>
+            )
+          ) : null}
+          {!manageable(invite) && (live || state === "expired") ? <Notice>No puedes gestionar esta invitación: su rol supera tus permisos.</Notice> : null}
+        </EditorSection>
+        {manageable(invite) && live ? (
+          <EditorSection id="invd-link" title="Enlace y correo" description="El enlace sirve aunque el correo no llegue: cópialo y envíalo por WhatsApp. Reenviar el correo está limitado a una vez por minuto.">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={() => void ops.copy(invite.id)} loading={ops.busy === `copy:${invite.id}`} loadingLabel="Copiando…">
+                Copiar enlace
+              </Button>
+              <Button onClick={() => void ops.resend(invite.id)} loading={ops.busy === `resend:${invite.id}`} loadingLabel="Enviando…">
+                Reenviar correo
+              </Button>
+            </div>
+            {!invite.hasStoredLink ? <p className="text-xs text-muted">Esta invitación es anterior al guardado de enlaces: al copiarla se genera un enlace nuevo y el anterior deja de funcionar.</p> : null}
+            <InviteFeedbackView feedback={ops.feedback} onClose={ops.clear} />
+          </EditorSection>
+        ) : null}
+        {manageable(invite) && state === "expired" && !invite.superseded ? (
+          <EditorSection id="invd-link" title="Renovar" description="Misma persona y mismo rol, con 7 días más y un enlace nuevo. El correo se reenvía; el enlace queda aquí aunque el correo no llegue.">
+            <Button variant="primary" className="w-fit" onClick={() => void ops.renew(invite.id)} loading={ops.busy === `renew:${invite.id}`} loadingLabel="Renovando…">
+              Renovar
+            </Button>
+            <InviteFeedbackView feedback={ops.feedback} onClose={ops.clear} />
+          </EditorSection>
+        ) : null}
+        {canEdit ? (
+          <EditorSection id="invd-role" title="Cambiar rol" description="Revoca esta invitación y crea una nueva con el rol elegido, en un solo paso. El enlace actual deja de funcionar.">
+            {roleFeedback ? <InviteFeedbackView feedback={roleFeedback} onClose={() => guard.leave()} /> : null}
+            {replaced ? null : (
+              <>
+                <FieldGroup legend="Rol" hint={choice?.hint}>
+                  <ChoiceChips name="invite-detail-role" value={f.role} options={choices.map((c) => ({ value: c.value, label: c.label }))} onChange={(v) => setF((x) => ({ ...x, role: v }))} />
+                </FieldGroup>
+                {isStaff ? (
+                  <StaffPicker
+                    sites={sites}
+                    siteId={f.siteId}
+                    staffId={f.staffId}
+                    onSite={(s, first) => setF((x) => ({ ...x, siteId: s, staffId: first }))}
+                    onStaff={(s) => setF((x) => ({ ...x, staffId: s }))}
+                  />
+                ) : null}
+              </>
+            )}
+          </EditorSection>
+        ) : null}
+        {canEdit && !replaced ? (
+          <EditorSection id="invd-revoke" title="Revocar" description="El enlace deja de funcionar en el acto. Puedes volver a invitar a esta persona cuando quieras." defaultOpen={false}>
+            <Button variant="destructive" className="w-fit" onClick={() => setConfirmRevoke(true)} disabled={Boolean(ops.busy)}>
+              Revocar invitación
+            </Button>
+          </EditorSection>
+        ) : null}
+      </EditorFrame>
+      {confirmRole ? (
+        <ConfirmLayer
+          id="invite-role-confirm"
+          title={`¿Cambiar la invitación de ${invite.email} a «${choice?.label ?? "—"}»?`}
+          tone="primary"
+          confirmLabel="Cambiar rol"
+          pending={saving}
+          onCancel={() => setConfirmRole(false)}
+          onConfirm={() => void changeRole()}
+          body="Se revoca la invitación actual (su enlace deja de funcionar) y se crea una nueva con este rol. Se envía un correo nuevo; el enlace queda aquí aunque el correo no llegue."
+        />
+      ) : null}
+      {confirmRevoke ? (
+        <ConfirmLayer
+          id="invite-detail-revoke"
+          title={`¿Revocar la invitación a ${invite.email}?`}
+          body="El enlace deja de funcionar en el acto. Puedes volver a invitar a esa persona cuando quieras."
+          confirmLabel="Revocar"
+          onCancel={() => setConfirmRevoke(false)}
+          onConfirm={() => {
+            setConfirmRevoke(false);
+            void ops.revoke(invite.id).then((fb) => {
+              if (fb.kind === "info") {
+                saved.current = true;
+                guard.leave();
+              }
+            });
+          }}
+        />
+      ) : null}
+      {guard.asking ? <DiscardChanges onKeep={guard.keepEditing} onDiscard={guard.discard} body="El cambio de rol no se ha guardado. Si sales ahora, se pierde." /> : null}
     </div>
   );
 }

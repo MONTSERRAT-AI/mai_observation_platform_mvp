@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { createInvitationAction } from "@/lib/inviteActions";
-
-type Result = { ok: boolean; error?: string; emailSent?: boolean; acceptUrl?: string };
+import { safeAction } from "@/components/ui/module/safeAction";
+import { Alert } from "@/components/ui/controls";
+import { InviteConflictPanel, InviteFeedbackView, feedbackOf, type InviteConflict, type InviteFeedback } from "@/components/team/InviteActions";
 
 type InviteFormProps =
   | { mode: "admin" }
@@ -33,14 +35,18 @@ const ROLE_HINT: Record<ClientRole, string> = {
  * both, so nothing here can be spoofed):
  *  - mode="admin"  (Hub) → invites a tenant-wide ADMIN; no client. Owner-only surface.
  *  - mode="member" (per-client Team) → invites a person of the CONTEXT client with a
- *    CLIENT ROLE. The "Owner" option appears only when `canInviteOwner` (the agency) —
- *    a Client Owner can invite Editors and Staff only.
+ *    CLIENT ROLE. The "Owner" option appears only when `canInviteOwner` (the agency).
+ * INV-1: the result ALWAYS shows the invite link with «Copiar enlace» and one line about the
+ * email; an existing pending invitation for the same person shows its actions instead of
+ * an error.
  */
 export function InviteForm(props: InviteFormProps) {
+  const router = useRouter();
   const canInviteOwner = props.mode === "member" && props.canInviteOwner === true;
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<Result | null>(null);
+  const [feedback, setFeedback] = useState<InviteFeedback | null>(null);
+  const [conflict, setConflict] = useState<InviteConflict | null>(null);
   const [role, setRole] = useState<ClientRole>("setter");
   const [siteId, setSiteId] = useState(props.mode === "member" ? (props.sites[0]?.id ?? "") : "");
   const selectedSite = props.mode === "member" ? props.sites.find((site) => site.id === siteId) : null;
@@ -53,14 +59,13 @@ export function InviteForm(props: InviteFormProps) {
     }
   }
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function send(replaceInvitationId?: string) {
     setBusy(true);
-    setResult(null);
-    try {
-      const res = await createInvitationAction(
+    setFeedback(null);
+    const res = await safeAction(() =>
+      createInvitationAction(
         props.mode === "admin"
-          ? { email, role: "admin" }
+          ? { email, role: "admin", replaceInvitationId }
           : {
               email,
               role: "member",
@@ -68,31 +73,43 @@ export function InviteForm(props: InviteFormProps) {
               clientRole: role,
               schedulingSiteId: role === "staff" ? siteId : null,
               schedulingStaffId: role === "staff" ? staffId : null,
+              replaceInvitationId,
             },
-      );
-      setResult(res);
-      if (res.ok) setEmail("");
-    } catch {
-      setResult({ ok: false, error: "Algo salió mal al crear la invitación." });
-    } finally {
-      setBusy(false);
+      ),
+    );
+    setBusy(false);
+    if (!res.ok && "conflict" in res && res.conflict) {
+      setConflict(res.conflict);
+      return;
+    }
+    setConflict(null);
+    setFeedback(feedbackOf(res));
+    if (res.ok) {
+      setEmail("");
+      router.refresh();
     }
   }
 
-  const hint =
-    props.mode === "admin"
-      ? "Tendrá acceso completo a la plataforma."
-      : ROLE_HINT[role];
+  const hint = props.mode === "admin" ? "Tendrá acceso completo a la plataforma." : ROLE_HINT[role];
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+      className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5"
+    >
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-muted">Correo</span>
         <input
           type="email"
           required
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setConflict(null);
+          }}
           placeholder="companero@ejemplo.com"
           className="rounded-lg border border-line bg-transparent px-3 py-2 outline-none transition-colors focus:border-line-strong"
         />
@@ -157,28 +174,10 @@ export function InviteForm(props: InviteFormProps) {
         {busy ? "Enviando…" : props.mode === "admin" ? "Enviar invitación de administrador" : "Enviar invitación"}
       </button>
 
-      {result ? (
-        <div
-          className={`rounded-lg border px-3 py-2 text-sm ${
-            result.ok && result.emailSent
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : result.ok
-                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                : "border-red-500/30 bg-red-500/10 text-danger"
-          }`}
-        >
-          {result.ok ? (
-            <div className="space-y-1">
-              <p>{result.emailSent ? "Invitación enviada." : result.error}</p>
-              {result.acceptUrl ? (
-                <p className="break-all font-mono text-xs text-muted">{result.acceptUrl}</p>
-              ) : null}
-            </div>
-          ) : (
-            <p>{result.error}</p>
-          )}
-        </div>
+      {conflict ? (
+        <InviteConflictPanel conflict={conflict} replacing={busy} onReplace={() => void send(conflict.invitationId)} onChanged={() => router.refresh()} />
       ) : null}
+      {feedback?.kind === "error" ? <Alert>{feedback.text}</Alert> : <InviteFeedbackView feedback={feedback} onClose={() => setFeedback(null)} />}
     </form>
   );
 }

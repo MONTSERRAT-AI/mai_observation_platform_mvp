@@ -25,10 +25,8 @@ import type { TeamMemberView } from "@/components/TeamMembers";
 import type { TeamInviteView } from "@/components/TeamInvitations";
 import type { AccessViewer, AuditView, RoleChoice, RoleView, SystemRoleView } from "@/components/team/accessTypes";
 import { ClientAccessScreen } from "@/components/team/ClientAccessScreen";
+import { supersededIds, toInviteView } from "@/lib/inviteViews";
 
-function fmtDate(d: Date): string {
-  return d.toLocaleDateString("es-CO", { month: "short", day: "numeric", year: "numeric" });
-}
 function fmtDateTime(d: Date): string {
   return d.toLocaleString("es-CO", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
@@ -67,7 +65,17 @@ function auditText(e: AccessAuditRow): string {
     case "invitation.created":
       return `Invitó a ${e.target_label ?? "alguien"} como ${typeof c.label === "string" ? c.label : "miembro"}.`;
     case "invitation.revoked":
-      return `Revocó la invitación de ${e.target_label ?? "alguien"}.`;
+      return c.replaced
+        ? `Revocó la invitación de ${e.target_label ?? "alguien"} para crear una nueva.`
+        : `Revocó la invitación de ${e.target_label ?? "alguien"}.`;
+    case "invitation.resent":
+      return `Reenvió la invitación de ${e.target_label ?? "alguien"}${c.emailStatus === "sent" ? "" : " (el correo no se pudo enviar)"}.`;
+    case "invitation.renewed":
+      return `Renovó la invitación de ${e.target_label ?? "alguien"}${typeof c.label === "string" ? ` como ${c.label}` : ""}.`;
+    case "invitation.link_copied":
+      return `Copió el enlace de la invitación de ${e.target_label ?? "alguien"}${c.rotated ? " (se generó un enlace nuevo)" : ""}.`;
+    case "invitation.accepted":
+      return `Aceptó la invitación${typeof c.label === "string" ? ` como ${c.label}` : ""}${c.discardedPersonalWorkspace ? " (se retiró su espacio personal vacío)" : ""}.`;
     default:
       return e.action;
   }
@@ -162,28 +170,22 @@ export default async function ClientTeamPage({
   // THIS client's invitations only.
   // eslint-disable-next-line react-hooks/purity -- dynamic Server Component; connection() disables prerendering.
   const now = Date.now();
-  const inviteViews: TeamInviteView[] = invites
-    .filter((inv) => inv.role === "member" && inv.member_client_id === clientId)
-    .map((inv) => {
-      const ref = refOf(inv.client_role, inv.access_role_id);
-      return {
-        id: inv.id,
-        email: inv.email,
-        role: inv.role,
-        clientName: inv.client_name,
-        clientRole: inv.client_role,
-        schedulingSiteName: inv.scheduling_site_name,
-        schedulingStaffName: inv.scheduling_staff_name,
-        status: inv.status,
-        sentLabel: fmtDate(inv.created_at),
-        expiryLabel: fmtDate(inv.expires_at),
-        invitedByEmail: inv.invited_by_email,
-        isExpired: inv.status === "pending" && inv.expires_at.getTime() <= now,
-        accessRoleId: inv.access_role_id,
-        roleLabel: labelOf(inv.client_role, inv.access_role_id),
-        canRevoke: agency || (ref ? canGrantRole(scope, clientId, ref).ok : false),
-      };
+  // INV-1: the same view model as the agency list (status that tells the truth, last email
+  // result, who invited/revoked, the member it became) + what THIS viewer may do with it —
+  // the same rule the invitation actions re-check (agency, or a role the viewer could grant).
+  const clientInvites = invites.filter((inv) => inv.role === "member" && inv.member_client_id === clientId);
+  const superseded = supersededIds(clientInvites);
+  const clientMemberIds = new Set(clientMembers.map((m) => m.user_id));
+  const inviteViews: TeamInviteView[] = clientInvites.map((inv) => {
+    const ref = refOf(inv.client_role, inv.access_role_id);
+    return toInviteView(inv, {
+      now,
+      canManage: agency || (ref ? canGrantRole(scope, clientId, ref).ok : false),
+      roleLabel: labelOf(inv.client_role, inv.access_role_id),
+      superseded: superseded.has(inv.id),
+      memberUserIds: clientMemberIds,
     });
+  });
 
   // Roles this viewer may give (system + this business's custom roles).
   const assignable: RoleChoice[] = [

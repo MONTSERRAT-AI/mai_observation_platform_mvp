@@ -38,7 +38,12 @@ export type AccessAuditAction =
   | 'member.tenant_role_changed'
   | 'member.removed'
   | 'invitation.created'
-  | 'invitation.revoked';
+  | 'invitation.revoked'
+  // INV-1 (migration 1832)
+  | 'invitation.resent'
+  | 'invitation.renewed'
+  | 'invitation.accepted'
+  | 'invitation.link_copied';
 
 export interface AccessAuditEvent {
   tenantId: string;
