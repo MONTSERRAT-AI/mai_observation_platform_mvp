@@ -28,6 +28,26 @@ export const STAGE_LABELS: Record<string, string> = {
   archived: "Archivado",
 };
 
+// ── Tipo de cliente (§7, G-01 — DERIVED, never hand-edited) ──────────────────────
+
+export const CUSTOMER_TYPE_LABELS: Record<string, string> = {
+  sin_visitas: "Sin visitas",
+  cliente: "Cliente",
+  recurrente: "Recurrente",
+  inactivo: "Inactivo",
+};
+
+/** The four customer-type values, in funnel order (for filter options). */
+export const CUSTOMER_TYPES = ["sin_visitas", "cliente", "recurrente", "inactivo"] as const;
+
+export function customerTypeLabel(type: string): string {
+  return CUSTOMER_TYPE_LABELS[type] ?? type;
+}
+
+/** The one-paragraph explainer shown wherever the type (and the pipeline) appear together. */
+export const CUSTOMER_TYPE_HELP =
+  "El tipo de cliente dice quién es la persona. El pipeline sigue cada venta: si un cliente vuelve a agendar, se abre una venta nueva en Reservó y su tipo pasa a Recurrente cuando asista.";
+
 /** The three the FORM offers. `archived` is displayable but not a choice here — it is
  *  reached by the archive action, not by a segmented control. */
 export const FORM_STAGES = ["new", "active", "customer"] as const;

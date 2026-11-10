@@ -2,6 +2,7 @@ import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { autoLoseIfUnanswered } from './engine.js';
 import { recordPipelineFailure } from './failures.js';
+import { recomputeCustomerType } from '../db/repositories/contacts.js';
 
 /**
  * PL-1 §2 — the auto-lost sweep + its worker-interval wrapper (mirrors attribution's reconcile.ts:
@@ -97,6 +98,14 @@ async function runCycle(): Promise<void> {
     if (res.lost > 0) logger.info(res, 'pipeline auto-lost: swept stale unanswered sales');
   } catch (err) {
     recordPipelineFailure({ job: 'auto-lost-cycle' }, err);
+  }
+  try {
+    // §7 (G-01): refresh the derived "Tipo de cliente" across all tenants so `inactivo` stays current
+    // as time passes (the event hooks maintain it on completion/cancel/merge; this catches the clock).
+    const changed = await recomputeCustomerType();
+    if (changed > 0) logger.info({ changed }, 'customer-type: periodic refresh updated derived types');
+  } catch (err) {
+    recordPipelineFailure({ job: 'customer-type-refresh' }, err);
   } finally {
     running = false;
   }

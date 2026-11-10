@@ -133,12 +133,13 @@ test('summarizeContacts describes the same filtered set the list pages through',
   tenants.push(s.tenantId);
   const owner = await seedMember(s.tenantId, { role: 'owner' });
 
-  const a = await seedContact(s.tenantId, s.clientId, { name: 'Ana New' });
-  const b = await seedContact(s.tenantId, s.clientId, { name: 'Beto Active' });
-  const c = await seedContact(s.tenantId, s.clientId, { name: 'Caro Customer' });
+  const a = await seedContact(s.tenantId, s.clientId, { name: 'Ana New' }); // sin_visitas (default)
+  const b = await seedContact(s.tenantId, s.clientId, { name: 'Beto Cliente' });
+  const c = await seedContact(s.tenantId, s.clientId, { name: 'Caro Recurrente' });
   await seedContact(s.tenantId, s.otherClientId, { name: 'Foreign Person' });
-  await query(`UPDATE contacts SET stage = 'active' WHERE id = $1`, [b]);
-  await query(`UPDATE contacts SET stage = 'customer' WHERE id = $1`, [c]);
+  // §7: the summary counts by the DERIVED customer_type (set here directly for the assertion).
+  await query(`UPDATE contacts SET customer_type = 'cliente' WHERE id = $1`, [b]);
+  await query(`UPDATE contacts SET customer_type = 'recurrente' WHERE id = $1`, [c]);
   await query(`UPDATE contacts SET assigned_to = $1 WHERE id = $2`, [owner, a]);
   await createTask({
     tenantId: s.tenantId,
@@ -153,23 +154,20 @@ test('summarizeContacts describes the same filtered set the list pages through',
   const summary = await summarizeContacts(s.tenantId, { clientId: s.clientId });
   assert.deepEqual(summary, {
     total: 3, // the other client's person is NOT counted
-    new: 1,
-    active: 1,
-    customer: 1,
+    sinVisitas: 1,
+    cliente: 1,
+    recurrente: 1,
+    inactivo: 0,
     overdueTasks: 1, // contacts carrying ≥1 overdue open task
     unassigned: 2,
   });
 
   // Applying a facet narrows the summary exactly like it narrows the list.
-  const activeOnly = await summarizeContacts(s.tenantId, { clientId: s.clientId, stage: 'active' });
-  const activeList = await listContacts(s.tenantId, { clientId: s.clientId, stage: 'active' });
-  assert.equal(activeOnly.total, activeList.items.length);
-  assert.equal(activeOnly.total, 1);
-
   const searched = await summarizeContacts(s.tenantId, { clientId: s.clientId, search: 'Caro' });
   const searchedList = await listContacts(s.tenantId, { clientId: s.clientId, search: 'Caro' });
   assert.equal(searched.total, searchedList.items.length);
-  assert.equal(searched.customer, 1);
+  assert.equal(searched.total, 1);
+  assert.equal(searched.recurrente, 1);
 });
 
 test('fail-closed: the facets never widen past the client (or leak to another tenant)', async () => {

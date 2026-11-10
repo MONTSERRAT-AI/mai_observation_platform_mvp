@@ -5,7 +5,7 @@ import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
 import type { TagView } from "@/lib/contactShared";
 import { COPY, type ContactFormValues } from "@/lib/contactForm";
 import { EMPTY, channelLabel, consentLabel, customFieldLabel, yesNoLabel } from "@/lib/contactLabels";
-import { StageChip } from "@/components/ui/primitives";
+import { CustomerTypeChip, StageChip } from "@/components/ui/primitives";
 import { tagChipClass } from "@/lib/tagColors";
 import type { FieldDefView } from "../ContactProperties";
 import { ClientFieldsSection } from "./ClientFieldsSection";
@@ -58,6 +58,8 @@ export interface ContactReadValues {
   /** Resolved display name of the owner, or null for unassigned. */
   ownerLabel: string | null;
   stage: string;
+  /** §7 (G-01): the DERIVED "Tipo de cliente". */
+  customerType: string;
   preferredChannel: PreferredChannel | null;
   /** JP-3: the visible WhatsApp username (without "@"), or null. */
   whatsappUsername: string | null;
@@ -259,10 +261,10 @@ export function ContactSections(props: Props) {
         {mode === "read" ? (
           <ReadGrid columns={cols}>
             <ReadField label="Dueño">{props.read.ownerLabel ?? <span className="text-faint">Sin asignar</span>}</ReadField>
-            {/* The SAME chip the record header and the list use — stage is never a bare
-                word in one place and a pill in another. */}
-            <ReadField label="Etapa">
-              <StageChip stage={props.read.stage} />
+            {/* §7 (G-01): the SAME derived "Tipo de cliente" chip the record header and list use;
+                archived (an action, not a type) keeps its own badge. */}
+            <ReadField label="Tipo de cliente">
+              {props.read.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={props.read.customerType} />}
             </ReadField>
           </ReadGrid>
         ) : (
@@ -270,8 +272,6 @@ export function ContactSections(props: Props) {
             owners={props.edit.owners}
             ownerId={props.edit.values.assignedTo}
             onOwnerChange={(v) => props.edit.onChange({ assignedTo: v })}
-            stage={props.edit.values.stage}
-            onStageChange={(v) => props.edit.onChange({ stage: v })}
           />
         )}
       </FormSection>

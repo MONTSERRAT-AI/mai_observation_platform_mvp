@@ -3,6 +3,7 @@ import { query, withTransaction } from '../client.js';
 import { normalizeE164 } from '../../scheduling/phone.js';
 import { recordCrmActivity, type ActorKind } from './crmActivityEvents.js';
 import { isSentinelIdentifier } from '../../identity/sentinel.js';
+import { logger } from '../../logger.js';
 
 /** Who drove a contact write — the attribution recorded on stage_changed / owner_changed. */
 export interface ContactWriteActor {
@@ -23,6 +24,64 @@ export type BotHumanMode = 'bot' | 'human';
 export type ContactStage = 'new' | 'active' | 'customer' | 'archived';
 export type MessagingConsent = 'unknown' | 'opted_in' | 'opted_out';
 
+/**
+ * PHASE 1 §7 (G-01) — "Tipo de cliente": the DERIVED relationship type, computed from completed
+ * appointments and never edited by hand (it replaces the manual `stage` lifecycle, which never
+ * auto-advanced). Stored + maintained (not per page view): the app recomputes it on every
+ * completion / correction / cancellation / merge, plus a periodic worker refresh so `inactivo` stays
+ * current as time passes.
+ */
+export type CustomerType = 'sin_visitas' | 'cliente' | 'recurrente' | 'inactivo';
+/** A contact with visits but none in this many days is `inactivo`. Constant, reported (§7). */
+export const CUSTOMER_TYPE_INACTIVE_DAYS = 60;
+
+/** The single source of the derivation (shared by one-contact and bulk recomputes, and mirrored by
+ *  migration 1833's initial populate): 0 completed → sin_visitas; last completed older than the
+ *  inactivity window → inactivo; exactly 1 → cliente; 2+ → recurrente (inactivo wins over count). */
+export const CUSTOMER_TYPE_CASE = `CASE
+  WHEN count(a.*) FILTER (WHERE a.status = 'completed') = 0 THEN 'sin_visitas'
+  WHEN max(a.start_at) FILTER (WHERE a.status = 'completed') < now() - interval '${CUSTOMER_TYPE_INACTIVE_DAYS} days' THEN 'inactivo'
+  WHEN count(a.*) FILTER (WHERE a.status = 'completed') = 1 THEN 'cliente'
+  ELSE 'recurrente' END`;
+
+/**
+ * Recompute the derived customer_type — for one contact (after a completion / correction /
+ * cancellation / merge) or in bulk (the backfill + the periodic worker refresh). Set-based and
+ * idempotent: only rows whose type actually changed are written. Returns how many changed.
+ */
+export async function recomputeCustomerType(scope: { tenantId?: string | null; clientId?: string | null; contactId?: string | null } = {}): Promise<number> {
+  const params: unknown[] = [];
+  const filt: string[] = [];
+  if (scope.tenantId) { params.push(scope.tenantId); filt.push(`ct.tenant_id = $${params.length}`); }
+  if (scope.clientId) { params.push(scope.clientId); filt.push(`ct.client_id = $${params.length}`); }
+  if (scope.contactId) { params.push(scope.contactId); filt.push(`ct.id = $${params.length}`); }
+  const where = filt.length ? `WHERE ${filt.join(' AND ')}` : ''; // no scope → all tenants (the worker refresh)
+  const r = await query(
+    `UPDATE contacts c
+        SET customer_type = v.ct, updated_at = now()
+       FROM (
+         SELECT ct.id, ${CUSTOMER_TYPE_CASE} AS ct
+           FROM contacts ct
+           LEFT JOIN appointments a ON a.contact_id = ct.id AND a.tenant_id = ct.tenant_id
+          ${where}
+          GROUP BY ct.id
+       ) v
+      WHERE c.id = v.id AND c.customer_type IS DISTINCT FROM v.ct`, // contacts.id is a global PK
+    params,
+  );
+  return r.rowCount ?? 0;
+}
+
+/** Fail-safe one-contact recompute for the write-path hooks: a recompute error must never fail the
+ *  underlying completion/cancel/correction/merge write. */
+export async function recomputeCustomerTypeSafe(tenantId: string, clientId: string, contactId: string): Promise<void> {
+  try {
+    await recomputeCustomerType({ tenantId, clientId, contactId });
+  } catch (err) {
+    logger.warn({ clientId, contactId, err: String(err) }, 'customer-type: recompute failed (swallowed)');
+  }
+}
+
 /** The channels the contact form offers. MUST stay in sync with the CHECK constraint in
  *  migrations/1783300000000_contact-communication.ts — a fifth entry is a migration. */
 export const PREFERRED_CHANNELS = ['whatsapp', 'email', 'phone', 'sms'] as const;
@@ -40,6 +99,8 @@ export interface ContactRow {
   email: string | null;
   bot_human_mode: BotHumanMode;
   stage: ContactStage;
+  /** §7 (G-01): the DERIVED "Tipo de cliente" (maintained, never hand-edited). */
+  customer_type: CustomerType;
   assigned_to: string | null;
   /** Consent is STORE-ONLY (C-2): recorded, never gates service replies. */
   messaging_consent: MessagingConsent;
@@ -161,9 +222,11 @@ export const UNASSIGNED_OWNER = 'unassigned';
  */
 export interface ContactsSummary {
   total: number;
-  new: number;
-  active: number;
-  customer: number;
+  /** §7 (G-01): counts by the DERIVED customer_type. */
+  sinVisitas: number;
+  cliente: number;
+  recurrente: number;
+  inactivo: number;
   overdueTasks: number;
   unassigned: number;
 }
@@ -564,16 +627,19 @@ export async function summarizeContacts(
   }
   const r = await query<{
     total: string;
-    new_count: string;
-    active_count: string;
-    customer_count: string;
+    sin_visitas_count: string;
+    cliente_count: string;
+    recurrente_count: string;
+    inactivo_count: string;
     overdue_tasks: string;
     unassigned: string;
   }>(
+    // §7 (G-01): counts by the DERIVED customer_type (the old manual stage never auto-advanced).
     `SELECT COUNT(*) AS total,
-            COUNT(*) FILTER (WHERE c.stage = 'new') AS new_count,
-            COUNT(*) FILTER (WHERE c.stage = 'active') AS active_count,
-            COUNT(*) FILTER (WHERE c.stage = 'customer') AS customer_count,
+            COUNT(*) FILTER (WHERE c.customer_type = 'sin_visitas') AS sin_visitas_count,
+            COUNT(*) FILTER (WHERE c.customer_type = 'cliente') AS cliente_count,
+            COUNT(*) FILTER (WHERE c.customer_type = 'recurrente') AS recurrente_count,
+            COUNT(*) FILTER (WHERE c.customer_type = 'inactivo') AS inactivo_count,
             COUNT(*) FILTER (WHERE COALESCE(t.overdue_count, 0) > 0) AS overdue_tasks,
             COUNT(*) FILTER (WHERE c.assigned_to IS NULL) AS unassigned
        FROM contacts c
@@ -591,9 +657,10 @@ export async function summarizeContacts(
   const row = r.rows[0];
   return {
     total: Number(row?.total ?? 0),
-    new: Number(row?.new_count ?? 0),
-    active: Number(row?.active_count ?? 0),
-    customer: Number(row?.customer_count ?? 0),
+    sinVisitas: Number(row?.sin_visitas_count ?? 0),
+    cliente: Number(row?.cliente_count ?? 0),
+    recurrente: Number(row?.recurrente_count ?? 0),
+    inactivo: Number(row?.inactivo_count ?? 0),
     overdueTasks: Number(row?.overdue_tasks ?? 0),
     unassigned: Number(row?.unassigned ?? 0),
   };

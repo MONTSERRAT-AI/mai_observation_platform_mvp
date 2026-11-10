@@ -329,6 +329,7 @@ export function ContactSidePanel({
                     ownerLabel:
                       edit.owners.find((o) => o.userId === edit.initial.assignedTo)?.label ?? null,
                     stage: edit.initial.stage,
+                    customerType: edit.initial.customerType,
                     preferredChannel: edit.initial.preferredChannel,
                     whatsappUsername: edit.initial.whatsappUsername,
                     doNotContact: edit.initial.doNotContact,

@@ -5,6 +5,7 @@ import { isSentinelIdentifier } from '../../identity/sentinel.js';
 import { recordCrmActivity } from './crmActivityEvents.js';
 import { logger } from '../../logger.js';
 import type { ContactRow, MessagingConsent } from './contacts.js';
+import { CUSTOMER_TYPE_CASE } from './contacts.js';
 import type { AdSourceType, OriginKind } from './attribution.js';
 
 /**
@@ -921,6 +922,16 @@ export async function mergeContacts(
               updated_at = now()
         WHERE id=$1 AND tenant_id=$2 AND client_id=$3`,
       [keepId, tenantId, clientId, drop.created_at, drop.name, drop.phone_e164, drop.email, drop.assigned_to, JSON.stringify(drop.custom_fields ?? {}), mergedConsent, mergedDnc],
+    );
+    // §7 (G-01): the survivor absorbed the dropped contact's completed appointments → recompute its
+    // derived "Tipo de cliente" atomically (single-sourced derivation; the appointments moved above).
+    await run(
+      `UPDATE contacts c SET customer_type = sub.ct
+         FROM (SELECT ${CUSTOMER_TYPE_CASE} AS ct
+                 FROM contacts ct LEFT JOIN appointments a ON a.contact_id = ct.id AND a.tenant_id = ct.tenant_id
+                WHERE ct.id = $1 AND ct.tenant_id = $2 GROUP BY ct.id) sub
+        WHERE c.id = $1 AND c.tenant_id = $2`,
+      [keepId, tenantId],
     );
     if (consentChanged) {
       await run(`UPDATE contacts SET consent_updated_at = now(), consent_source = 'merge' WHERE id=$1 AND tenant_id=$2 AND client_id=$3`, [keepId, tenantId, clientId]);
