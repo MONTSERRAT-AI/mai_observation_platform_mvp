@@ -6,27 +6,94 @@ import "server-only";
  * never reach the client — `import "server-only"` turns any client import into a
  * build error.
  *
- * Degrades gracefully: a missing key / from-address, or any send failure, returns
- * { ok: false, error } rather than throwing, so the caller can surface a clear
- * message (and fall back to copying the accept link) instead of crashing. The API
- * key is NEVER logged or returned.
+ * A REAL send happens in exactly ONE case: a non-test process that has a production
+ * key configured. Everything else is a no-op that RECORDS the would-be email:
+ *
+ *   - Test run (NODE_ENV=test or TEST_DATABASE_URL set): never touches the network,
+ *     whatever keys the environment happens to carry. This is the guard that matters —
+ *     the integration suite once drove the real auth handler, which sent live
+ *     verification emails through Resend (to throwaway …@example.test addresses, with
+ *     links to 127.0.0.1:3000), exhausting the daily quota and bouncing.
+ *   - No key configured (e.g. a dev server): logs the link to the console so the
+ *     verification / invite flow is still reachable, and reports "not configured" so
+ *     callers can offer a copy-the-link fallback.
+ *
+ * Degrades gracefully: a send failure returns { ok: false, error } rather than throwing.
+ * The API key is NEVER logged or returned.
  */
+
+/**
+ * True when this process is a test run. The integration/e2e suites set TEST_DATABASE_URL
+ * (test/integration/env.ts); the npm test scripts also set NODE_ENV=test. Either marks the
+ * process so the mailer NEVER reaches Resend, regardless of any key present in the env.
+ */
+export function isTestRun(): boolean {
+  return process.env.NODE_ENV === "test" || Boolean(process.env.TEST_DATABASE_URL);
+}
+
 export const isEmailConfigured = Boolean(
   process.env.RESEND_API_KEY && process.env.INVITE_FROM_EMAIL,
 );
 
+/** A message the mailer DID NOT send — recorded so tests can assert on it and dev can read the link. */
+export interface RecordedEmail {
+  to: string;
+  subject: string;
+  html: string;
+  /** Why it was not sent. */
+  reason: "test" | "unconfigured";
+  at: number;
+}
+
+const outbox: RecordedEmail[] = [];
+
+/** The would-be emails recorded instead of sent, oldest first. */
+export function recordedEmails(): readonly RecordedEmail[] {
+  return outbox;
+}
+
+/** Forget every recorded email (call between tests). */
+export function clearRecordedEmails(): void {
+  outbox.length = 0;
+}
+
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
+
+/** The first href in an email body, un-escaped — surfaced to the dev console when no key is set. */
+function firstLink(html: string): string | null {
+  const raw = /href="([^"]+)"/.exec(html)?.[1];
+  return raw ? raw.replace(/&amp;/g, "&") : null;
+}
 
 export async function sendEmail(params: {
   to: string;
   subject: string;
   html: string;
 }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  // (1) Test run: NEVER touch the network, whatever the env holds. Record and return a stub success so
+  // the calling flow proceeds; tests assert on recordedEmails(). This is reached BEFORE the key check,
+  // so a test process that happens to carry a real key still sends nothing.
+  if (isTestRun()) {
+    outbox.push({ to: params.to, subject: params.subject, html: params.html, reason: "test", at: Date.now() });
+    return { ok: true, id: "test-outbox" };
+  }
+
   const apiKey = process.env.RESEND_API_KEY;
   const fromEmail = process.env.INVITE_FROM_EMAIL;
+
+  // (2) No production key (e.g. a dev server): don't send. Record it and log the link so the flow is
+  // still reachable, then report "not configured" — callers surface a copy-the-link fallback.
   if (!apiKey || !fromEmail) {
+    outbox.push({ to: params.to, subject: params.subject, html: params.html, reason: "unconfigured", at: Date.now() });
+    const link = firstLink(params.html);
+    console.info(
+      `[email] RESEND_API_KEY/INVITE_FROM_EMAIL not set — NOT sending "${params.subject}" to ${params.to}.` +
+        (link ? ` Open this link manually:\n  ${link}` : ""),
+    );
     return { ok: false, error: "Email sending is not configured." };
   }
+
+  // (3) Real send — reached ONLY in a non-test process WITH a production key.
   const fromName = process.env.RESEND_FROM_NAME?.trim() || "MontserratAI";
   const from = `${fromName} <${fromEmail}>`;
 
