@@ -9,6 +9,7 @@ import { issueToken } from '../../src/db/repositories/handoffTokens.js';
 import { createException } from '../../src/db/repositories/scheduling/exceptions.js';
 import { localWallClockToUtc, utcToZonedParts } from '../../src/scheduling/timezone.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedSiteForClient, seedWorkflow, type Scenario } from './fixtures.js';
+import { addDays, upcomingWeekday, WED as WEDNESDAY } from './clock.js';
 
 /**
  * EXPLAINABLE AVAILABILITY through the real machine routes, server actions and PostgreSQL
@@ -74,9 +75,19 @@ async function status(s: { siteId: string; hdr: Record<string, string> }, q: Rec
 }
 const leaks = (text: string) => text.includes('médica') || text.includes('rodilla') || /"reason"/.test(text);
 
-// Wed 2026-11-04 (vacation), Thu 2026-11-05 (back).
-const WED = '2026-11-04';
-const THU = '2026-11-05';
+// A Wednesday (vacation) and the Thursday after (back), always comfortably in the FUTURE so the
+// engine's past-slot filter never rots the suite. Bogotá opens Mon–Sat, so anchoring on a
+// Wednesday keeps the whole Wed→Sat window inside working days (never a Sunday).
+const WED = upcomingWeekday(WEDNESDAY, 7);
+const THU = addDays(WED, 1);
+const FRI = addDays(WED, 2);
+const SAT = addDays(WED, 3);
+const TUE_BEFORE = addDays(WED, -1);
+// A separate future window for the time-off/exception form tests (no availability assertions).
+const OFF_START = addDays(WED, 7);
+const OFF_END = addDays(WED, 9);
+const SITE_EXC_START = addDays(WED, 14);
+const SITE_EXC_END = addDays(WED, 15);
 
 test('full-day vacation with a public reason: explained, alternatives and the next REAL slot', async () => {
   const s = await gallery();
@@ -141,18 +152,18 @@ test('site closure, service mismatch and not bookable', async () => {
   assert.ok(!closed.text.includes('Fumigación'));
 
   // Federico does not do Color: the 409 is unchanged, explain adds why.
-  const mm = await avail(s, { staff: 'Federico', service_id: s.serviceColor, from: day(THU).toISOString(), to: day('2026-11-06').toISOString(), explain: 'true' });
+  const mm = await avail(s, { staff: 'Federico', service_id: s.serviceColor, from: day(THU).toISOString(), to: day(FRI).toISOString(), explain: 'true' });
   assert.equal(mm.status, 409);
   assert.equal(mm.json.error.code, 'staff_service_mismatch');
   assert.equal(mm.json.explanation.staff[0].summary, 'staff_does_not_perform_service');
   assert.deepEqual(mm.json.explanation.alternatives.map((a: { staff_name: string }) => a.staff_name), ['Falla']);
   assert.deepEqual(mm.json.explanation.alternatives.map((a: { slots_checked: boolean }) => a.slots_checked), [false], 'names only: a slot query is still needed');
   assert.ok(mm.json.explanation.alternatives.every((a: Record<string, unknown>) => !('first_slot' in a)));
-  const mmPlain = await avail(s, { staff: 'Federico', service_id: s.serviceColor, from: day(THU).toISOString(), to: day('2026-11-06').toISOString() });
+  const mmPlain = await avail(s, { staff: 'Federico', service_id: s.serviceColor, from: day(THU).toISOString(), to: day(FRI).toISOString() });
   assert.equal(mmPlain.json.explanation, undefined, 'no explain → the old body');
 
   await query(`UPDATE staff SET takes_bookings = false WHERE id = $1`, [s.federico]);
-  const nb = await avail(s, { staff: 'Federico', service_id: s.serviceHaircut, from: day(THU).toISOString(), to: day('2026-11-06').toISOString(), explain: 'true' });
+  const nb = await avail(s, { staff: 'Federico', service_id: s.serviceHaircut, from: day(THU).toISOString(), to: day(FRI).toISOString(), explain: 'true' });
   assert.equal(nb.json.explanation.staff[0].summary, 'not_bookable');
 });
 
@@ -198,7 +209,7 @@ test('forms: the public reason is explicit, validated per scope, default none, n
   const owner = await seedMember(s.tenantId, { role: 'owner' });
   users.push(owner);
   CURRENT = { id: owner, email: `${owner.slice(0, 8)}@test.local` };
-  const full = { mode: 'full_day' as const, startDate: '2026-11-10', endDate: '2026-11-12' };
+  const full = { mode: 'full_day' as const, startDate: OFF_START, endDate: OFF_END };
 
   const none = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.falla, reason: 'Vacaciones', ...full });
   assert.ok(none.ok);
@@ -213,9 +224,9 @@ test('forms: the public reason is explicit, validated per scope, default none, n
     const r = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.federico, publicReason: bad, ...full });
     assert.equal(r.ok, false, `${bad} is refused`);
   }
-  const siteVacation = await createExceptionAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, startsAt: '2026-11-20T00:00', endsAt: '2026-11-21T00:00', publicReason: 'vacation' });
+  const siteVacation = await createExceptionAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, startsAt: `${SITE_EXC_START}T00:00`, endsAt: `${SITE_EXC_END}T00:00`, publicReason: 'vacation' });
   assert.equal(siteVacation.ok, false, 'a site cannot be "on vacation"');
-  const siteClosed = await createExceptionAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, startsAt: '2026-11-20T00:00', endsAt: '2026-11-21T00:00', publicReason: 'site_closed' });
+  const siteClosed = await createExceptionAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, startsAt: `${SITE_EXC_START}T00:00`, endsAt: `${SITE_EXC_END}T00:00`, publicReason: 'site_closed' });
   assert.ok(siteClosed.ok);
 
   // The database refuses what the forms refuse.
@@ -237,13 +248,13 @@ test('has_availability is end-exclusive: one day, several days, midnight boundar
   const base = { staff: 'Falla', service_id: s.serviceHaircut };
   const one = await avail(s, { ...base, from: day(WED).toISOString(), to: day(THU).toISOString() });
   assert.deepEqual(Object.keys(one.json.has_availability), [WED], 'a [00:00, next 00:00) window is ONE day');
-  const three = await avail(s, { ...base, from: day(WED).toISOString(), to: day('2026-11-07').toISOString() });
-  assert.deepEqual(Object.keys(three.json.has_availability), [WED, THU, '2026-11-06']);
+  const three = await avail(s, { ...base, from: day(WED).toISOString(), to: day(SAT).toISOString() });
+  assert.deepEqual(Object.keys(three.json.has_availability), [WED, THU, FRI]);
   const plusOneMs = await avail(s, { ...base, from: day(WED).toISOString(), to: new Date(day(THU).getTime() + 1).toISOString() });
   assert.deepEqual(Object.keys(plusOneMs.json.has_availability), [WED, THU]);
   // UTC-midnight inputs are Bogotá 19:00 the day before — reported as LOCAL days.
-  const utc = await avail(s, { ...base, from: '2026-11-04T00:00:00Z', to: '2026-11-05T00:00:00Z' });
-  assert.deepEqual(Object.keys(utc.json.has_availability), ['2026-11-03', WED]);
+  const utc = await avail(s, { ...base, from: `${WED}T00:00:00Z`, to: `${THU}T00:00:00Z` });
+  assert.deepEqual(Object.keys(utc.json.has_availability), [TUE_BEFORE, WED]);
   // The slots are exactly those of the same window ending 1 ms earlier (no slot can start at `to`).
   const before = await avail(s, { ...base, from: day(WED).toISOString(), to: new Date(day(THU).getTime() - 1).toISOString() });
   assert.deepEqual(one.json.slots, before.json.slots);
@@ -281,7 +292,7 @@ test('working but no slots for the service (fully booked): status "working", ava
   const st = await status(s, { staff: 'Falla', date: THU });
   assert.equal(st.json.days[0].status, 'working', 'status reads shifts and blocks, never appointments');
   assert.match(st.json.note, /does not guarantee bookable slots/);
-  const av = await avail(s, { staff: 'Falla', service_id: s.serviceHaircut, from: day(THU).toISOString(), to: day('2026-11-06').toISOString(), explain: 'true' });
+  const av = await avail(s, { staff: 'Falla', service_id: s.serviceHaircut, from: day(THU).toISOString(), to: day(FRI).toISOString(), explain: 'true' });
   const f = av.json.explanation.staff[0];
   assert.equal(f.summary, 'booked');
   assert.equal(f.public_reason, null);

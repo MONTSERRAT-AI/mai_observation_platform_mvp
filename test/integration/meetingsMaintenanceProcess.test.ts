@@ -308,7 +308,7 @@ test('SIGUE VIVO tras los tres logs de arranque, y muere limpio con SIGTERM', as
 
   // Y el apagado fue limpio, en orden y con código 0.
   const iApaga = r.out.indexOf('apagando el mantenimiento');
-  const iPool = r.out.indexOf('postgres pool closed');
+  const iPool = r.out.indexOf('db pool closed');
   const iFin = r.out.indexOf('apagado completo');
   assert.ok(iApaga > iReloj, 'el apagado empieza tras la señal');
   assert.ok(iPool > iApaga, 'se cierra el pool de PostgreSQL');

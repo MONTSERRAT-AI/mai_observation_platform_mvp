@@ -7,6 +7,7 @@ import { after, mock, test } from 'node:test';
 import { query, withTransaction } from '../../src/db/client.js';
 import { insertAppointment } from '../../src/db/repositories/scheduling/appointments.js';
 import { cleanupTenant, closeDb, seedContact, seedMember, seedScenario, type Scenario } from './fixtures.js';
+import { MON, upcomingWeekday } from './clock.js';
 
 /**
  * "CAMBIAR FECHA Y HORA" end to end — the REAL internal availability route and the REAL
@@ -71,8 +72,11 @@ async function staffLogin(s: Scenario, staffId: string): Promise<string> {
   return id;
 }
 
-// Monday 2 Nov 2026 in Bogotá (UTC-5): 10:00 = 15:00Z.
-const at = (hhmm: string) => new Date(`2026-11-02T${String(Number(hhmm.slice(0, 2)) + 5).padStart(2, '0')}:${hhmm.slice(3)}:00.000Z`);
+// A Monday comfortably in the FUTURE in Bogotá (UTC-5, no DST): 10:00 local = 15:00Z. Relative to
+// now so the slots are never in the past — the engine refuses past slots, which used to rot this
+// suite once the calendar crossed the old hard-coded day.
+const DAY = upcomingWeekday(MON, 7);
+const at = (hhmm: string) => new Date(`${DAY}T${String(Number(hhmm.slice(0, 2)) + 5).padStart(2, '0')}:${hhmm.slice(3)}:00.000Z`);
 
 /** A synthetic appointment with an explicit STORED duration (may differ from the catalogue). */
 async function appointment(s: Scenario, opts: { staffId?: string; start: string; durationMin: number; status?: string; price?: string | null }) {

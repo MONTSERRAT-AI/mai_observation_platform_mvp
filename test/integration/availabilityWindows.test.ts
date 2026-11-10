@@ -9,6 +9,7 @@ import { issueToken } from '../../src/db/repositories/handoffTokens.js';
 import { createException } from '../../src/db/repositories/scheduling/exceptions.js';
 import { localWallClockToUtc } from '../../src/scheduling/timezone.js';
 import { cleanupTenant, closeDb, seedScenario, seedWorkflow, type Scenario } from './fixtures.js';
+import { addDays, MON, upcomingWeekday } from './clock.js';
 
 /**
  * AV-1 — start_windows + the ?at exact-time check, through the real machine route + PostgreSQL.
@@ -32,8 +33,8 @@ const tenants: string[] = [];
 after(async () => { for (const t of tenants) await cleanupTenant(t); await closeDb(); });
 
 const day = (d: string, hhmm = '00:00') => localWallClockToUtc(`${d}T${hhmm}`, TZ);
-const D = '2026-11-16'; // a Monday
-const D2 = '2026-11-17';
+const D = upcomingWeekday(MON, 7); // a Monday comfortably in the future (seed site opens Mon–Sat)
+const D2 = addDays(D, 1);
 
 async function gallery(): Promise<Scenario & { hdr: Record<string, string>; falla: string; federico: string }> {
   const s = await seedScenario({ enableScheduling: true });

@@ -111,5 +111,8 @@ export function firstRowOrThrow<T extends QueryResultRow>(
 export async function closePool(): Promise<void> {
   await pool.end();
   globalForPool.__obsWorkerPool = undefined;
-  logger.info('postgres pool closed');
+  // "db pool closed", not "postgres …": the word "postgres" is a common default DB username/password
+  // (it is locally), and a staging-safety test checks no credential substring leaks into a script's
+  // output — the old wording tripped it on its own log line. The log now goes to stderr (see logger.ts).
+  logger.info('db pool closed');
 }

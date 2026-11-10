@@ -27,9 +27,21 @@ async function sendViaResend(
   subject: string,
   html: string,
 ): Promise<{ ok: boolean; detail: string }> {
+  const link = /href="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&');
+  // Never send a real email from a test run (NODE_ENV=test or TEST_DATABASE_URL set). This manual CLI
+  // isn't exercised by the suite, but the guard keeps every email path aligned with web/lib/email.ts
+  // so nothing sends live mail under test. (This script also prints the raw token to stdout, so an
+  // operator never depends on the email anyway.)
+  if (process.env.NODE_ENV === 'test' || process.env.TEST_DATABASE_URL) {
+    console.info(`[invite] test run — NOT sending to ${to}.${link ? ` Link: ${link}` : ''}`);
+    return { ok: false, detail: 'test run (not sent)' };
+  }
   const key = process.env.RESEND_API_KEY;
   const fromEmail = process.env.INVITE_FROM_EMAIL;
-  if (!key || !fromEmail) return { ok: false, detail: 'not configured' };
+  if (!key || !fromEmail) {
+    console.info(`[invite] RESEND_API_KEY not set — NOT sending to ${to}.${link ? ` Link: ${link}` : ''}`);
+    return { ok: false, detail: 'not configured' };
+  }
   const fromName = process.env.RESEND_FROM_NAME?.trim() || 'MontserratAI';
   try {
     const res = await fetch('https://api.resend.com/emails', {
