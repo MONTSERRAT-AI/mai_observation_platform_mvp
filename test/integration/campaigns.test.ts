@@ -196,7 +196,8 @@ test('AT-UI: contacts list batches the origin ad/campaign (incl. is_test) and so
     await query(`UPDATE contacts SET origin_kind='organic_whatsapp' WHERE id=$1`, [cOrg]);
     await query(`UPDATE contacts SET origin_kind='manual' WHERE id=$1`, [cManual]);
 
-    const all = await listContacts(s.tenantId, { clientId: s.clientId, limit: 100 });
+    // §4: this case asserts the list renders a TEST-ad origin (is_test), so it opts in to test data.
+    const all = await listContacts(s.tenantId, { clientId: s.clientId, limit: 100, includeTest: true });
     const byId = new Map(all.items.map((i) => [i.id, i]));
     assert.equal(byId.get(cAd)!.origin_ad_name, 'Factos V2');
     assert.equal(byId.get(cAd)!.origin_ad_headline, 'Agenda hoy');

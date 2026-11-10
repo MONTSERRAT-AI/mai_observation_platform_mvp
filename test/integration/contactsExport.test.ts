@@ -89,7 +89,8 @@ test('CSV export: a test-ad origin shows "Anuncio de prueba" and the Origen filt
     const t = await one<{ id: string }>(`INSERT INTO attribution_touches (tenant_id, client_id, contact_id, conversation_id, message_id, ad_id, occurred_at) VALUES ($1,$2,$3,$4,$5,$6, now()) RETURNING id`, [s.tenantId, s.clientId, contact, cv.id, m.id, testAd.id]);
     await query(`UPDATE contacts SET origin_kind='meta_ad', first_touch_id=$1 WHERE id=$2`, [t.id, contact]);
 
-    const res = await GET(new Request(`http://t/api/crm/v1/contacts/export/${s.clientId}?origin=anuncio`), { params: Promise.resolve({ clientId: s.clientId }) });
+    // §4: test data is hidden by default; this case asserts the "Anuncio de prueba" rendering, so it opts in with ?test=1.
+    const res = await GET(new Request(`http://t/api/crm/v1/contacts/export/${s.clientId}?origin=anuncio&test=1`), { params: Promise.resolve({ clientId: s.clientId }) });
     const csv = await res.text();
     assert.ok(csv.includes('Anuncio de prueba'), 'a test-ad origin reads "Anuncio de prueba"');
     assert.ok(csv.includes('Lead Test'), 'the ad contact is in the anuncio-filtered export');
