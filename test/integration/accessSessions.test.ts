@@ -310,18 +310,23 @@ test('invitation, EXISTING account: never a second account or password; expired 
     const wrong = await invites.acceptInvitationAction(token);
     assert.equal(wrong.ok, false);
 
-    // Signed in as the invited person. A business sign-up gave this account its OWN workspace;
-    // V1 keeps one workspace per account, so that is refused with an explicit message…
+    // Signed in as the invited person. Signing up WITHOUT the link gave this account its OWN
+    // workspace. V1 keeps one workspace per account: while that workspace holds DATA (here a
+    // real client) the accept is refused with an explicit message and nothing is touched…
+    const own = (await query<{ tenant_id: string }>(`SELECT tenant_id FROM tenant_members WHERE user_id = $1`, [userId])).rows[0]!.tenant_id;
+    await query(`INSERT INTO clients (tenant_id, name, is_default) VALUES ($1, 'Negocio propio', false)`, [own]);
     as((await signIn(to)).cookie);
     const busy = await invites.acceptInvitationAction(token);
     assert.ok(!busy.ok && /otro espacio de trabajo/.test(busy.error ?? ''));
-    // …and an account with no workspace (e.g. removed from its previous team) joins with the
-    // account it already has.
-    await query(`DELETE FROM tenant_members WHERE user_id = $1`, [userId]);
+    assert.equal((await query(`SELECT 1 FROM tenants WHERE id = $1`, [own])).rowCount, 1, 'a workspace with data is kept');
+    // …and once it is the EMPTY personal workspace the sign-up created (INV-1 §4), accepting
+    // discards it and joins the inviting business with the account the person already has.
+    await query(`DELETE FROM clients WHERE tenant_id = $1 AND NOT is_default`, [own]);
     const ok = await invites.acceptInvitationAction(token);
     assert.equal(ok.ok, true, ok.error);
-    const m = await query(`SELECT 1 FROM tenant_members WHERE tenant_id = $1 AND user_id = $2`, [s.tenantId, userId]);
-    assert.equal(m.rowCount, 1);
+    const m = await query(`SELECT tenant_id FROM tenant_members WHERE user_id = $1`, [userId]);
+    assert.deepEqual(m.rows, [{ tenant_id: s.tenantId }], 'exactly one membership, in the inviting business');
+    assert.equal((await query(`SELECT 1 FROM tenants WHERE id = $1`, [own])).rowCount, 0, 'the empty personal workspace was discarded');
 
     const expiredToken = await inviteFor(s, email('vencida'), -60_000);
     JAR = new Headers();

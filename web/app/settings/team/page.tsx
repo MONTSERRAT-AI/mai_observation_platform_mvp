@@ -7,17 +7,15 @@ import { listInvitationsForTenant } from "@worker/db/repositories/invitations.js
 import { InviteForm } from "@/components/InviteForm";
 import { TeamMembers, type MemberRole, type TeamMemberView } from "@/components/TeamMembers";
 import { TeamInvitations, type TeamInviteView } from "@/components/TeamInvitations";
-
-function fmtDate(d: Date): string {
-  return d.toLocaleDateString("es-CO", { month: "short", day: "numeric", year: "numeric" });
-}
+import { supersededIds, toInviteView } from "@/lib/inviteViews";
+import { SYSTEM_ROLE_LABEL, type SystemRoleKey } from "@/lib/permissions/catalog";
 
 /**
- * Hub Team (tenant level) — ADMINS ONLY (RBAC split). Owner/admin only
- * (requireFullAccessOrLand sends a member to their own client). Lists the owner +
- * admins, invites/manages ADMINS within the owner-vs-admin boundary. MEMBER
- * management now lives on each client's Team page (/clients/[id]/team). `clients`
- * is still passed to TeamMembers for the owner's "demote admin → member" client pick.
+ * Hub Team (tenant level) — the AGENCY's page. Owner/admin only (requireFullAccessOrLand
+ * sends a member to their own client). Lists the owner + admins, invites/manages ADMINS
+ * within the owner-vs-admin boundary, and (INV-1) lists EVERY invitation of the workspace —
+ * admin and each business's — so the agency can always act on one: copy the link, resend,
+ * revoke, renew. MEMBER management itself lives on each client's Team page.
  */
 export default async function TeamSettingsPage() {
   await connection();
@@ -47,24 +45,27 @@ export default async function TeamSettingsPage() {
       isYou: m.user_id === scope.userId,
     }));
 
+  // Admin invitations are the tenant owner's to manage; business invitations any agency login's.
   // eslint-disable-next-line react-hooks/purity -- dynamic Server Component; connection() disables prerendering.
   const now = Date.now();
-  const adminInvites: TeamInviteView[] = invites
-    .filter((inv) => inv.role === "admin")
-    .map((inv) => ({
-      id: inv.id,
-      email: inv.email,
-      role: inv.role,
-      clientName: inv.client_name,
-      clientRole: null,
-      schedulingSiteName: null,
-      schedulingStaffName: null,
-      status: inv.status,
-      sentLabel: fmtDate(inv.created_at),
-      expiryLabel: fmtDate(inv.expires_at),
-      invitedByEmail: inv.invited_by_email,
-      isExpired: inv.status === "pending" && inv.expires_at.getTime() <= now,
-    }));
+  const superseded = supersededIds(invites);
+  const memberIds = new Set(members.map((m) => m.user_id));
+  const inviteViews: TeamInviteView[] = invites.map((inv) =>
+    toInviteView(inv, {
+      now,
+      canManage: inv.role === "admin" ? scope.role === "owner" : true,
+      roleLabel:
+        inv.role === "admin"
+          ? null
+          : inv.client_role === "custom"
+            ? (inv.access_role_name ?? "Rol personalizado")
+            : inv.client_role
+              ? (SYSTEM_ROLE_LABEL[inv.client_role as SystemRoleKey] ?? null)
+              : null,
+      superseded: superseded.has(inv.id),
+      memberUserIds: memberIds,
+    }),
+  );
 
   const isOwner = scope.role === "owner";
 
@@ -101,7 +102,7 @@ export default async function TeamSettingsPage() {
         )}
       </section>
 
-      {adminInvites.length > 0 ? <TeamInvitations invites={adminInvites} /> : null}
+      {inviteViews.length > 0 ? <TeamInvitations invites={inviteViews} /> : null}
     </main>
   );
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { classifyResendFailure, type EmailFailureCode } from "./emailDelivery";
 
 /**
  * Minimal transactional email via Resend's REST API — no SDK dependency, so no
@@ -69,7 +70,13 @@ export async function sendEmail(params: {
   to: string;
   subject: string;
   html: string;
-}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  /**
+   * When unconfigured, print the email's link to the console (dev convenience). Pass false
+   * for credential-like links (invitations): the app shows those on screen instead, and a
+   * token must never land in a log. Never printed in production either way.
+   */
+  logLink?: boolean;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string; code: EmailFailureCode }> {
   // (1) Test run: NEVER touch the network, whatever the env holds. Record and return a stub success so
   // the calling flow proceeds; tests assert on recordedEmails(). This is reached BEFORE the key check,
   // so a test process that happens to carry a real key still sends nothing.
@@ -85,12 +92,12 @@ export async function sendEmail(params: {
   // still reachable, then report "not configured" — callers surface a copy-the-link fallback.
   if (!apiKey || !fromEmail) {
     outbox.push({ to: params.to, subject: params.subject, html: params.html, reason: "unconfigured", at: Date.now() });
-    const link = firstLink(params.html);
+    const link = params.logLink !== false && process.env.NODE_ENV !== "production" ? firstLink(params.html) : null;
     console.info(
       `[email] RESEND_API_KEY/INVITE_FROM_EMAIL not set — NOT sending "${params.subject}" to ${params.to}.` +
         (link ? ` Open this link manually:\n  ${link}` : ""),
     );
-    return { ok: false, error: "Email sending is not configured." };
+    return { ok: false, error: "Email sending is not configured.", code: "not_configured" };
   }
 
   // (3) Real send — reached ONLY in a non-test process WITH a production key.
@@ -110,11 +117,15 @@ export async function sendEmail(params: {
     if (!res.ok) {
       // Resend's error body (contains none of our secrets) aids diagnosis.
       const detail = await res.text().catch(() => "");
-      return { ok: false, error: `Email send failed (HTTP ${res.status})${detail ? `: ${detail.slice(0, 180)}` : ""}` };
+      return {
+        ok: false,
+        error: `Email send failed (HTTP ${res.status})${detail ? `: ${detail.slice(0, 180)}` : ""}`,
+        code: classifyResendFailure(res.status, detail),
+      };
     }
     const body = (await res.json().catch(() => ({}))) as { id?: string };
     return { ok: true, id: body.id ?? "" };
   } catch {
-    return { ok: false, error: "Email send failed (network error)." };
+    return { ok: false, error: "Email send failed (network error).", code: "unavailable" };
   }
 }
