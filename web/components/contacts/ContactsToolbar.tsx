@@ -282,7 +282,8 @@ export function ContactsFilterMenu({
             label="Cualquier origen"
             selected={origin === ""}
             onSelect={() => {
-              apply({ origin: "" });
+              // §9 (G-08): leaving the ad origin clears the Campaña drill-down (it only applies to ads).
+              apply({ origin: "", campaign: "" });
               close();
             }}
           />
@@ -292,13 +293,14 @@ export function ContactsFilterMenu({
               label={g.label}
               selected={origin === g.key}
               onSelect={() => {
-                apply({ origin: g.key });
+                apply({ origin: g.key, campaign: g.key === "anuncio" ? campaign : "" });
                 close();
               }}
             />
           ))}
 
-          {campaigns.length > 0 ? (
+          {/* §9 (G-08): Campaña drills down only under Origen = Anuncio, mirroring the board cascade. */}
+          {origin === "anuncio" && campaigns.length > 0 ? (
             <>
               <MenuLabel>Campaña</MenuLabel>
               <MenuOption

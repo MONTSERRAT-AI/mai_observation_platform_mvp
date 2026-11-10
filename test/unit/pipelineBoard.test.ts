@@ -305,7 +305,7 @@ test('JP-9 header: Activos/Te esperan/Sin respuesta/Perdidos tabs, search, Más 
   for (const t of ['Activos', 'Te esperan', 'Sin respuesta', 'Perdidos']) assert.ok(PANEL.includes(`label="${t}"`), `tab: ${t}`);
   assert.ok(PANEL.includes('attention') && PANEL.includes('bg-warn'), '"Te esperan" shows the attention dot');
   assert.ok(PANEL.includes("apply({ q: searchDraft.trim() })") && PANEL.includes('Nombre, teléfono o @usuario'), 'search submits ?q=');
-  assert.ok(PANEL.includes('Más filtros') && PANEL.includes('label="Anuncio"') && PANEL.includes('label="Dueño"'), 'Anuncio + Dueño live in the Más filtros popover');
+  assert.ok(PANEL.includes('Más filtros') && PANEL.includes('label="Anuncio"') && PANEL.includes('label="Dueño"'), '§9: Anuncio is in the Origen cascade; Dueño lives in Más filtros');
   assert.ok(PANEL.includes('useSyncExternalStore(viewPref.subscribe'), 'the Tablero/Lista choice is remembered per user, SSR-safe');
   assert.ok(PANEL.includes('function BoardListView') && PANEL.includes('aria-sort='), 'the sortable list view exists');
 });
@@ -321,14 +321,24 @@ test('JP-9b §1 the ONE period control is always in the header filter row (never
   assert.ok(!PANEL.includes('Buscar y filtrar'), 'filters are not hidden behind a mobile toggle');
 });
 
-test('JP-9b §2 "Más filtros" is a viewport-safe popover with only Anuncio/Dueño/Estado', () => {
+test('JP-9b §2 / §9 "Más filtros" is a viewport-safe popover with only Dueño/Estado (Anuncio moved to the cascade)', () => {
   assert.ok(PANEL.includes('function MoreFilters'), 'Más filtros is its own popover component');
   const more = PANEL.slice(PANEL.indexOf('function MoreFilters'), PANEL.indexOf('function CohortStrip'));
-  assert.ok(more.includes('label="Anuncio"') && more.includes('label="Dueño"') && more.includes('label="Estado"'), 'only Anuncio, Dueño, Estado');
+  assert.ok(more.includes('label="Dueño"') && more.includes('label="Estado"'), 'Dueño + Estado live here');
+  assert.ok(!more.includes('label="Anuncio"'), '§9: Anuncio is no longer in Más filtros — it drills down under Origen');
   assert.ok(more.includes('sheetOnMobile'), 'becomes a bottom sheet on a phone');
   assert.ok(!more.includes('type="date"') && !more.includes('Origen') && !more.includes('Campaña'), 'no date range / Origen / Campaña inside Más filtros');
   // The popover primitive portals + clamps to the viewport via the tested positioning lib.
   assert.ok(POPOVER.includes('computeAnchoredPosition') && POPOVER.includes('createPortal'), 'the popover clamps to the viewport and portals');
+});
+
+test('JP-9 §9 the Origen → Campaña → Anuncio cascade: each level appears only when its parent is set', () => {
+  const controls = PANEL.slice(PANEL.indexOf('function FilterControls'), PANEL.indexOf('function PeriodControl'));
+  assert.ok(controls.includes('isAdOrigin') && controls.includes('filters.origin === "anuncio"'), 'the cascade keys off Origen = Anuncio');
+  assert.ok(controls.includes('isAdOrigin && campaigns.length'), 'Campaña shows only under Origen = Anuncio');
+  assert.ok(controls.includes('isAdOrigin && filters.campaign && campaignAds.length'), 'Anuncio shows only once a campaign is chosen');
+  assert.ok(controls.includes('a.campaignId === filters.campaign'), 'the ad list is scoped to the chosen campaign');
+  assert.ok(controls.includes('apply({ origin: v, campaign: "", ad: "" })') && controls.includes('apply({ campaign: v, ad: "" })'), 'changing a parent clears its children');
 });
 
 test('JP-9b §3/§4 active-filter chips + one URL-synced refresh with a light loading state', () => {

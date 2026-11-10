@@ -130,7 +130,7 @@ export default async function PipelinePage({
       queue={queue}
       followup={followup}
       campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
-      ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id }))}
+      ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id, campaignId: a.campaign_id }))}
       owners={ownerOptions}
       filters={{
         origin: originGroup ?? "",

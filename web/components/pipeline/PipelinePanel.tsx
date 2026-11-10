@@ -150,7 +150,7 @@ export function PipelinePanel({
   /** "Sin respuesta": the business spoke last ≥ 24 h ago. */
   followup: QueueItem[];
   campaigns: Array<{ id: string; name: string }>;
-  ads: Array<{ id: string; label: string }>;
+  ads: Array<{ id: string; label: string; campaignId: string | null }>;
   owners: Array<{ id: string; label: string }>;
   filters: Filters;
 }) {
@@ -222,8 +222,8 @@ export function PipelinePanel({
   };
 
   const grouped = groupBoard(cards, now);
-  // "Más filtros" now holds only Anuncio, Dueño and Estado — its badge counts those three.
-  const moreCount = [filters.ad, filters.owner, filters.status].filter(Boolean).length;
+  // §9: "Más filtros" now holds only Dueño and Estado (Anuncio moved to the Origen cascade).
+  const moreCount = [filters.owner, filters.status].filter(Boolean).length;
   const columnMoney: Partial<Record<BoardCard["stage"], number>> = moneyTotals
     ? { booked: moneyTotals.bookedExpected, attended: moneyTotals.attendedPending, paid: moneyTotals.paidCollected }
     : {};
@@ -457,20 +457,30 @@ function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, 
   setSearchDraft: (v: string) => void;
   apply: (patch: Partial<Filters>) => void;
   campaigns: Array<{ id: string; name: string }>;
-  ads: Array<{ id: string; label: string }>;
+  ads: Array<{ id: string; label: string; campaignId: string | null }>;
   owners: Array<{ id: string; label: string }>;
   moreCount: number;
   view: View;
 }) {
+  // §9 (G-08): Origen → Campaña → Anuncio cascade. Campaña appears only under Origen=Anuncio;
+  // Anuncio appears only once a campaign is chosen, and lists just that campaign's ads. Each level
+  // can stay "todas"; changing a parent clears its children so the path can never contradict itself.
+  const isAdOrigin = filters.origin === "anuncio";
+  const campaignAds = ads.filter((a) => a.campaignId === filters.campaign);
   return (
     <>
       <PeriodControl period={period} months={periodMonths} onPeriod={onPeriod} />
       <form onSubmit={(e) => { e.preventDefault(); apply({ q: searchDraft.trim() }); }} className="flex items-center">
         <input type="search" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="Nombre, teléfono o @usuario" aria-label="Buscar en el pipeline" className={`${INPUT} w-[11rem] sm:w-[13rem]`} />
       </form>
-      <Select label="Origen" value={filters.origin} onChange={(v) => apply({ origin: v })} options={[{ value: "", label: "Origen" }, ...ORIGIN_GROUPS.map((g) => ({ value: g.key, label: g.label }))]} />
-      {campaigns.length ? <Select label="Campaña" value={filters.campaign} onChange={(v) => apply({ campaign: v })} options={[{ value: "", label: "Campaña" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]} /> : null}
-      <MoreFilters filters={filters} apply={apply} ads={ads} owners={owners} moreCount={moreCount} />
+      <Select label="Origen" value={filters.origin} onChange={(v) => apply({ origin: v, campaign: "", ad: "" })} options={[{ value: "", label: "Origen" }, ...ORIGIN_GROUPS.map((g) => ({ value: g.key, label: g.label }))]} />
+      {isAdOrigin && campaigns.length ? (
+        <Select label="Campaña" value={filters.campaign} onChange={(v) => apply({ campaign: v, ad: "" })} options={[{ value: "", label: "Todas las campañas" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]} />
+      ) : null}
+      {isAdOrigin && filters.campaign && campaignAds.length ? (
+        <Select label="Anuncio" value={filters.ad} onChange={(v) => apply({ ad: v })} options={[{ value: "", label: "Todos los anuncios" }, ...campaignAds.map((a) => ({ value: a.id, label: a.label }))]} />
+      ) : null}
+      <MoreFilters filters={filters} apply={apply} owners={owners} moreCount={moreCount} />
       <ViewToggle view={view} />
     </>
   );
@@ -547,14 +557,13 @@ function PeriodMenu({ period, months, presets, rowClass, onPeriod, close }: {
 }
 
 /**
- * JP-9b §2 — "Más filtros": ONLY Anuncio, Dueño and Estado. The popover is anchored, flips/clamps to
- * stay fully on-screen, becomes a bottom sheet on a phone, and applies on change (no hidden "apply").
- * The badge counts the active ones.
+ * JP-9b §2 — "Más filtros": Dueño and Estado. (§9 moved Anuncio out to the Origen→Campaña→Anuncio
+ * cascade.) The popover is anchored, flips/clamps to stay on-screen, becomes a bottom sheet on a
+ * phone, and applies on change. The badge counts the active ones.
  */
-function MoreFilters({ filters, apply, ads, owners, moreCount }: {
+function MoreFilters({ filters, apply, owners, moreCount }: {
   filters: Filters;
   apply: (patch: Partial<Filters>) => void;
-  ads: Array<{ id: string; label: string }>;
   owners: Array<{ id: string; label: string }>;
   moreCount: number;
 }) {
@@ -578,7 +587,6 @@ function MoreFilters({ filters, apply, ads, owners, moreCount }: {
         </button>
       )}
     >
-      {ads.length ? <LabeledSelect label="Anuncio" value={filters.ad} onChange={(v) => apply({ ad: v })} options={[{ value: "", label: "Cualquier anuncio" }, ...ads.map((a) => ({ value: a.id, label: a.label }))]} /> : null}
       {owners.length ? <LabeledSelect label="Dueño" value={filters.owner} onChange={(v) => apply({ owner: v })} options={[{ value: "", label: "Cualquier dueño" }, { value: "unassigned", label: "Sin dueño" }, ...owners.map((o) => ({ value: o.id, label: o.label }))]} /> : null}
       <LabeledSelect label="Estado" value={filters.status} onChange={(v) => apply({ status: v })} options={[{ value: "", label: "Abiertas y ganadas" }, { value: "open", label: "Abiertas" }, { value: "won", label: "Ganadas" }]} />
     </Popover>
