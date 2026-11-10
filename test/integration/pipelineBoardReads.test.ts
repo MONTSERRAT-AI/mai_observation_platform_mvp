@@ -261,3 +261,28 @@ test('JP-9 listNeedsFollowup: open lead/qualified where the BUSINESS spoke last 
   const teEsperan = await listAwaitingBusinessReply(s.tenantId, s.clientId);
   assert.deepEqual(teEsperan.map((r) => r.contact_id), [a], 'Te esperan is the customer-last set (disjoint from follow-up)');
 });
+
+test('JP-9b §1 the queues honor the SAME facets + opened window as the board (tab counts move together)', async () => {
+  const s = await fixture();
+  const camp = await one<{ id: string }>(`INSERT INTO campaigns (tenant_id, client_id, name) VALUES ($1,$2,'Promo') RETURNING id`, [s.tenantId, s.clientId]);
+  const ad = await mkAd(s, { name: 'Promo ad', campaignId: camp.id });
+  // A — ad origin, customer waiting ("Te esperan").
+  const a = await mkContact(s); const ca = await mkConv(s, a); await setAdOrigin(s, a, ca, ad); await mkMsg(s, ca, 'user', 3); await seedOpp(s, { contactId: a, conv: ca, stage: 'lead' });
+  // B — organic, customer waiting.
+  const b = await mkContact(s); const cb = await mkConv(s, b); await mkMsg(s, cb, 'user', 3); await seedOpp(s, { contactId: b, conv: cb, stage: 'lead' });
+
+  const ids = (rows: Array<{ contact_id: string }>) => rows.map((r) => r.contact_id).sort();
+  assert.deepEqual(ids(await listAwaitingBusinessReply(s.tenantId, s.clientId)), [a, b].sort(), 'no filter → both');
+  assert.deepEqual(ids(await listAwaitingBusinessReply(s.tenantId, s.clientId, { originKinds: ['meta_ad'] })), [a], 'the origin facet narrows to the ad lead');
+  assert.deepEqual(ids(await listAwaitingBusinessReply(s.tenantId, s.clientId, { campaignId: camp.id })), [a], 'the campaign facet narrows to the ad lead');
+
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  assert.equal((await listAwaitingBusinessReply(s.tenantId, s.clientId, { openedFrom: tomorrow })).length, 0, 'the opened window excludes leads opened before it');
+  assert.deepEqual(ids(await listAwaitingBusinessReply(s.tenantId, s.clientId, { openedFrom: yesterday })), [a, b].sort(), 'opened-after-yesterday keeps today\'s leads');
+
+  // "Sin respuesta" (business last ≥ 24 h) respects the window the same way.
+  const d = await mkContact(s); const cd = await mkConv(s, d); await mkMsg(s, cd, 'bot', 48); await seedOpp(s, { contactId: d, conv: cd, stage: 'lead' });
+  assert.deepEqual((await listNeedsFollowup(s.tenantId, s.clientId)).map((r) => r.contact_id), [d], 'the follow-up lead is listed');
+  assert.equal((await listNeedsFollowup(s.tenantId, s.clientId, { openedFrom: tomorrow })).length, 0, 'the opened window applies to the follow-up queue too');
+});
