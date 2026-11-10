@@ -7,7 +7,14 @@
  *
  * This module is PURE (no React, no DB, no `Date.now()` of its own — the clock is passed in), so
  * the window, the labels, the strip title and the "en curso" rule are all unit-testable.
+ *
+ * PHASE 1 §1 (B-01): every boundary is built in the BUSINESS timezone (the client's primary-site
+ * tz, America/Bogota for Gallery), exactly like the value dashboard — never UTC month boundaries.
+ * The caller passes the tz; `zonedPartsToUtc` / `utcToZonedParts` (the one shared tz helper) turn a
+ * local calendar day into the right UTC instant, so a lead opened 31 Oct 21:00 Bogotá lands in
+ * October, not November.
  */
+import { utcToZonedParts, zonedPartsToUtc } from "@worker/scheduling/timezone.js";
 
 /** How recent a period can be before its conversions are still "settling": leads opened within this
  *  many days can still advance, so the funnel %s will rise. A window that reaches this near the
@@ -20,7 +27,10 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
-const utc = (y: number, m0: number, d: number) => new Date(Date.UTC(y, m0, d));
+/** Local midnight (00:00 in `tz`) of the calendar day (year, 0-based month, day), as a UTC instant.
+ *  Month/day overflow is normalized (month -1 = Dec of the prior year, day 0 = last of prior month),
+ *  so the callers can do plain `m0 - 1` / `d + 1` arithmetic. */
+const localMidnightUtc = (y: number, m0: number, d: number, tz: string): Date => zonedPartsToUtc(y, m0 + 1, d, 0, 0, tz);
 const iso = (d: Date) => d.toISOString();
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -91,14 +101,16 @@ function make(partial: Omit<Period, "controlLabel">): Period {
 }
 
 /**
- * Resolve the period from the URL params + the clock. Unknown / invalid input → "Todo" (the default,
- * so day-to-day work sees every open opportunity). The clock is passed in (the server reads it once
- * at render) so this stays pure.
+ * Resolve the period from the URL params + the clock + the business timezone. Unknown / invalid
+ * input → "Todo" (the default, so day-to-day work sees every open opportunity). The clock and the tz
+ * are passed in (the server reads them once at render) so this stays pure. All window boundaries are
+ * local midnights in `tz`, matching the value dashboard (B-01).
  */
-export function resolvePeriod(params: { period?: string; from?: string; to?: string }, now: Date): Period {
+export function resolvePeriod(params: { period?: string; from?: string; to?: string }, now: Date, tz: string): Period {
   const nowMs = now.getTime();
-  const curY = now.getUTCFullYear();
-  const curM0 = now.getUTCMonth();
+  const np = utcToZonedParts(now, tz);
+  const curY = np.year;
+  const curM0 = np.month - 1; // local (tz) current month, 0-based
   const key = (params.period || "all").trim();
 
   const all = (): Period =>
@@ -107,13 +119,13 @@ export function resolvePeriod(params: { period?: string; from?: string; to?: str
   if (key === "all") return all();
 
   if (key === "this_month") {
-    const from = utc(curY, curM0, 1);
+    const from = localMidnightUtc(curY, curM0, 1, tz);
     return make({ key, fromIso: iso(from), label: "Este mes", cohortTitle: "Leads de este mes", badge: badgeFor(null, nowMs), customFrom: "", customTo: "" });
   }
 
   if (key === "last_month") {
-    const from = utc(curY, curM0 - 1, 1);
-    const to = utc(curY, curM0, 1);
+    const from = localMidnightUtc(curY, curM0 - 1, 1, tz);
+    const to = localMidnightUtc(curY, curM0, 1, tz);
     return make({ key, fromIso: iso(from), toIso: iso(to), label: "Mes pasado", cohortTitle: "Leads del mes pasado", badge: badgeFor(to.getTime(), nowMs), customFrom: "", customTo: "" });
   }
 
@@ -126,8 +138,8 @@ export function resolvePeriod(params: { period?: string; from?: string; to?: str
 
   if (MONTH_RE.test(key)) {
     const [y, m] = key.split("-").map(Number);
-    const from = utc(y, m - 1, 1);
-    const to = utc(y, m, 1);
+    const from = localMidnightUtc(y, m - 1, 1, tz);
+    const to = localMidnightUtc(y, m, 1, tz);
     return make({ key, fromIso: iso(from), toIso: iso(to), label: monthLabel(m - 1, y, curY), cohortTitle: `Leads de ${MESES[m - 1]}${y !== curY ? ` de ${y}` : ""}`, badge: badgeFor(to.getTime(), nowMs), customFrom: "", customTo: "" });
   }
 
@@ -137,8 +149,8 @@ export function resolvePeriod(params: { period?: string; from?: string; to?: str
     if (DAY_RE.test(cf) && DAY_RE.test(ct) && cf <= ct) {
       const [fy, fm, fd] = cf.split("-").map(Number);
       const [ty, tm, td] = ct.split("-").map(Number);
-      const from = utc(fy, fm - 1, fd);
-      const to = utc(ty, tm - 1, td + 1); // inclusive end day
+      const from = localMidnightUtc(fy, fm - 1, fd, tz);
+      const to = localMidnightUtc(ty, tm - 1, td + 1, tz); // inclusive end day
       return make({
         key: "custom",
         fromIso: iso(from),
@@ -171,14 +183,19 @@ export function periodPresetOptions(): PeriodOption[] {
 /**
  * The month options for the period menu: the current month back to the first month with data (never
  * stopping short of the last closed month, which is always offered), most recent first. Plain month
- * names — the "en curso" note lives on the strip, not every menu row.
+ * names — the "en curso" note lives on the strip, not every menu row. Current/earliest months are
+ * computed in `tz` (B-01), so a lead on a month boundary is grouped by its local month.
  */
-export function periodMonthOptions(earliest: Date | null, now: Date): PeriodOption[] {
-  const curY = now.getUTCFullYear();
-  const curM0 = now.getUTCMonth();
-  const floor = utc(curY, curM0 - 1, 1); // last month — always offered
-  const floorKey = monthKey(floor.getUTCFullYear(), floor.getUTCMonth());
-  const earliestKey = earliest ? monthKey(earliest.getUTCFullYear(), earliest.getUTCMonth()) : floorKey;
+export function periodMonthOptions(earliest: Date | null, now: Date, tz: string): PeriodOption[] {
+  const np = utcToZonedParts(now, tz);
+  const curY = np.year;
+  const curM0 = np.month - 1;
+  // Last month — always offered. Integer month arithmetic (no Date round-trip through UTC).
+  const floorM0 = (curM0 + 11) % 12;
+  const floorY = curM0 === 0 ? curY - 1 : curY;
+  const floorKey = monthKey(floorY, floorM0);
+  const eParts = earliest ? utcToZonedParts(earliest, tz) : null;
+  const earliestKey = eParts ? monthKey(eParts.year, eParts.month - 1) : floorKey;
   const stopKey = earliestKey < floorKey ? earliestKey : floorKey;
   const out: PeriodOption[] = [];
   let y = curY;

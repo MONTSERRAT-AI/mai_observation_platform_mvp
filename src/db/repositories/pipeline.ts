@@ -430,6 +430,17 @@ export async function getCohortFunnel(
   return r.rows[0];
 }
 
+/** PHASE 1 §1 (B-01): the client's primary-site timezone (the first site created), used to build the
+ *  pipeline period boundaries in the business day — exactly as the value dashboard does. Falls back to
+ *  America/Bogota when the client has no site yet. */
+export async function getClientTimezone(tenantId: string, clientId: string): Promise<string> {
+  const r = await query<{ timezone: string }>(
+    `SELECT timezone FROM sites WHERE tenant_id = $1 AND client_id = $2 ORDER BY created_at, id LIMIT 1`,
+    [tenantId, clientId],
+  );
+  return r.rows[0]?.timezone ?? 'America/Bogota';
+}
+
 /** JP-9: the earliest month that has opportunity data (opened = COALESCE(lead_at, created_at)),
  *  excluding test data — so the cohort month menu runs from here to the current month. Null = none. */
 export async function getEarliestCohortMonth(tenantId: string, clientId: string): Promise<Date | null> {

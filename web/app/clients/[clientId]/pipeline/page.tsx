@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import {
+  getClientTimezone,
   getCohortFunnel,
   getEarliestCohortMonth,
   listAwaitingBusinessReply,
@@ -44,10 +45,11 @@ export default async function PipelinePage({
   // payload carries no totals at all (see `moneyTotals` below).
   const canViewRevenue = can(scope, "analytics.view", client.id);
 
-  const [campaigns, ads, members] = await Promise.all([
+  const [campaigns, ads, members, tz] = await Promise.all([
     listCampaignsWithStats(scope.tenantId, client.id),
     listAdsWithStats(scope.tenantId, client.id), // non-test by default
     listMembersForTenant(scope.tenantId),
+    getClientTimezone(scope.tenantId, client.id), // B-01: period boundaries in the business tz
   ]);
   // Owner options for the filter: real members of the tenant (name, else email). ONE query, mapped.
   const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
@@ -66,7 +68,7 @@ export default async function PipelinePage({
   // JP-9b §1: ONE period control. This single choice ("Entraron: …") is the opened-in window for the
   // board/list, the cohort strip, the tab counts and the column totals — everything, from one state.
   const now = new Date();
-  const period = resolvePeriod({ period: sp.period, from: sp.from, to: sp.to }, now);
+  const period = resolvePeriod({ period: sp.period, from: sp.from, to: sp.to }, now, tz);
   const openedFrom = period.fromIso;
   const openedTo = period.toIso;
 
@@ -91,7 +93,7 @@ export default async function PipelinePage({
     lost: cohortRaw.lost,
     topLoss: cohortTopLoss(cohortRaw),
   };
-  const periodMonths = periodMonthOptions(earliestMonth, now);
+  const periodMonths = periodMonthOptions(earliestMonth, now, tz);
 
   const toQueueItem = (q: (typeof queueRows)[number]) => ({
     id: q.id,
