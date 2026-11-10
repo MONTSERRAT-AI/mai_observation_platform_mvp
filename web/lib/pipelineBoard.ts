@@ -342,114 +342,11 @@ export function funnelSteps(cards: BoardCard[]): FunnelStep[] {
 }
 
 // ── JP-7b §1: the COHORT funnel (one group of leads followed over time) ──────────────────────
+// The cohort PERIOD now lives in web/lib/pipelinePeriod.ts — JP-9b's single period control — so the
+// period range, the "en curso" rule and the month menu moved there (one control drives the whole
+// page). This file keeps the pure funnel math (reached-counts + conversions + top-loss).
 
-/**
- * How recent a cohort can be before its conversions are still "settling" — leads opened within this
- * many days can still advance, so the percentages will rise. Any period whose end reaches into this
- * window is marked "En curso". One place to tune; reported in the JP-7b notes.
- */
-export const COHORT_SETTLING_DAYS = 14;
-
-const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const MES_ABBR = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const MONTH_RE = /^\d{4}-\d{2}$/;
-const iso = (d: Date) => d.toISOString();
-const utcMidnight = (y: number, m0: number, d: number) => new Date(Date.UTC(y, m0, d));
-const pad2 = (n: number) => String(n).padStart(2, "0");
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const monthKey = (y: number, m0: number) => `${y}-${pad2(m0 + 1)}`;
-
-/**
- * JP-9: the cohort period is a CALENDAR MONTH ("2026-10") or a CUSTOM day range ("custom" + ff/ft).
- * Default = the last CLOSED month. A period reaching the last COHORT_SETTLING_DAYS is "en curso".
- */
-export interface CohortPeriod {
-  /** 'YYYY-MM' for a month, or 'custom'. */
-  key: string;
-  fromIso: string;
-  toIso: string;
-  /** "Leads de octubre" / "Leads del 15 oct al 10 nov". */
-  label: string;
-  /** The period reaches into the last COHORT_SETTLING_DAYS → its %s can still rise. */
-  inProgress: boolean;
-  /** Echoed back for the custom date inputs (YYYY-MM-DD) or "". */
-  customFrom: string;
-  customTo: string;
-}
-
-/** PURE period math (testable): a month key / custom range + the clock → the cohort window + label. */
-export function cohortPeriodRange(key: string, now: Date, customFrom?: string, customTo?: string): CohortPeriod {
-  const nowMs = now.getTime();
-  let from: Date;
-  let to: Date;
-  let label: string;
-  let resolvedKey = key;
-  let cf = "";
-  let ct = "";
-  if (key === "custom" && customFrom && customTo && DAY_RE.test(customFrom) && DAY_RE.test(customTo) && customFrom <= customTo) {
-    const [fy, fm, fd] = customFrom.split("-").map(Number);
-    const [ty, tm, td] = customTo.split("-").map(Number);
-    from = utcMidnight(fy, fm - 1, fd);
-    to = utcMidnight(ty, tm - 1, td + 1); // inclusive end day
-    label = `Leads del ${fd} ${MES_ABBR[fm - 1]} al ${td} ${MES_ABBR[tm - 1]}`;
-    cf = customFrom;
-    ct = customTo;
-  } else if (MONTH_RE.test(key)) {
-    const [y, m] = key.split("-").map(Number);
-    from = utcMidnight(y, m - 1, 1);
-    to = utcMidnight(y, m, 1);
-    label = `Leads de ${MESES[m - 1]}`;
-  } else {
-    // Default: the last CLOSED calendar month.
-    const y = now.getUTCFullYear();
-    const m0 = now.getUTCMonth();
-    from = utcMidnight(y, m0 - 1, 1);
-    to = utcMidnight(y, m0, 1);
-    resolvedKey = monthKey(from.getUTCFullYear(), from.getUTCMonth());
-    label = `Leads de ${MESES[from.getUTCMonth()]}`;
-  }
-  const inProgress = to.getTime() > nowMs - COHORT_SETTLING_DAYS * 86_400_000;
-  return { key: resolvedKey, fromIso: iso(from), toIso: iso(to), label, inProgress, customFrom: cf, customTo: ct };
-}
-
-/** Resolve the cohort period from URL params (reads the clock here, so the page/component body does
- *  not — keeps the react-compiler "no impure call in render" rule satisfied). */
-export function resolveCohortPeriod(keyParam: string | undefined, customFrom?: string, customTo?: string): CohortPeriod {
-  return cohortPeriodRange(keyParam ?? "", new Date(), customFrom, customTo);
-}
-
-export interface CohortMonthOption {
-  key: string; // 'YYYY-MM'
-  label: string; // "Noviembre (en curso)" / "Octubre"
-  inProgress: boolean;
-}
-
-/** The month menu for the cohort selector: the current month (marked "en curso") back to the first
- *  month with data — never stopping short of the last closed month — most recent first, capped. */
-export function cohortMonths(earliest: Date | null, now: Date): CohortMonthOption[] {
-  const curY = now.getUTCFullYear();
-  const curM0 = now.getUTCMonth();
-  const floor = utcMidnight(curY, curM0 - 1, 1); // last month — always offered (it is the default)
-  const floorKey = monthKey(floor.getUTCFullYear(), floor.getUTCMonth());
-  const earliestKey = earliest ? monthKey(earliest.getUTCFullYear(), earliest.getUTCMonth()) : floorKey;
-  const stopKey = earliestKey < floorKey ? earliestKey : floorKey;
-  const out: CohortMonthOption[] = [];
-  let y = curY;
-  let m0 = curM0;
-  for (let i = 0; i < 48; i++) {
-    const key = monthKey(y, m0);
-    const isCurrent = y === curY && m0 === curM0;
-    out.push({ key, label: cap(MESES[m0]) + (isCurrent ? " (en curso)" : ""), inProgress: isCurrent });
-    if (key <= stopKey) break;
-    m0 -= 1;
-    if (m0 < 0) {
-      m0 = 11;
-      y -= 1;
-    }
-  }
-  return out;
-}
 
 export interface CohortRaw {
   cohort: number;

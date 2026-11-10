@@ -3,19 +3,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   BOARD_STAGES,
-  COHORT_SETTLING_DAYS,
   STALE_LEAD_MINUTES,
   STALE_QUALIFIED_HOURS,
   apptLineOf,
   apptWhenLine,
   cardUrgency,
   cohortFunnelSteps,
-  cohortMonths,
-  cohortPeriodRange,
   cohortTopLoss,
   contactAvatar,
   funnelSteps,
-  resolveCohortPeriod,
   groupByStage,
   lossReasonCounts,
   originLineOf,
@@ -36,6 +32,7 @@ import type { BoardOpportunityRow } from '../../src/db/repositories/pipeline.js'
 import { SYSTEM_ROLE_PERMISSIONS } from '../../web/lib/permissions/catalog.js';
 
 const PANEL = readFileSync(new URL('../../web/components/pipeline/PipelinePanel.tsx', import.meta.url), 'utf8');
+const POPOVER = readFileSync(new URL('../../web/components/ui/Popover.tsx', import.meta.url), 'utf8');
 const MENU = readFileSync(new URL('../../web/components/scheduling/ui/Menu.tsx', import.meta.url), 'utf8');
 const PAGE = readFileSync(new URL('../../web/app/clients/[clientId]/pipeline/page.tsx', import.meta.url), 'utf8');
 const DRAWER = readFileSync(new URL('../../web/components/pipeline/OpportunityDrawer.tsx', import.meta.url), 'utf8');
@@ -313,6 +310,47 @@ test('JP-9 header: Activos/Te esperan/Sin respuesta/Perdidos tabs, search, Más 
   assert.ok(PANEL.includes('function BoardListView') && PANEL.includes('aria-sort='), 'the sortable list view exists');
 });
 
+// ── JP-9b: one period control, chips, viewport-safe "Más filtros", unified refresh ───────────
+
+test('JP-9b §1 the ONE period control is always in the header filter row (never hidden)', () => {
+  assert.ok(PANEL.includes('<PeriodControl'), 'the period control renders in the filter row');
+  assert.ok(PANEL.includes('period.controlLabel'), 'its button shows "Entraron: …"');
+  // "Abierta desde/hasta" and the separate cohort month selector are GONE (replaced by one control).
+  assert.ok(!PANEL.includes('Abierta desde') && !PANEL.includes('<CohortSelector'), 'the two old period controls are removed');
+  // No "Buscar y filtrar" disclosure hiding the controls on mobile — the row wraps and stays visible.
+  assert.ok(!PANEL.includes('Buscar y filtrar'), 'filters are not hidden behind a mobile toggle');
+});
+
+test('JP-9b §2 "Más filtros" is a viewport-safe popover with only Anuncio/Dueño/Estado', () => {
+  assert.ok(PANEL.includes('function MoreFilters'), 'Más filtros is its own popover component');
+  const more = PANEL.slice(PANEL.indexOf('function MoreFilters'), PANEL.indexOf('function CohortStrip'));
+  assert.ok(more.includes('label="Anuncio"') && more.includes('label="Dueño"') && more.includes('label="Estado"'), 'only Anuncio, Dueño, Estado');
+  assert.ok(more.includes('sheetOnMobile'), 'becomes a bottom sheet on a phone');
+  assert.ok(!more.includes('type="date"') && !more.includes('Origen') && !more.includes('Campaña'), 'no date range / Origen / Campaña inside Más filtros');
+  // The popover primitive portals + clamps to the viewport via the tested positioning lib.
+  assert.ok(POPOVER.includes('computeAnchoredPosition') && POPOVER.includes('createPortal'), 'the popover clamps to the viewport and portals');
+});
+
+test('JP-9b §3/§4 active-filter chips + one URL-synced refresh with a light loading state', () => {
+  assert.ok(PANEL.includes('buildPipelineChips'), 'a chip per active filter is built from the shared state');
+  assert.ok(PANEL.includes('Filtros activos') && PANEL.includes('Quitar filtros'), 'the chip row + a clear-all link');
+  assert.ok(PANEL.includes('startTransition(() => router.replace'), 'every change rewrites the URL inside a transition');
+  assert.ok(PANEL.includes('aria-busy={pending'), 'a light, no-jump loading state covers the numbers while they refresh');
+  assert.ok(PANEL.includes('periodPref.write') && PANEL.includes('mai.pipelinePeriod'), 'the period choice is remembered per user');
+});
+
+test('JP-9b §5 card actions are compact outline/primary buttons (left-aligned, enabled-looking)', () => {
+  assert.ok(PANEL.includes('const CARD_OUTLINE') && PANEL.includes('const CARD_PRIMARY'), 'card-specific button styles');
+  assert.ok(/CARD_OUTLINE = "[^"]*self-start/.test(PANEL) && /CARD_PRIMARY = "[^"]*self-start/.test(PANEL), 'sized to the label, left-aligned (not full-width)');
+  assert.ok(/CARD_OUTLINE = "[^"]*text-foreground/.test(PANEL), 'the outline uses full-contrast ink (reads enabled)');
+  const action = PANEL.slice(PANEL.indexOf('function CardAction'), PANEL.indexOf('function urgencyReason'));
+  assert.ok(action.includes('CARD_PRIMARY') && action.includes('CARD_OUTLINE'), 'the card buttons use the compact styles');
+});
+
+test('JP-9b §5 a Calificado card with no evidence still shows one informative line', () => {
+  assert.ok(PANEL.includes('Sin datos de calificación'), 'a fallback line so the card never looks broken');
+});
+
 // ── JP-7b ────────────────────────────────────────────────────────────────────────────────
 
 test('JP-7b §1 cohortFunnelSteps: monotonic reached counts, conversion never above 100%', () => {
@@ -336,41 +374,16 @@ test('JP-7b §1 cohortTopLoss: the most common loss reason (or null)', () => {
   assert.deepEqual(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 7, lost_precio: 2, lost_horario: 5, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), { reason: 'horario', count: 5 });
 });
 
-test('JP-9 cohort period: last-closed-month default, month range, custom cross-month, "en curso" rule', () => {
-  const now = new Date('2026-11-04T12:00:00Z');
-  assert.equal(resolveCohortPeriod(undefined).key.length, 7, 'default resolves to a YYYY-MM month (the last closed one)');
-  const oct = cohortPeriodRange('2026-10', now);
-  assert.equal(oct.fromIso, new Date(Date.UTC(2026, 9, 1)).toISOString(), 'October starts 1 Oct');
-  assert.equal(oct.toIso, new Date(Date.UTC(2026, 10, 1)).toISOString(), 'and ends 1 Nov');
-  assert.equal(oct.label, 'Leads de octubre');
-  // October just closed → late-Oct leads still within the 14-day window on the 4th → "en curso".
-  assert.equal(oct.inProgress, true);
-  assert.equal(cohortPeriodRange('2026-10', new Date('2026-11-20T12:00:00Z')).inProgress, false, 'settled by late Nov');
-  const custom = cohortPeriodRange('custom', now, '2026-10-15', '2026-11-10');
-  assert.equal(custom.label, 'Leads del 15 oct al 10 nov', 'a custom cross-month range');
-  assert.equal(custom.fromIso, new Date(Date.UTC(2026, 9, 15)).toISOString());
-  assert.equal(custom.toIso, new Date(Date.UTC(2026, 10, 11)).toISOString(), 'inclusive end day');
-  assert.equal(COHORT_SETTLING_DAYS, 14, 'the settling window is a reported constant');
-});
-
-test('JP-9 cohort month menu: current month "en curso", back to the earliest data month, most recent first', () => {
-  const now = new Date('2026-11-04T12:00:00Z');
-  const months = cohortMonths(new Date(Date.UTC(2026, 7, 1)), now); // earliest = August
-  assert.equal(months[0].key, '2026-11');
-  assert.ok(months[0].label.includes('(en curso)') && months[0].inProgress);
-  assert.equal(months[months.length - 1].key, '2026-08', 'runs back to the earliest data month');
-  // No data → still offers the current + last (closed, default) month.
-  const bare = cohortMonths(null, now);
-  assert.deepEqual(bare.map((m) => m.key), ['2026-11', '2026-10']);
-});
-
-test('JP-9 cohort strip: month selector + reached funnel + Conversión; no money, no current counts', () => {
+test('JP-9b cohort strip: period-driven title + reached funnel + Conversión; no money, no current counts, no own selector', () => {
   const strip = PANEL.slice(PANEL.indexOf('function CohortStrip'), PANEL.indexOf('function topLossPhrase'));
+  assert.ok(strip.includes('period.cohortTitle'), 'the strip title matches the one period control');
   assert.ok(strip.includes('step.reached') && strip.includes('step.convPct'), 'reached-count + conversion funnel');
   assert.ok(strip.includes('Conversión') && strip.includes('paid / size'), 'Conversión = reached Pagó ÷ cohort Lead');
   assert.ok(!strip.includes('priceLabelCOP') && !strip.includes('columnMoney'), 'no money in the strip');
   assert.ok(!strip.includes('groupBoard') && !strip.includes('colCards'), 'no current-column counts in the strip');
-  assert.ok(PANEL.includes('<CohortSelector'), 'a month selector drives the cohort period');
+  assert.ok(!strip.includes('onPeriod'), 'the strip no longer carries its own period selector');
+  // The "en curso" / "incluye días recientes" settling note still lives here, with its tooltip.
+  assert.ok(strip.includes('period.badge') && PANEL.includes('todavía pueden avanzar'), 'the settling badge + tooltip');
 });
 
 test('JP-9 Lead preview is the CUSTOMER message only; business-last → "Esperando al cliente"', () => {

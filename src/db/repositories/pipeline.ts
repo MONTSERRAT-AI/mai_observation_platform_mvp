@@ -370,16 +370,21 @@ export async function getCohortFunnel(
   tenantId: string,
   clientId: string,
   filters: CohortFilters,
-  fromIso: string,
-  toIso: string,
+  fromIso?: string,
+  toIso?: string,
 ): Promise<CohortFunnelRow> {
-  const params: unknown[] = [tenantId, clientId, fromIso, toIso];
-  const where: string[] = [
-    'o.tenant_id = $1',
-    'o.client_id = $2',
-    'COALESCE(o.lead_at, o.created_at) >= $3::timestamptz',
-    'COALESCE(o.lead_at, o.created_at) < $4::timestamptz',
-  ];
+  const params: unknown[] = [tenantId, clientId];
+  const where: string[] = ['o.tenant_id = $1', 'o.client_id = $2'];
+  // JP-9b: the opened-in window is OPTIONAL now — "Todo" (no window) counts every opportunity, a
+  // rolling window has only a lower bound, a month/custom range has both. (opened = COALESCE(lead_at, created_at).)
+  if (fromIso) {
+    params.push(fromIso);
+    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
+  }
+  if (toIso) {
+    params.push(toIso);
+    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
+  }
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
     where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
@@ -441,6 +446,60 @@ export async function getEarliestCohortMonth(tenantId: string, clientId: string)
   return r.rows[0]?.first ?? null;
 }
 
+/**
+ * JP-9b §1 — the SAME facets + opened-in window the board uses, so the "Te esperan" / "Sin respuesta"
+ * tab counts reflect the current period and filters (they used to ignore every filter). No `status`
+ * (these queues are open lead/qualified by definition).
+ */
+export type QueueFilters = Pick<BoardFilters, 'originKinds' | 'campaignId' | 'adId' | 'owner' | 'search' | 'openedFrom' | 'openedTo' | 'includeTest'>;
+
+/** The facet/window predicates shared by both queues — appends to `params` (which already holds
+ *  tenant_id = $1, client_id = $2) and returns the SQL fragments. Mirrors `listBoardOpportunities`. */
+function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
+  const where: string[] = [];
+  if (filters.originKinds && filters.originKinds.length > 0) {
+    params.push(filters.originKinds);
+    where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
+  }
+  if (filters.campaignId) {
+    params.push(filters.campaignId);
+    where.push(`ad.campaign_id = $${params.length}`);
+  }
+  if (filters.adId) {
+    params.push(filters.adId);
+    where.push(`ft.ad_id = $${params.length}`);
+  }
+  if (filters.owner === 'unassigned') {
+    where.push(`ct.assigned_to IS NULL`);
+  } else if (filters.owner) {
+    params.push(filters.owner);
+    where.push(`ct.assigned_to = $${params.length}`);
+  }
+  if (filters.search && filters.search.trim()) {
+    params.push(`%${filters.search.trim()}%`);
+    const i = params.length;
+    where.push(`(ct.name ILIKE $${i} OR ct.phone_e164 ILIKE $${i} OR ct.whatsapp_username ILIKE $${i} OR ct.channel_user_id ILIKE $${i})`);
+  }
+  if (filters.openedFrom) {
+    params.push(filters.openedFrom);
+    where.push(`o.created_at >= $${params.length}::timestamptz`);
+  }
+  if (filters.openedTo) {
+    params.push(filters.openedTo);
+    where.push(`o.created_at < $${params.length}::timestamptz`);
+  }
+  if (!filters.includeTest) {
+    where.push(`(ad.is_test IS NOT TRUE)`);
+    where.push(`(upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`);
+  }
+  return where;
+}
+
+/** The ad-origin joins the facet filters need (origin ad / campaign / test flag). */
+const QUEUE_ORIGIN_JOINS = `
+       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id`;
+
 /** The "sin respuesta del negocio" queue: OPEN lead/qualified opportunities whose conversation's
  *  last message is from the CUSTOMER (PL-1 never auto-loses these). Longest wait first. */
 export interface AwaitingReplyRow {
@@ -454,24 +513,28 @@ export interface AwaitingReplyRow {
   contact_phone_e164: string | null;
   last_message_at: Date;
 }
-export async function listAwaitingBusinessReply(tenantId: string, clientId: string, limit = 200): Promise<AwaitingReplyRow[]> {
+export async function listAwaitingBusinessReply(tenantId: string, clientId: string, filters: QueueFilters = {}, limit = 200): Promise<AwaitingReplyRow[]> {
+  const params: unknown[] = [tenantId, clientId];
+  const facet = queueFacetWhere(filters, params);
+  params.push(Math.min(Math.max(limit, 1), 500));
+  const limitIdx = params.length;
   const r = await query<AwaitingReplyRow>(
     `SELECT o.id, o.contact_id, o.conversation_id, cv.conversation_ref, o.stage,
             ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164,
             lm.created_at AS last_message_at
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN conversations cv ON cv.id = o.conversation_id AND cv.tenant_id = o.tenant_id
+       LEFT JOIN conversations cv ON cv.id = o.conversation_id AND cv.tenant_id = o.tenant_id${QUEUE_ORIGIN_JOINS}
        JOIN LATERAL (
          SELECT hm.sender, hm.created_at FROM handoff_messages hm
           WHERE hm.tenant_id = o.tenant_id AND hm.conversation_id = o.conversation_id
           ORDER BY hm.created_at DESC, hm.id DESC LIMIT 1
        ) lm ON true
       WHERE o.tenant_id = $1 AND o.client_id = $2 AND o.status = 'open' AND o.stage IN ('lead','qualified')
-        AND o.conversation_id IS NOT NULL AND lm.sender = 'user'
+        AND o.conversation_id IS NOT NULL AND lm.sender = 'user'${facet.length ? `\n        AND ${facet.join(' AND ')}` : ''}
       ORDER BY lm.created_at ASC
-      LIMIT $3`,
-    [tenantId, clientId, Math.min(Math.max(limit, 1), 500)],
+      LIMIT $${limitIdx}`,
+    params,
   );
   return r.rows;
 }
@@ -483,14 +546,20 @@ export async function listAwaitingBusinessReply(tenantId: string, clientId: stri
  * business owes the reply). Longest-waiting first.
  */
 export const SIN_RESPUESTA_HOURS = 24;
-export async function listNeedsFollowup(tenantId: string, clientId: string, limit = 200): Promise<AwaitingReplyRow[]> {
+export async function listNeedsFollowup(tenantId: string, clientId: string, filters: QueueFilters = {}, limit = 200): Promise<AwaitingReplyRow[]> {
+  const params: unknown[] = [tenantId, clientId];
+  const facet = queueFacetWhere(filters, params);
+  params.push(SIN_RESPUESTA_HOURS);
+  const hoursIdx = params.length;
+  params.push(Math.min(Math.max(limit, 1), 500));
+  const limitIdx = params.length;
   const r = await query<AwaitingReplyRow>(
     `SELECT o.id, o.contact_id, o.conversation_id, cv.conversation_ref, o.stage,
             ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164,
             lm.created_at AS last_message_at
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN conversations cv ON cv.id = o.conversation_id AND cv.tenant_id = o.tenant_id
+       LEFT JOIN conversations cv ON cv.id = o.conversation_id AND cv.tenant_id = o.tenant_id${QUEUE_ORIGIN_JOINS}
        JOIN LATERAL (
          SELECT hm.sender, hm.created_at FROM handoff_messages hm
           WHERE hm.tenant_id = o.tenant_id AND hm.conversation_id = o.conversation_id
@@ -499,10 +568,10 @@ export async function listNeedsFollowup(tenantId: string, clientId: string, limi
       WHERE o.tenant_id = $1 AND o.client_id = $2 AND o.status = 'open' AND o.stage IN ('lead','qualified')
         AND o.conversation_id IS NOT NULL
         AND lm.sender IN ('bot','human_agent')
-        AND lm.created_at <= now() - make_interval(hours => $3::int)
+        AND lm.created_at <= now() - make_interval(hours => $${hoursIdx}::int)${facet.length ? `\n        AND ${facet.join(' AND ')}` : ''}
       ORDER BY lm.created_at ASC
-      LIMIT $4`,
-    [tenantId, clientId, SIN_RESPUESTA_HOURS, Math.min(Math.max(limit, 1), 500)],
+      LIMIT $${limitIdx}`,
+    params,
   );
   return r.rows;
 }

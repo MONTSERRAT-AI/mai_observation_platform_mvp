@@ -26,12 +26,12 @@ import {
   reminderText,
   sortBoardColumn,
   type BoardCard,
-  type CohortMonthOption,
-  type CohortPeriod,
   type CohortStep,
   type LostReason,
   type StageTotals,
 } from "@/lib/pipelineBoard";
+import { periodPresetOptions, type Period, type PeriodOption } from "@/lib/pipelinePeriod";
+import { buildPipelineChips } from "@/lib/pipelineFilters";
 import {
   markOpportunityLostAction,
   qualifyOpportunityAction,
@@ -40,6 +40,7 @@ import {
 } from "@/lib/pipelineActions";
 import { confirmAppointmentAction } from "@/lib/schedulingActions";
 import { OpportunityDrawer } from "@/components/pipeline/OpportunityDrawer";
+import { Popover } from "@/components/ui/Popover";
 
 interface QueueItem {
   id: string;
@@ -53,28 +54,32 @@ interface Filters {
   origin: string;
   campaign: string;
   ad: string;
-  from: string;
-  to: string;
   status: string;
   q: string;
   owner: string;
 }
 interface CohortView {
-  period: CohortPeriod;
   steps: CohortStep[];
   size: number;
   lost: number;
   topLoss: { reason: LostReason; count: number } | null;
-  months: CohortMonthOption[];
 }
 
 const INPUT = "h-[34px] rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-foreground outline-none transition focus:border-foreground";
 const GHOST = "u-focus inline-flex h-[30px] items-center justify-center rounded-lg border border-line-strong px-2.5 text-xs font-medium text-foreground transition hover:bg-subtle disabled:opacity-50";
 const PRIMARY = "u-focus inline-flex h-[30px] items-center justify-center rounded-lg bg-foreground px-3 text-xs font-medium text-background transition hover:opacity-90 disabled:opacity-50";
 const MODAL_BTN = "inline-flex h-[36px] items-center justify-center rounded-lg bg-foreground px-3 text-xs font-medium text-background transition hover:opacity-90 disabled:opacity-50";
+// §5 — card action buttons: COMPACT (sized to their label, left-aligned via self-start, not full-width).
+// The outline reads clearly ENABLED — full-contrast ink + a visible border; only a truly disabled
+// action dims (disabled:opacity-40).
+const CARD_PRIMARY = "u-focus inline-flex h-[28px] items-center justify-center self-start rounded-lg bg-foreground px-2.5 text-[0.6875rem] font-medium text-background transition hover:opacity-90 disabled:opacity-40";
+const CARD_OUTLINE = "u-focus inline-flex h-[28px] items-center justify-center self-start rounded-lg border border-line-strong px-2.5 text-[0.6875rem] font-medium text-foreground transition hover:border-foreground/50 hover:bg-subtle disabled:opacity-40";
 
 type Tab = "board" | "te_esperan" | "sin_respuesta" | "perdidos";
 type View = "board" | "list";
+
+/** The "Estado" facet's chip label (the board default — "Abiertas y ganadas" — needs no chip). */
+const STATUS_FILTER_LABEL: Record<string, string | undefined> = { open: "Abiertas", won: "Ganadas" };
 
 /** A per-user preference persisted in localStorage, SSR-safe via an external store. */
 function makePref(key: string, fallback: string) {
@@ -103,6 +108,8 @@ function makePref(key: string, fallback: string) {
   };
 }
 const viewPref = makePref("mai.pipelineView", "board");
+/** JP-9b: the chosen period, remembered per user (restored when a fresh /pipeline visit has no ?period). */
+const periodPref = makePref("mai.pipelinePeriod", "all");
 
 type SortKey = "name" | "stage" | "time" | "appt" | "lastMsg" | "owner";
 interface Sort {
@@ -115,6 +122,8 @@ export function PipelinePanel({
   cards,
   lostCards,
   moneyTotals,
+  period,
+  periodMonths,
   cohort,
   queue,
   followup,
@@ -127,6 +136,10 @@ export function PipelinePanel({
   cards: BoardCard[];
   lostCards: BoardCard[];
   moneyTotals: StageTotals | null;
+  /** JP-9b: the ONE resolved period that drives the whole page (board, strip, counts, totals). */
+  period: Period;
+  /** The month rows for the period menu (current back to the first month with data). */
+  periodMonths: PeriodOption[];
   cohort: CohortView;
   /** "Te esperan": the customer spoke last. */
   queue: QueueItem[];
@@ -147,8 +160,6 @@ export function PipelinePanel({
   const [selected, setSelected] = useState<BoardCard | null>(null);
   const [lossFilter, setLossFilter] = useState<LostReason | null>(null);
   const [searchDraft, setSearchDraft] = useState(filters.q);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server) as View;
   const [sort, setSort] = useState<Sort>({ key: "time", dir: "desc" });
   const now = new Date();
@@ -166,16 +177,33 @@ export function PipelinePanel({
     });
   };
 
+  // ONE source of truth: every filter lives in the URL. A change rewrites the query (replace, so the
+  // back button doesn't step through each tweak) inside a transition — `pending` drives the light
+  // loading state, and React/Next cancel the superseded request so a stale response never wins.
   const go = (patch: Record<string, string | null>) => {
+    // Remember the period per user: any change to it is persisted (custom ranges aren't restored).
+    if ("period" in patch) periodPref.write(patch.period || "all");
     const p = new URLSearchParams(searchParams.toString());
     for (const [k, v] of Object.entries(patch)) {
       if (v) p.set(k, v);
       else p.delete(k);
     }
     const qs = p.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   };
   const apply = (patch: Partial<Filters>) => go(patch);
+
+  // Restore the remembered period once, when the URL carries no explicit choice (shareable links and
+  // reloads keep their own ?period). Custom ranges are point-in-time, so they're never auto-restored.
+  const restoredPeriod = useRef(false);
+  useEffect(() => {
+    if (restoredPeriod.current) return;
+    restoredPeriod.current = true;
+    if (searchParams.has("period")) return;
+    const stored = periodPref.read();
+    if (stored && stored !== "all" && stored !== "custom") go({ period: stored });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** "Recordar": pre-type the reminder into the Inbox composer (sessionStorage key the composer reads
    *  on mount), then open the conversation. NEVER auto-sends. */
@@ -190,27 +218,39 @@ export function PipelinePanel({
   };
 
   const grouped = groupBoard(cards, now);
-  const moreCount = [filters.ad, filters.owner, filters.from || filters.to].filter(Boolean).length;
-  const boardFiltered = Boolean(filters.origin || filters.campaign || filters.ad || filters.from || filters.to || filters.status || filters.q || filters.owner);
+  // "Más filtros" now holds only Anuncio, Dueño and Estado — its badge counts those three.
+  const moreCount = [filters.ad, filters.owner, filters.status].filter(Boolean).length;
   const columnMoney: Partial<Record<BoardCard["stage"], number>> = moneyTotals
     ? { booked: moneyTotals.bookedExpected, attended: moneyTotals.attendedPending, paid: moneyTotals.paidCollected }
     : {};
   const losses = lossReasonCounts(lostCards);
 
+  // §3 — a visible chip for EVERY active filter (period included), each knowing how to remove itself.
+  const ownerLabel = filters.owner === "unassigned" ? "Sin dueño" : owners.find((o) => o.id === filters.owner)?.label ?? null;
+  const chips = buildPipelineChips({
+    period: period.key === "all" ? null : period.controlLabel,
+    origin: ORIGIN_GROUPS.find((g) => g.key === filters.origin)?.label ?? null,
+    campaign: campaigns.find((c) => c.id === filters.campaign)?.name ?? null,
+    ad: ads.find((a) => a.id === filters.ad)?.label ?? null,
+    owner: filters.owner ? ownerLabel : null,
+    status: STATUS_FILTER_LABEL[filters.status] ?? null,
+    search: filters.q,
+  });
+  const clearAll = () => { setSearchDraft(""); go({ origin: "", campaign: "", ad: "", status: "", q: "", owner: "", period: "", from: "", to: "" }); };
+
   const filterControls = (
     <FilterControls
       filters={filters}
+      period={period}
+      periodMonths={periodMonths}
+      onPeriod={(key, from, to) => go({ period: key === "all" ? "" : key, from: from ?? "", to: to ?? "" })}
       searchDraft={searchDraft}
       setSearchDraft={setSearchDraft}
       apply={apply}
       campaigns={campaigns}
       ads={ads}
       owners={owners}
-      moreOpen={moreOpen}
-      setMoreOpen={setMoreOpen}
       moreCount={moreCount}
-      boardFiltered={boardFiltered}
-      onClear={() => { setSearchDraft(""); apply({ origin: "", campaign: "", ad: "", from: "", to: "", status: "", q: "", owner: "" }); }}
       view={view}
     />
   );
@@ -229,23 +269,30 @@ export function PipelinePanel({
               <Tab active={tab === "perdidos"} onClick={() => setTab("perdidos")} label="Perdidos" count={lostCards.length} />
             </nav>
           </div>
-          <div className="ml-auto hidden items-center gap-2 lg:flex">{filterControls}</div>
-          {/* Phone: one "Buscar y filtrar" control + the view toggle. */}
-          <div className="ml-auto flex items-center gap-2 lg:hidden">
-            <button type="button" onClick={() => setMobileFiltersOpen((v) => !v)} aria-expanded={mobileFiltersOpen} className={GHOST}>
-              Buscar y filtrar{boardFiltered ? " ·" : ""}
-            </button>
-            <ViewToggle view={view} />
-          </div>
+          {/* The filter row is ALWAYS visible (it wraps on small screens); the period control never hides. */}
+          <div className="ml-auto flex flex-wrap items-center gap-2">{filterControls}</div>
         </div>
-        {mobileFiltersOpen ? <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5 lg:hidden">{filterControls}</div> : null}
+        {chips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2 sm:px-4" role="group" aria-label="Filtros activos">
+            {chips.map((chip) => (
+              <button key={chip.id} type="button" onClick={() => { if (chip.id === "q") setSearchDraft(""); go(chip.patch as Record<string, string | null>); }} className="u-focus inline-flex items-center gap-1 rounded-full border border-line-strong bg-subtle py-1 pl-2.5 pr-1.5 text-[0.6875rem] font-medium text-foreground transition hover:bg-chip">
+                <span className="max-w-[16rem] truncate">{chip.label}</span>
+                <span aria-hidden className="text-faint">×</span>
+                <span className="sr-only">Quitar este filtro</span>
+              </button>
+            ))}
+            <button type="button" onClick={clearAll} className="u-focus ml-0.5 text-[0.6875rem] font-medium text-muted underline-offset-2 transition hover:text-foreground hover:underline">Quitar filtros</button>
+          </div>
+        ) : null}
       </PageShell>
 
       {error ? <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p> : null}
 
+      {/* §4 — one light, no-jump loading state over every number while the next page resolves. */}
+      <div aria-busy={pending || undefined} className={`flex min-h-0 flex-1 flex-col gap-[var(--content-pad)] transition-opacity ${pending ? "opacity-60" : ""}`}>
       {tab === "board" ? (
         <>
-          <CohortStrip cohort={cohort} onPeriod={(fp, ff, ft) => go({ fp, ff, ft })} onLost={() => setTab("perdidos")} />
+          <CohortStrip period={period} cohort={cohort} onLost={() => setTab("perdidos")} />
           {view === "list" ? (
             <BoardListView cards={cards} now={now} sort={sort} onSort={setSort} onOpen={setSelected} />
           ) : (
@@ -335,6 +382,7 @@ export function PipelinePanel({
           }
         />
       )}
+      </div>
 
       {selected ? (
         <OpportunityDrawer
@@ -395,67 +443,161 @@ function Tab({ active, onClick, label, count, attention }: { active: boolean; on
   );
 }
 
-function FilterControls({ filters, searchDraft, setSearchDraft, apply, campaigns, ads, owners, moreOpen, setMoreOpen, moreCount, boardFiltered, onClear, view }: {
+function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, setSearchDraft, apply, campaigns, ads, owners, moreCount, view }: {
   filters: Filters;
+  period: Period;
+  periodMonths: PeriodOption[];
+  onPeriod: (key: string, from?: string, to?: string) => void;
   searchDraft: string;
   setSearchDraft: (v: string) => void;
   apply: (patch: Partial<Filters>) => void;
   campaigns: Array<{ id: string; name: string }>;
   ads: Array<{ id: string; label: string }>;
   owners: Array<{ id: string; label: string }>;
-  moreOpen: boolean;
-  setMoreOpen: (f: (v: boolean) => boolean) => void;
   moreCount: number;
-  boardFiltered: boolean;
-  onClear: () => void;
   view: View;
 }) {
   return (
     <>
+      <PeriodControl period={period} months={periodMonths} onPeriod={onPeriod} />
       <form onSubmit={(e) => { e.preventDefault(); apply({ q: searchDraft.trim() }); }} className="flex items-center">
-        <input type="search" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="Nombre, teléfono o @usuario" aria-label="Buscar en el pipeline" className={`${INPUT} w-[13rem]`} />
+        <input type="search" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="Nombre, teléfono o @usuario" aria-label="Buscar en el pipeline" className={`${INPUT} w-[11rem] sm:w-[13rem]`} />
       </form>
       <Select label="Origen" value={filters.origin} onChange={(v) => apply({ origin: v })} options={[{ value: "", label: "Origen" }, ...ORIGIN_GROUPS.map((g) => ({ value: g.key, label: g.label }))]} />
       {campaigns.length ? <Select label="Campaña" value={filters.campaign} onChange={(v) => apply({ campaign: v })} options={[{ value: "", label: "Campaña" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]} /> : null}
-      <div className="relative">
-        <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} className={`${GHOST} ${moreCount > 0 ? "border-foreground text-foreground" : ""}`}>
+      <MoreFilters filters={filters} apply={apply} ads={ads} owners={owners} moreCount={moreCount} />
+      <ViewToggle view={view} />
+    </>
+  );
+}
+
+/**
+ * JP-9b §1 — the ONE period control, always visible. "Entraron: …" opens a menu with the presets, the
+ * list of months (most recent first, back to the first month with data) and a custom range. Picking
+ * any option drives the whole page from the shared URL state.
+ */
+function PeriodControl({ period, months, onPeriod }: { period: Period; months: PeriodOption[]; onPeriod: (key: string, from?: string, to?: string) => void }) {
+  const presets = periodPresetOptions();
+  const row = (active: boolean) => `u-focus rounded-md px-2.5 py-1.5 text-left text-xs transition hover:bg-subtle ${active ? "font-semibold text-foreground" : "text-muted"}`;
+  return (
+    <Popover
+      label="Periodo en que entraron los leads"
+      contentWidth={236}
+      renderTrigger={({ ref, open, toggle, controls }) => (
+        <button
+          ref={ref}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={controls}
+          onClick={toggle}
+          className={`${GHOST} max-w-[14rem] ${period.key !== "all" ? "border-foreground text-foreground" : ""}`}
+        >
+          <span className="truncate">{period.controlLabel}</span>
+          <span aria-hidden className="ml-1 shrink-0 text-faint">▾</span>
+        </button>
+      )}
+    >
+      {({ close }) => (
+        <PeriodMenu period={period} months={months} presets={presets} rowClass={row} onPeriod={onPeriod} close={close} />
+      )}
+    </Popover>
+  );
+}
+
+function PeriodMenu({ period, months, presets, rowClass, onPeriod, close }: {
+  period: Period;
+  months: PeriodOption[];
+  presets: PeriodOption[];
+  rowClass: (active: boolean) => string;
+  onPeriod: (key: string, from?: string, to?: string) => void;
+  close: () => void;
+}) {
+  const [custom, setCustom] = useState(period.key === "custom");
+  const [cf, setCf] = useState(period.customFrom);
+  const [ct, setCt] = useState(period.customTo);
+  return (
+    <div className="flex flex-col" role="menu" aria-label="Periodo">
+      {presets.map((o) => (
+        <button key={o.key} type="button" role="menuitem" onClick={() => { onPeriod(o.key); close(); }} className={rowClass(period.key === o.key)}>{o.label}</button>
+      ))}
+      {months.length > 0 ? <div className="my-1 h-px bg-line" /> : null}
+      {months.map((m) => (
+        <button key={m.key} type="button" role="menuitem" onClick={() => { onPeriod(m.key); close(); }} className={rowClass(period.key === m.key)}>{m.label}</button>
+      ))}
+      <div className="my-1 h-px bg-line" />
+      {!custom ? (
+        <button type="button" onClick={() => setCustom(true)} className={rowClass(period.key === "custom")}>
+          {period.key === "custom" ? `Personalizado · ${period.label}` : "Personalizado…"}
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1.5 p-1.5">
+          <label className="flex flex-col gap-0.5 text-[0.625rem] text-muted">Desde<input type="date" value={cf} onChange={(e) => setCf(e.target.value)} className={INPUT} /></label>
+          <label className="flex flex-col gap-0.5 text-[0.625rem] text-muted">Hasta<input type="date" value={ct} onChange={(e) => setCt(e.target.value)} className={INPUT} /></label>
+          <button type="button" disabled={!cf || !ct || cf > ct} onClick={() => { onPeriod("custom", cf, ct); close(); }} className={`${PRIMARY} h-[30px]`}>Aplicar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * JP-9b §2 — "Más filtros": ONLY Anuncio, Dueño and Estado. The popover is anchored, flips/clamps to
+ * stay fully on-screen, becomes a bottom sheet on a phone, and applies on change (no hidden "apply").
+ * The badge counts the active ones.
+ */
+function MoreFilters({ filters, apply, ads, owners, moreCount }: {
+  filters: Filters;
+  apply: (patch: Partial<Filters>) => void;
+  ads: Array<{ id: string; label: string }>;
+  owners: Array<{ id: string; label: string }>;
+  moreCount: number;
+}) {
+  return (
+    <Popover
+      label="Más filtros"
+      sheetOnMobile
+      contentWidth={256}
+      contentClassName="flex flex-col gap-2"
+      renderTrigger={({ ref, open, toggle, controls }) => (
+        <button
+          ref={ref}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={controls}
+          onClick={toggle}
+          className={`${GHOST} ${moreCount > 0 ? "border-foreground text-foreground" : ""}`}
+        >
           Más filtros{moreCount > 0 ? <span className="u-tnum ml-1 rounded-full bg-foreground px-1.5 text-[0.625rem] font-semibold text-background">{moreCount}</span> : <span aria-hidden className="ml-1 text-faint">▾</span>}
         </button>
-        {moreOpen ? (
-          <div className="absolute right-0 z-30 mt-1 flex w-[16rem] flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-lg">
-            {ads.length ? <LabeledSelect label="Anuncio" value={filters.ad} onChange={(v) => apply({ ad: v })} options={[{ value: "", label: "Cualquier anuncio" }, ...ads.map((a) => ({ value: a.id, label: a.label }))]} /> : null}
-            {owners.length ? <LabeledSelect label="Dueño" value={filters.owner} onChange={(v) => apply({ owner: v })} options={[{ value: "", label: "Cualquier dueño" }, { value: "unassigned", label: "Sin dueño" }, ...owners.map((o) => ({ value: o.id, label: o.label }))]} /> : null}
-            <LabeledSelect label="Estado" value={filters.status} onChange={(v) => apply({ status: v })} options={[{ value: "", label: "Abiertas y ganadas" }, { value: "open", label: "Abiertas" }, { value: "won", label: "Ganadas" }]} />
-            <div className="flex items-center gap-1.5">
-              <label className="flex flex-1 flex-col gap-1 text-[0.625rem] text-muted">Abierta desde<input type="date" value={filters.from} onChange={(e) => apply({ from: e.target.value })} className={INPUT} /></label>
-              <label className="flex flex-1 flex-col gap-1 text-[0.625rem] text-muted">hasta<input type="date" value={filters.to} onChange={(e) => apply({ to: e.target.value })} className={INPUT} /></label>
-            </div>
-          </div>
-        ) : null}
-      </div>
-      {boardFiltered ? <button type="button" className={GHOST} onClick={onClear}>Quitar filtros</button> : null}
-      <div className="hidden items-center gap-0.5 rounded-lg bg-chip p-0.5 lg:flex" role="group" aria-label="Vista">
-        <button type="button" aria-pressed={view === "board"} onClick={() => viewPref.write("board")} className={`u-focus rounded-md px-2.5 py-1 text-xs transition ${view === "board" ? "bg-surface font-medium text-foreground shadow-sm" : "text-muted hover:text-foreground"}`}>Tablero</button>
-        <button type="button" aria-pressed={view === "list"} onClick={() => viewPref.write("list")} className={`u-focus rounded-md px-2.5 py-1 text-xs transition ${view === "list" ? "bg-surface font-medium text-foreground shadow-sm" : "text-muted hover:text-foreground"}`}>Lista</button>
-      </div>
-    </>
+      )}
+    >
+      {ads.length ? <LabeledSelect label="Anuncio" value={filters.ad} onChange={(v) => apply({ ad: v })} options={[{ value: "", label: "Cualquier anuncio" }, ...ads.map((a) => ({ value: a.id, label: a.label }))]} /> : null}
+      {owners.length ? <LabeledSelect label="Dueño" value={filters.owner} onChange={(v) => apply({ owner: v })} options={[{ value: "", label: "Cualquier dueño" }, { value: "unassigned", label: "Sin dueño" }, ...owners.map((o) => ({ value: o.id, label: o.label }))]} /> : null}
+      <LabeledSelect label="Estado" value={filters.status} onChange={(v) => apply({ status: v })} options={[{ value: "", label: "Abiertas y ganadas" }, { value: "open", label: "Abiertas" }, { value: "won", label: "Ganadas" }]} />
+    </Popover>
   );
 }
 
 // ── COHORT STRIP ──────────────────────────────────────────────────────────────────────────────
 
-function CohortStrip({ cohort, onPeriod, onLost }: {
+function CohortStrip({ period, cohort, onLost }: {
+  period: Period;
   cohort: CohortView;
-  onPeriod: (fp: string, ff: string | null, ft: string | null) => void;
   onLost: () => void;
 }) {
-  const { period, steps, size, lost, topLoss } = cohort;
+  const { steps, size, lost, topLoss } = cohort;
   const paid = steps.find((s) => s.stage === "paid")?.reached ?? 0;
   const conversion = size > 0 ? Math.round((paid / size) * 100) : null;
   return (
     <PageShell grow={false} clip={false}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 overflow-x-auto px-3 py-2 sm:px-4">
-        <CohortSelector period={period} months={cohort.months} onPeriod={onPeriod} />
+        {/* The strip title matches the one period control; no selector of its own. */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <h2 className="text-sm font-medium text-foreground">{period.cohortTitle}</h2>
+          {period.badge ? <PeriodBadge badge={period.badge} /> : null}
+        </div>
         <span aria-hidden className="h-4 w-px bg-line" />
         <div className="flex flex-nowrap items-center gap-2 text-xs" aria-label="Embudo del cohorte">
           {steps.map((step, i) => (
@@ -485,45 +627,14 @@ function topLossPhrase(reason: LostReason): string {
   }
 }
 
-function CohortSelector({ period, months, onPeriod }: { period: CohortPeriod; months: CohortMonthOption[]; onPeriod: (fp: string, ff: string | null, ft: string | null) => void }) {
-  const [open, setOpen] = useState(false);
-  const [custom, setCustom] = useState(false);
-  const [cf, setCf] = useState(period.customFrom);
-  const [ct, setCt] = useState(period.customTo);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
+/** The strip's settling note: "en curso" for a window open toward now, "incluye días recientes" for a
+ *  past window whose tail falls inside the settling days. Same tooltip either way. */
+function PeriodBadge({ badge }: { badge: "en_curso" | "incluye_recientes" }) {
+  const text = badge === "en_curso" ? "en curso" : "incluye días recientes";
   return (
-    <div ref={ref} className="relative shrink-0">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="u-focus flex items-center gap-1.5 text-sm font-medium text-foreground">
-        {period.label}
-        {period.inProgress ? <span title="Los leads recientes todavía pueden avanzar; estos porcentajes van a subir." className="rounded-full bg-chip px-1.5 py-0.5 text-[0.5625rem] font-medium text-muted">en curso</span> : null}
-        <span aria-hidden className="text-faint">▾</span>
-      </button>
-      {open ? (
-        <div className="absolute left-0 z-30 mt-1 flex max-h-[20rem] w-[14rem] flex-col overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg">
-          {months.map((m) => (
-            <button key={m.key} type="button" onClick={() => { onPeriod(m.key, null, null); setOpen(false); }} className={`u-focus rounded-md px-2.5 py-1.5 text-left text-xs transition hover:bg-subtle ${period.key === m.key ? "font-semibold text-foreground" : "text-muted"}`}>
-              {m.label}
-            </button>
-          ))}
-          <div className="my-1 h-px bg-line" />
-          {!custom ? (
-            <button type="button" onClick={() => setCustom(true)} className="u-focus rounded-md px-2.5 py-1.5 text-left text-xs text-muted transition hover:bg-subtle">Personalizado…</button>
-          ) : (
-            <div className="flex flex-col gap-1.5 p-1.5">
-              <label className="flex flex-col gap-0.5 text-[0.625rem] text-muted">Desde<input type="date" value={cf} onChange={(e) => setCf(e.target.value)} className={INPUT} /></label>
-              <label className="flex flex-col gap-0.5 text-[0.625rem] text-muted">Hasta<input type="date" value={ct} onChange={(e) => setCt(e.target.value)} className={INPUT} /></label>
-              <button type="button" disabled={!cf || !ct || cf > ct} onClick={() => { onPeriod("custom", cf, ct); setOpen(false); }} className={`${PRIMARY} h-[30px]`}>Aplicar</button>
-            </div>
-          )}
-        </div>
-      ) : null}
-    </div>
+    <span title="Los leads recientes todavía pueden avanzar; estos porcentajes van a subir." className="shrink-0 rounded-full bg-chip px-1.5 py-0.5 text-[0.5625rem] font-medium text-muted">
+      {text}
+    </span>
   );
 }
 
@@ -602,9 +713,13 @@ function CardBody({ card, now }: { card: BoardCard; now: Date }) {
   if (card.stage === "qualified") {
     const ev = card.qualService ? `Quiere ${card.qualService.toLocaleLowerCase("es")}${card.qualTimeframe ? ` · ${card.qualTimeframe}` : ""}` : qualificationLineOf(card);
     const stale = card.spokeLast !== "customer" && card.lastMessageAt && now.getTime() - new Date(card.lastMessageAt).getTime() > 86_400_000;
+    // §5 — a Calificado card with no qualification evidence still shows ONE informative line (its
+    // origin, else a plain note) so it never looks broken/empty.
+    const origin = originLineOf(card);
+    const line = ev ?? (origin && origin !== "Desconocido" ? origin : "Sin datos de calificación");
     return (
       <>
-        {ev ? <p className="truncate text-[0.6875rem] text-muted">{ev}</p> : null}
+        <p className="truncate text-[0.6875rem] text-muted" title={originTitleOf(card)}>{line}</p>
         {stale ? <StatusLine tone="muted" icon="clock" text={`Sin respuesta · ${agoShort(card.lastMessageAt!, now)}`} /> : null}
       </>
     );
@@ -655,7 +770,7 @@ function CardAction({ card, pending, urgency, onResponder, onCalificar, onAgenda
 }) {
   const name = card.nameMuted ? "este contacto" : card.name;
   const btn = (label: string, onClick: () => void, opts: { primary?: boolean; aria: string; disabled?: boolean } ) => (
-    <button type="button" onClick={onClick} disabled={pending || opts.disabled} aria-label={opts.aria} className={`relative z-10 ${opts.primary ? PRIMARY : GHOST}`}>{label}</button>
+    <button type="button" onClick={onClick} disabled={pending || opts.disabled} aria-label={opts.aria} className={`relative z-10 ${opts.primary ? CARD_PRIMARY : CARD_OUTLINE}`}>{label}</button>
   );
   if (card.stage === "lead") {
     return urgency === "lead_waiting"
