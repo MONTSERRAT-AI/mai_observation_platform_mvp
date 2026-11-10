@@ -4,6 +4,7 @@ import {
   getClientTimezone,
   getCohortFunnel,
   getEarliestCohortMonth,
+  getPipelineSettings,
   listAwaitingBusinessReply,
   listBoardOpportunities,
   listNeedsFollowup,
@@ -45,12 +46,14 @@ export default async function PipelinePage({
   // payload carries no totals at all (see `moneyTotals` below).
   const canViewRevenue = can(scope, "analytics.view", client.id);
 
-  const [campaigns, ads, members, tz] = await Promise.all([
+  const [campaigns, ads, members, tz, pipelineSettings] = await Promise.all([
     listCampaignsWithStats(scope.tenantId, client.id),
     listAdsWithStats(scope.tenantId, client.id), // non-test by default
     listMembersForTenant(scope.tenantId),
     getClientTimezone(scope.tenantId, client.id), // B-01: period boundaries in the business tz
+    getPipelineSettings(scope.tenantId, client.id), // §8: reopen window for the drawer's "Reabrir"
   ]);
+  const reopenWindowDays = pipelineSettings?.reopen_window_days ?? 30;
   // Owner options for the filter: real members of the tenant (name, else email). ONE query, mapped.
   const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
   const ownerOptions = members.map((m) => ({ id: m.user_id, label: m.name ?? m.email }));
@@ -123,6 +126,7 @@ export default async function PipelinePage({
       period={period}
       periodMonths={periodMonths}
       cohort={cohort}
+      reopenWindowDays={reopenWindowDays}
       queue={queue}
       followup={followup}
       campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}

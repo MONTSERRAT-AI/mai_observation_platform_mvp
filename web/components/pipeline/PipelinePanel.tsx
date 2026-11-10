@@ -131,11 +131,15 @@ export function PipelinePanel({
   ads,
   owners,
   filters,
+  reopenWindowDays,
 }: {
   clientId: string;
   cards: BoardCard[];
   lostCards: BoardCard[];
   moneyTotals: StageTotals | null;
+  /** §8: how many days after a loss a sale can still be reopened (pipeline_settings). The drawer
+   *  only offers "Reabrir" inside this window, and says exactly what it will do. */
+  reopenWindowDays: number;
   /** JP-9b: the ONE resolved period that drives the whole page (board, strip, counts, totals). */
   period: Period;
   /** The month rows for the period menu (current back to the first month with data). */
@@ -391,6 +395,7 @@ export function PipelinePanel({
           card={selected}
           now={now}
           pending={pending}
+          reopenWindowDays={reopenWindowDays}
           trapActive={modal === null}
           onClose={() => setSelected(null)}
           onQualify={() => setModal({ kind: "qualify", card: selected })}

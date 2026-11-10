@@ -70,6 +70,8 @@ export interface BoardCard {
   spokeLast: "business" | "customer" | null;
   lostReason: LostReason | null;
   lostNote: string | null;
+  /** §8: when the sale was closed (ISO), so the drawer can tell whether a reopen is still in-window. */
+  closedAt: string | null;
   /** JP-6 (paid cards only, and only for a viewer with payments.view): the recorded amount and the
    *  method label. `paidMethod` is null when more than one payment backs the sale. Never commission. */
   paidAmount: string | null;
@@ -175,6 +177,7 @@ export function toBoardCard(row: BoardOpportunityRow, showAmounts = true, nowMs 
     spokeLast: whoSpokeLast(row.last_sender),
     lostReason: row.lost_reason,
     lostNote: row.lost_note,
+    closedAt: row.closed_at ? row.closed_at.toISOString() : null,
     paidAmount: showAmounts ? row.paid_total : null,
     paidMethod: showAmounts ? row.paid_method : null,
     lastMessageText: row.last_message_text,

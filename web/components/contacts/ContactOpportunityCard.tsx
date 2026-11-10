@@ -70,7 +70,8 @@ function OppBlock({ opp, current }: { opp: OppView; current: boolean }) {
     <div className={`flex flex-col gap-2 rounded-lg border p-2.5 ${current ? "border-line-strong" : "border-line bg-subtle/30"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground">{STAGE_LABEL[opp.stage]}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${statusTone(opp.status)}`}>{STATUS_LABEL[opp.status]}</span>
+        {/* §8: a won sale shows no "Ganada" chip — the stage (Pagó / Asistió) says it. Open/lost keep theirs. */}
+        {opp.status !== "won" ? <span className={`rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${statusTone(opp.status)}`}>{STATUS_LABEL[opp.status]}</span> : null}
         {opp.lostReason ? <span className="text-[0.625rem] text-warn">· {LOST_REASON_LABEL[opp.lostReason]}</span> : null}
       </div>
       <div className="flex flex-col gap-0.5">

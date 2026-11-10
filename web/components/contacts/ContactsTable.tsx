@@ -404,7 +404,8 @@ function OptionalCell({
       return c.pipeline_stage ? (
         <span className="inline-flex w-fit items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground">
           {STAGE_LABEL[c.pipeline_stage]}
-          {c.pipeline_status && c.pipeline_status !== "open" ? <span className="font-normal text-faint">· {STATUS_LABEL[c.pipeline_status]}</span> : null}
+          {/* §8: only "Perdida" annotates the stage — a won sale needs no "Ganada" (the stage says it). */}
+          {c.pipeline_status === "lost" ? <span className="font-normal text-faint">· {STATUS_LABEL[c.pipeline_status]}</span> : null}
         </span>
       ) : (
         <span className="text-faint">—</span>
