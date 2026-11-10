@@ -299,7 +299,7 @@ export function OpportunityDrawer({
           {card.stage === "qualified" ? (
             <button type="button" className={GHOST} disabled={pending} onClick={onUnqualify}>Quitar calificación</button>
           ) : null}
-          {isLost ? <ReopenControl card={card} reopenWindowDays={reopenWindowDays} pending={pending} onReopen={onReopen} /> : null}
+          {isLost ? <ReopenControl card={card} reopenWindowDays={reopenWindowDays} pending={pending} now={now} onReopen={onReopen} /> : null}
           {isOpen ? (
             <button type="button" className={DANGER} disabled={pending} onClick={onLose}>Marcar perdida</button>
           ) : null}
@@ -316,14 +316,15 @@ export function OpportunityDrawer({
  * window; past it, a reopen would fail server-side, so instead of a dead button we explain why and
  * what happens next (a new conversation/booking opens a fresh sale).
  */
-function ReopenControl({ card, reopenWindowDays, pending, onReopen }: {
+function ReopenControl({ card, reopenWindowDays, pending, now, onReopen }: {
   card: BoardCard;
   reopenWindowDays: number;
   pending: boolean;
+  now: Date;
   onReopen: () => void;
 }) {
   const closedMs = card.closedAt ? Date.parse(card.closedAt) : null;
-  const daysSince = closedMs !== null ? Math.floor((Date.now() - closedMs) / 86_400_000) : null;
+  const daysSince = closedMs !== null ? Math.floor((now.getTime() - closedMs) / 86_400_000) : null;
   const inWindow = daysSince !== null && daysSince <= reopenWindowDays;
   const stageName = STAGE_LABEL[card.stage];
   if (inWindow) {

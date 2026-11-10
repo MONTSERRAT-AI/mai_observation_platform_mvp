@@ -195,9 +195,10 @@ test('dates read like Scheduling: Spanish, 24-hour, in the site timezone — nev
 });
 
 test('Spanish labels on the touched surfaces; internal keys unchanged', () => {
-  assert.match(read('components/contacts/form/ContactFormSections.tsx'), /<Field label="Etapa">/);
-  assert.match(read('components/contacts/form/ContactSections.tsx'), /<ReadField label="Etapa">/);
-  assert.match(read('lib/contactColumns.ts'), /\{ key: "stage", label: "Etapa" \}/, 'the key stays `stage`');
+  // §7 (G-01): the manual "Etapa" became the derived "Tipo de cliente"; the internal key stays `stage`.
+  assert.match(read('components/contacts/form/ContactFormSections.tsx'), /<Field label="Tipo de cliente">/);
+  assert.match(read('components/contacts/form/ContactSections.tsx'), /<ReadField label="Tipo de cliente">/);
+  assert.match(read('lib/contactColumns.ts'), /\{ key: "stage", label: "Tipo de cliente" \}/, 'the key stays `stage`');
 });
 
 test('appointment links use their OWN site-local day across midnight', () => {
