@@ -54,18 +54,25 @@ test('every workflow-INSIGHTS surface is gated (Setter 404s); the inbox is NOT',
   // One shared chokepoint helper, always bound to the URL client and a permission.
   const cw = read('web/lib/clientWorkflow.ts');
   assert.match(cw, /export async function requireWorkflowInsights\([\s\S]{0,260}if \(!can\(scope, permission, clientId\)\) notFound\(\)/);
-  // Executions, analytics (per-workflow + aggregate), the all-executions redirect, the
-  // workflows list, and workflow settings all gate on it.
+  // Per-workflow executions + analytics, the all-executions redirect, the workflows list, and
+  // workflow settings all gate on it.
   for (const [rel, perm] of [
     ['[workflowId]/(workspace)/layout.tsx', 'automations.view'],
     ['[workflowId]/analytics/page.tsx', 'analytics.view'],
     ['[workflowId]/(padded)/conversations/settings/page.tsx', 'automations.view'],
-    ['all/analytics/page.tsx', 'analytics.view'],
     ['all/executions/page.tsx', 'automations.view'],
     ['page.tsx', 'automations.view'],
   ]) {
     assert.match(read(WF + rel), new RegExp(`requireWorkflowInsights\\(\\(await params\\)\\.clientId, "${perm}"\\)`), `${rel} gates on ${perm}`);
   }
+  // The legacy all-analytics redirect gates on the SAME check as its /costos-ia target
+  // (resolveAiCostsAccess — agency, or analytics.view on this business, in THIS tenant), run BEFORE
+  // the redirect: a Setter (no analytics.view) and a foreign tenant's agency 404 here instead of
+  // getting a redirect that leaks the client path. Stronger than requireWorkflowInsights, same
+  // Setter-404 outcome.
+  const allAnalytics = read(WF + 'all/analytics/page.tsx');
+  assert.match(allAnalytics, /resolveAiCostsAccess\(clientId\)/, 'all/analytics gates like its costos-ia target');
+  assert.match(allAnalytics, /if \(!access\.ok\)[\s\S]{0,120}notFound\(\)/, 'a refused request 404s BEFORE the redirect');
   // The inbox shim under a workflow + the client-level inbox do NOT gate on insights, so a
   // Setter keeps the inbox (it still resolves a workflow via WORKFLOW_SURFACE_PERMISSIONS).
   assert.doesNotMatch(read(WF + '[workflowId]/(padded)/inbox/page.tsx'), /requireWorkflowInsights/);
