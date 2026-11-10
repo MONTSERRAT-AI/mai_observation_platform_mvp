@@ -228,6 +228,23 @@ export interface BoardFilters {
   limit?: number;
 }
 
+/**
+ * PHASE 1 §2 (B-03): attribute a sale by ITS OWN origin. The attribution touch is resolved
+ * per-opportunity as COALESCE(o.origin_touch_id, ct.first_touch_id) — the sale's own origin first,
+ * the contact's lifetime first touch only as a fallback (reported by QB5). Every ad/campaign join
+ * below is ON this resolved touch, so a returning customer whose new sale came from ad B counts for
+ * B even though their first touch was ad A.
+ */
+const RESOLVED_TOUCH = `COALESCE(o.origin_touch_id, ct.first_touch_id)`;
+
+/**
+ * The sale's EFFECTIVE origin kind: when the resolved touch points to an ad, the kind is that ad's
+ * (post → meta_post, else meta_ad); otherwise it is the contact's own origin_kind (organic / manual /
+ * import / unknown — classifications that have no per-sale touch). Used for the coarse Origen filter
+ * and the board card chip so both reflect the sale, not the person.
+ */
+const EFFECTIVE_ORIGIN_KIND = `CASE WHEN ad.id IS NOT NULL THEN (CASE ad.source_type WHEN 'post' THEN 'meta_post' ELSE 'meta_ad' END) ELSE ct.origin_kind END`;
+
 /** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
  *  the Perdidos view). Test-ad-originated opportunities are excluded unless includeTest. */
 export async function listBoardOpportunities(tenantId: string, clientId: string, filters: BoardFilters = {}): Promise<BoardOpportunityRow[]> {
@@ -241,7 +258,7 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
   }
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
-    where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
+    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
   }
   if (filters.campaignId) {
     params.push(filters.campaignId);
@@ -283,7 +300,8 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
     `SELECT o.id, o.contact_id, o.conversation_id, o.status, o.stage, o.created_at, o.lost_reason, o.lost_note, o.closed_at,
             CASE o.stage WHEN 'lead' THEN o.lead_at WHEN 'qualified' THEN o.qualified_at WHEN 'booked' THEN o.booked_at
                          WHEN 'attended' THEN o.attended_at WHEN 'paid' THEN o.paid_at END AS stage_since,
-            ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164, ct.origin_kind,
+            ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164,
+            ${EFFECTIVE_ORIGIN_KIND} AS origin_kind,
             ad.name AS ad_name, ad.headline AS ad_headline, ad.is_test AS ad_is_test, camp.name AS campaign_name,
             lm.sender AS last_sender, lm.created_at AS last_message_at, lm.text AS last_message_text,
             pay.paid_total, pay.paid_method,
@@ -293,7 +311,7 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
             ct.assigned_to AS owner_user_id, ou.name AS owner_name
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
        LEFT JOIN campaigns camp ON camp.id = ad.campaign_id AND camp.tenant_id = o.tenant_id
        LEFT JOIN "user" qu ON qu.id = o.qualified_by
@@ -387,7 +405,7 @@ export async function getCohortFunnel(
   }
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
-    where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
+    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
   }
   if (filters.campaignId) {
     params.push(filters.campaignId);
@@ -422,7 +440,7 @@ export async function getCohortFunnel(
         count(*) FILTER (WHERE o.status = 'lost' AND o.lost_reason = 'otro')::int AS lost_otro
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
       WHERE ${where.join(' AND ')}`,
     params,
@@ -448,7 +466,7 @@ export async function getEarliestCohortMonth(tenantId: string, clientId: string)
     `SELECT MIN(COALESCE(o.lead_at, o.created_at)) AS first
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
       WHERE o.tenant_id = $1 AND o.client_id = $2
         AND (ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`,

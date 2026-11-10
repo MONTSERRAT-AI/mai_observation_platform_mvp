@@ -67,6 +67,16 @@ async function setAdOrigin(s: F, contactId: string, conv: string, adId: string):
   );
   await query(`UPDATE contacts SET origin_kind='meta_ad', first_touch_id=$1 WHERE id=$2`, [t.id, contactId]);
 }
+/** A later touch on `adId` for the same contact — NOT set as first_touch. Returns the touch id. */
+async function addTouch(s: F, contactId: string, conv: string, adId: string): Promise<string> {
+  const msg = await mkMsg(s, conv, 'user', 24);
+  const t = await one<{ id: string }>(
+    `INSERT INTO attribution_touches (tenant_id, client_id, contact_id, conversation_id, message_id, ad_id, occurred_at)
+       VALUES ($1,$2,$3,$4,$5,$6, now() - interval '24 hours') RETURNING id`,
+    [s.tenantId, s.clientId, contactId, conv, msg, adId],
+  );
+  return t.id;
+}
 async function seedOpp(s: F, o: { contactId: string; conv?: string | null; stage?: string; status?: string }): Promise<string> {
   const r = await one<{ id: string }>(
     `INSERT INTO opportunities (tenant_id, client_id, contact_id, conversation_id, status, stage, lead_at, booked_at)
@@ -97,6 +107,46 @@ test('listBoardOpportunities: excludes test-ad origins by default; honors origin
   assert.deepEqual(idsOf(byCampaign), [a].sort());
   const lost = await listBoardOpportunities(s.tenantId, s.clientId, { status: 'lost' });
   assert.equal(lost.length, 0);
+});
+
+test('B-03: a sale is attributed by its OWN origin touch, not the contact first touch', async () => {
+  const s = await fixture();
+  const campA = await one<{ id: string }>(`INSERT INTO campaigns (tenant_id, client_id, name) VALUES ($1,$2,'Camp A') RETURNING id`, [s.tenantId, s.clientId]);
+  const campB = await one<{ id: string }>(`INSERT INTO campaigns (tenant_id, client_id, name) VALUES ($1,$2,'Camp B') RETURNING id`, [s.tenantId, s.clientId]);
+  const adA = await mkAd(s, { name: 'Ad A', campaignId: campA.id });
+  const adB = await mkAd(s, { name: 'Ad B', campaignId: campB.id });
+
+  // Returning customer: first touch was ad A; the NEW sale came from ad B.
+  const c = await mkContact(s);
+  const conv = await mkConv(s, c);
+  await setAdOrigin(s, c, conv, adA); // contact.first_touch_id → ad A
+  const touchB = await addTouch(s, c, conv, adB);
+  const opp = await seedOpp(s, { contactId: c, conv, stage: 'booked' });
+  await query(`UPDATE opportunities SET origin_touch_id=$1 WHERE id=$2`, [touchB, opp]);
+
+  const ids = (rows: Array<{ contact_id: string }>) => rows.map((r) => r.contact_id);
+  // The sale counts for ad B (its own origin) — NOT ad A (merely the contact's first touch).
+  assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { adId: adB })), [c], 'ad B (sale origin) matches');
+  assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { adId: adA })), [], 'ad A (contact first touch only) does not');
+  assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { campaignId: campB.id })), [c], 'campaign B matches');
+  assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { campaignId: campA.id })), [], 'campaign A does not');
+
+  // The board card shows the SALE's own ad + campaign + a coherent meta_ad origin.
+  const [card] = await listBoardOpportunities(s.tenantId, s.clientId);
+  assert.equal(card.ad_name, 'Ad B');
+  assert.equal(card.campaign_name, 'Camp B');
+  assert.equal(card.origin_kind, 'meta_ad');
+
+  // The cohort funnel attributes the same way.
+  assert.equal((await getCohortFunnel(s.tenantId, s.clientId, { adId: adB })).cohort, 1, 'cohort counts the sale under ad B');
+  assert.equal((await getCohortFunnel(s.tenantId, s.clientId, { adId: adA })).cohort, 0, 'not under ad A');
+
+  // Fallback (reported by QB5): a sale with NO own origin uses the contact's first touch, as before.
+  const c2 = await mkContact(s);
+  const conv2 = await mkConv(s, c2);
+  await setAdOrigin(s, c2, conv2, adA); // first touch ad A, sale has no origin_touch_id
+  await seedOpp(s, { contactId: c2, conv: conv2, stage: 'lead' });
+  assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { adId: adA })), [c2], 'no-own-origin sale falls back to the contact first touch (ad A)');
 });
 
 test('listAwaitingBusinessReply: exactly the open lead/qualified sales whose customer spoke last', async () => {
