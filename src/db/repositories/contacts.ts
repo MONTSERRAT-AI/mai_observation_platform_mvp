@@ -256,6 +256,9 @@ export async function listContacts(
     originKinds?: import('./attribution.js').OriginKind[];
     /** With originKinds, also match a NULL origin (never classified) — the "Desconocido" group. */
     includeNullOrigin?: boolean;
+    /** PHASE 1 §4: include test data (a contact named "TEST" or whose origin ad is a test ad).
+     *  Default false → hidden, the SAME definition the pipeline board/strip/tabs use. */
+    includeTest?: boolean;
     /** Campaign filter (AT-2): contacts whose FIRST touch (their origin ad) is on an ad
      *  assigned to this campaign — i.e. the campaign's leads. */
     campaignId?: string;
@@ -317,6 +320,17 @@ export async function listContacts(
     where.push(
       `EXISTS (SELECT 1 FROM attribution_touches att JOIN ads ad ON ad.id = att.ad_id
                 WHERE att.id = c.first_touch_id AND ad.campaign_id = $${params.length})`,
+    );
+  }
+  // PHASE 1 §4: hide test data by default, aligning the contacts list + CSV with the pipeline board
+  // (G-10 was exactly this divergence). A contact is test when literally named "TEST" or when its
+  // origin ad is a test ad. Self-contained EXISTS (like the campaign facet) so the withTotal COUNT
+  // sees it too; IS DISTINCT FROM keeps a null name non-test.
+  if (!opts.includeTest) {
+    where.push(
+      `(upper(btrim(c.name)) IS DISTINCT FROM 'TEST'
+        AND NOT EXISTS (SELECT 1 FROM attribution_touches att JOIN ads ad ON ad.id = att.ad_id
+                         WHERE att.id = c.first_touch_id AND ad.is_test IS TRUE))`,
     );
   }
   // 'origin' sort is OFFSET-only (the keyset cursor orders by recency), so a cursor is ignored there.

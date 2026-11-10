@@ -69,12 +69,15 @@ export default async function ClientContactsPage({
     /** `1` opens that panel with the edit dialog already up — what the row's
      *  "+ Agregar email" / "+ Agregar número" placeholders link to. */
     edit?: string;
+    /** §4: `1` shows test data (contacts named "TEST" or with a test-ad origin), hidden by default. */
+    test?: string;
   }>;
 }) {
   await connection();
   const { clientId } = await params;
   const { scope, client } = await requireClientModulePage(clientId, "crm", "contacts.view");
-  const { q, from, page: pageRaw, stage, owner, tasks, origin, campaign, sort, cols, c: selectedId, edit } = await searchParams;
+  const { q, from, page: pageRaw, stage, owner, tasks, origin, campaign, sort, cols, c: selectedId, edit, test } = await searchParams;
+  const includeTest = test === "1" || test === "true";
 
   // Validate every facet before it reaches SQL — an unknown value is simply no
   // filter (never an error page, never an unfiltered tenant-wide read).
@@ -133,6 +136,7 @@ export default async function ClientContactsPage({
       // drill-in target rather than collapsing to the origin slice.
       originKinds,
       includeNullOrigin,
+      includeTest, // §4: hide test data unless ?test=1
       campaignId: campaignFilter,
       sort: sortBy,
       limit: PAGE_SIZE,

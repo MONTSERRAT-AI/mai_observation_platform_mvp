@@ -72,10 +72,12 @@ export default async function PipelinePage({
   const openedFrom = period.fromIso;
   const openedTo = period.toIso;
 
-  const filters: BoardFilters = { originKinds, campaignId, adId, openedFrom, openedTo, search, owner: ownerFilter };
+  // §4: test data (test-ad origins, the "TEST" contact) is hidden everywhere by default; ?test=1 shows it.
+  const includeTest = sp.test === "1" || sp.test === "true";
+  const filters: BoardFilters = { originKinds, campaignId, adId, openedFrom, openedTo, search, owner: ownerFilter, includeTest };
   // The queues (Te esperan / Sin respuesta) honor the SAME facets + period window, so their tab counts
   // move with the rest of the page (they used to ignore every filter).
-  const queueFilters: QueueFilters = { originKinds, campaignId, adId, owner: ownerFilter, search, openedFrom, openedTo };
+  const queueFilters: QueueFilters = { originKinds, campaignId, adId, owner: ownerFilter, search, openedFrom, openedTo, includeTest };
   const [boardRows, lostRows, queueRows, followupRows, cohortRaw, earliestMonth] = await Promise.all([
     // The board columns = everything NOT lost (the status filter narrows further if set).
     listBoardOpportunities(scope.tenantId, client.id, { ...filters, status: statusFilter }),
@@ -84,7 +86,7 @@ export default async function PipelinePage({
     listNeedsFollowup(scope.tenantId, client.id, queueFilters), // "Sin respuesta" (business last, ≥ 24 h)
     // The cohort = opportunities OPENED in the period; it respects the origin/campaign/ad/owner facets
     // but not search/status (the cohort is a time group, not a current-state slice).
-    getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, owner: ownerFilter }, period.fromIso, period.toIso),
+    getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, owner: ownerFilter, includeTest }, period.fromIso, period.toIso),
     getEarliestCohortMonth(scope.tenantId, client.id),
   ]);
   const cohort = {

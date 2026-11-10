@@ -100,6 +100,8 @@ export async function GET(
   const campaignRaw = p.get("campaign");
   const campaignId = campaignRaw && isUuid(campaignRaw) ? campaignRaw : undefined;
   const sort: "recent" | "origin" = p.get("sort") === "origin" ? "origin" : "recent";
+  // §4: hide test data (named "TEST" / test-ad origin) unless ?test=1 — same default as the list.
+  const includeTest = p.get("test") === "1" || p.get("test") === "true";
 
   const members = await listMembersForTenant(scope.tenantId);
   const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
@@ -117,6 +119,7 @@ export async function GET(
     owner,
     originKinds,
     includeNullOrigin,
+    includeTest,
     campaignId,
     sort,
     clientId: client.id, // ALWAYS the validated client — the export stays inside it
