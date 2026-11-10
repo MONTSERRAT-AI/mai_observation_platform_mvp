@@ -305,8 +305,12 @@ export async function onBookingCreated(appt: AppointmentRow, actor: PipelineActo
         // Lost the open-insert race → an open sale now exists; advance it instead.
         if (!opp) opp = await lockOpenForContact(client, appt.tenant_id, appt.client_id, targetContactId);
         if (opp) {
+          // B-04: the raced-in sale may still be at lead/qualified — advance it to booked (idempotent
+          // for a sale tryOpen already created at booked) so no appointment is ever linked to a sale
+          // that never reached Reservó. QA5 (active appointment on a lead/qualified sale) stays 0.
+          await advanceToBooked(client, opp, appt.source_conversation_id, actor);
           await linkAppointment(client, appt.tenant_id, appt.id, opp.id);
-          return; // tryOpen already created it at booked (or we advance the raced-in open below)
+          return;
         }
       }
     }
