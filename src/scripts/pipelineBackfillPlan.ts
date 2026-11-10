@@ -2,9 +2,10 @@
  * PL-1 §3 — sales-pipeline backfill, DRY-RUN BY DEFAULT (same pattern as attribution:backfill).
  *
  * Builds opportunities for contacts that have none yet, by replaying each contact's history
- * (ad touches, first organic message, appointments + their statuses) from the client's
- * attribution_settings.tracking_started_at onward through the §2 rules, including auto-lost.
- * Idempotent: a second run (and any sale live §2 already created) is left untouched.
+ * (ad touches + first organic message from attribution_settings.tracking_started_at onward, plus
+ * EVERY appointment + its status — §5, so a booking made before tracking began still gets a sale)
+ * through the §2 rules, including auto-lost. Idempotent: a second run (and any sale live §2 already
+ * created) is left untouched.
  *
  * Usage (worker console; read-only unless --apply):
  *   npm run pipeline:backfill                 # DRY RUN — prints what WOULD be created, writes nothing
@@ -34,6 +35,8 @@ async function main(): Promise<void> {
   console.log(`contacts scanned:      ${s.contactsScanned}`);
   console.log(`opportunities ${verb}: ${s.opportunitiesCreated}`);
   console.log(`  of which auto-lost (no_respondio): ${s.autoLost}`);
+  console.log(`  of which opened by a PRE-TRACKING booking (null origin, approximate — G-14): ${s.salesFromPreTracking}`);
+  console.log(`contacts with an appointment but NO sale (intentional — third-party attendee, sale is the sender's): ${s.thirdPartyAttendeeContactsSkipped}`);
   console.log('by stage:  ' + JSON.stringify(s.byStage));
   console.log('by status: ' + JSON.stringify(s.byStatus));
   console.log('by origin: ' + JSON.stringify(s.byOrigin));
