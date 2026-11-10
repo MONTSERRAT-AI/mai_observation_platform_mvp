@@ -581,13 +581,31 @@ const ROLLBACK_STACK_SIZE = readdirSync(
   new URL('../../migrations/', import.meta.url),
 ).filter((name) => name.includes('meetings') && name.endsWith('.ts')).length;
 
-test('el preflight del rollback aprueba cuando las de Reuniones son la cabeza', () => {
-  const result = run(ROLLBACK, [], guardEnv());
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, new RegExp(`Las ${ROLLBACK_STACK_SIZE} de Reuniones son la cabeza, en orden`));
-  // El conteo del `down` sale de EXPECTED_STACK.length, no de un 5 escrito a mano:
-  // añadir una migración lo mueve solo, y ésa era la mitad del defecto original.
-  assert.match(result.stdout, new RegExp(`node-pg-migrate --tsx down ${ROLLBACK_STACK_SIZE}`));
+test('el preflight del rollback aprueba cuando las de Reuniones son la cabeza', async () => {
+  // El preflight mira la cabeza REAL de pgmigrations, y en una base al día SIEMPRE hay migraciones
+  // más nuevas encima de las de Reuniones (este repo añade varias después). Para ejercitar el camino
+  // de «aprueba» sin depender del orden del historial, se recorta la cabeza a las de Reuniones —sólo
+  // en la tabla de bookkeeping `pgmigrations`, nunca en el esquema— y se restaura al terminar.
+  const maxMeetings = await query<{ id: number }>(
+    `SELECT max(id) AS id FROM pgmigrations WHERE name LIKE '%meetings%'`,
+  );
+  const newer = await query<{ id: number; name: string; run_on: Date }>(
+    `SELECT id, name, run_on FROM pgmigrations WHERE id > $1 ORDER BY id`,
+    [maxMeetings.rows[0].id],
+  );
+  await query(`DELETE FROM pgmigrations WHERE id > $1`, [maxMeetings.rows[0].id]);
+  try {
+    const result = run(ROLLBACK, [], guardEnv());
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, new RegExp(`Las ${ROLLBACK_STACK_SIZE} de Reuniones son la cabeza, en orden`));
+    // El conteo del `down` sale de EXPECTED_STACK.length, no de un 5 escrito a mano:
+    // añadir una migración lo mueve solo, y ésa era la mitad del defecto original.
+    assert.match(result.stdout, new RegExp(`node-pg-migrate --tsx down ${ROLLBACK_STACK_SIZE}`));
+  } finally {
+    for (const r of newer.rows) {
+      await query(`INSERT INTO pgmigrations (id, name, run_on) VALUES ($1, $2, $3)`, [r.id, r.name, r.run_on]);
+    }
+  }
 });
 
 test('y ABORTA si alguien puso una migración encima', async () => {

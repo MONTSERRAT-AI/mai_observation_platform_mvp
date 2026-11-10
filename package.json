@@ -38,7 +38,7 @@
     "web:install": "cd web && npm install",
     "test": "npm run test:auth && npm run test:unit && npm run test:integration",
     "test:unit": "node --import tsx --test test/unit/*.test.ts",
-    "test:integration": "node --conditions=react-server --experimental-test-module-mocks --import tsx --import ./test/integration/env.ts --test test/integration/*.test.ts",
+    "test:integration": "node --conditions=react-server --experimental-test-module-mocks --test-concurrency=1 --import tsx --import ./test/integration/env.ts --test test/integration/*.test.ts",
     "test:db:migrate": "DATABASE_URL=$TEST_DATABASE_URL node-pg-migrate --tsx up",
     "seed:scheduling": "tsx src/scripts/seedScheduling.ts",
     "seed:agenda-dev": "tsx src/scripts/seedAgendaDev.ts",

@@ -8,22 +8,30 @@
 #   build — worker tsc + web tsc + a FULL `next build` of the web app. This is the deploy gate: the
 #           web build used to reach Railway and fail there (e.g. next/font/google fetching Google Fonts
 #           at build time), taking production down. Running the exact build here means a broken build
-#           fails CI first. The integration suite needs Postgres and is NOT run here.
+#           fails CI first.
+#
+#   integration — the DATABASE suite (`npm run test:integration`) against a throwaway Postgres SERVICE
+#           container, migrated to the latest schema first. Unlike the other two jobs it talks to a real
+#           database, so a data-path regression that neither tsc nor the unit suite can see now fails CI
+#           before it reaches production. It runs SERIALLY (`--test-concurrency=1`, baked into the
+#           script): the suite shares a `tenants` spine across files and running files in parallel
+#           deadlocks on it, which made the pass/fail count nondeterministic — useless as a gate.
 #
 # Turn on Railway → service → Settings → "Wait for CI" (aka "Check Status before Deploy") so Railway
-# only deploys a commit whose GitHub checks are green — a red `build` or `unit` then blocks the deploy.
-# Make BOTH required so nothing merges around them:
+# only deploys a commit whose GitHub checks are green — a red `unit`, `build` or `integration` then
+# blocks the deploy. Make all THREE required so nothing merges around them:
 #   GitHub → Settings → Branches → branch protection rule for `main`
-#   → "Require status checks to pass before merging" → select "unit" AND "build".
+#   → "Require status checks to pass before merging" → select "unit", "build" AND "integration".
 #
 # CI environment. `src/runtimeEnv.ts` and `src/config.ts` validate the environment when they are
 # IMPORTED and stop the process if it is invalid — on purpose, and unchanged here. `next build`
 # imports them while collecting page data, and so do several unit files, so both jobs need values
-# that pass that validation. The values in `env:` below are SYNTHETIC and exist only on the GitHub
-# runner; nothing else reads this file (Railway builds and runs from its own service variables):
-#   - DATABASE_URL points at loopback, at a port where nothing listens. Neither job opens a
-#     connection (checked when this was added); if one ever tried, it would fail at once instead
-#     of reaching a real database. The jobs stay database-free.
+# that pass that validation. The values in the `unit`/`build` `env:` blocks are SYNTHETIC and exist
+# only on the GitHub runner; nothing else reads this file (Railway builds and runs from its own
+# service variables). The `integration` job has its OWN env block (it alone uses a database — see there):
+#   - DATABASE_URL points at loopback, at a port where nothing listens. Neither the `unit` nor the
+#     `build` job opens a connection (checked when this was added); if one ever tried, it would fail at
+#     once instead of reaching a real database. Those two jobs stay database-free.
 #   - ENCRYPTION_KEY is 64 zero hex digits: valid for the schema, useless as a key.
 #   - BETTER_AUTH_SECRET / BETTER_AUTH_URL are placeholders (http://127.0.0.1 is accepted outside a
 #     deployed Railway runtime, exactly as a local `next build`).
@@ -110,3 +118,77 @@ jobs:
       # NO network — it will NOT fetch Google Fonts, which is exactly why it is safe as a CI gate.
       - name: Web build (next build)
         run: cd web && npm run build
+
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    # This job — ALONE among the three — talks to a database: a throwaway Postgres SERVICE container
+    # that lives only for the run (defined below). The connection strings point at it; the rest of the
+    # env is synthetic, exactly like the other jobs.
+    #   - TEST_DATABASE_URL is what the suite reads (test/integration/env.ts refuses anything that is
+    #     not a LOCAL host, then copies it over DATABASE_URL so no module can reach a real database).
+    #   - ENCRYPTION_KEY is 64 zero hex digits: valid for crypto round-trips within a test, useless as a key.
+    #   - R2_* are SYNTHETIC but PRESENT: one ad-cover test asserts the action reaches its ownership
+    #     check ("not found") rather than "image upload not configured", which needs storage to look
+    #     configured. The test stops at that check before any upload, so nothing is ever sent anywhere.
+    #   - TEST_N8N_* / GOOGLE_* / RESEND_* are intentionally UNSET: config.ts makes them optional and the
+    #     suite never reads them. (Setting TEST_N8N_* to an EMPTY string would FAIL validation — unset is
+    #     the valid state.)
+    # Never put a real credential here.
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/observability_test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/observability_test
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      BETTER_AUTH_SECRET: ci-only-placeholder-not-a-secret-0000000000000000
+      BETTER_AUTH_URL: http://127.0.0.1:3000
+      R2_ACCOUNT_ID: ci-only-not-a-real-account
+      R2_ACCESS_KEY_ID: ci-only-not-a-real-key
+      R2_SECRET_ACCESS_KEY: ci-only-not-a-real-secret
+      R2_BUCKET_NAME: ci-only-bucket
+      R2_PUBLIC_URL: https://ci.invalid
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: observability_test
+        ports:
+          - 5432:5432
+        # Don't start the steps until the database answers, or the migrate step races it.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      # The suite imports from BOTH the worker (src) and the web app (web/lib + route handlers), so both
+      # dependency trees must be present — same as the other jobs.
+      - name: Install dependencies (root)
+        run: npm ci
+      - name: Install dependencies (web)
+        run: npm ci --prefix web
+
+      # `meetingsMaintenanceProcess.test.ts` runs the COMPILED artifact (`node dist/maintenanceMain.js`),
+      # so the worker must be built before the suite rather than lazily on first use.
+      - name: Build worker (dist, for the maintenance-process test)
+        run: npm run build:worker
+
+      # Bring the throwaway database up to the latest schema. `test:db:migrate` points node-pg-migrate at
+      # TEST_DATABASE_URL (env.ts's local-only guard applies to the suite, not here, but the URL is the
+      # service container either way) and applies every migration in order.
+      - name: Migrate the test database
+        run: npm run test:db:migrate
+
+      - name: Integration tests (Postgres service, serial)
+        run: npm run test:integration
