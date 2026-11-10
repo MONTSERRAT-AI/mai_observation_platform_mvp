@@ -603,7 +603,15 @@ function CohortStrip({ period, cohort, onLost }: {
           {steps.map((step, i) => (
             <span key={step.stage} className="flex shrink-0 items-center gap-2">
               {i > 0 ? <span className="u-tnum text-faint" title={`${step.convPct ?? 0}% del paso anterior`}>→ {step.convPct ?? 0}%</span> : null}
-              <span className="text-muted">{step.label} <span className="u-tnum font-semibold text-foreground">{step.reached}</span></span>
+              <span className="text-muted">
+                {step.label} <span className="u-tnum font-semibold text-foreground">{step.reached}</span>
+                {/* §6 (G-02): the Calificado split — never hide that some "qualified" are direct bookings. */}
+                {step.split && step.reached > 0 ? (
+                  <span className="text-faint" title="«En conversación» = calificados en el chat. «Reservaron directo» = agendaron sin pasar por la calificación (cuenta igual como Calificado).">
+                    {" "}· <span className="u-tnum">{step.split.explicit}</span> en conversación · <span className="u-tnum">{step.split.implicit}</span> reservaron directo
+                  </span>
+                ) : null}
+              </span>
             </span>
           ))}
         </div>

@@ -211,6 +211,7 @@ test('booking: with no open opportunity, one is created directly at booked (impl
   assert.ok(opp, 'a sale was created');
   assert.equal(opp!.stage, 'booked');
   assert.equal(opp!.qualified_implicitly, true);
+  assert.equal(opp!.qualified_by, null, '§6 (G-02): an implicit qualification records NO qualifier');
   assert.ok(opp!.qualified_at, 'qualified_at set (qualification skipped)');
   assert.ok(opp!.booked_at, 'booked_at set');
 });
@@ -225,6 +226,7 @@ test('booking: from lead skips qualification (qualified_at = booked_at, implicit
   const opp = await getOpportunityById(s.tenantId, s.clientId, oppId);
   assert.equal(opp!.stage, 'booked');
   assert.equal(opp!.qualified_implicitly, true);
+  assert.equal(opp!.qualified_by, null, '§6 (G-02): a bot-booked implicit qualification records NO qualifier (never both)');
   assert.ok(opp!.qualified_at, 'implicitly qualified');
   assert.equal((await eventsOf(s, oppId)).length, 1, 'exactly one event (lead → booked)');
 });

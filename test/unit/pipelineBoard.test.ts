@@ -356,22 +356,26 @@ test('JP-9b §5 a Calificado card with no evidence still shows one informative l
 test('JP-7b §1 cohortFunnelSteps: monotonic reached counts, conversion never above 100%', () => {
   // A cohort where the OLD snapshot gave >100%: more are booked NOW than were ever qualified-column.
   // Cohort of 100 leads; 60 reached qualified, 50 booked, 20 attended, 10 paid.
-  const steps = cohortFunnelSteps({ cohort: 100, reached_qualified: 60, reached_booked: 50, reached_attended: 20, reached_paid: 10, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 });
+  const steps = cohortFunnelSteps({ cohort: 100, reached_qualified: 60, reached_qualified_explicit: 25, reached_qualified_implicit: 35, reached_booked: 50, reached_attended: 20, reached_paid: 10, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 });
   assert.deepEqual(steps.map((s) => s.reached), [100, 60, 50, 20, 10], 'reached is monotonic (Lead ≥ … ≥ Pagó)');
   assert.deepEqual(steps.map((s) => s.convPct), [null, 60, 83, 40, 50], 'conversion = reached(next) ÷ reached(prev)');
   for (const s of steps) if (s.convPct !== null) assert.ok(s.convPct <= 100, `${s.label} ≤ 100%`);
+  // §6 (G-02): the Calificado split rides on that step only and partitions its reached count.
+  const qualified = steps.find((s) => s.stage === 'qualified')!;
+  assert.deepEqual(qualified.split, { explicit: 25, implicit: 35 }, 'explicit + implicit = reached qualified (25 + 35 = 60)');
+  assert.equal(steps.find((s) => s.stage === 'lead')!.split, undefined, 'the split is on Calificado only');
 });
 
 test('JP-7b §1 cohortFunnelSteps caps a degenerate ratio at 100% (never the old 150%/353%)', () => {
   // Even if the data were inconsistent (more booked than qualified), the % is clamped, not >100.
-  const steps = cohortFunnelSteps({ cohort: 10, reached_qualified: 4, reached_booked: 9, reached_attended: 0, reached_paid: 0, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 });
+  const steps = cohortFunnelSteps({ cohort: 10, reached_qualified: 4, reached_qualified_explicit: 2, reached_qualified_implicit: 2, reached_booked: 9, reached_attended: 0, reached_paid: 0, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 });
   const booked = steps.find((s) => s.stage === 'booked')!;
   assert.equal(booked.convPct, 100, 'clamped to 100%, never 225%');
 });
 
 test('JP-7b §1 cohortTopLoss: the most common loss reason (or null)', () => {
-  assert.equal(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), null, 'no losses → null');
-  assert.deepEqual(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 7, lost_precio: 2, lost_horario: 5, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), { reason: 'horario', count: 5 });
+  assert.equal(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_qualified_explicit: 0, reached_qualified_implicit: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), null, 'no losses → null');
+  assert.deepEqual(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_qualified_explicit: 0, reached_qualified_implicit: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 7, lost_precio: 2, lost_horario: 5, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), { reason: 'horario', count: 5 });
 });
 
 test('JP-9b cohort strip: period-driven title + reached funnel + Conversión; no money, no current counts, no own selector', () => {

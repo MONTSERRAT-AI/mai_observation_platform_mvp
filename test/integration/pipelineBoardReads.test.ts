@@ -259,6 +259,8 @@ test('JP-7b §1 getCohortFunnel: monotonic reached-counts for one group, lost by
   assert.equal(c.lost, 2);
   assert.equal(c.lost_no_respondio, 1);
   assert.equal(c.lost_no_asistio, 1);
+  // §6 (G-02): the Calificado split partitions reached_qualified exactly (explicit + implicit).
+  assert.equal(c.reached_qualified_explicit + c.reached_qualified_implicit, c.reached_qualified, 'explicit + implicit = reached qualified');
 
   // Origin filter narrows the SAME cohort: give A a real ad origin, filter to meta_ad.
   const realAd = await mkAd(s, { name: 'Camp A' });

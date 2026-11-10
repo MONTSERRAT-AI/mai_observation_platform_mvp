@@ -371,6 +371,11 @@ export interface CohortFilters {
 export interface CohortFunnelRow {
   cohort: number;
   reached_qualified: number;
+  /** §6 (G-02): the Calificado split. explicit = reached qualified via the qualify step (en
+   *  conversación, qualified_implicitly=false); implicit = a direct booking proved intent
+   *  (reservaron directo, qualified_implicitly=true). They partition reached_qualified exactly. */
+  reached_qualified_explicit: number;
+  reached_qualified_implicit: number;
   reached_booked: number;
   reached_attended: number;
   reached_paid: number;
@@ -435,6 +440,8 @@ export async function getCohortFunnel(
     `SELECT
         count(*)::int AS cohort,
         count(*) FILTER (WHERE o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL)::int AS reached_qualified,
+        count(*) FILTER (WHERE (o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AND NOT o.qualified_implicitly)::int AS reached_qualified_explicit,
+        count(*) FILTER (WHERE (o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AND o.qualified_implicitly)::int AS reached_qualified_implicit,
         count(*) FILTER (WHERE o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL)::int AS reached_booked,
         count(*) FILTER (WHERE o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL)::int AS reached_attended,
         count(*) FILTER (WHERE o.paid_at IS NOT NULL)::int AS reached_paid,
