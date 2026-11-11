@@ -2,7 +2,7 @@
 
 import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { COPY, consentProvenance } from "@/lib/contactForm";
-import { CHANNEL_LABELS, FORM_STAGES, stageLabel } from "@/lib/contactLabels";
+import { CHANNEL_LABELS, CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
 import { CheckRow, Field, OwnerPicker, Segmented, Switch, type OwnerOption } from "./formPrimitives";
 
 /**
@@ -20,34 +20,20 @@ export function AssignmentSection({
   owners,
   ownerId,
   onOwnerChange,
-  stage,
-  onStageChange,
 }: {
   owners: OwnerOption[];
   ownerId: string | null;
   onOwnerChange: (v: string | null) => void;
-  stage: string;
-  onStageChange: (v: string) => void;
 }) {
-  // A contact already archived keeps its option visible: a control that cannot display
-  // its own current value silently rewrites it on the next save.
-  const stages = FORM_STAGES.includes(stage as (typeof FORM_STAGES)[number])
-    ? FORM_STAGES
-    : ([...FORM_STAGES, stage] as readonly string[]);
-
   return (
     <>
       <Field label="Dueño del contacto">
         <OwnerPicker options={owners} value={ownerId} onChange={onOwnerChange} />
       </Field>
-      <Field label="Etapa">
-        <Segmented
-          name="contact-stage"
-          ariaLabel="Etapa"
-          value={stage}
-          onChange={onStageChange}
-          options={stages.map((s: string) => ({ value: s, label: stageLabel(s) }))}
-        />
+      {/* §7 (G-01): the stage lifecycle is no longer hand-edited — the "Tipo de cliente" is DERIVED
+          from the contact's visits. The explainer stands in for the old manual control. */}
+      <Field label="Tipo de cliente">
+        <p className="text-[0.8125rem] leading-snug text-muted">{CUSTOMER_TYPE_HELP}</p>
       </Field>
     </>
   );

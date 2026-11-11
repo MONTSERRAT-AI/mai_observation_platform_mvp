@@ -16,7 +16,7 @@
 
 export const OPTIONAL_COLUMNS = [
   { key: "channel", label: "Canal" },
-  { key: "stage", label: "Etapa" },
+  { key: "stage", label: "Tipo de cliente" }, // §7 (G-01): derived type; the key stays `stage` to avoid a config migration
   { key: "pipeline", label: "Pipeline" },
   { key: "owner", label: "Dueño" },
   { key: "nextAppt", label: "Próxima cita" },

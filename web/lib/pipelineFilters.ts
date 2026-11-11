@@ -57,9 +57,17 @@ export function buildPipelineChips(input: {
 }): PipelineChip[] {
   const chips: PipelineChip[] = [];
   if (input.period) chips.push({ id: "period", label: input.period, patch: { period: "", from: "", to: "" } });
-  if (input.origin) chips.push({ id: "origin", label: `Origen: ${input.origin}`, patch: { origin: "" } });
-  if (input.campaign) chips.push({ id: "campaign", label: `Campaña: ${input.campaign}`, patch: { campaign: "" } });
-  if (input.ad) chips.push({ id: "ad", label: `Anuncio: ${input.ad}`, patch: { ad: "" } });
+  // §9 (G-08): the ad-origin facets cascade (Anuncio › Campaña › Anuncio). When a campaign or ad is
+  // chosen under Origen=Anuncio they read as ONE path chip that clears the whole path; clearing a
+  // parent also clears its children. Other origins keep a simple chip.
+  if (input.origin === "Anuncio" && (input.campaign || input.ad)) {
+    const path = ["Anuncio", input.campaign, input.ad].filter(Boolean).join(" › ");
+    chips.push({ id: "origin", label: path, patch: { origin: "", campaign: "", ad: "" } });
+  } else {
+    if (input.origin) chips.push({ id: "origin", label: `Origen: ${input.origin}`, patch: { origin: "", campaign: "", ad: "" } });
+    if (input.campaign) chips.push({ id: "campaign", label: `Campaña: ${input.campaign}`, patch: { campaign: "", ad: "" } });
+    if (input.ad) chips.push({ id: "ad", label: `Anuncio: ${input.ad}`, patch: { ad: "" } });
+  }
   if (input.owner) chips.push({ id: "owner", label: `Dueño: ${input.owner}`, patch: { owner: "" } });
   if (input.status) chips.push({ id: "status", label: `Estado: ${input.status}`, patch: { status: "" } });
   const q = input.search?.trim();

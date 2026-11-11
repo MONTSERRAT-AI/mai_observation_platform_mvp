@@ -228,6 +228,34 @@ export interface BoardFilters {
   limit?: number;
 }
 
+/**
+ * PHASE 1 §2 (B-03): attribute a sale by ITS OWN origin. The attribution touch is resolved
+ * per-opportunity as COALESCE(o.origin_touch_id, ct.first_touch_id) — the sale's own origin first,
+ * the contact's lifetime first touch only as a fallback (reported by QB5). Every ad/campaign join
+ * below is ON this resolved touch, so a returning customer whose new sale came from ad B counts for
+ * B even though their first touch was ad A.
+ */
+const RESOLVED_TOUCH = `COALESCE(o.origin_touch_id, ct.first_touch_id)`;
+
+/**
+ * The sale's EFFECTIVE origin kind: when the resolved touch points to an ad, the kind is that ad's
+ * (post → meta_post, else meta_ad); otherwise it is the contact's own origin_kind (organic / manual /
+ * import / unknown — classifications that have no per-sale touch). Used for the coarse Origen filter
+ * and the board card chip so both reflect the sale, not the person.
+ */
+const EFFECTIVE_ORIGIN_KIND = `CASE WHEN ad.id IS NOT NULL THEN (CASE ad.source_type WHEN 'post' THEN 'meta_post' ELSE 'meta_ad' END) ELSE ct.origin_kind END`;
+
+/**
+ * PHASE 1 §4: the ONE definition of "test data" on the pipeline, so the board, strip, tabs,
+ * earliest-month, the contacts list and the CSV export all hide the same rows by default (toggle:
+ * includeTest). A sale/contact is test when its RESOLVED origin is a test ad (ads.is_test — a
+ * generated flag on a "TEST-" external_id) OR the contact is literally named "TEST" (a tester's
+ * WhatsApp profile name). There is NO is_test flag on contacts, so the exact name is the only
+ * contact-level signal — a test contact created organically under a different name cannot be
+ * detected and will still show (reported in the §4 notes). IS DISTINCT FROM / IS NOT TRUE keep the
+ * predicate null-safe (a null-named, non-ad contact is NOT test). Requires `ad` + `ct` in scope. */
+const NOT_TEST = `(ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`;
+
 /** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
  *  the Perdidos view). Test-ad-originated opportunities are excluded unless includeTest. */
 export async function listBoardOpportunities(tenantId: string, clientId: string, filters: BoardFilters = {}): Promise<BoardOpportunityRow[]> {
@@ -241,7 +269,7 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
   }
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
-    where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
+    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
   }
   if (filters.campaignId) {
     params.push(filters.campaignId);
@@ -271,11 +299,7 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
     where.push(`o.created_at < $${params.length}::timestamptz`);
   }
   if (!filters.includeTest) {
-    // JP-7b §7: hide test data by default — test-ad origins (a "TEST-" ad external_id → ads.is_test)
-    // AND the placeholder contact literally named "TEST" (a tester's WhatsApp profile name; there is
-    // no is_test flag on contacts, so the exact name is the only signal). IS DISTINCT FROM keeps nulls.
-    where.push(`(ad.is_test IS NOT TRUE)`);
-    where.push(`(upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`);
+    where.push(NOT_TEST); // §4: the one shared test-data definition (see NOT_TEST above)
   }
   params.push(Math.min(Math.max(filters.limit ?? 500, 1), 1000));
   const limitIdx = params.length;
@@ -283,7 +307,8 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
     `SELECT o.id, o.contact_id, o.conversation_id, o.status, o.stage, o.created_at, o.lost_reason, o.lost_note, o.closed_at,
             CASE o.stage WHEN 'lead' THEN o.lead_at WHEN 'qualified' THEN o.qualified_at WHEN 'booked' THEN o.booked_at
                          WHEN 'attended' THEN o.attended_at WHEN 'paid' THEN o.paid_at END AS stage_since,
-            ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164, ct.origin_kind,
+            ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164,
+            ${EFFECTIVE_ORIGIN_KIND} AS origin_kind,
             ad.name AS ad_name, ad.headline AS ad_headline, ad.is_test AS ad_is_test, camp.name AS campaign_name,
             lm.sender AS last_sender, lm.created_at AS last_message_at, lm.text AS last_message_text,
             pay.paid_total, pay.paid_method,
@@ -293,7 +318,7 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
             ct.assigned_to AS owner_user_id, ou.name AS owner_name
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
        LEFT JOIN campaigns camp ON camp.id = ad.campaign_id AND camp.tenant_id = o.tenant_id
        LEFT JOIN "user" qu ON qu.id = o.qualified_by
@@ -346,6 +371,11 @@ export interface CohortFilters {
 export interface CohortFunnelRow {
   cohort: number;
   reached_qualified: number;
+  /** §6 (G-02): the Calificado split. explicit = reached qualified via the qualify step (en
+   *  conversación, qualified_implicitly=false); implicit = a direct booking proved intent
+   *  (reservaron directo, qualified_implicitly=true). They partition reached_qualified exactly. */
+  reached_qualified_explicit: number;
+  reached_qualified_implicit: number;
   reached_booked: number;
   reached_attended: number;
   reached_paid: number;
@@ -387,7 +417,7 @@ export async function getCohortFunnel(
   }
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
-    where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
+    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
   }
   if (filters.campaignId) {
     params.push(filters.campaignId);
@@ -404,13 +434,14 @@ export async function getCohortFunnel(
     where.push(`ct.assigned_to = $${params.length}`);
   }
   if (!filters.includeTest) {
-    where.push(`(ad.is_test IS NOT TRUE)`);
-    where.push(`(upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`);
+    where.push(NOT_TEST);
   }
   const r = await query<CohortFunnelRow>(
     `SELECT
         count(*)::int AS cohort,
         count(*) FILTER (WHERE o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL)::int AS reached_qualified,
+        count(*) FILTER (WHERE (o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AND NOT o.qualified_implicitly)::int AS reached_qualified_explicit,
+        count(*) FILTER (WHERE (o.qualified_at IS NOT NULL OR o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL) AND o.qualified_implicitly)::int AS reached_qualified_implicit,
         count(*) FILTER (WHERE o.booked_at IS NOT NULL OR o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL)::int AS reached_booked,
         count(*) FILTER (WHERE o.attended_at IS NOT NULL OR o.paid_at IS NOT NULL)::int AS reached_attended,
         count(*) FILTER (WHERE o.paid_at IS NOT NULL)::int AS reached_paid,
@@ -422,12 +453,23 @@ export async function getCohortFunnel(
         count(*) FILTER (WHERE o.status = 'lost' AND o.lost_reason = 'otro')::int AS lost_otro
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
       WHERE ${where.join(' AND ')}`,
     params,
   );
   return r.rows[0];
+}
+
+/** PHASE 1 §1 (B-01): the client's primary-site timezone (the first site created), used to build the
+ *  pipeline period boundaries in the business day — exactly as the value dashboard does. Falls back to
+ *  America/Bogota when the client has no site yet. */
+export async function getClientTimezone(tenantId: string, clientId: string): Promise<string> {
+  const r = await query<{ timezone: string }>(
+    `SELECT timezone FROM sites WHERE tenant_id = $1 AND client_id = $2 ORDER BY created_at, id LIMIT 1`,
+    [tenantId, clientId],
+  );
+  return r.rows[0]?.timezone ?? 'America/Bogota';
 }
 
 /** JP-9: the earliest month that has opportunity data (opened = COALESCE(lead_at, created_at)),
@@ -437,10 +479,10 @@ export async function getEarliestCohortMonth(tenantId: string, clientId: string)
     `SELECT MIN(COALESCE(o.lead_at, o.created_at)) AS first
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
       WHERE o.tenant_id = $1 AND o.client_id = $2
-        AND (ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`,
+        AND ${NOT_TEST}`,
     [tenantId, clientId],
   );
   return r.rows[0]?.first ?? null;
@@ -459,7 +501,7 @@ function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
   const where: string[] = [];
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
-    where.push(`ct.origin_kind = ANY($${params.length}::text[])`);
+    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
   }
   if (filters.campaignId) {
     params.push(filters.campaignId);
@@ -489,15 +531,15 @@ function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
     where.push(`o.created_at < $${params.length}::timestamptz`);
   }
   if (!filters.includeTest) {
-    where.push(`(ad.is_test IS NOT TRUE)`);
-    where.push(`(upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`);
+    where.push(NOT_TEST);
   }
   return where;
 }
 
-/** The ad-origin joins the facet filters need (origin ad / campaign / test flag). */
+/** The ad-origin joins the facet filters need (origin ad / campaign / test flag). The touch is
+ *  resolved per-sale (§2) so the queues attribute the same way as the board. */
 const QUEUE_ORIGIN_JOINS = `
-       LEFT JOIN attribution_touches ft ON ft.id = ct.first_touch_id AND ft.tenant_id = o.tenant_id
+       LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id`;
 
 /** The "sin respuesta del negocio" queue: OPEN lead/qualified opportunities whose conversation's

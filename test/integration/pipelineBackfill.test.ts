@@ -125,3 +125,45 @@ test('backfill: dry-run == apply, idempotent, excludes pre-tracking, applies aut
   assert.equal(again.opportunitiesCreated, 0, 'second apply creates nothing');
   assert.equal((await one<{ n: number }>(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [s.tenantId])).n, 5, 'still 5');
 });
+
+async function apptEx(s: S, o: { contactId: string; status: string; startAgoDays: number; createdAgoDays?: number; sourceConversationId?: string | null }): Promise<void> {
+  await query(
+    `INSERT INTO appointments (tenant_id, client_id, site_id, staff_id, service_id,
+        start_at, service_end_at, blocked_from, blocked_until, service_name_snapshot, duration_min_snapshot,
+        price_snapshot, buffer_before_min_snapshot, buffer_after_min_snapshot, status, origin, created_by_type,
+        contact_id, source_conversation_id, created_at)
+     VALUES ($1,$2,$3,$4,$5,
+        now() - make_interval(days => $6::int), now() - make_interval(days => $6::int) + interval '60 min',
+        now() - make_interval(days => $6::int), now() - make_interval(days => $6::int) + interval '60 min',
+        'Haircut', 60, '50000', 0, 0, $7, 'public', 'public', $8, $9,
+        now() - make_interval(days => $10::int))`,
+    [s.tenantId, s.clientId, s.siteId, s.staffA, s.serviceHaircut, o.startAgoDays, o.status, o.contactId, o.sourceConversationId ?? null, o.createdAgoDays ?? 0],
+  );
+}
+
+test('§5: a booking made BEFORE tracking still gets a sale; a third-party attendee is intentionally skipped', async () => {
+  const s = await fixture(); // tracking started 60 days ago
+
+  // G — an appointment CREATED 90 days ago (before tracking), completed → should NOW get a won sale
+  //     with a null origin + approximate time (the §5 widening / documented G-14 degeneracy).
+  const g = await contact(s);
+  await apptEx(s, { contactId: g, status: 'completed', startAgoDays: 89, createdAgoDays: 90 });
+
+  // H — a sender with a conversation books FOR a third party (attendee). The sale is the sender's;
+  //     the attendee must get NO sale (counted as intentionally skipped).
+  const hSender = await contact(s);
+  const chs = await conv(s, hSender);
+  const hAttendee = await contact(s);
+  await apptEx(s, { contactId: hAttendee, status: 'scheduled', startAgoDays: 3, sourceConversationId: chs });
+
+  const dry = await backfillPipeline({ tenantId: s.tenantId, apply: false });
+  assert.ok(dry.salesFromPreTracking >= 1, 'the pre-tracking booking is counted');
+  assert.equal(dry.thirdPartyAttendeeContactsSkipped, 1, 'the third-party attendee is counted as intentionally skipped');
+
+  await backfillPipeline({ tenantId: s.tenantId, apply: true });
+  const gOpp = await one<{ status: string; origin_touch_id: string | null }>(`SELECT status, origin_touch_id FROM opportunities WHERE contact_id=$1`, [g]);
+  assert.equal(gOpp.status, 'won', 'pre-tracking completed booking → won sale');
+  assert.equal(gOpp.origin_touch_id, null, 'null origin (no attribution before tracking)');
+  assert.equal((await one<{ n: number }>(`SELECT count(*)::int n FROM opportunities WHERE contact_id=$1`, [hSender])).n, 1, 'the sender got the sale');
+  assert.equal((await one<{ n: number }>(`SELECT count(*)::int n FROM opportunities WHERE contact_id=$1`, [hAttendee])).n, 0, 'the third-party attendee got none');
+});

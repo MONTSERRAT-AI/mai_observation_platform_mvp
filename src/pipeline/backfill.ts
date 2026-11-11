@@ -24,6 +24,14 @@ export interface PipelineBackfillSummary {
   contactsScanned: number;
   opportunitiesCreated: number;
   autoLost: number;
+  /** PHASE 1 §5 — the QA4 split (contacts with appointments but no sale):
+   *  - salesFromPreTracking: sales opened by an appointment made BEFORE attribution tracking started.
+   *    These are real bookings PL-1 should own; they get a sale now (origin unknown → null, times
+   *    approximate — the documented G-14 degeneracy), which is why they are counted separately.
+   *  - thirdPartyAttendeeContactsSkipped: candidate contacts whose only appointment is one booked FOR
+   *    them by someone else — the sale belongs to the sender, so they intentionally get no sale. */
+  salesFromPreTracking: number;
+  thirdPartyAttendeeContactsSkipped: number;
   byStage: Record<OpportunityStage, number>;
   byStatus: Record<OpportunityStatus, number>;
   byOrigin: Record<string, number>;
@@ -111,6 +119,7 @@ export async function backfillPipeline(opts: { apply?: boolean; tenantId?: strin
   const apply = opts.apply ?? false;
   const summary: PipelineBackfillSummary = {
     apply, clientsProcessed: 0, contactsScanned: 0, opportunitiesCreated: 0, autoLost: 0,
+    salesFromPreTracking: 0, thirdPartyAttendeeContactsSkipped: 0,
     byStage: { lead: 0, qualified: 0, booked: 0, attended: 0, paid: 0 },
     byStatus: { open: 0, won: 0, lost: 0 },
     byOrigin: {}, byAd: [],
@@ -153,12 +162,16 @@ export async function backfillPipeline(opts: { apply?: boolean; tenantId?: strin
         WHERE t.tenant_id = $1 AND t.client_id = $2 AND t.occurred_at >= $3`,
       [c.tenant_id, c.client_id, start],
     );
-    const appts = await query<{ id: string; owner_contact_id: string | null; created_at: Date; status: string; start_at: Date; source_conversation_id: string | null }>(
-      `SELECT a.id, COALESCE(cv.contact_id, a.contact_id) AS owner_contact_id, a.created_at, a.status, a.start_at, a.source_conversation_id
+    // §5: replay EVERY appointment (not only those after tracking start) so a real booking made
+    // before attribution began still gets a sale. Touches/first-message stay windowed to `start`, so
+    // a pre-tracking booking's sale simply has a null origin (approximate — the documented G-14 case).
+    const appts = await query<{ id: string; owner_contact_id: string | null; attendee_contact_id: string | null; created_at: Date; status: string; start_at: Date; source_conversation_id: string | null }>(
+      `SELECT a.id, COALESCE(cv.contact_id, a.contact_id) AS owner_contact_id, a.contact_id AS attendee_contact_id,
+              a.created_at, a.status, a.start_at, a.source_conversation_id
          FROM appointments a
          LEFT JOIN conversations cv ON cv.id = a.source_conversation_id AND cv.tenant_id = a.tenant_id
-        WHERE a.tenant_id = $1 AND a.client_id = $2 AND a.created_at >= $3`,
-      [c.tenant_id, c.client_id, start],
+        WHERE a.tenant_id = $1 AND a.client_id = $2`,
+      [c.tenant_id, c.client_id],
     );
     const firstMsgs = await query<{ contact_id: string; first_at: Date; conv: string }>(
       `SELECT cv.contact_id, min(hm.created_at) AS first_at,
@@ -181,6 +194,15 @@ export async function backfillPipeline(opts: { apply?: boolean; tenantId?: strin
     for (const a of appts.rows) {
       if (!a.owner_contact_id || !candidateSet.has(a.owner_contact_id)) continue;
       (apptsByOwner.get(a.owner_contact_id) ?? apptsByOwner.set(a.owner_contact_id, []).get(a.owner_contact_id)!).push(a);
+    }
+    // §5: candidate contacts that appear as a third-party ATTENDEE (an appointment booked for them by
+    // someone else). If they never own an appointment either, they get no sale — intentional (the sale
+    // is the sender's). Counted after the build so a contact who also owns an appointment isn't flagged.
+    const attendeeCandidates = new Set<string>();
+    for (const a of appts.rows) {
+      if (a.attendee_contact_id && candidateSet.has(a.attendee_contact_id) && a.owner_contact_id !== a.attendee_contact_id) {
+        attendeeCandidates.add(a.attendee_contact_id);
+      }
     }
     const firstMsgByContact = new Map(firstMsgs.rows.filter((m) => candidateSet.has(m.contact_id)).map((m) => [m.contact_id, m]));
 
@@ -225,9 +247,15 @@ export async function backfillPipeline(opts: { apply?: boolean; tenantId?: strin
       }
     }
 
+    // §5 classification: third-party-only attendees that got no sale, and sales opened by a booking
+    // that predates attribution tracking (null origin, approximate times — G-14).
+    const builtContacts = new Set(built.map((o) => o.contactId));
+    for (const id of attendeeCandidates) if (!builtContacts.has(id)) summary.thirdPartyAttendeeContactsSkipped += 1;
+
     // Tally + (apply) persist.
     for (const o of built) {
       summary.opportunitiesCreated += 1;
+      if (o.leadAt.getTime() < start.getTime()) summary.salesFromPreTracking += 1;
       summary.byStage[o.stage] += 1;
       summary.byStatus[o.status] += 1;
       const ok = originKind.get(o.contactId) ?? 'unknown';

@@ -185,6 +185,7 @@ export async function loadContactEditPayload(
       displayName: contactDisplayName(contact.name, identityViews, contact.channel_user_id),
       name: contact.name,
       stage: contact.stage,
+      customerType: contact.customer_type,
       // Same derivation the record and the panel use — computed once, from the
       // appointments this loader already read.
       isCustomer: appts.some((a) => a.status === 'completed'),
@@ -276,6 +277,7 @@ export async function loadContactPanel(
     id: contact.id,
     displayName: contactDisplayName(contact.name, identityViews, contact.channel_user_id),
     stage: contact.stage,
+    customerType: contact.customer_type,
     isCustomer: appointments.isCustomer,
     consent: contact.messaging_consent,
     visitCount: appointments.visitCount,

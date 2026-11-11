@@ -175,7 +175,9 @@ async function tryOpen(client: PoolClient, input: OpenInput): Promise<Opportunit
      ON CONFLICT (tenant_id, client_id, contact_id) WHERE status = 'open' DO NOTHING
      RETURNING ${SELECT_LOCK.replace(/^SELECT /, '')}`,
     [input.tenantId, input.clientId, input.contactId, input.conversationId, input.stage,
-      input.originTouchId, implicit ? actorText(input.actor) : null, implicit],
+      // §6 (G-02): opening directly at booked is IMPLICIT — no qualifier is recorded (qualified_by is
+      // null); only the explicit qualify step sets qualified_by, so the two never overlap.
+      input.originTouchId, null, implicit],
   );
   const created = r.rows[0];
   if (!created) return null;
@@ -211,16 +213,18 @@ async function advanceToBooked(client: PoolClient, opp: OpportunityRow, conversa
   if (opp.stage === 'lead' || opp.stage === 'qualified') {
     const fromLead = opp.stage === 'lead';
     await client.query(
+      // §6 (G-02): an IMPLICIT qualification (direct booking) records NO qualifier — qualified_by is
+      // set only by the explicit qualify step (applyQualify/openAtQualified). So qualified_implicitly
+      // and qualified_by never overlap: a sale is either implicit, or explicitly qualified, never both.
       `UPDATE opportunities
           SET stage = 'booked',
               booked_at = COALESCE(booked_at, now()),
               qualified_at = COALESCE(qualified_at, now()),
               qualified_implicitly = CASE WHEN $2 THEN true ELSE qualified_implicitly END,
-              qualified_by = CASE WHEN $2 AND qualified_by IS NULL THEN $3 ELSE qualified_by END,
-              conversation_id = COALESCE(conversation_id, $4),
+              conversation_id = COALESCE(conversation_id, $3),
               updated_at = now()
         WHERE id = $1`,
-      [opp.id, fromLead, actorText(actor), conversationId],
+      [opp.id, fromLead, conversationId],
     );
     await writeEvent(client, {
       tenantId: opp.tenant_id, clientId: opp.client_id, opportunityId: opp.id,
@@ -305,8 +309,12 @@ export async function onBookingCreated(appt: AppointmentRow, actor: PipelineActo
         // Lost the open-insert race → an open sale now exists; advance it instead.
         if (!opp) opp = await lockOpenForContact(client, appt.tenant_id, appt.client_id, targetContactId);
         if (opp) {
+          // B-04: the raced-in sale may still be at lead/qualified — advance it to booked (idempotent
+          // for a sale tryOpen already created at booked) so no appointment is ever linked to a sale
+          // that never reached Reservó. QA5 (active appointment on a lead/qualified sale) stays 0.
+          await advanceToBooked(client, opp, appt.source_conversation_id, actor);
           await linkAppointment(client, appt.tenant_id, appt.id, opp.id);
-          return; // tryOpen already created it at booked (or we advance the raced-in open below)
+          return;
         }
       }
     }
@@ -610,6 +618,8 @@ async function payInPlace(client: PoolClient, opp: OpportunityRow, actor: Pipeli
     `UPDATE opportunities
         SET status = 'won', stage = 'paid',
             qualified_implicitly = CASE WHEN qualified_at IS NULL THEN true ELSE qualified_implicitly END,
+            -- §6 (G-02): if this sale was never qualified before (implicit now), it has no qualifier.
+            qualified_by = CASE WHEN qualified_at IS NULL THEN NULL ELSE qualified_by END,
             qualified_at = COALESCE(qualified_at, now()),
             booked_at = COALESCE(booked_at, now()),
             attended_at = COALESCE(attended_at, now()),
@@ -634,9 +644,10 @@ async function tryOpenPaid(client: PoolClient, input: { tenantId: string; client
        (tenant_id, client_id, contact_id, conversation_id, status, stage,
         lead_at, qualified_at, booked_at, attended_at, paid_at, closed_at,
         origin_touch_id, qualified_by, qualified_implicitly)
-     VALUES ($1,$2,$3,$4,'won','paid', now(),now(),now(),now(),now(),now(), $5, $6, true)
+     VALUES ($1,$2,$3,$4,'won','paid', now(),now(),now(),now(),now(),now(), $5, NULL, true)
      RETURNING ${SELECT_LOCK.replace(/^SELECT /, '')}`,
-    [input.tenantId, input.clientId, input.contactId, input.conversationId, input.originTouchId, actorText(input.actor)],
+    // §6 (G-02): a sale that appears straight at paid was never explicitly qualified → implicit, no qualifier.
+    [input.tenantId, input.clientId, input.contactId, input.conversationId, input.originTouchId],
   );
   const created = r.rows[0]!;
   await writeEvent(client, {

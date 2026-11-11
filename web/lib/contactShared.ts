@@ -1,5 +1,5 @@
 import type { AppointmentStatus } from "@worker/db/repositories/scheduling/appointments.js";
-import type { ContactStage, MessagingConsent, PreferredChannel } from "@worker/db/repositories/contacts.js";
+import type { ContactStage, CustomerType, MessagingConsent, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import type { IdentityKind } from "@worker/db/repositories/contactIdentities.js";
 
 /**
@@ -64,6 +64,8 @@ export interface ContactSummary {
   id: string;
   displayName: string;
   stage: ContactStage;
+  /** §7 (G-01): the DERIVED "Tipo de cliente" (maintained from completed visits). */
+  customerType: CustomerType;
   isCustomer: boolean;
   consent: MessagingConsent;
   visitCount: number;
@@ -98,6 +100,8 @@ export interface ContactEditInitial {
   displayName: string;
   name: string | null;
   stage: string;
+  /** §7 (G-01): the DERIVED "Tipo de cliente", carried for the read view's chip. */
+  customerType: string;
   /** DERIVED (≥1 completed appointment), never stored — the header's "cliente" chip.
    *  It rides on this payload so the drawer and the quick view show the same chips. */
   isCustomer: boolean;

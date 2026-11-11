@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
-import { query } from '../../src/db/client.js';
+import { pool, query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { cleanupTenant, closeDb, seedContact, seedScenario, seedWorkflow } from './fixtures.js';
 import { getOrCreateConversation } from '../../src/db/repositories/handoff.js';
@@ -211,6 +211,7 @@ test('booking: with no open opportunity, one is created directly at booked (impl
   assert.ok(opp, 'a sale was created');
   assert.equal(opp!.stage, 'booked');
   assert.equal(opp!.qualified_implicitly, true);
+  assert.equal(opp!.qualified_by, null, '§6 (G-02): an implicit qualification records NO qualifier');
   assert.ok(opp!.qualified_at, 'qualified_at set (qualification skipped)');
   assert.ok(opp!.booked_at, 'booked_at set');
 });
@@ -225,8 +226,52 @@ test('booking: from lead skips qualification (qualified_at = booked_at, implicit
   const opp = await getOpportunityById(s.tenantId, s.clientId, oppId);
   assert.equal(opp!.stage, 'booked');
   assert.equal(opp!.qualified_implicitly, true);
+  assert.equal(opp!.qualified_by, null, '§6 (G-02): a bot-booked implicit qualification records NO qualifier (never both)');
   assert.ok(opp!.qualified_at, 'implicitly qualified');
   assert.equal((await eventsOf(s, oppId)).length, 1, 'exactly one event (lead → booked)');
+});
+
+test('B-04: when the one-open race is lost, the raced-in sale still advances to booked (QA5 = 0)', async () => {
+  const s = await fixture();
+  const contact = await mkContact(s);
+  const conv = await mkConversation(s, contact);
+  const appt = await seedAppt(s, { contactId: contact, conversationId: conv }); // no opportunity yet
+
+  // Reproduce the race: a SECOND connection opens an 'open' lead sale for the same contact and
+  // holds it UNCOMMITTED. onBookingCreated's first lock (status='open') can't see it, so it goes
+  // to create a sale — but its ON CONFLICT insert blocks on the one-open unique index. We then
+  // commit the lead sale, the insert loses the race (returns null), and the race branch runs.
+  const other = await pool.connect();
+  let committed = false;
+  try {
+    await other.query('BEGIN');
+    const raced = await other.query<{ id: string }>(
+      `INSERT INTO opportunities (tenant_id, client_id, contact_id, conversation_id, status, stage, lead_at)
+         VALUES ($1,$2,$3,$4,'open','lead', now()) RETURNING id`,
+      [s.tenantId, s.clientId, contact, conv],
+    );
+    const racedId = raced.rows[0].id;
+
+    const bookingP = onBookingCreated(appt, { kind: 'bot' }); // will block at tryOpen's insert
+    await new Promise((r) => setTimeout(r, 200)); // let it pass the first lock and reach the blocking insert
+    await other.query('COMMIT'); // the raced-in lead sale is now committed → the insert conflicts
+    committed = true;
+    await bookingP;
+
+    const raced2 = await getOpportunityById(s.tenantId, s.clientId, racedId);
+    assert.equal(raced2!.stage, 'booked', 'the raced-in sale was advanced to booked, not left at lead');
+    assert.ok(raced2!.booked_at, 'booked_at set');
+    const linked = await one<{ opportunity_id: string }>(`SELECT opportunity_id FROM appointments WHERE id = $1`, [appt.id]);
+    assert.equal(linked.opportunity_id, racedId, 'the appointment is linked to that same sale');
+    const opens = await one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM opportunities WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3 AND status='open'`,
+      [s.tenantId, s.clientId, contact],
+    );
+    assert.equal(opens.n, 1, 'still exactly one open sale (no duplicate created)');
+  } finally {
+    if (!committed) await other.query('ROLLBACK').catch(() => {});
+    other.release();
+  }
 });
 
 // ── AFTER BOOKING ──────────────────────────────────────────────────────────────────

@@ -74,6 +74,7 @@ export function OpportunityDrawer({
   card,
   now,
   pending,
+  reopenWindowDays,
   trapActive = true,
   onClose,
   onQualify,
@@ -85,6 +86,7 @@ export function OpportunityDrawer({
   card: BoardCard;
   now: Date;
   pending: boolean;
+  reopenWindowDays: number;
   /** Pause the focus trap while a modal (Calificar / Perder) is layered over the drawer, so Escape
    *  and Tab belong to that modal, not the drawer. */
   trapActive?: boolean;
@@ -139,7 +141,8 @@ export function OpportunityDrawer({
               <h2 className="truncate text-base font-semibold text-foreground">{card.name}</h2>
               <span className="shrink-0 rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-muted">{STAGE_LABEL[card.stage]}</span>
               {isLost ? <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[0.625rem] font-medium text-warn">Perdida</span> : null}
-              {card.status === "won" ? <span className="shrink-0 rounded-full bg-[var(--success-soft)] px-2 py-0.5 text-[0.625rem] font-medium text-[var(--success)]">Ganada</span> : null}
+              {/* §8: no "Ganada" badge — the stage (Pagó / Asistió) already says the sale was won. The
+                  internal status stays `won`; only the redundant label next to the stage is removed. */}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${card.originChip.tone}`}>
@@ -296,9 +299,7 @@ export function OpportunityDrawer({
           {card.stage === "qualified" ? (
             <button type="button" className={GHOST} disabled={pending} onClick={onUnqualify}>Quitar calificación</button>
           ) : null}
-          {isLost ? (
-            <button type="button" className={GHOST} disabled={pending} onClick={onReopen}>Reabrir</button>
-          ) : null}
+          {isLost ? <ReopenControl card={card} reopenWindowDays={reopenWindowDays} pending={pending} now={now} onReopen={onReopen} /> : null}
           {isOpen ? (
             <button type="button" className={DANGER} disabled={pending} onClick={onLose}>Marcar perdida</button>
           ) : null}
@@ -306,6 +307,40 @@ export function OpportunityDrawer({
         </footer>
       </aside>
     </div>
+  );
+}
+
+/**
+ * §8: "Reabrir" that says exactly what it will do, and is only offered when it can succeed. A lost
+ * sale reopens AT THE STAGE it was lost at and keeps its origin ad — but only within the reopen
+ * window; past it, a reopen would fail server-side, so instead of a dead button we explain why and
+ * what happens next (a new conversation/booking opens a fresh sale).
+ */
+function ReopenControl({ card, reopenWindowDays, pending, now, onReopen }: {
+  card: BoardCard;
+  reopenWindowDays: number;
+  pending: boolean;
+  now: Date;
+  onReopen: () => void;
+}) {
+  const closedMs = card.closedAt ? Date.parse(card.closedAt) : null;
+  const daysSince = closedMs !== null ? Math.floor((now.getTime() - closedMs) / 86_400_000) : null;
+  const inWindow = daysSince !== null && daysSince <= reopenWindowDays;
+  const stageName = STAGE_LABEL[card.stage];
+  if (inWindow) {
+    return (
+      <div className="flex flex-col gap-0.5">
+        <button type="button" className={GHOST} disabled={pending} onClick={onReopen}>Reabrir</button>
+        <span className="text-[0.625rem] text-faint">Vuelve a {stageName} y conserva su anuncio de origen.</span>
+      </div>
+    );
+  }
+  return (
+    <span className="max-w-[22rem] text-[0.6875rem] text-faint">
+      No se puede reabrir: {daysSince === null
+        ? "no hay fecha de cierre"
+        : `pasaron ${daysSince} días desde que se perdió (el límite son ${reopenWindowDays})`}. Una nueva conversación o reserva abrirá una venta nueva.
+    </span>
   );
 }
 

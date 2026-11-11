@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BOOK_CLS, Chip, StageChip } from "@/components/ui/primitives";
+import { BOOK_CLS, Chip, CustomerTypeChip, StageChip } from "@/components/ui/primitives";
 import { IconPlus } from "@/components/ui/icons";
 import { ContactAvatar } from "./ContactAvatar";
 import {
@@ -246,8 +246,8 @@ function ContactRecordHeader({
           <h1 className="truncate text-[1.1875rem] font-semibold tracking-[-0.02em] text-foreground">
             {summary.displayName}
           </h1>
-          <StageChip stage={summary.stage} />
-          {summary.isCustomer ? <Chip tone="muted">cliente</Chip> : null}
+          {/* §7 (G-01): the DERIVED "Tipo de cliente"; archived keeps its own badge. */}
+          {summary.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={summary.customerType} />}
           {/* Consent surfaces ONLY when opted out — quiet, informational, not an error. */}
           {summary.consent === "opted_out" ? (
             <Chip tone="warn" title="Este contacto rechazó recibir mensajes">

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { ContactAvatar } from "@/components/contacts/ContactAvatar";
-import { Chip, ENTITY_ROW_CLS, OwnerDisc, StackedCell, StageChip, TABLE_HEADER_CLS, VisitsMeter } from "@/components/ui/primitives";
+import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, OwnerDisc, StackedCell, StageChip, TABLE_HEADER_CLS, VisitsMeter } from "@/components/ui/primitives";
 import { channelLabel, sourceLabel } from "@/lib/contactLabels";
 import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
 import { STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
@@ -46,7 +46,7 @@ import { displayContactName, isMeaningfulName } from "@/lib/contactName";
  */
 const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   channel: "Canal",
-  stage: "Etapa",
+  stage: "Tipo de cliente", // §7 (G-01): the DERIVED type (column key kept as "stage" to avoid a config migration)
   pipeline: "Pipeline",
   owner: "Dueño asignado",
   nextAppt: "Próxima cita",
@@ -398,12 +398,14 @@ function OptionalCell({
     case "channel":
       return <>{sourceLabel(c.channel)}</>;
     case "stage":
-      return <StageChip stage={c.stage} />;
+      // §7 (G-01): the derived "Tipo de cliente"; archived (an action, not a type) keeps its own badge.
+      return c.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={c.customer_type} />;
     case "pipeline":
       return c.pipeline_stage ? (
         <span className="inline-flex w-fit items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground">
           {STAGE_LABEL[c.pipeline_stage]}
-          {c.pipeline_status && c.pipeline_status !== "open" ? <span className="font-normal text-faint">· {STATUS_LABEL[c.pipeline_status]}</span> : null}
+          {/* §8: only "Perdida" annotates the stage — a won sale needs no "Ganada" (the stage says it). */}
+          {c.pipeline_status === "lost" ? <span className="font-normal text-faint">· {STATUS_LABEL[c.pipeline_status]}</span> : null}
         </span>
       ) : (
         <span className="text-faint">—</span>

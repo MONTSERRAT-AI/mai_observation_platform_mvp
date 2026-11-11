@@ -7,7 +7,7 @@ import {
   type ContactTaskFilter,
 } from "@worker/db/repositories/contacts.js";
 import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
-import { channelLabel, consentLabel, stageLabel } from "@/lib/contactLabels";
+import { channelLabel, consentLabel, customerTypeLabel } from "@/lib/contactLabels";
 import { isOriginGroupKey, kindsForGroup, originGroupLabel, originGroupOf } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
 import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
@@ -100,6 +100,8 @@ export async function GET(
   const campaignRaw = p.get("campaign");
   const campaignId = campaignRaw && isUuid(campaignRaw) ? campaignRaw : undefined;
   const sort: "recent" | "origin" = p.get("sort") === "origin" ? "origin" : "recent";
+  // §4: hide test data (named "TEST" / test-ad origin) unless ?test=1 — same default as the list.
+  const includeTest = p.get("test") === "1" || p.get("test") === "true";
 
   const members = await listMembersForTenant(scope.tenantId);
   const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
@@ -117,6 +119,7 @@ export async function GET(
     owner,
     originKinds,
     includeNullOrigin,
+    includeTest,
     campaignId,
     sort,
     clientId: client.id, // ALWAYS the validated client — the export stays inside it
@@ -134,7 +137,7 @@ export async function GET(
     "Origen",
     "Campaña",
     "Anuncio",
-    "Stage",
+    "Tipo de cliente",
     "Canal preferido",
     "Consentimiento",
     "No contactar",
@@ -161,7 +164,7 @@ export async function GET(
         originGroupLabel(originGroupOf(c.origin_kind)),
         c.origin_campaign_name ?? "",
         c.origin_ad_is_test ? "Anuncio de prueba" : c.origin_ad_name ?? c.origin_ad_headline ?? "",
-        stageLabel(c.stage),
+        customerTypeLabel(c.customer_type),
         c.preferred_channel ? channelLabel(c.preferred_channel as PreferredChannel) : "",
         consentLabel(c.messaging_consent),
         c.do_not_contact ? "Sí" : "No",

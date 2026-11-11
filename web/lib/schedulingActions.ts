@@ -170,6 +170,7 @@ async function contactHits(
     ...(q.search ? { search: q.search } : {}),
     clientId: ctx.client.id,
     limit: q.limit,
+    includeTest: true, // booking search must still find a tester's "TEST" contact (§4 default-hide is for the CRM list/export)
   });
   // Names suffice to book; phone/email only for a login that may see contacts (never a
   // professional login, which stays narrower than its permissions on the agenda).

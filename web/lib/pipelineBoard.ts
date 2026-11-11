@@ -70,6 +70,8 @@ export interface BoardCard {
   spokeLast: "business" | "customer" | null;
   lostReason: LostReason | null;
   lostNote: string | null;
+  /** §8: when the sale was closed (ISO), so the drawer can tell whether a reopen is still in-window. */
+  closedAt: string | null;
   /** JP-6 (paid cards only, and only for a viewer with payments.view): the recorded amount and the
    *  method label. `paidMethod` is null when more than one payment backs the sale. Never commission. */
   paidAmount: string | null;
@@ -175,6 +177,7 @@ export function toBoardCard(row: BoardOpportunityRow, showAmounts = true, nowMs 
     spokeLast: whoSpokeLast(row.last_sender),
     lostReason: row.lost_reason,
     lostNote: row.lost_note,
+    closedAt: row.closed_at ? row.closed_at.toISOString() : null,
     paidAmount: showAmounts ? row.paid_total : null,
     paidMethod: showAmounts ? row.paid_method : null,
     lastMessageText: row.last_message_text,
@@ -351,6 +354,8 @@ const MES_ABBR = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep",
 export interface CohortRaw {
   cohort: number;
   reached_qualified: number;
+  reached_qualified_explicit: number;
+  reached_qualified_implicit: number;
   reached_booked: number;
   reached_attended: number;
   reached_paid: number;
@@ -369,6 +374,9 @@ export interface CohortStep {
   reached: number;
   /** Conversion from the previous step (0–100, never above 100), null for the first. */
   convPct: number | null;
+  /** §6 (G-02): only on the Calificado step — how `reached` splits into explicitly qualified
+   *  ("en conversación") vs implicitly qualified by a direct booking ("reservaron directo"). */
+  split?: { explicit: number; implicit: number };
 }
 
 /** The cohort funnel steps: monotonic reached-counts + conversion from the previous step. */
@@ -386,7 +394,8 @@ export function cohortFunnelSteps(raw: CohortRaw): CohortStep[] {
     const r = reached[stage];
     const convPct = prev !== null && prev > 0 ? Math.min(100, Math.round((r / prev) * 100)) : null;
     prev = r;
-    return { stage, label: STAGE_LABEL[stage], reached: r, convPct };
+    const split = stage === "qualified" ? { explicit: raw.reached_qualified_explicit, implicit: raw.reached_qualified_implicit } : undefined;
+    return { stage, label: STAGE_LABEL[stage], reached: r, convPct, split };
   });
 }
 
