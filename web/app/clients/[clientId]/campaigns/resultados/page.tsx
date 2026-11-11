@@ -1,10 +1,9 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { loadCampaignComparison } from "@/lib/campaignResultsData";
 import { lastClosedMonthKey } from "@/lib/campaignMetrics";
 import { ModuleSurface, SurfaceHeader } from "@/components/ui/module/ModuleSurface";
-import { buttonClass } from "@/components/ui/controls";
+import { HeaderLink } from "@/components/campaigns/HeaderLink";
 import { EmptyState } from "@/components/ui/module/States";
 import { CampaignComparisonTable, DataQualityBanner, ResultsPeriod } from "@/components/campaigns/CampaignResults";
 
@@ -42,9 +41,9 @@ export default async function CampaignComparisonPage({
         summary={res.canMoney ? "Cuánto se invirtió, cuántos leads llegaron y cuánto se cobró, por campaña." : "Cuántos leads llegó a traer cada campaña y hasta dónde avanzaron."}
         actions={
           <>
-            <Link href={`/clients/${res.clientId}/campaigns?vista=campanas`} className={buttonClass({ size: "sm", variant: "tertiary" })}>
+            <HeaderLink href={`/clients/${res.clientId}/campaigns?vista=campanas`}>
               Volver a campañas
-            </Link>
+            </HeaderLink>
             <ResultsPeriod period={res.period} months={res.periodMonths} defaultKey={lastClosedMonthKey(now, res.tz)} />
           </>
         }

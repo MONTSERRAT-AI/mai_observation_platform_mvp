@@ -1,6 +1,5 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { can } from "@/lib/access";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import { isUuid } from "@/lib/clientModuleValidation";
@@ -11,7 +10,7 @@ import { loadCampaignSpendAction } from "@/lib/campaignSpendActions";
 import { selectableWeeks } from "@/lib/campaignSpendValidation";
 import { MONEY_PERMISSION, RESULTS_READ } from "@/lib/campaignMetricsAccess";
 import { ModuleSurface, SurfaceHeader } from "@/components/ui/module/ModuleSurface";
-import { buttonClass } from "@/components/ui/controls";
+import { HeaderLink } from "@/components/campaigns/HeaderLink";
 import { CampaignSpendSection } from "@/components/campaigns/CampaignSpendSection";
 import { CampaignResultsSection, DataQualityBanner, ResultsPeriod } from "@/components/campaigns/CampaignResults";
 import { loadCampaignResults } from "@/lib/campaignResultsData";
@@ -58,9 +57,9 @@ export default async function CampaignPage({
         summary={campaign.status === "ended" ? "Campaña finalizada." : campaign.status === "paused" ? "Campaña en pausa." : "Campaña activa."}
         actions={
           <>
-            <Link href={`/clients/${client.id}/campaigns/resultados`} className={buttonClass({ size: "sm", variant: "tertiary" })}>
+            <HeaderLink href={`/clients/${client.id}/campaigns/resultados`}>
               Comparar campañas
-            </Link>
+            </HeaderLink>
             <ResultsPeriod period={results.period} months={results.periodMonths} defaultKey={lastClosedMonthKey(now, tz)} />
           </>
         }

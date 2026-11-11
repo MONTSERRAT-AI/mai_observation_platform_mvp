@@ -24,7 +24,9 @@ export function SalesPanel({ view }: { view: SalesView }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const vista: Vista = sp.get("vista") === "profesionales" || sp.get("vista") === "productos" ? (sp.get("vista") as Vista) : "servicios";
+  const asked = sp.get("vista");
+  // A Staff login has no «Por profesional» view (only its own rows) — that link falls back to Servicios.
+  const vista: Vista = asked === "productos" ? "productos" : asked === "profesionales" && !view.isStaff ? "profesionales" : "servicios";
 
   const nav = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams(sp.toString());

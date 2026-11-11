@@ -333,7 +333,8 @@ export function CampaignComparisonTable({ clientId, rows, total, canMoney, query
         </tfoot>
       </table>
       <p className="px-4 py-2 text-[0.6875rem] text-faint md:px-[20px]">
-        Cada fila sigue a los leads que entraron en el periodo con esa campaña como su propio origen. Pagos y ventas cuentan lo cobrado, aunque se haya cobrado después.
+        Cada fila sigue a los leads que entraron en el periodo con esa campaña como su propio origen.
+        {canMoney ? " Pagos y ventas cuentan lo cobrado, aunque se haya cobrado después." : " Pagos cuenta a quienes ya pagaron, aunque hayan pagado después."}
       </p>
     </section>
   );
