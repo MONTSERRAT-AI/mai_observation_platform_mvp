@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { isDeadlock, isExclusionViolation, isUniqueViolation, query, withTransaction } from '../db/client.js';
 import { logger } from '../logger.js';
-import { linkConversationToContactIfUnlinked, setContactConsent, type MessagingConsent } from '../db/repositories/contacts.js';
+import { linkConversationToContactIfUnlinked, setContactConsent, setContactDataAuthorization, type MessagingConsent } from '../db/repositories/contacts.js';
 import { resolveContactByIdentity, contactBelongsToClient, findContactIdsByIdentity, classifyIdentity, type ResolveIdentityInput } from '../db/repositories/contactIdentities.js';
 import { setContactOrigin } from '../db/repositories/attribution.js';
 import { getOrCreateConversation } from '../db/repositories/handoff.js';
@@ -130,6 +130,9 @@ export interface CreateAppointmentInput {
   // Consent (C-2, STORE-ONLY): an automation may record an opt-in/opt-out on the contact.
   messagingConsent?: MessagingConsent | null;
   consentSource?: string | null;
+  /** PHASE 2 §4 (B-02): the data-processing authorization accepted on the PUBLIC BOOKING PAGE. Only
+   *  the public route sets it; the bot never does. Written on the attendee's contact (first wins). */
+  dataAuthorization?: { source: string; policyHash: string | null; policyVersion: string | null } | null;
   // Provenance.
   origin: AppointmentOrigin;
   createdByType: ActorType;
@@ -372,6 +375,8 @@ export async function createAppointment(
       // contact owns the conversation's OWN identity (channel_user_id) — never when the
       // appointment is for a different customer_phone (a third party). Set per branch.
       let contactOwnsConversation = false;
+      // PHASE 2 §2 (G-12): the contact who MADE the booking, when ≠ the attendee (third-party).
+      let bookedByContactId: string | null = null;
 
       if (input.contactId) {
         // C-4.1: an EXPLICIT contact (e.g. booked from the contact record). Validate it
@@ -449,30 +454,63 @@ export async function createAppointment(
         contactOwnsConversation = true;
       }
 
-      // AT-1: a NEWLY created booking contact gets its origin as a FACT (setContactOrigin no-ops
-      // if an origin is already present — a returning customer resolved by phone keeps theirs).
-      // The explicit-contact path never creates, so newContactId is null there.
+      // PHASE 2 §2 (G-12) — durable third-party capture. A machine booking FOR a customer_phone
+      // (the attendee) carries the SENDER's own identity (channel_user_id): a DIFFERENT person who
+      // already has a contact from their inbound message. Resolve them by LOOKUP, never create.
+      // Found and different from the attendee → this is a third-party booking by that contact. We
+      // capture the booker on the APPOINTMENT (below) regardless of whether the attendee was new, so
+      // a returning attendee re-booked by someone else is no longer lost.
+      if (contactId && normalizedCustomerPhone && input.channelUserId) {
+        const senderMatches = await findContactIdsByIdentity(
+          { tenantId: input.tenantId, clientId, channelUserId: input.channelUserId },
+          client,
+        );
+        bookedByContactId = senderMatches.find((id) => id !== contactId) ?? null;
+      }
+
+      // Origin as a FACT (setContactOrigin no-ops if an origin is already present — a returning
+      // customer keeps theirs). A NEW attendee is always stamped; an EXISTING attendee booked by
+      // someone else is stamped booked_by_contact too (no-op if it already has an origin). The
+      // explicit-contact path never creates and is never stamped here.
       if (newContactId) {
-        let senderId: string | null = null;
-        // An n8n machine booking FOR a customer_phone carries the SENDER's own identity
-        // (channel_user_id) — a DIFFERENT person who already has a contact from their inbound
-        // message. Resolve them by LOOKUP, never create. Found → booked_by_contact.
-        if (normalizedCustomerPhone && input.channelUserId) {
-          const senderMatches = await findContactIdsByIdentity(
-            { tenantId: input.tenantId, clientId, channelUserId: input.channelUserId },
-            client,
-          );
-          senderId = senderMatches.find((id) => id !== newContactId) ?? null;
-        }
         await setContactOrigin(
           {
             tenantId: input.tenantId,
             clientId,
             contactId: newContactId,
-            originKind: senderId ? 'booked_by_contact' : input.origin === 'public' ? 'booking_page' : 'unknown',
-            originRefContactId: senderId,
+            originKind: bookedByContactId ? 'booked_by_contact' : input.origin === 'public' ? 'booking_page' : 'unknown',
+            originRefContactId: bookedByContactId,
             setBy: 'system',
             overwritable: [],
+          },
+          client,
+        );
+      } else if (bookedByContactId && contactId) {
+        await setContactOrigin(
+          {
+            tenantId: input.tenantId,
+            clientId,
+            contactId,
+            originKind: 'booked_by_contact',
+            originRefContactId: bookedByContactId,
+            setBy: 'system',
+            overwritable: [],
+          },
+          client,
+        );
+      }
+
+      // PHASE 2 §4 (B-02): persist the booking-page data authorization on the attendee's contact.
+      // Only the public route sets input.dataAuthorization; the bot never does. First acceptance wins.
+      if (contactId && input.dataAuthorization) {
+        await setContactDataAuthorization(
+          input.tenantId,
+          clientId,
+          contactId,
+          {
+            source: input.dataAuthorization.source,
+            policyHash: input.dataAuthorization.policyHash,
+            policyVersion: input.dataAuthorization.policyVersion,
           },
           client,
         );
@@ -512,6 +550,7 @@ export async function createAppointment(
         createdByType: input.createdByType,
         createdByUserId: input.createdByUserId ?? null,
         idempotencyKey: input.idempotencyKey ?? null,
+        bookedByContactId,
         guest: input.guest ?? null,
       });
 

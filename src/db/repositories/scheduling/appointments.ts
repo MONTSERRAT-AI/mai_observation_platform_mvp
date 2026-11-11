@@ -35,6 +35,8 @@ export interface AppointmentRow {
   site_id: string;
   contact_id: string | null;
   source_conversation_id: string | null;
+  /** PHASE 2 §2 (G-12): the contact who MADE a third-party booking, when ≠ the attendee. */
+  booked_by_contact_id: string | null;
   /** PL-1: the sales opportunity this booking belongs to (linked post-commit by the pipeline). */
   opportunity_id: string | null;
   staff_id: string;
@@ -84,6 +86,9 @@ export interface InsertAppointmentInput {
   createdByType: ActorType;
   createdByUserId: string | null;
   idempotencyKey: string | null;
+  /** PHASE 2 §2 — the contact of the person who MADE the booking, when different from the attendee
+   *  (third-party / "booked-by"). NULL for a self-booking. */
+  bookedByContactId?: string | null;
   /** Only for an appointment with NO contact (a walk-in not saved as a contact). */
   guest?: { name: string | null; phone: string | null; email: string | null } | null;
 }
@@ -104,8 +109,8 @@ export async function insertAppointment(client: PoolClient, input: InsertAppoint
         service_name_snapshot, duration_min_snapshot, price_snapshot,
         buffer_before_min_snapshot, buffer_after_min_snapshot,
         status, origin, created_by_type, created_by_user_id, idempotency_key,
-        guest_name, guest_phone, guest_email)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'scheduled',$17,$18,$19,$20,$21,$22,$23)
+        guest_name, guest_phone, guest_email, booked_by_contact_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'scheduled',$17,$18,$19,$20,$21,$22,$23,$24)
      RETURNING *`,
     [
       input.tenantId, input.clientId, input.siteId, input.contactId, input.sourceConversationId, input.staffId, input.serviceId,
@@ -116,6 +121,8 @@ export async function insertAppointment(client: PoolClient, input: InsertAppoint
       input.contactId ? null : input.guest?.name ?? null,
       input.contactId ? null : input.guest?.phone ?? null,
       input.contactId ? null : input.guest?.email ?? null,
+      // Only a genuine third-party booker (different from the attendee).
+      input.bookedByContactId && input.bookedByContactId !== input.contactId ? input.bookedByContactId : null,
     ],
   );
   return firstRowOrThrow(r, 'insertAppointment');

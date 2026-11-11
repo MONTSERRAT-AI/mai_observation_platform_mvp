@@ -523,6 +523,53 @@ model). Endpoints:
 
 See §3 for a runnable end-to-end sequence.
 
+#### 2.2a Booking contact data — name, email, phone, third-party (PHASE 2 §2)
+
+`POST /api/scheduling/v1/appointments` resolves (or creates) the **attendee's** contact and stores
+the data the bot collects. The bot asks for **name** and **email at every booking** (email optional
+if the customer refuses). Fields on the create body:
+
+| Field | Meaning |
+|---|---|
+| `customer_name` | The attendee's name. Stored on their contact. **Empty/blank is ignored** — it never overwrites a stored name. |
+| `customer_email` | The attendee's email (optional). **Validated**: a non-empty value that isn't a real address → `422 invalid_email`. Empty/blank is ignored (never overwrites, never stored as ""). Stored as an `email` identity + the contact's email. |
+| `channel_user_id` | The **writer**'s channel id (who is sending the messages). |
+| `customer_phone` | **Who the appointment is FOR** (the attendee). Omit it for a self-booking. |
+| `identities[]` | Extra identities to attach to the attendee (`{kind:'phone'|'email'|'external', value}`). |
+
+**The phone rule (no duplicate contacts):**
+- When the conversation already has a **real WhatsApp phone** (the writer's `channel_user_id` is that
+  phone), the bot does **not** send `customer_phone` again — the writer is already keyed by it.
+- When the writer's contact has only a **BSUID / `@username`** (no phone) and the customer gives a
+  phone for **themselves**, the bot sends it in **`identities`** (not `customer_phone`): it attaches
+  to the **same** contact (no duplicate). `customer_phone` is reserved for a *different* attendee.
+
+**Third-party ("booked-by", audit G-12):** when the bot books **for someone else** — `customer_phone`
+= the other person (+ their `customer_name`, and `customer_email` if given) while `channel_user_id` is
+the writer — the attendee gets **their own contact** with origin `booked_by_contact` and
+`origin_ref_contact_id` = the writer's contact, and the appointment records `booked_by_contact_id` =
+the writer. This is now captured on **every** such booking (even when the attendee already exists),
+not only on first contact creation. *Why none were recorded in production:* the bot was self-booking
+(writer = attendee) so the third-party shape never occurred, and the old code only stamped the booker
+when it also created the attendee contact — both fixed here (see the n8n notes).
+
+**Executed example — a third-party booking** (the writer `wa:1150` books for Beto at `+57 300 999 8877`):
+
+```
+POST /api/scheduling/v1/appointments
+Authorization: Bearer <token>
+X-Workflow-Ref: gallery-main
+Idempotency-Key: n8n:conv42:1
+
+{ "site_id":"…","service":"Corte","day":"2026-12-02","time":"10:00",
+  "channel":"whatsapp","channel_user_id":"wa:1150",
+  "customer_phone":"+573009998877","customer_name":"Beto","customer_email":"beto@example.com" }
+
+→ 201  { "appointment": { "id":"…", "contact": { "name":"Beto" } } }
+   • Beto's contact: origin_kind = booked_by_contact, origin_ref_contact_id = <wa:1150's contact>
+   • appointments.booked_by_contact_id = <wa:1150's contact>
+```
+
 ### 2.3 CRM — capability `crm.read` (reads) / `crm.write` (writes)
 Fully specified here (no other document). **Channel-blind**: no field or code names a
 channel; identities are `phone` / `email` / `external`.
