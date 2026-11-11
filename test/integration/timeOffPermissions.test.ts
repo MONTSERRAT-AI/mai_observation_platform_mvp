@@ -75,6 +75,10 @@ async function seedStaffLogin(tenantId: string, clientId: string, siteId: string
 
 const full = (startDate: string, endDate = startDate) => ({ mode: 'full_day' as const, startDate, endDate });
 const isRefused = (r: { ok: boolean }) => r.ok === false && !('conflicts' in r);
+// Blocks must stay in the FUTURE relative to "now": editing/deleting a block that has already
+// ended is correctly refused ("Un bloqueo pasado no se puede editar"), so hardcoded calendar dates
+// would rot. Base every date on today + N days so the test is deterministic on any run date.
+const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 test('time off: Setter manages STAFF time off, is refused on SITE closures', async () => {
   const s = await seedScenario({ enableScheduling: true });
@@ -85,21 +89,21 @@ test('time off: Setter manages STAFF time off, is refused on SITE closures', asy
 
     asUser(setter);
     // CREATE a staff block → ok.
-    const created = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffA, reason: 'Falla', ...full('2026-11-10') });
+    const created = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffA, reason: 'Falla', ...full(day(30)) });
     assert.equal(created.ok, true, 'setter creates staff time off');
     const blockId = created.ok ? created.id : '';
     // EDIT it → ok.
-    assert.equal((await updateTimeOffAction(s.clientId, blockId, full('2026-11-11'))).ok, true, 'setter edits staff time off');
+    assert.equal((await updateTimeOffAction(s.clientId, blockId, full(day(31)))).ok, true, 'setter edits staff time off');
     // CREATE a SITE closure → refused.
-    assert.ok(isRefused(await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, ...full('2026-11-12') })), 'setter cannot create a site closure');
+    assert.ok(isRefused(await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, ...full(day(32)) })), 'setter cannot create a site closure');
 
     // An owner makes a real site closure; the setter may NOT edit or delete it.
     asUser(owner);
-    const closure = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, reason: 'Festivo', ...full('2026-11-13') });
+    const closure = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, reason: 'Festivo', ...full(day(33)) });
     assert.equal(closure.ok, true);
     const closureId = closure.ok ? closure.id : '';
     asUser(setter);
-    assert.ok(isRefused(await updateTimeOffAction(s.clientId, closureId, full('2026-11-14'))), 'setter cannot edit a site closure');
+    assert.ok(isRefused(await updateTimeOffAction(s.clientId, closureId, full(day(34)))), 'setter cannot edit a site closure');
     assert.ok(isRefused(await deleteTimeOffAction(s.clientId, closureId)), 'setter cannot delete a site closure');
     // DELETE its own staff block → ok.
     assert.equal((await deleteTimeOffAction(s.clientId, blockId)).ok, true, 'setter deletes staff time off');
