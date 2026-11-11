@@ -33,6 +33,7 @@ export type PageId =
   | "pipeline"
   | "calendar"
   | "occupancy"
+  | "sales"
   | "team"
   | "hours"
   | "services"
@@ -141,6 +142,8 @@ export function buildSections(ctx: NavContext): NavSection[] {
             { id: "calendar", label: "Mi agenda", href: c("/scheduling/agenda") },
             // JP-8: a professional reaches their OWN occupancy (the loader shows only their row).
             { id: "occupancy", label: "Mi ocupación", href: c("/scheduling/ocupacion") },
+            // PHASE 4 §3: their OWN services (the loader returns only their rows, no money).
+            { id: "sales", label: "Lo que hago", href: c("/scheduling/ventas") },
           ],
         }]
       : [];
@@ -161,6 +164,7 @@ export function buildSections(ctx: NavContext): NavSection[] {
     agenda: [
       p("agenda.view") && has("scheduling") && { id: "calendar", label: "Calendario", href: c("/scheduling/agenda") },
       p("agenda.view") && has("scheduling") && !isDefault && { id: "occupancy", label: "Ocupación", href: c("/scheduling/ocupacion") },
+      p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Qué se vende", href: c("/scheduling/ventas") },
       sched("team.manage") && { id: "team", label: "Equipo", href: c("/scheduling/staff") },
       sched("hours.manage") && { id: "hours", label: "Horarios y ausencias", href: c("/scheduling/hours") },
     ],
@@ -223,6 +227,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/pipeline(?:\/|$)/, section: "contacts", page: "pipeline" },
   { re: /^\/contacts(?:\/|$)/, section: "contacts", page: "contacts" },
   { re: /^\/scheduling\/ocupacion(?:\/|$)/, section: "agenda", page: "occupancy" },
+  { re: /^\/scheduling\/ventas(?:\/|$)/, section: "agenda", page: "sales" },
   { re: /^\/scheduling\/agenda(?:\/|$)/, section: "agenda", page: "calendar" },
   { re: /^\/scheduling\/staff(?:\/|$)/, section: "agenda", page: "team" },
   { re: /^\/scheduling\/(?:hours|exceptions|availability)(?:\/|$)/, section: "agenda", page: "hours" },

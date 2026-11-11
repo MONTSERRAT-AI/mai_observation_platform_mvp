@@ -1,0 +1,103 @@
+/**
+ * PHASE 4 §3 — the PURE shaping of «Qué se vende» (no DB, no React). The repo returns one row per
+ * (service, professional) and per (product, seller); this rolls them up and attaches money ONLY for
+ * a money viewer (the key is absent otherwise, so a Setter/Staff payload has no cobrado or ticket).
+ *
+ *   Ticket promedio = cobrado ÷ citas pagadas (null → "—" when none was paid).
+ */
+import type { ProductSalesRow, ServiceStaffSalesRow } from "@worker/db/repositories/salesByService.js";
+import { safeDiv } from "./campaignMetrics";
+
+export interface SalesMoney {
+  cobrado: number;
+  /** cobrado ÷ paid appointments */
+  ticket: number | null;
+}
+
+export interface ServiceCounts {
+  bookings: number;
+  attended: number;
+  noShows: number;
+  /** appointments with a recorded payment (the ticket's denominator) */
+  paid: number;
+}
+
+export interface ServiceSalesRow extends ServiceCounts {
+  serviceId: string;
+  service: string;
+  money?: SalesMoney;
+}
+
+export interface ServiceProSalesRow extends ServiceSalesRow {
+  staffId: string;
+  professional: string;
+}
+
+export interface ProductSalesViewRow {
+  key: string;
+  product: string;
+  sellerId: string | null;
+  seller: string;
+  quantity: number;
+  sales: number;
+  money?: { cobrado: number };
+}
+
+const money = (cobrado: number, paid: number): SalesMoney => ({ cobrado, ticket: safeDiv(cobrado, paid) });
+
+/** Per service × professional. */
+export function serviceProRows(rows: ServiceStaffSalesRow[], canMoney: boolean): ServiceProSalesRow[] {
+  return rows.map((r) => {
+    const base: ServiceProSalesRow = {
+      serviceId: r.service_id,
+      service: r.service_name,
+      staffId: r.staff_id,
+      professional: r.staff_name ?? "Profesional sin nombre",
+      bookings: r.bookings,
+      attended: r.attended,
+      noShows: r.no_shows,
+      paid: r.paid,
+    };
+    return canMoney ? { ...base, money: money(Number(r.cobrado), r.paid) } : base;
+  });
+}
+
+/** Rolled up per service (over the professionals in `rows`). */
+export function serviceRows(rows: ServiceStaffSalesRow[], canMoney: boolean): ServiceSalesRow[] {
+  const by = new Map<string, { service: string; c: ServiceCounts; cobrado: number }>();
+  for (const r of rows) {
+    const cur = by.get(r.service_id) ?? { service: r.service_name, c: { bookings: 0, attended: 0, noShows: 0, paid: 0 }, cobrado: 0 };
+    cur.c.bookings += r.bookings;
+    cur.c.attended += r.attended;
+    cur.c.noShows += r.no_shows;
+    cur.c.paid += r.paid;
+    cur.cobrado += Number(r.cobrado);
+    by.set(r.service_id, cur);
+  }
+  return [...by.entries()].map(([serviceId, v]) => {
+    const base: ServiceSalesRow = { serviceId, service: v.service, ...v.c };
+    return canMoney ? { ...base, money: money(Math.round(v.cobrado * 100) / 100, v.c.paid) } : base;
+  });
+}
+
+export function productRows(rows: ProductSalesRow[], canMoney: boolean): ProductSalesViewRow[] {
+  return rows.map((r) => {
+    const base: ProductSalesViewRow = {
+      key: `${r.product_id ?? r.product_name}:${r.seller_id ?? "none"}`,
+      product: r.product_name,
+      sellerId: r.seller_id,
+      seller: r.seller_name ?? "Sin vendedor",
+      quantity: r.quantity,
+      sales: r.sales,
+    };
+    return canMoney ? { ...base, money: { cobrado: Number(r.cobrado) } } : base;
+  });
+}
+
+/** The totals line of the services table (ticket recomputed from sums). */
+export function servicesTotal(rows: ServiceSalesRow[], canMoney: boolean): ServiceCounts & { money?: SalesMoney } {
+  const c = rows.reduce((t, r) => ({ bookings: t.bookings + r.bookings, attended: t.attended + r.attended, noShows: t.noShows + r.noShows, paid: t.paid + r.paid }), { bookings: 0, attended: 0, noShows: 0, paid: 0 });
+  if (!canMoney) return c;
+  const cobrado = Math.round(rows.reduce((s, r) => s + (r.money?.cobrado ?? 0), 0) * 100) / 100;
+  return { ...c, money: money(cobrado, c.paid) };
+}
