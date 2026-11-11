@@ -1128,6 +1128,9 @@ function CampaignsTab({
   const [query, setQuery] = useUrlState("q", "");
   const [menu, setMenu] = useState<string | null>(null);
   const [ending, setEnding] = useState<CampaignItem | null>(null);
+  const router = useRouter();
+  // PHASE 4: each campaign has its own page (Resultados + Inversión).
+  const openResults = (c: CampaignItem) => router.push(`/clients/${clientId}/campaigns/${c.id}`);
   const serviceName = useMemo(() => new Map(services.map((s) => [s.id, s.name])), [services]);
   const promoName = useMemo(() => new Map(promotions.map((p) => [p.id, p.name])), [promotions]);
   const st = filter === "active" || filter === "paused" || filter === "ended" ? filter : "";
@@ -1152,6 +1155,14 @@ function CampaignsTab({
   const rowMenu = (c: CampaignItem, at: "t" | "m") =>
     canManage ? (
       <ActionMenu label={`Acciones de ${c.name}`} open={menu === `${at}:${c.id}`} onToggle={() => setMenu(menu === `${at}:${c.id}` ? null : `${at}:${c.id}`)} onClose={() => setMenu(null)}>
+        <MenuButton
+          onClick={() => {
+            setMenu(null);
+            openResults(c);
+          }}
+        >
+          Resultados e inversión
+        </MenuButton>
         <MenuButton
           onClick={() => {
             setMenu(null);
@@ -1205,8 +1216,8 @@ function CampaignsTab({
                     columns={CAMPAIGN_COLUMNS}
                     name={c.name}
                     openKey={c.id}
-                    onOpen={canManage ? () => onEdit(c) : undefined}
-                    openLabel="Editar"
+                    onOpen={canManage ? () => onEdit(c) : () => openResults(c)}
+                    openLabel={canManage ? "Editar" : "Ver resultados"}
                     raised={menu === `t:${c.id}`}
                     menu={canManage ? rowMenu(c, "t") : undefined}
                     dimmed={c.status === "ended"}
@@ -1235,8 +1246,8 @@ function CampaignsTab({
                     openKey={c.id}
                     subtitle={`${c.ad_count} anuncio${c.ad_count === 1 ? "" : "s"} · ${dates(c)}`}
                     badges={<StatusChip status={c.status} />}
-                    onOpen={canManage ? () => onEdit(c) : undefined}
-                    openLabel="Editar"
+                    onOpen={canManage ? () => onEdit(c) : () => openResults(c)}
+                    openLabel={canManage ? "Editar" : "Ver resultados"}
                     menu={rowMenu(c, "m")}
                     dimmed={c.status === "ended"}
                   />
