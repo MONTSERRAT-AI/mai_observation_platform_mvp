@@ -58,7 +58,7 @@ v5 AS (SELECT count(*) AS v FROM contacts ct CROSS JOIN p
                     OR (SELECT cv.contact_id FROM conversations cv WHERE cv.id=a.source_conversation_id AND cv.tenant_id=a.tenant_id) = ct.id))),
 
 -- §6 (G-02): a sale flagged implicit AND carrying a qualifier at once (the QA10 overlap). HEALTHY = 0
--- (migration 1832 clears qualified_by on every implicitly-qualified sale; the engine never sets both).
+-- (migration 1833 clears qualified_by on every implicitly-qualified sale; the engine never sets both).
 v6 AS (SELECT count(*) AS v FROM opportunities o CROSS JOIN p
         WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id
           AND o.qualified_implicitly = true AND o.qualified_by IS NOT NULL),

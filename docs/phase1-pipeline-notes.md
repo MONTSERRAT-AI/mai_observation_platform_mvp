@@ -13,8 +13,8 @@ read-only verification, and a local-app checklist.
 | 3 | **B-04** The lost-race booking advances the raced-in sale to booked (QA5 stays 0). | `src/pipeline/engine.ts` |
 | 4 | **QE1** One shared "test data" definition hidden by default on board/strip/tabs/list/export (`?test=1` shows it). | `pipeline.ts`, `contacts.ts`, pages/export |
 | 5 | **QA4** Backfill covers pre-tracking bookings; reports the split (third-party attendees stay intentionally saleless). | `src/pipeline/backfill.ts` |
-| 6 | **G-02** "Calificado N · X en conversación · Y reservaron directo"; implicit and explicit qualification are now mutually exclusive. | engine, cohort funnel, strip, **migration 1832** |
-| 7 | **G-01** Derived, maintained "Tipo de cliente" replaces the manual stage; recompute on completion/cancel/merge + periodic refresh. | contacts repo, hooks, worker, UI, **migration 1833** |
+| 6 | **G-02** "Calificado N · X en conversación · Y reservaron directo"; implicit and explicit qualification are now mutually exclusive. | engine, cohort funnel, strip, **migration 1833** |
+| 7 | **G-01** Derived, maintained "Tipo de cliente" replaces the manual stage; recompute on completion/cancel/merge + periodic refresh. | contacts repo, hooks, worker, UI, **migration 1834** |
 | 8 | No "Ganada" badge next to the stage; "Reabrir" states what it does and only when it can succeed. | drawer, cards, board page |
 | 9 | **G-08** Origen → Campaña → Anuncio drill-down cascade with a path chip (board + strip; list mirrors Origen→Campaña). | `PipelinePanel`, `pipelineFilters`, contacts toolbar |
 | 10 | End-to-end journey tests driving the real write paths. | `test/integration/phase1Journeys.test.ts` |
@@ -22,9 +22,9 @@ read-only verification, and a local-app checklist.
 ## Deploy order
 
 1. **Migrate** (`npm run migrate:prod`) — runs, in order:
-   - `1832_fix-implicit-qualified-by` — §6 data correction: clears `qualified_by` on every
+   - `1833_fix-implicit-qualified-by` — §6 data correction: clears `qualified_by` on every
      implicitly-qualified sale (one-way; `down` is a documented no-op).
-   - `1833_contact-customer-type` — §7: adds the maintained `customer_type` column (NOT NULL, checked,
+   - `1834_contact-customer-type` — §7: adds the maintained `customer_type` column (NOT NULL, checked,
      indexed) and does the initial derivation from completed appointments. **Reversible** (`down`
      drops the column + index). The old `stage` column is untouched (it still carries the archive
      action); no reader of `stage` breaks (the value dashboard does not read it — audited).
@@ -35,7 +35,7 @@ read-only verification, and a local-app checklist.
      npm run pipeline:backfill                 # dry run — prints the split (salesFromPreTracking, thirdPartyAttendeeContactsSkipped)
      npm run pipeline:backfill -- --apply
      ```
-   - §7 — re-derive Tipo de cliente (migration 1833 already populated it; run this only if historical
+   - §7 — re-derive Tipo de cliente (migration 1834 already populated it; run this only if historical
      appointments were imported after deploy):
      ```
      npm run customer-type:backfill            # dry run — prints the distribution + how many would change
