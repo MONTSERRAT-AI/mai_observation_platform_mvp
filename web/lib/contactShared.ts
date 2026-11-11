@@ -113,6 +113,10 @@ export interface ContactEditInitial {
   consent: string;
   consentUpdatedAt: string | null; // ISO
   consentSource: string | null;
+  /** §4 (B-02): the booking-page data authorization — read-only context carried for the record. */
+  dataAuthorizationAt: string | null; // ISO
+  dataAuthorizationSource: string | null;
+  dataAuthorizationReconstructed: boolean;
   customFields: Record<string, unknown>;
   createdAt: string; // ISO
   lastContactAt: string; // ISO

@@ -265,6 +265,15 @@ export async function POST(req: Request): Promise<Response> {
     if (isSentinelIdentifier(it.value)) return schedulingError(422, "invalid_identity", "identities: a value is empty or a placeholder, not a real identifier.");
   }
 
+  // PHASE 2 §2: name + email for the attendee's contact. Empty/whitespace → "not provided" (so an
+  // empty value never overwrites a stored name/email — the engine only fills blanks). A non-empty
+  // email must be a real address (reject a malformed one loudly, never silently store it).
+  const customerName = (b.customer_name ?? "").trim() || null;
+  const customerEmail = (b.customer_email ?? "").trim() || null;
+  if (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
+    return schedulingError(422, "invalid_email", "customer_email is not a valid email address.");
+  }
+
   // Resolve the semantic parameters server-side (site by id; service/staff by id OR name;
   // start by ISO OR site-local day+time). Each returns a SPECIFIC, actionable error. The
   // engine still re-validates everything under scopeClientId — this is defense-in-depth.
@@ -289,9 +298,9 @@ export async function POST(req: Request): Promise<Response> {
     conversationRef: b.conversation_ref ?? null,
     channel: b.channel ?? null,
     channelUserId: b.channel_user_id ?? null,
-    customerName: b.customer_name ?? null,
+    customerName,
     customerPhone: b.customer_phone ?? null,
-    customerEmail: b.customer_email ?? null,
+    customerEmail,
     identities: b.identities,
     messagingConsent: b.messaging_consent ?? null,
     consentSource: b.consent_source ?? null,

@@ -222,6 +222,9 @@ export default async function ClientContactDetailPage({
           consent: contact.messaging_consent,
           consentUpdatedAt: contact.consent_updated_at?.toISOString() ?? null,
           consentSource: contact.consent_source,
+          dataAuthorizationAt: contact.data_authorization_at?.toISOString() ?? null,
+          dataAuthorizationSource: contact.data_authorization_source,
+          dataAuthorizationReconstructed: contact.data_authorization_reconstructed,
           customFields: (contact.custom_fields ?? {}) as Record<string, unknown>,
           tags: attachedTags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
         }}

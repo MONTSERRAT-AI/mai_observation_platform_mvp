@@ -129,6 +129,13 @@ export interface ContactRow {
   origin_set_by: string | null;
   /** The BOOKER's contact id when this contact's origin is booked_by_contact. */
   origin_ref_contact_id: string | null;
+  /** PHASE 2 §4 (B-02): the data-processing authorization from the public booking page. `_at` set =
+   *  authorized; absent = "No aplica" (never "Sin confirmar"). Separate from messaging_consent. */
+  data_authorization_at: Date | null;
+  data_authorization_source: string | null;
+  data_authorization_policy_hash: string | null;
+  data_authorization_policy_version: string | null;
+  data_authorization_reconstructed: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -153,6 +160,75 @@ export async function getContactById(
   }
   const r = await query<ContactRow>(`SELECT * FROM contacts WHERE ${where}`, params);
   return r.rows[0] ?? null;
+}
+
+export interface DataAuthorizationInput {
+  source: string; // 'booking_page'
+  policyHash: string | null;
+  policyVersion: string | null;
+  at?: Date; // defaults to now(); the backfill passes the booking's timestamp
+  reconstructed?: boolean; // the §4 backfill marks these true
+}
+
+export interface DataAuthorizationPolicyRow {
+  hash: string;
+  version: string;
+  text: string;
+  first_seen_at: Date;
+}
+
+/**
+ * PHASE 2 §4 — store a policy's exact text ONCE, content-addressed by its hash (ON CONFLICT DO
+ * NOTHING keeps the first_seen_at of the first acceptance). A contact references it by
+ * data_authorization_policy_hash, so the text stays recoverable even after the policy changes.
+ */
+export async function registerDataAuthorizationPolicy(
+  input: { hash: string; version: string; text: string },
+  client?: PoolClient,
+): Promise<void> {
+  const run = <T extends import('pg').QueryResultRow>(text: string, params: unknown[]) =>
+    client ? client.query<T>(text, params) : query<T>(text, params);
+  await run(
+    `INSERT INTO data_authorization_policies (hash, version, text)
+       VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`,
+    [input.hash, input.version, input.text],
+  );
+}
+
+/** The exact policy text + version a hash refers to (for showing what a contact accepted). */
+export async function getDataAuthorizationPolicy(hash: string): Promise<DataAuthorizationPolicyRow | null> {
+  const r = await query<DataAuthorizationPolicyRow>(
+    `SELECT hash, version, text, first_seen_at FROM data_authorization_policies WHERE hash = $1`,
+    [hash],
+  );
+  return r.rows[0] ?? null;
+}
+
+/**
+ * PHASE 2 §4 (B-02) — record the data-processing authorization from the booking page on a contact.
+ * FIRST authorization wins (COALESCE): re-booking re-affirms but keeps the original date, source and
+ * policy. Idempotent, so the backfill can run repeatedly. Never clears an existing authorization.
+ */
+export async function setContactDataAuthorization(
+  tenantId: string,
+  clientId: string,
+  contactId: string,
+  input: DataAuthorizationInput,
+  client?: PoolClient,
+): Promise<void> {
+  const run = <T extends import('pg').QueryResultRow>(text: string, params: unknown[]) =>
+    client ? client.query<T>(text, params) : query<T>(text, params);
+  await run(
+    `UPDATE contacts SET
+        data_authorization_reconstructed = CASE WHEN data_authorization_at IS NULL THEN $4 ELSE data_authorization_reconstructed END,
+        data_authorization_at = COALESCE(data_authorization_at, $5),
+        data_authorization_source = COALESCE(data_authorization_source, $6),
+        data_authorization_policy_hash = COALESCE(data_authorization_policy_hash, $7),
+        data_authorization_policy_version = COALESCE(data_authorization_policy_version, $8),
+        updated_at = now()
+      WHERE id = $1 AND tenant_id = $2 AND client_id = $3`,
+    [contactId, tenantId, clientId, input.reconstructed ?? false, input.at ?? new Date(), input.source, input.policyHash, input.policyVersion],
+  );
 }
 
 export interface ContactListItem extends ContactRow {

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
 import type { TagView } from "@/lib/contactShared";
 import { COPY, type ContactFormValues } from "@/lib/contactForm";
-import { EMPTY, channelLabel, consentLabel, customFieldLabel, yesNoLabel } from "@/lib/contactLabels";
+import { EMPTY, channelLabel, consentLabel, customFieldLabel, dataAuthorizationLabel, yesNoLabel } from "@/lib/contactLabels";
 import { CustomerTypeChip, StageChip } from "@/components/ui/primitives";
 import { tagChipClass } from "@/lib/tagColors";
 import type { FieldDefView } from "../ContactProperties";
@@ -67,6 +67,11 @@ export interface ContactReadValues {
   consent: string;
   consentUpdatedAt: string | null;
   consentSource: string | null;
+  /** §4 (B-02): the data-processing authorization from the booking page (ISO), its source, and
+   *  whether it was reconstructed by the backfill. `dataAuthorizationAt` null = "No aplica". */
+  dataAuthorizationAt: string | null;
+  dataAuthorizationSource: string | null;
+  dataAuthorizationReconstructed: boolean;
   customFields: Record<string, unknown>;
   tags: TagView[];
 }
@@ -293,6 +298,15 @@ export function ContactSections(props: Props) {
             />
             {isPanel ? null : (
               <>
+                <StateRow
+                  label="Autorización de datos"
+                  tone={props.read.dataAuthorizationAt ? "ok" : "off"}
+                  value={dataAuthorizationLabel({
+                    data_authorization_at: props.read.dataAuthorizationAt,
+                    data_authorization_source: props.read.dataAuthorizationSource,
+                    data_authorization_reconstructed: props.read.dataAuthorizationReconstructed,
+                  })}
+                />
                 <StateRow
                   label="Consentimiento de mensajería"
                   tone={props.read.consent === "opted_in" ? "ok" : props.read.consent === "opted_out" ? "off" : "pending"}
