@@ -205,8 +205,10 @@ export const SYSTEM_ROLE_HELP: Record<SystemRoleKey, string> = {
 };
 
 const OWNER_EXCLUDES: ReadonlySet<PermissionKey> = new Set<PermissionKey>([
-  // Agency-only today; never granted to a Dueño "by convenience".
-  "inbox.supervise",
+  // Agency-only; never granted to a Dueño "by convenience".
+  // PHASE 2 §1 (audit G-07): the Client Owner now holds inbox.supervise, so an Owner — not only the
+  // agency — can take a live conversation away from another assignee (return it to the bot, then
+  // take it). Setters still cannot supervise; Staff has no inbox access at all.
   "contacts.delete",
   "meetings.manage",
 ]);

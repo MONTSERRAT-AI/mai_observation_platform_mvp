@@ -62,8 +62,12 @@ test('catalog: stable unique keys, real areas, closed dependencies, nothing plat
 
 test('system roles translate the previous behaviour exactly (no permission added by convenience)', () => {
   const o = SYSTEM_ROLE_PERMISSIONS.owner;
-  // Dueño: everything of the business EXCEPT what only the agency did.
-  for (const k of ['inbox.supervise', 'contacts.delete', 'meetings.manage'] as const) assert.ok(!o.has(k), `Dueño never had ${k}`);
+  // Dueño: everything of the business EXCEPT what only the agency does.
+  for (const k of ['contacts.delete', 'meetings.manage'] as const) assert.ok(!o.has(k), `Dueño never had ${k}`);
+  // PHASE 2 §1 (G-07): the Dueño now holds inbox.supervise — an Owner can take a live conversation
+  // away from another assignee. Setters still cannot supervise.
+  assert.ok(o.has('inbox.supervise'), 'Dueño now holds inbox.supervise');
+  assert.ok(!SYSTEM_ROLE_PERMISSIONS.setter.has('inbox.supervise'), 'Setter never supervises');
   for (const k of ['analytics.view', 'analytics.assumptions.confirm', 'team.manage', 'access.users.manage', 'contacts.tags', 'contacts.export'] as const) {
     assert.ok(o.has(k), `Dueño keeps ${k}`);
   }

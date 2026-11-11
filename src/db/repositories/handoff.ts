@@ -1017,6 +1017,109 @@ export async function listModeTransitions(
   return r.rows;
 }
 
+/**
+ * PHASE 2 §1 — the "Escalados" audit list. Every escalation (each bot→pending transition) for a
+ * client, open and past, reconstructed from conversation_mode_transitions with NO data loss:
+ *  - escalated_at + reason/detail (why),
+ *  - the NEXT transition decides the outcome and who handled it:
+ *      • to 'human'                         → 'taken' (handled_by = the agent who took it),
+ *      • to 'bot' by platform_rule/auto_return → 'auto_return' (nobody attended it in time),
+ *      • to 'bot' by an agent                 → 'dismissed' (a person returned it without taking),
+ *      • no later transition (still pending)  → 'pending' (still open),
+ *  - wait_seconds = how long the customer waited (until it left 'pending', or until now if open).
+ * Client scope is the canonical workflow's client, exactly like the other inbox reads. Filterable by
+ * date range, outcome and the person who handled it.
+ */
+export interface ClientEscalationRow {
+  id: string;
+  conversation_id: string;
+  escalated_at: Date;
+  reason_code: string | null;
+  detail: string | null;
+  outcome: 'taken' | 'dismissed' | 'auto_return' | 'pending';
+  resolved_at: Date | null;
+  wait_seconds: number;
+  handled_by_user_id: string | null;
+  handled_by_name: string | null;
+  contact_name: string | null;
+  contact_whatsapp_username: string | null;
+  contact_channel: string | null;
+  workflow_name: string | null;
+  current_mode: ConversationMode;
+}
+
+export interface ClientEscalationFilters {
+  fromIso?: string;
+  toIso?: string;
+  outcome?: ClientEscalationRow['outcome'] | null;
+  handledByUserId?: string | null;
+}
+
+export async function listClientEscalations(
+  tenantId: string,
+  clientId: string,
+  filters: ClientEscalationFilters = {},
+): Promise<ClientEscalationRow[]> {
+  const from = filters.fromIso ?? '1970-01-01T00:00:00Z';
+  const to = filters.toIso ?? '2999-01-01T00:00:00Z';
+  const r = await query<ClientEscalationRow>(
+    `SELECT * FROM (
+       SELECT e.id, e.conversation_id, e.created_at AS escalated_at, e.reason_code, e.detail,
+              CASE
+                WHEN n.to_mode IS NULL THEN 'pending'
+                WHEN n.to_mode = 'human' THEN 'taken'
+                WHEN n.to_mode = 'bot' AND n.source = 'platform_rule' AND n.reason_code = 'auto_return' THEN 'auto_return'
+                WHEN n.to_mode = 'bot' THEN 'dismissed'
+                ELSE 'pending'
+              END AS outcome,
+              n.created_at AS resolved_at,
+              EXTRACT(EPOCH FROM (COALESCE(n.created_at, now()) - e.created_at))::bigint AS wait_seconds,
+              n.agent_user_id AS handled_by_user_id, nu.name AS handled_by_name,
+              ct.contact_name, ct.contact_whatsapp_username, ct.contact_channel,
+              cw.workflow_name, c.mode AS current_mode
+         FROM conversation_mode_transitions e
+         JOIN conversations c ON c.id = e.conversation_id AND c.tenant_id = e.tenant_id
+         JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+         LEFT JOIN LATERAL (${contactLateral('cw.client_id')}) ct ON true
+         LEFT JOIN LATERAL (
+           SELECT t.to_mode, t.source, t.reason_code, t.created_at, t.agent_user_id
+             FROM conversation_mode_transitions t
+            WHERE t.tenant_id = e.tenant_id AND t.conversation_id = e.conversation_id AND t.created_at > e.created_at
+            ORDER BY t.created_at ASC, t.id ASC
+            LIMIT 1
+         ) n ON true
+         LEFT JOIN "user" nu ON nu.id = n.agent_user_id
+        WHERE e.tenant_id = $1 AND e.to_mode = 'pending'
+          AND e.created_at >= $3::timestamptz AND e.created_at < $4::timestamptz
+     ) x
+      WHERE ($5::text IS NULL OR x.outcome = $5)
+        AND ($6::text IS NULL OR x.handled_by_user_id = $6)
+      ORDER BY x.escalated_at DESC
+      LIMIT 1000`,
+    [tenantId, clientId, from, to, filters.outcome ?? null, filters.handledByUserId ?? null],
+  );
+  return r.rows;
+}
+
+/** The distinct people who have handled (taken or dismissed) this client's escalations — the options
+ *  for the "por persona" filter on the Escalados view. */
+export async function listEscalationHandlers(
+  tenantId: string,
+  clientId: string,
+): Promise<Array<{ user_id: string; name: string | null }>> {
+  const r = await query<{ user_id: string; name: string | null }>(
+    `SELECT DISTINCT t.agent_user_id AS user_id, u.name
+       FROM conversation_mode_transitions t
+       JOIN conversations c ON c.id = t.conversation_id AND c.tenant_id = t.tenant_id
+       JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+       LEFT JOIN "user" u ON u.id = t.agent_user_id
+      WHERE t.tenant_id = $1 AND t.agent_user_id IS NOT NULL
+      ORDER BY u.name NULLS LAST`,
+    [tenantId, clientId],
+  );
+  return r.rows;
+}
+
 /** How many of this client's conversations are 'pending' — the small static
  * "N pending across workflows" stat on the client overview (H-7; no attention surface). */
 export async function countPendingForClient(tenantId: string, clientId: string): Promise<number> {

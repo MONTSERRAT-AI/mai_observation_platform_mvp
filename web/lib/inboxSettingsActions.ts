@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { hasFullAccess, type AccessScope } from "./access";
 import { gateClientModule } from "./clientModuleAccess";
-import { setInboxAutoReturnMinutes } from "@worker/db/repositories/inboxSettings.js";
+import { setEscalationAlertEnabled, setInboxAutoReturnMinutes } from "@worker/db/repositories/inboxSettings.js";
 
 const GENERIC = "No se pudo guardar. Inténtalo de nuevo.";
 const NO_PERMISSION = "No tienes permiso para cambiar esta configuración.";
@@ -31,6 +31,20 @@ export async function setInboxAutoReturnMinutesAction(
     return { ok: false, error: "Elige entre 0 y 10080 minutos (0 = nunca devolver)." };
   }
   const value = await setInboxAutoReturnMinutes(scope.tenantId, client.id, minutes);
+  revalidatePath(`/clients/${client.id}/inbox/settings`);
+  return { ok: true, value };
+}
+
+/** PHASE 2 §1 — turn escalation-alert emails on/off for a client. Agency or Client Owner only. */
+export async function setEscalationAlertEnabledAction(
+  clientId: string,
+  enabled: boolean,
+): Promise<{ ok: true; value: boolean } | { ok: false; error: string }> {
+  const g = await gateClientModule(clientId, "inbox", "inbox.view", GENERIC);
+  if (!g.ok) return { ok: false, error: g.error };
+  const { scope, client } = g.context;
+  if (!canManageInboxSettings(scope)) return { ok: false, error: NO_PERMISSION };
+  const value = await setEscalationAlertEnabled(scope.tenantId, client.id, enabled);
   revalidatePath(`/clients/${client.id}/inbox/settings`);
   return { ok: true, value };
 }
