@@ -121,19 +121,19 @@ test('time off: a Staff login is refused on every create/edit/delete, incl. anot
 
     // Owner seeds a block for Ana (staffA) and a block for Beto (staffB) + a site closure.
     asUser(owner);
-    const own = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffA, ...full('2026-11-10') });
-    const other = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffB, ...full('2026-11-10') });
-    const closure = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, ...full('2026-11-11') });
+    const own = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffA, ...full(day(30)) });
+    const other = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffB, ...full(day(30)) });
+    const closure = await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: null, ...full(day(31)) });
     assert.ok(own.ok && other.ok && closure.ok);
 
     asUser(staffLogin);
     // Create (even for themselves) → refused.
-    assert.ok(isRefused(await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffA, ...full('2026-11-12') })), 'staff cannot create time off');
+    assert.ok(isRefused(await createTimeOffAction({ clientId: s.clientId, siteId: s.siteId, staffId: s.staffA, ...full(day(32)) })), 'staff cannot create time off');
     // Edit/delete OWN block → refused.
-    assert.ok(isRefused(await updateTimeOffAction(s.clientId, own.ok ? own.id : '', full('2026-11-13'))), 'staff cannot edit even its own block');
+    assert.ok(isRefused(await updateTimeOffAction(s.clientId, own.ok ? own.id : '', full(day(33)))), 'staff cannot edit even its own block');
     assert.ok(isRefused(await deleteTimeOffAction(s.clientId, own.ok ? own.id : '')), 'staff cannot delete even its own block');
     // Another staff member's block id → refused.
-    assert.ok(isRefused(await updateTimeOffAction(s.clientId, other.ok ? other.id : '', full('2026-11-13'))), "staff cannot touch another staff's block");
+    assert.ok(isRefused(await updateTimeOffAction(s.clientId, other.ok ? other.id : '', full(day(33)))), "staff cannot touch another staff's block");
     assert.ok(isRefused(await deleteTimeOffAction(s.clientId, other.ok ? other.id : '')), "staff cannot delete another staff's block");
     // Site closure → refused.
     assert.ok(isRefused(await deleteTimeOffAction(s.clientId, closure.ok ? closure.id : '')), 'staff cannot delete a site closure');
@@ -152,13 +152,13 @@ test('time off: Client Owner of A is refused on every time-off action for client
 
     // Owner B makes a real block on B.
     asUser(ownerB);
-    const bBlock = await createTimeOffAction({ clientId: s.otherClientId, siteId: b.siteId, staffId: b.staffId, ...full('2026-11-10') });
+    const bBlock = await createTimeOffAction({ clientId: s.otherClientId, siteId: b.siteId, staffId: b.staffId, ...full(day(30)) });
     assert.equal(bBlock.ok, true);
 
     // Owner A cannot create, edit, or delete anything for client B.
     asUser(ownerA);
-    assert.ok(isRefused(await createTimeOffAction({ clientId: s.otherClientId, siteId: b.siteId, staffId: null, ...full('2026-11-11') })), 'owner A cannot create for B');
-    assert.ok(isRefused(await updateTimeOffAction(s.otherClientId, bBlock.ok ? bBlock.id : '', full('2026-11-12'))), "owner A cannot edit B's block");
+    assert.ok(isRefused(await createTimeOffAction({ clientId: s.otherClientId, siteId: b.siteId, staffId: null, ...full(day(31)) })), 'owner A cannot create for B');
+    assert.ok(isRefused(await updateTimeOffAction(s.otherClientId, bBlock.ok ? bBlock.id : '', full(day(32)))), "owner A cannot edit B's block");
     assert.ok(isRefused(await deleteTimeOffAction(s.otherClientId, bBlock.ok ? bBlock.id : '')), "owner A cannot delete B's block");
   } finally {
     await cleanupTenant(s.tenantId);
@@ -190,8 +190,10 @@ test('machine API never exposes the block reason (availability, staff, appointme
   const s = await seedScenario({ enableScheduling: true });
   try {
     // A reasoned STAFF block and a reasoned SITE closure.
-    await createException({ tenantId: s.tenantId, siteId: s.siteId, staffId: s.staffA, startsAt: localWallClockToUtc('2026-11-02T14:00', TZ), endsAt: localWallClockToUtc('2026-11-02T16:00', TZ), reason: 'Vacaciones' });
-    await createException({ tenantId: s.tenantId, siteId: s.siteId, staffId: null, startsAt: localWallClockToUtc('2026-11-03T00:00', TZ), endsAt: localWallClockToUtc('2026-11-04T00:00', TZ), reason: 'Festivo' });
+    // Blocks + query window sit a few days out so they overlap AND stay inside the 30-day booking
+    // horizon (relative to today, so the reason-leak check never ages out).
+    await createException({ tenantId: s.tenantId, siteId: s.siteId, staffId: s.staffA, startsAt: localWallClockToUtc(`${day(3)}T14:00`, TZ), endsAt: localWallClockToUtc(`${day(3)}T16:00`, TZ), reason: 'Vacaciones' });
+    await createException({ tenantId: s.tenantId, siteId: s.siteId, staffId: null, startsAt: localWallClockToUtc(`${day(4)}T00:00`, TZ), endsAt: localWallClockToUtc(`${day(5)}T00:00`, TZ), reason: 'Festivo' });
 
     const wfRef = `wf-${s.tenantId.slice(0, 6)}`;
     const { connectionId } = await seedWorkflow(s.tenantId, s.clientId, wfRef);
@@ -204,8 +206,8 @@ test('machine API never exposes the block reason (availability, staff, appointme
       import('../../web/app/api/scheduling/v1/appointments/route.js'),
     ]);
 
-    const from = localWallClockToUtc('2026-11-02T00:00', TZ).toISOString();
-    const to = localWallClockToUtc('2026-11-05T00:00', TZ).toISOString();
+    const from = localWallClockToUtc(`${day(2)}T00:00`, TZ).toISOString();
+    const to = localWallClockToUtc(`${day(6)}T00:00`, TZ).toISOString();
     const bodies = await Promise.all([
       AvailGET(new Request(`http://t/api/scheduling/v1/availability?site_id=${s.siteId}&service_id=${s.serviceHaircut}&from=${from}&to=${to}`, { headers: hdr })).then((r) => r.text()),
       StaffGET(new Request(`http://t/api/scheduling/v1/staff?site_id=${s.siteId}`, { headers: hdr })).then((r) => r.text()),
