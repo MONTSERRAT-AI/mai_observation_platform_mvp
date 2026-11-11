@@ -77,13 +77,37 @@ export function channelLabel(channel: PreferredChannel | null): string {
  * refusal and is actionable.
  */
 export const CONSENT_LABELS: Record<string, string> = {
-  unknown: "Sin confirmar",
+  // PHASE 2 §4: no longer "Sin confirmar" — the data-processing authorization lives on its own field
+  // now (dataAuthorizationLabel). messaging_consent 'unknown' simply means no marketing opt-in on
+  // record, which "Sin registro" states without reading as an unmet compliance gap.
+  unknown: "Sin registro",
   opted_in: "Aceptado",
   opted_out: "Rechazado",
 };
 
 export function consentLabel(consent: string): string {
   return CONSENT_LABELS[consent] ?? consent;
+}
+
+// ── Data authorization (§4, B-02) ────────────────────────────────────────────────
+
+/**
+ * The habeas-data / data-processing authorization from the public booking page. This REPLACES the
+ * "Consentimiento → Sin confirmar" display: a contact either authorized on the booking page
+ * ("Sí · página de reservas · 3 nov", "(reconstruida)" when recorded by the §4 backfill) or the
+ * checkbox never applied to them (a WhatsApp/agenda contact) → "No aplica". Never "Sin confirmar".
+ */
+export function dataAuthorizationLabel(c: {
+  data_authorization_at: Date | string | null;
+  data_authorization_source: string | null;
+  data_authorization_reconstructed: boolean;
+}): string {
+  if (!c.data_authorization_at) return "No aplica";
+  const d = typeof c.data_authorization_at === "string" ? new Date(c.data_authorization_at) : c.data_authorization_at;
+  const date = Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+  const source = c.data_authorization_source === "booking_page" ? "página de reservas" : c.data_authorization_source ?? "";
+  const label = ["Sí", source, date].filter(Boolean).join(" · ");
+  return c.data_authorization_reconstructed ? `${label} (reconstruida)` : label;
 }
 
 // ── Source (contacts.channel — free text, never branched on) ───────────────────

@@ -336,6 +336,9 @@ export function ContactSidePanel({
                     consent: edit.initial.consent,
                     consentUpdatedAt: edit.initial.consentUpdatedAt,
                     consentSource: edit.initial.consentSource,
+                    dataAuthorizationAt: edit.initial.dataAuthorizationAt,
+                    dataAuthorizationSource: edit.initial.dataAuthorizationSource,
+                    dataAuthorizationReconstructed: edit.initial.dataAuthorizationReconstructed,
                     customFields: edit.initial.customFields,
                     tags: edit.tags,
                   }}

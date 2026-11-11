@@ -28,6 +28,7 @@
     "pipeline:backfill": "tsx src/scripts/pipelineBackfillPlan.ts",
     "pipeline:backfill-paid": "tsx src/scripts/pipelinePaidBackfillPlan.ts",
     "customer-type:backfill": "tsx src/scripts/customerTypeBackfillPlan.ts",
+    "data-authorization:backfill": "tsx src/scripts/dataAuthorizationBackfillPlan.ts",
     "occupancy:backfill": "tsx src/scripts/occupancyBackfillPlan.ts",
     "link:founder": "tsx src/scripts/linkFounder.ts",
     "rbac:set-role": "tsx src/scripts/rbacSetRole.ts",

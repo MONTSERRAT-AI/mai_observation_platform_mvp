@@ -23,6 +23,7 @@ import {
   sweepExpiredRateBuckets,
 } from "@worker/db/repositories/scheduling/publicBookingRateLimit.js";
 import { createAppointment } from "@worker/scheduling/booking.js";
+import { DATA_AUTH_POLICY, dataAuthorizationPolicyHash } from "@/lib/dataAuthorizationPolicy";
 import { dialingRegionForTimezone, normalizeE164 } from "@worker/scheduling/phone.js";
 import { logger } from "@worker/logger.js";
 
@@ -234,6 +235,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     customerName: data.customer_name,
     customerPhone: data.customer_phone,
     customerEmail: data.customer_email ? data.customer_email : null,
+    // PHASE 2 §4 (B-02): persist the data-processing authorization the visitor just accepted
+    // (privacy_accepted is required = true). Recorded on the attendee's contact with the policy hash.
+    dataAuthorization: {
+      source: "booking_page",
+      policyHash: dataAuthorizationPolicyHash(),
+      policyVersion: DATA_AUTH_POLICY.version,
+    },
     origin: "public",
     createdByType: "public",
     // Namespaced per site, so a public key can never collide with an n8n / staff key

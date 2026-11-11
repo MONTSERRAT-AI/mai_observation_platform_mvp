@@ -708,13 +708,15 @@ test('record: the left column is READ-ONLY — there is one place a contact is w
 
 test('contacts: stored enums are never printed raw', () => {
   // "new", "manual" and "unknown" are storage. An operator reading "unknown" next to
-  // Consent cannot tell "nobody asked" from "they said no".
+  // Consent cannot tell "nobody asked" from "they said no". PHASE 2 §4: messaging_consent 'unknown'
+  // now reads "Sin registro" (the data-processing authorization moved to its own field), so it no
+  // longer reads as an unmet compliance gap.
   const labels = read('lib/contactLabels.ts');
   for (const [stored, human] of [
     ['new', 'Nuevo'],
     ['active', 'Activo'],
     ['customer', 'Cliente'],
-    ['unknown', 'Sin confirmar'],
+    ['unknown', 'Sin registro'],
     ['opted_in', 'Aceptado'],
     ['opted_out', 'Rechazado'],
     ['manual', 'Manual'],
