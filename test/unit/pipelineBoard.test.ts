@@ -46,6 +46,7 @@ const mkCard = (over: Partial<BoardCard> = {}): BoardCard => ({
   lastMessageText: null, qualService: null, qualTimeframe: null, qualifiedBy: null,
   apptStartAt: null, apptStatus: null, apptTz: null, apptListAmount: null, owner: null, stale: null,
   avatar: "·", nameMuted: false, apptId: null, apptService: null, apptStaffName: null, hasPayment: false,
+  paymentTracked: true, // default: a tracking-era visit (the pre-tracking case is tested explicitly)
   ...over,
 });
 
@@ -57,7 +58,7 @@ const mkRow = (over: Partial<BoardOpportunityRow> & { id: string; contact_id: st
   paid_total: null, paid_method: null, last_message_text: null, qualification_service: null, qualification_timeframe: null,
   qualified_by: null, qualified_by_name: null, appt_start_at: null, appt_status: null, appt_tz: null, appt_list_price: null,
   appt_id: null, appt_service: null, appt_staff_name: null,
-  owner_user_id: null, owner_name: null,
+  owner_user_id: null, owner_name: null, appt_payment_tracked: true,
   ...over,
 });
 
@@ -256,6 +257,11 @@ test('JP-7 stageTotals sums per stage and is 0 without payments.view', () => {
   // even builds totals for a Setter — see the revenue-gate test below).
   const hidden = stageTotals(rows.map((r) => toBoardCard(r, false)));
   assert.deepEqual(hidden, { bookedExpected: 0, attendedPending: 0, paidCollected: 0 });
+  // §5 follow-up: a PRE-TRACKING attended visit (appt_payment_tracked=false) is not "pending to
+  // collect" — it must not inflate the attendedPending total (nothing is owed on a historical visit).
+  const withPreTracking = [...rows, mkRow({ id: '4', contact_id: 'd', status: 'won', stage: 'attended', appt_list_price: '99999', appt_payment_tracked: false })];
+  const t2 = stageTotals(withPreTracking.map((r) => toBoardCard(r, true)));
+  assert.equal(t2.attendedPending, 45000, 'the pre-tracking attended visit is excluded from pending-to-collect');
 });
 
 test('JP-7 funnelSteps: counts + conversion % from the previous step', () => {
@@ -436,6 +442,9 @@ test('JP-9 cardUrgency + sortBoardColumn: customer-waiting / today-unconfirmed /
   assert.equal(cardUrgency(overdue, now), 'asistio_overdue');
   assert.equal(cardUrgency({ ...overdue, stageSince: new Date(now.getTime() - 3_600_000).toISOString() }, now), null, '≤ 1 day is not overdue');
   assert.equal(cardUrgency({ ...overdue, hasPayment: true }, now), null, 'paid is never overdue');
+  // §5 follow-up: a pre-tracking visit (paymentTracked=false) is never "unpaid/overdue" — there was
+  // no payment system when it happened, so a backfilled historical sale must not nag to collect.
+  assert.equal(cardUrgency({ ...overdue, paymentTracked: false }, now), null, 'a pre-tracking visit is never overdue');
   assert.equal(sortBoardColumn([leadCalm, leadWaiting], now)[0].id, 'l', 'urgent cards sort first');
 });
 

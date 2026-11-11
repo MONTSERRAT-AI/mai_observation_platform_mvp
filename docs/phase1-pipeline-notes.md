@@ -35,6 +35,11 @@ read-only verification, and a local-app checklist.
      npm run pipeline:backfill                 # dry run — prints the split (salesFromPreTracking, thirdPartyAttendeeContactsSkipped)
      npm run pipeline:backfill -- --apply
      ```
+     Safe on the board: a backfilled visit from BEFORE the client's `payments_tracking_started_at`
+     is attended/won with no payment, but the board gates the collection prompt on that date (like
+     the agenda), so these pre-tracking visits do NOT show "Cobro pendiente"/"Sin cobrar", are not
+     flagged urgent, and are excluded from the "pendiente de cobrar" total. Only visits in the
+     payment-tracking era prompt to collect.
    - §7 — re-derive Tipo de cliente (migration 1834 already populated it; run this only if historical
      appointments were imported after deploy):
      ```

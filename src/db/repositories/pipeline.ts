@@ -205,6 +205,9 @@ export interface BoardOpportunityRow {
   /** The contact's assigned owner (avatar/initials), when one is set. */
   owner_user_id: string | null;
   owner_name: string | null;
+  /** §5 follow-up: the attended appointment falls in the client's payment-tracking era. When false
+   *  (a pre-tracking visit, e.g. a backfilled sale), the board must NOT prompt to collect. */
+  appt_payment_tracked: boolean | null;
 }
 
 export interface BoardFilters {
@@ -315,9 +318,15 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
             o.qualification_service, o.qualification_timeframe, o.qualified_by, qu.name AS qualified_by_name,
             appt.start_at AS appt_start_at, appt.status AS appt_status, appt.price_snapshot AS appt_list_price, appt.tz AS appt_tz,
             appt.id AS appt_id, appt.service_name_snapshot AS appt_service, appt.staff_name AS appt_staff_name,
-            ct.assigned_to AS owner_user_id, ou.name AS owner_name
+            ct.assigned_to AS owner_user_id, ou.name AS owner_name,
+            -- §5 follow-up: is the attended appointment in the client's payment-TRACKING era? A visit
+            -- before payments_tracking_started_at (e.g. a pre-tracking backfilled sale) is NOT "pending
+            -- collection" — there was no payment system then. Mirrors the agenda (payments.ts).
+            (appt.start_at IS NOT NULL AND appt.start_at >= COALESCE(ps.payments_tracking_started_at, cl.created_at)) AS appt_payment_tracked
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
+       JOIN clients cl ON cl.id = o.client_id AND cl.tenant_id = o.tenant_id
+       LEFT JOIN payment_settings ps ON ps.tenant_id = o.tenant_id AND ps.client_id = o.client_id
        LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
        LEFT JOIN campaigns camp ON camp.id = ad.campaign_id AND camp.tenant_id = o.tenant_id
