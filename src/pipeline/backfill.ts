@@ -287,7 +287,10 @@ export async function backfillPipeline(opts: { apply?: boolean; tenantId?: strin
              RETURNING id`,
             [c.tenant_id, c.client_id, o.contactId, o.conversationId, o.status, o.stage,
               o.leadAt, o.qualifiedAt, o.bookedAt, o.attendedAt, o.originTouchId, o.qualifiedImplicitly,
-              o.qualifiedImplicitly ? 'system' : null, o.lostReason, o.closedAt, o.leadAt],
+              // §6 (G-02): the backfill only ever qualifies IMPLICITLY (a booking advances lead→booked;
+              // it never replays the explicit qualify step), so qualified_by stays NULL — matching the
+              // engine invariant that qualified_implicitly and qualified_by never overlap.
+              null, o.lostReason, o.closedAt, o.leadAt],
           );
           const oppId = ins.rows[0]!.id;
           await client.query(

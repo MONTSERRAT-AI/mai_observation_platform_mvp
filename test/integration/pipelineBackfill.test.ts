@@ -124,6 +124,32 @@ test('backfill: dry-run == apply, idempotent, excludes pre-tracking, applies aut
   const again = await backfillPipeline({ tenantId: s.tenantId, apply: true });
   assert.equal(again.opportunitiesCreated, 0, 'second apply creates nothing');
   assert.equal((await one<{ n: number }>(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [s.tenantId])).n, 5, 'still 5');
+
+  // §6 (G-02): the backfill NEVER produces the implicit/qualifier overlap (the regression that put
+  // qualified_by = 'system' on every implicitly-qualified sale).
+  assert.equal(
+    (await one<{ n: number }>(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1 AND qualified_implicitly = true AND qualified_by IS NOT NULL`, [s.tenantId])).n,
+    0,
+    'no implicitly-qualified sale carries a qualifier',
+  );
+  // B (completed appointment → won) IS implicitly qualified, and its qualifier is null.
+  const bOpp = await one<{ qualified_implicitly: boolean; qualified_by: string | null }>(`SELECT qualified_implicitly, qualified_by FROM opportunities WHERE contact_id=$1`, [b]);
+  assert.equal(bOpp.qualified_implicitly, true, 'B was qualified implicitly by the booking');
+  assert.equal(bOpp.qualified_by, null, 'B carries no qualifier');
+});
+
+test('§6: the DB rejects any write that sets qualified_implicitly AND qualified_by at once', async () => {
+  const s = await fixture();
+  const ct = await contact(s);
+  await assert.rejects(
+    query(
+      `INSERT INTO opportunities (tenant_id, client_id, contact_id, status, stage, lead_at, qualified_implicitly, qualified_by)
+         VALUES ($1,$2,$3,'open','lead', now(), true, 'system')`,
+      [s.tenantId, s.clientId, ct],
+    ),
+    /opportunities_implicit_qualifier_chk/,
+    'the implicit-qualifier CHECK constraint blocks the overlap',
+  );
 });
 
 async function apptEx(s: S, o: { contactId: string; status: string; startAgoDays: number; createdAgoDays?: number; sourceConversationId?: string | null }): Promise<void> {
