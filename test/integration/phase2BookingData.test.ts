@@ -5,7 +5,7 @@ import { query } from '../../src/db/client.js';
 import { zonedPartsToUtc } from '../../src/scheduling/timezone.js';
 import { createAppointment } from '../../src/scheduling/booking.js';
 import { resolveContactByIdentity, findContactIdsByIdentity } from '../../src/db/repositories/contactIdentities.js';
-import { getContactById } from '../../src/db/repositories/contacts.js';
+import { getContactById, getDataAuthorizationPolicy } from '../../src/db/repositories/contacts.js';
 import { backfillDataAuthorization } from '../../src/db/repositories/dataAuthorizationBackfill.js';
 import { cleanupTenant, closeDb, seedScenario } from './fixtures.js';
 
@@ -112,7 +112,7 @@ test('§4 (B-02): a booking-page booking persists the data authorization; first 
   const r1 = await createAppointment({
     tenantId: s.tenantId, siteId: s.siteId, serviceId: s.serviceHaircut, staffId: s.staffA, startAt: wed(10),
     channel: 'public', channelUserId: phone, customerPhone: phone, customerName: 'Carla', customerEmail: 'carla@example.com',
-    dataAuthorization: { source: 'booking_page', policyHash: 'hash-v1', policyVersion: 'reservas-2026-11' },
+    dataAuthorization: { source: 'booking_page', policyHash: 'hash-v1', policyVersion: 'reservas-2026-11', policyText: 'Texto de la política v1' },
     origin: 'public', createdByType: 'public', scopeClientId: s.clientId, now: NOW,
   });
   assert.ok(r1.ok);
@@ -125,16 +125,34 @@ test('§4 (B-02): a booking-page booking persists the data authorization; first 
   assert.equal(c?.data_authorization_reconstructed, false);
   const firstAt = c?.data_authorization_at;
 
-  // A second booking with a DIFFERENT policy keeps the FIRST authorization (never overwritten).
+  // The EXACT text is stored once, resolvable by the hash the contact references.
+  const pol = await getDataAuthorizationPolicy('hash-v1');
+  assert.equal(pol?.text, 'Texto de la política v1', 'the accepted text is recoverable by hash');
+  assert.equal(pol?.version, 'reservas-2026-11');
+  const firstSeen = pol?.first_seen_at;
+
+  // A second booking with a DIFFERENT policy keeps the FIRST authorization (never overwritten) but
+  // STILL stores the new policy text (so a later version never erases the older one).
   await createAppointment({
     tenantId: s.tenantId, siteId: s.siteId, serviceId: s.serviceHaircut, staffId: s.staffA, startAt: wed(12),
     channel: 'public', channelUserId: phone, customerPhone: phone, customerName: 'Carla',
-    dataAuthorization: { source: 'booking_page', policyHash: 'hash-v2', policyVersion: 'otra' },
+    dataAuthorization: { source: 'booking_page', policyHash: 'hash-v2', policyVersion: 'otra', policyText: 'Texto v2 (nueva política)' },
     origin: 'public', createdByType: 'public', scopeClientId: s.clientId, now: NOW,
   });
   c = await getContactById(s.tenantId, id, s.clientId);
   assert.equal(c?.data_authorization_policy_hash, 'hash-v1', 'first acceptance wins');
   assert.deepEqual(c?.data_authorization_at, firstAt, 'original timestamp kept');
+  assert.equal((await getDataAuthorizationPolicy('hash-v1'))?.text, 'Texto de la política v1', 'old policy text still present');
+  assert.equal((await getDataAuthorizationPolicy('hash-v2'))?.text, 'Texto v2 (nueva política)', 'new policy text also stored');
+
+  // Re-accepting the SAME policy does not duplicate it (content-addressed, first_seen_at kept).
+  await createAppointment({
+    tenantId: s.tenantId, siteId: s.siteId, serviceId: s.serviceHaircut, staffId: s.staffA, startAt: wed(13),
+    channel: 'public', channelUserId: '+573007770000', customerPhone: '+573007770000', customerName: 'Otra',
+    dataAuthorization: { source: 'booking_page', policyHash: 'hash-v1', policyVersion: 'reservas-2026-11', policyText: 'Texto de la política v1' },
+    origin: 'public', createdByType: 'public', scopeClientId: s.clientId, now: NOW,
+  });
+  assert.deepEqual((await getDataAuthorizationPolicy('hash-v1'))?.first_seen_at, firstSeen, 'same policy is stored once (first_seen_at kept)');
 });
 
 test('§4 backfill: booking-page contacts with no authorization are reconstructed; dry-run == apply; idempotent', async () => {

@@ -170,6 +170,40 @@ export interface DataAuthorizationInput {
   reconstructed?: boolean; // the §4 backfill marks these true
 }
 
+export interface DataAuthorizationPolicyRow {
+  hash: string;
+  version: string;
+  text: string;
+  first_seen_at: Date;
+}
+
+/**
+ * PHASE 2 §4 — store a policy's exact text ONCE, content-addressed by its hash (ON CONFLICT DO
+ * NOTHING keeps the first_seen_at of the first acceptance). A contact references it by
+ * data_authorization_policy_hash, so the text stays recoverable even after the policy changes.
+ */
+export async function registerDataAuthorizationPolicy(
+  input: { hash: string; version: string; text: string },
+  client?: PoolClient,
+): Promise<void> {
+  const run = <T extends import('pg').QueryResultRow>(text: string, params: unknown[]) =>
+    client ? client.query<T>(text, params) : query<T>(text, params);
+  await run(
+    `INSERT INTO data_authorization_policies (hash, version, text)
+       VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`,
+    [input.hash, input.version, input.text],
+  );
+}
+
+/** The exact policy text + version a hash refers to (for showing what a contact accepted). */
+export async function getDataAuthorizationPolicy(hash: string): Promise<DataAuthorizationPolicyRow | null> {
+  const r = await query<DataAuthorizationPolicyRow>(
+    `SELECT hash, version, text, first_seen_at FROM data_authorization_policies WHERE hash = $1`,
+    [hash],
+  );
+  return r.rows[0] ?? null;
+}
+
 /**
  * PHASE 2 §4 (B-02) — record the data-processing authorization from the booking page on a contact.
  * FIRST authorization wins (COALESCE): re-booking re-affirms but keeps the original date, source and

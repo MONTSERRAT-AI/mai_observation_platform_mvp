@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { isDeadlock, isExclusionViolation, isUniqueViolation, query, withTransaction } from '../db/client.js';
 import { logger } from '../logger.js';
-import { linkConversationToContactIfUnlinked, setContactConsent, setContactDataAuthorization, type MessagingConsent } from '../db/repositories/contacts.js';
+import { linkConversationToContactIfUnlinked, registerDataAuthorizationPolicy, setContactConsent, setContactDataAuthorization, type MessagingConsent } from '../db/repositories/contacts.js';
 import { resolveContactByIdentity, contactBelongsToClient, findContactIdsByIdentity, classifyIdentity, type ResolveIdentityInput } from '../db/repositories/contactIdentities.js';
 import { setContactOrigin } from '../db/repositories/attribution.js';
 import { getOrCreateConversation } from '../db/repositories/handoff.js';
@@ -131,8 +131,9 @@ export interface CreateAppointmentInput {
   messagingConsent?: MessagingConsent | null;
   consentSource?: string | null;
   /** PHASE 2 §4 (B-02): the data-processing authorization accepted on the PUBLIC BOOKING PAGE. Only
-   *  the public route sets it; the bot never does. Written on the attendee's contact (first wins). */
-  dataAuthorization?: { source: string; policyHash: string | null; policyVersion: string | null } | null;
+   *  the public route sets it; the bot never does. Written on the attendee's contact (first wins).
+   *  `policyText` is the exact text shown — stored once (by hash) so it stays recoverable later. */
+  dataAuthorization?: { source: string; policyHash: string | null; policyVersion: string | null; policyText?: string | null } | null;
   // Provenance.
   origin: AppointmentOrigin;
   createdByType: ActorType;
@@ -502,7 +503,18 @@ export async function createAppointment(
 
       // PHASE 2 §4 (B-02): persist the booking-page data authorization on the attendee's contact.
       // Only the public route sets input.dataAuthorization; the bot never does. First acceptance wins.
+      // The exact policy text is stored ONCE (by hash) so it stays recoverable after the policy changes.
       if (contactId && input.dataAuthorization) {
+        if (input.dataAuthorization.policyHash && input.dataAuthorization.policyText) {
+          await registerDataAuthorizationPolicy(
+            {
+              hash: input.dataAuthorization.policyHash,
+              version: input.dataAuthorization.policyVersion ?? '',
+              text: input.dataAuthorization.policyText,
+            },
+            client,
+          );
+        }
         await setContactDataAuthorization(
           input.tenantId,
           clientId,

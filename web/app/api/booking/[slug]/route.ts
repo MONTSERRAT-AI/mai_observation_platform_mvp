@@ -241,6 +241,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       source: "booking_page",
       policyHash: dataAuthorizationPolicyHash(),
       policyVersion: DATA_AUTH_POLICY.version,
+      policyText: DATA_AUTH_POLICY.text,
     },
     origin: "public",
     createdByType: "public",
