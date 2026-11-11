@@ -2,20 +2,41 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { setInboxAutoReturnMinutesAction } from "@/lib/inboxSettingsActions";
+import { setEscalationAlertEnabledAction, setInboxAutoReturnMinutesAction } from "@/lib/inboxSettingsActions";
 
 /**
  * JP-2 — per-client "return an unattended conversation to the bot" threshold. Agency or Client Owner
  * only (the page + the action both gate). 0 = never. The field is minutes; a small hint reads the
  * current value back in hours for the common case.
  */
-export function InboxSettingsPanel({ clientId, initialMinutes }: { clientId: string; initialMinutes: number }) {
+export function InboxSettingsPanel({
+  clientId,
+  initialMinutes,
+  initialAlertEnabled,
+}: {
+  clientId: string;
+  initialMinutes: number;
+  initialAlertEnabled: boolean;
+}) {
   const router = useRouter();
   const [value, setValue] = useState(String(initialMinutes));
   const [saved, setSaved] = useState(initialMinutes);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, start] = useTransition();
+
+  const [alertEnabled, setAlertEnabled] = useState(initialAlertEnabled);
+  const [alertPending, startAlert] = useTransition();
+  const toggleAlert = () => {
+    if (alertPending) return;
+    const next = !alertEnabled;
+    setAlertEnabled(next); // optimistic
+    startAlert(async () => {
+      const r = await setEscalationAlertEnabledAction(clientId, next);
+      if (!r.ok) { setAlertEnabled(!next); return; }
+      router.refresh();
+    });
+  };
 
   const n = Number(value);
   const valid = /^\d+$/.test(value.trim()) && Number.isInteger(n) && n >= 0 && n <= 10080;
@@ -76,6 +97,27 @@ export function InboxSettingsPanel({ clientId, initialMinutes }: { clientId: str
         <span role="status" aria-live="polite" className={`text-[13px] ${error ? "text-danger" : "text-muted"}`}>
           {error ?? (pending ? "" : done ? "Guardado" : dirty ? "Sin guardar" : "")}
         </span>
+      </div>
+
+      <div className="mt-2 flex items-start justify-between gap-4 border-t border-line pt-4">
+        <div className="space-y-1">
+          <h2 className="text-[15px] font-semibold tracking-tight">Avisar por correo al escalar</h2>
+          <p className="text-sm text-muted">
+            Cuando el bot escala una conversación, enviamos un correo a las personas con acceso al inbox
+            (Dueño y Setters). También verás el aviso «Te esperan» en el inbox.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={alertEnabled}
+          onClick={toggleAlert}
+          disabled={alertPending}
+          className={`relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${alertEnabled ? "bg-emerald-600" : "bg-line-strong"}`}
+        >
+          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${alertEnabled ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+          <span className="sr-only">Avisos de escalado</span>
+        </button>
       </div>
     </section>
   );

@@ -32,7 +32,11 @@ export default async function InboxSettingsPage({
         ← Inbox
       </Link>
       <h1 className="text-xl font-semibold tracking-tight">Ajustes del inbox</h1>
-      <InboxSettingsPanel clientId={client.id} initialMinutes={settings.auto_return_minutes} />
+      <InboxSettingsPanel
+        clientId={client.id}
+        initialMinutes={settings.auto_return_minutes}
+        initialAlertEnabled={settings.escalation_alert_enabled}
+      />
     </main>
   );
 }

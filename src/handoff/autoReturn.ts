@@ -8,7 +8,7 @@ import { recordPipelineFailure } from '../pipeline/failures.js';
  * guard, `.unref()`, fail-safe, per-row re-verify under the transitionMode row lock).
  *
  * A conversation out of the bot's hands returns to the bot after the per-client
- * `inbox_settings.auto_return_minutes` (default 60; 0 = never):
+ * `inbox_settings.auto_return_minutes` (default 1440 = 24 h; 0 = never):
  *  - PENDING (escalated, nobody took it): once it has been pending for the threshold (since it last
  *    entered 'pending').
  *  - HUMAN (a person took it): once there has been NO human-agent message for the threshold, measured
@@ -21,7 +21,9 @@ import { recordPipelineFailure } from '../pipeline/failures.js';
  * proactively — it simply answers the customer's next message with the full history.
  */
 const DEFAULT_AUTORETURN_INTERVAL_SECONDS = 120;
-const DEFAULT_MINUTES = 60;
+// PHASE 2 §1: the escalation wait is bounded at 24 h by default (migration 1836 set the column
+// default + every existing row to 1440). This is the fallback for a client with no inbox_settings row.
+const DEFAULT_MINUTES = 1440;
 
 let handle: NodeJS.Timeout | null = null;
 let running = false;

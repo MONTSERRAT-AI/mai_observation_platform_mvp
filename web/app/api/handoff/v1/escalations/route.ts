@@ -12,6 +12,7 @@ import {
   ModuleDisabledError,
   transitionMode,
 } from "@worker/db/repositories/handoff.js";
+import { alertOnEscalation } from "@/lib/escalationAlert";
 
 /**
  * POST /api/handoff/v1/escalations — the workflow REQUESTS human handoff for a
@@ -67,6 +68,17 @@ export async function POST(req: Request): Promise<Response> {
         // workflow (never a body field). Disabled → module_disabled, no escalation.
         inboxGate: { clientId: wf.clientId },
       });
+      // PHASE 2 §1: the wait is safe — alert the people with inbox access (best-effort, one per
+      // escalation, burst rate-limited, never from tests). Only on a real bot→pending transition.
+      if (result.changed) {
+        await alertOnEscalation({
+          tenantId: auth.auth.tenantId,
+          clientId: wf.clientId,
+          conversationId: result.conversation.id,
+          reasonCode: b.reason_code ?? null,
+          detail: b.detail ?? null,
+        });
+      }
       return Response.json(
         { conversation: await formatConversation(result.conversation) },
         { status: result.changed ? 201 : 200 },

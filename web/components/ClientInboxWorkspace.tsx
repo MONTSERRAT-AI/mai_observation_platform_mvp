@@ -261,6 +261,13 @@ export function ClientInboxWorkspace({
                 ) : null}
               </PageTitle>
               <span className="ml-auto" />
+              {/* PHASE 2 §1 — the auditable "Escalados" view (open + past escalations). */}
+              <Link
+                href={`/clients/${clientId}/inbox/escalations`}
+                className="u-th inline-flex h-9 items-center rounded-lg px-2.5 text-[13px] font-medium transition-colors hover:text-foreground"
+              >
+                Escalados
+              </Link>
               {/* The in-list workflow selector writes the SAME scope as the header switcher. */}
               {workflows && workflows.length > 0 ? <WorkflowSelector clientId={clientId} scope={scope} workflows={workflows} /> : null}
             </div>
