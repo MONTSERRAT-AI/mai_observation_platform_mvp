@@ -61,3 +61,24 @@ export function displayContactName(src: ContactNameSource): string {
   if (handle) return `@${handle}`;
   return maskPhone(src.phoneE164) ?? maskPhone(src.channelUserId) ?? "Sin nombre";
 }
+
+/**
+ * PHASE 2 §3 (audit G-11) — at least ONE way to reach the person, in priority order: a real phone,
+ * then email, then the "@username", and as a last resort the honest "Solo WhatsApp (sin número
+ * visible)" for a WhatsApp-only contact with no phone/email/handle. Never exposes the raw
+ * channel id / ctwa_clid — a channel id present only means "they reached us on WhatsApp".
+ */
+export function reachableContact(src: {
+  phoneE164?: string | null;
+  email?: string | null;
+  whatsappUsername?: string | null;
+  channelUserId?: string | null;
+}): string {
+  const phone = src.phoneE164?.trim();
+  if (phone) return phone;
+  const email = src.email?.trim();
+  if (email) return email;
+  const handle = src.whatsappUsername?.trim();
+  if (handle) return `@${handle}`;
+  return src.channelUserId?.trim() ? "Solo WhatsApp (sin número visible)" : "Sin contacto";
+}

@@ -7,7 +7,8 @@ import {
   type ContactTaskFilter,
 } from "@worker/db/repositories/contacts.js";
 import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
-import { channelLabel, consentLabel, customerTypeLabel } from "@/lib/contactLabels";
+import { channelLabel, customerTypeLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
+import { reachableContact } from "@/lib/contactName";
 import { isOriginGroupKey, kindsForGroup, originGroupLabel, originGroupOf } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
 import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
@@ -134,12 +135,14 @@ export async function GET(
     "Nombre",
     "Email",
     "Teléfono",
+    "WhatsApp",
+    "Contacto",
     "Origen",
     "Campaña",
     "Anuncio",
     "Tipo de cliente",
     "Canal preferido",
-    "Consentimiento",
+    "Autorización de datos",
     "No contactar",
     "Visitas",
     "No-shows",
@@ -161,12 +164,15 @@ export async function GET(
         c.name ?? "",
         c.email ?? "",
         c.phone_e164 ?? "",
+        c.whatsapp_username ? `@${c.whatsapp_username}` : "",
+        // §3: always at least one reachable identifier (never a blank row); never the raw channel id.
+        reachableContact({ phoneE164: c.phone_e164, email: c.email, whatsappUsername: c.whatsapp_username, channelUserId: c.channel_user_id }),
         originGroupLabel(originGroupOf(c.origin_kind)),
         c.origin_campaign_name ?? "",
         c.origin_ad_is_test ? "Anuncio de prueba" : c.origin_ad_name ?? c.origin_ad_headline ?? "",
         customerTypeLabel(c.customer_type),
         c.preferred_channel ? channelLabel(c.preferred_channel as PreferredChannel) : "",
-        consentLabel(c.messaging_consent),
+        dataAuthorizationLabel(c),
         c.do_not_contact ? "Sí" : "No",
         c.visit_count,
         c.no_show_count,
