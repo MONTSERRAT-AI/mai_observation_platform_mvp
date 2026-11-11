@@ -106,6 +106,9 @@ export interface BoardCard {
   /** Whether the sale has ANY recorded payment — UNGATED (drives "unpaid" urgency regardless of the
    *  viewer's payments.view; the amount itself stays gated via paidAmount/apptListAmount). */
   hasPayment: boolean;
+  /** §5 follow-up: the attended visit is in the client's payment-tracking era. False for a
+   *  pre-tracking visit (e.g. a backfilled historical sale) → no "collect payment" prompt/urgency. */
+  paymentTracked: boolean;
 }
 
 /** "Bot" for the assistant, a person's first name for a user, null for system/implicit/none. */
@@ -196,6 +199,7 @@ export function toBoardCard(row: BoardOpportunityRow, showAmounts = true, nowMs 
     apptService: row.appt_service,
     apptStaffName: row.appt_staff_name,
     hasPayment: row.paid_total != null,
+    paymentTracked: row.appt_payment_tracked === true,
   };
 }
 
@@ -293,7 +297,9 @@ export function cardUrgency(card: BoardCard, now: Date = new Date()): UrgencyKin
   const nowMs = now.getTime();
   if (card.stage === "lead" && card.spokeLast === "customer") return "lead_waiting";
   if (card.stage === "booked" && apptIsToday(card, now) && card.apptStatus !== "confirmed") return "reservo_today_unconfirmed";
-  if (card.stage === "attended" && !card.hasPayment) {
+  // §5 follow-up: only a visit in the payment-tracking era can be "unpaid/overdue" — a pre-tracking
+  // backfilled sale has no payment record because the feature didn't exist, not because it's owed.
+  if (card.stage === "attended" && !card.hasPayment && card.paymentTracked) {
     const since = card.stageSince ? nowMs - new Date(card.stageSince).getTime() : 0;
     if (since > 86_400_000) return "asistio_overdue";
   }
@@ -317,7 +323,9 @@ export function stageTotals(cards: BoardCard[]): StageTotals {
   let bookedExpected = 0, attendedPending = 0, paidCollected = 0;
   for (const c of cards) {
     if (c.stage === "booked") bookedExpected += num(c.apptListAmount);
-    else if (c.stage === "attended") attendedPending += num(c.apptListAmount);
+    // §5 follow-up: only payment-era attended visits are "pending to collect" (a pre-tracking
+    // backfilled sale is not something the business still needs to charge).
+    else if (c.stage === "attended" && c.paymentTracked) attendedPending += num(c.apptListAmount);
     else if (c.stage === "paid") paidCollected += num(c.paidAmount);
   }
   return { bookedExpected, attendedPending, paidCollected };

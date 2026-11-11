@@ -338,3 +338,44 @@ test('JP-9b §1 the queues honor the SAME facets + opened window as the board (t
   assert.deepEqual((await listNeedsFollowup(s.tenantId, s.clientId)).map((r) => r.contact_id), [d], 'the follow-up lead is listed');
   assert.equal((await listNeedsFollowup(s.tenantId, s.clientId, { openedFrom: tomorrow })).length, 0, 'the opened window applies to the follow-up queue too');
 });
+
+test('§5 follow-up: an attended visit BEFORE payments tracking is not payment-tracked (no collect prompt)', async () => {
+  const s = await fixture();
+  // The client started tracking payments 10 days ago.
+  await query(
+    `INSERT INTO payment_settings (tenant_id, client_id, payments_tracking_started_at)
+       VALUES ($1,$2, now() - interval '10 days')
+     ON CONFLICT (tenant_id, client_id) DO UPDATE SET payments_tracking_started_at = EXCLUDED.payments_tracking_started_at`,
+    [s.tenantId, s.clientId],
+  );
+  const mkAttended = async (startAgoDays: number): Promise<string> => {
+    const c = await mkContact(s);
+    // A won/attended sale whose visit was `startAgoDays` ago (closed_at set — satisfies the won check).
+    const opp = (await one<{ id: string }>(
+      `INSERT INTO opportunities (tenant_id, client_id, contact_id, status, stage, lead_at, qualified_at, booked_at, attended_at, closed_at)
+         VALUES ($1,$2,$3,'won','attended',
+           now() - make_interval(days => $4::int), now() - make_interval(days => $4::int),
+           now() - make_interval(days => $4::int), now() - make_interval(days => $4::int), now() - make_interval(days => $4::int))
+       RETURNING id`,
+      [s.tenantId, s.clientId, c, startAgoDays],
+    )).id;
+    await query(
+      `INSERT INTO appointments (tenant_id, client_id, site_id, staff_id, service_id,
+          start_at, service_end_at, blocked_from, blocked_until, service_name_snapshot, duration_min_snapshot,
+          price_snapshot, buffer_before_min_snapshot, buffer_after_min_snapshot, status, origin, created_by_type, contact_id, opportunity_id)
+       VALUES ($1,$2,$3,$4,$5,
+          now() - make_interval(days => $6::int), now() - make_interval(days => $6::int) + interval '60 min',
+          now() - make_interval(days => $6::int), now() - make_interval(days => $6::int) + interval '60 min',
+          'Corte', 60, '50000', 0, 0, 'completed', 'public', 'public', $7, $8)`,
+      [s.tenantId, s.clientId, s.siteId, s.staffA, s.serviceHaircut, startAgoDays, c, opp],
+    );
+    return c;
+  };
+  const pre = await mkAttended(20);  // before tracking started
+  const post = await mkAttended(5);  // after tracking started
+
+  const rows = await listBoardOpportunities(s.tenantId, s.clientId);
+  const by = new Map(rows.map((r) => [r.contact_id, r]));
+  assert.equal(by.get(pre)!.appt_payment_tracked, false, 'a pre-tracking visit is NOT payment-tracked → no collect prompt');
+  assert.equal(by.get(post)!.appt_payment_tracked, true, 'a visit in the tracking era IS payment-tracked');
+});

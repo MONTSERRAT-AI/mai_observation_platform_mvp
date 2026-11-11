@@ -766,9 +766,13 @@ function CardBody({ card, now }: { card: BoardCard; now: Date }) {
     return (
       <>
         {line ? <p className="truncate text-[0.6875rem] text-muted">{line}</p> : null}
-        {overdue
-          ? <StatusLine tone="attention" icon="dot" text={`Sin cobrar · ${card.stageSince ? agoShort(card.stageSince, now) : ""}`} />
-          : <StatusLine tone="muted" icon="clock" text="Cobro pendiente" />}
+        {/* §5 follow-up: a pre-tracking visit (before payments tracking started) shows NO collection
+            prompt — there was no payment system then, so it isn't owed. */}
+        {!card.paymentTracked
+          ? null
+          : overdue
+            ? <StatusLine tone="attention" icon="dot" text={`Sin cobrar · ${card.stageSince ? agoShort(card.stageSince, now) : ""}`} />
+            : <StatusLine tone="muted" icon="clock" text="Cobro pendiente" />}
       </>
     );
   }
@@ -931,7 +935,7 @@ function nextStep(c: BoardCard): string {
   if (c.stage === "lead") return c.spokeLast === "customer" ? "Te escribió — responder" : "Esperando al cliente";
   if (c.stage === "qualified") return c.qualService ? `Quiere ${c.qualService.toLocaleLowerCase("es")} — agendar` : "Escribir";
   if (c.stage === "booked") return c.apptStatus === "confirmed" ? "Confirmada" : "Sin confirmar";
-  if (c.stage === "attended") return !c.hasPayment ? "Cobro pendiente" : "Cobrado";
+  if (c.stage === "attended") return c.hasPayment ? "Cobrado" : c.paymentTracked ? "Cobro pendiente" : "Atendida";
   return c.paidMethod ?? "Pagado";
 }
 
