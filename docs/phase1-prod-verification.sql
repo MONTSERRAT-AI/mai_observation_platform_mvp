@@ -34,8 +34,12 @@ v3 AS (SELECT count(*) AS v FROM appointments a JOIN opportunities o ON o.id=a.o
         WHERE a.tenant_id=p.tenant_id AND a.client_id=p.client_id AND a.status IN ('scheduled','confirmed')
           AND o.status='open' AND o.stage IN ('lead','qualified')),
 
--- §4 (QE1): test data visible on the board (non-lost sale whose RESOLVED origin is a test ad, or a
--- contact named "TEST"). HEALTHY = 0 (hidden by default; the ?test=1 toggle shows them).
+-- §4 (QE1): INFORMATIONAL. The §4 fix HIDES test data by default; it does not delete it, so a count
+-- of test rows in the DB is never 0 and cannot be a pass/fail gate. This reports how many test
+-- opportunities exist (a non-lost sale whose RESOLVED origin is a test ad, or a contact named
+-- "TEST"). They do NOT appear on the board/strip/list unless you add ?test=1 to the URL — verify
+-- that on screen (and the "test data hidden by default" integration test asserts the board query
+-- excludes them). So: value = how many are hidden; expected = informational, status always OK.
 v4 AS (SELECT count(*) AS v FROM opportunities o
          JOIN contacts ct ON ct.id=o.contact_id AND ct.tenant_id=o.tenant_id
          LEFT JOIN attribution_touches ft ON ft.id=COALESCE(o.origin_touch_id, ct.first_touch_id) AND ft.tenant_id=o.tenant_id
@@ -43,15 +47,14 @@ v4 AS (SELECT count(*) AS v FROM opportunities o
         WHERE o.tenant_id=p.tenant_id AND o.client_id=p.client_id AND o.status<>'lost'
           AND (ad.is_test IS TRUE OR upper(btrim(ct.name))='TEST')),
 
--- §5 (QA4): contacts with a completed/active appointment OF THEIR OWN but no sale. HEALTHY = 0 after
--- `pipeline:backfill --apply` (the remaining appointment-having contacts without a sale are
--- third-party attendees, whose appointment belongs to another contact's sale).
+-- §5 (QA4): contacts with at least one appointment OF THEIR OWN but no sale. HEALTHY = 0 after
+-- `pipeline:backfill --apply` (before it, this equals the own-appointment contacts the backfill will
+-- open sales for — the pre-tracking bookings). A third-party ATTENDEE — whose only appointment was
+-- booked for them from someone else's conversation — is excluded, because that sale is the sender's.
 v5 AS (SELECT count(*) AS v FROM contacts ct CROSS JOIN p
         WHERE ct.tenant_id=p.tenant_id AND ct.client_id=p.client_id
-          AND EXISTS (SELECT 1 FROM appointments a WHERE a.contact_id=ct.id AND a.tenant_id=ct.tenant_id)
           AND NOT EXISTS (SELECT 1 FROM opportunities o WHERE o.contact_id=ct.id AND o.tenant_id=ct.tenant_id)
-          -- exclude third-party attendees: every appointment of theirs was booked FROM someone else's conversation
-          AND NOT EXISTS (
+          AND EXISTS (
             SELECT 1 FROM appointments a
              WHERE a.contact_id=ct.id AND a.tenant_id=ct.tenant_id
                AND (a.source_conversation_id IS NULL
@@ -74,8 +77,8 @@ SELECT check_id, measures, value, expected, status FROM (
   SELECT '§1 B-01' AS check_id, 'leads on the 31-Oct Bogotá boundary now in October' AS measures, v1.v::text AS value, '≥ 0 (informational)' AS expected, 'OK' AS status, 1 AS ord FROM v1
   UNION ALL SELECT '§2 B-03','sales attributed to their OWN ad, not the contact first touch', v2.v::text, '≥ 0 (informational)', 'OK', 2 FROM v2
   UNION ALL SELECT '§3 B-04','active appointment on a lead/qualified sale', v3.v::text, '0', CASE WHEN v3.v=0 THEN 'OK' ELSE 'REVIEW' END, 3 FROM v3
-  UNION ALL SELECT '§4 QE1','test data visible on the board by default', v4.v::text, '0', CASE WHEN v4.v=0 THEN 'OK' ELSE 'REVIEW' END, 4 FROM v4
-  UNION ALL SELECT '§5 QA4','own-appointment contacts with no sale (after backfill)', v5.v::text, '0', CASE WHEN v5.v=0 THEN 'OK' ELSE 'REVIEW' END, 5 FROM v5
+  UNION ALL SELECT '§4 QE1','test opportunities hidden from the board by default (verify on screen with ?test=1)', v4.v::text, '(informational — hidden, not deleted)', 'OK', 4 FROM v4
+  UNION ALL SELECT '§5 QA4','own-appointment contacts with no sale (0 after pipeline:backfill --apply)', v5.v::text, '0', CASE WHEN v5.v=0 THEN 'OK' ELSE 'REVIEW' END, 5 FROM v5
   UNION ALL SELECT '§6 G-02','sales both implicit AND carrying a qualifier (QA10 overlap)', v6.v::text, '0', CASE WHEN v6.v=0 THEN 'OK' ELSE 'REVIEW' END, 6 FROM v6
   UNION ALL SELECT '§7 G-01','derived Tipo de cliente disagreeing with the visits', v7.v::text, '0', CASE WHEN v7.v=0 THEN 'OK' ELSE 'REVIEW' END, 7 FROM v7
 ) z
