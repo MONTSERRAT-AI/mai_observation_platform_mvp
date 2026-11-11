@@ -202,6 +202,10 @@ export function CampaignsPanel({
           <button type="button" aria-pressed={tab === "campaigns"} onClick={() => setView("campanas")} className={segmentClass(tab === "campaigns")}>
             Campañas · {campaigns.length}
           </button>
+          {/* PHASE 4 §2: the comparison across campaigns lives on its own page (server-loaded per period). */}
+          <Link href={`/clients/${clientId}/campaigns/resultados`} className={segmentClass(false)}>
+            Resultados
+          </Link>
         </div>
       </SurfaceTop>
 
