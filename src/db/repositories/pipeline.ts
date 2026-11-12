@@ -238,7 +238,7 @@ export interface BoardFilters {
  * below is ON this resolved touch, so a returning customer whose new sale came from ad B counts for
  * B even though their first touch was ad A.
  */
-const RESOLVED_TOUCH = `COALESCE(o.origin_touch_id, ct.first_touch_id)`;
+export const RESOLVED_TOUCH = `COALESCE(o.origin_touch_id, ct.first_touch_id)`;
 
 /**
  * The sale's EFFECTIVE origin kind: when the resolved touch points to an ad, the kind is that ad's
@@ -257,7 +257,7 @@ const EFFECTIVE_ORIGIN_KIND = `CASE WHEN ad.id IS NOT NULL THEN (CASE ad.source_
  * contact-level signal — a test contact created organically under a different name cannot be
  * detected and will still show (reported in the §4 notes). IS DISTINCT FROM / IS NOT TRUE keep the
  * predicate null-safe (a null-named, non-ad contact is NOT test). Requires `ad` + `ct` in scope. */
-const NOT_TEST = `(ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`;
+export const NOT_TEST = `(ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`;
 
 /** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
  *  the Perdidos view). Test-ad-originated opportunities are excluded unless includeTest. */

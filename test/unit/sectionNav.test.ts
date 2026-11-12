@@ -40,7 +40,7 @@ test('agency on a client with every module: the three blocks of the proposal + M
   assert.deepEqual(shape(agency(ALL)), {
     inbox: ['inbox'],
     contacts: ['contacts', 'pipeline'],
-    agenda: ['calendar', 'occupancy', 'team', 'hours'],
+    agenda: ['calendar', 'occupancy', 'sales', 'team', 'hours'],
     catalog: ['services', 'products', 'promotions'],
     presence: ['booking-page', 'reviews', 'campaigns'],
     results: ['value'],
@@ -49,7 +49,7 @@ test('agency on a client with every module: the three blocks of the proposal + M
     agency: ['modules'],
   });
   const labels = Object.fromEntries(buildSections(agency(ALL)).map((x) => [x.id, x.pages.map((p) => p.label)]));
-  assert.deepEqual(labels.agenda, ['Calendario', 'Ocupación', 'Equipo', 'Horarios y ausencias']);
+  assert.deepEqual(labels.agenda, ['Calendario', 'Ocupación', 'Qué se vende', 'Equipo', 'Horarios y ausencias']);
   assert.deepEqual(labels.automations, ['Flujos', 'Costos de IA', 'Reuniones']);
   assert.deepEqual(rail(agency(ALL)), [
     'Inbox', 'Contactos', 'Agenda', 'Catálogo', 'Presencia y marketing', 'Dashboard de valor', 'Configuración', 'Automatizaciones', 'Módulos',
@@ -122,7 +122,7 @@ test('campaigns alone: «Campañas» is a direct link (lone non-home page)', () 
 
 test('Agenda keeps the section name and its row opens the calendar (reception login)', () => {
   const sec = buildSections(member('setter', ['scheduling'])).find((x) => x.id === 'agenda');
-  assert.deepEqual(sec?.pages.map((p) => p.id), ['calendar', 'occupancy']);
+  assert.deepEqual(sec?.pages.map((p) => p.id), ['calendar', 'occupancy', 'sales']);
   assert.equal(sec?.label, 'Agenda');
   assert.equal(sec?.homeHref, `/clients/${A}/scheduling/agenda`, 'the row opens Calendario');
 });
@@ -132,15 +132,15 @@ test('setter (reception): operations only — no settings, roster, results or au
   assert.deepEqual(s, {
     inbox: ['inbox'],
     contacts: ['contacts', 'pipeline'],
-    agenda: ['calendar', 'occupancy'],
+    agenda: ['calendar', 'occupancy', 'sales'],
     catalog: ['products'],
     presence: ['campaigns'],
   });
   assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Contactos', 'Agenda', 'Productos', 'Campañas']);
 });
 
-test('staff: their own agenda + their own occupancy, and nothing else; never on another client', () => {
-  assert.deepEqual(shape(member('staff', ALL)), { agenda: ['calendar', 'occupancy'] });
+test('staff: their own agenda + their own occupancy + their own sales, and nothing else; never on another client', () => {
+  assert.deepEqual(shape(member('staff', ALL)), { agenda: ['calendar', 'occupancy', 'sales'] });
   assert.deepEqual(rail(member('staff', ALL)), ['Agenda']);
   assert.deepEqual(buildSections(member('staff', ['crm'])), [], 'no scheduling → nothing');
   assert.deepEqual(buildSections(member('staff', ALL, { clientId: OTHER })), [], 'another client → nothing');
@@ -248,7 +248,7 @@ test('a CUSTOM role sees exactly the pages its permissions open — the name pla
   });
   // «Encargado de sede»: agenda (calendar + occupancy) + team + hours, no inbox/contacts/settings.
   assert.deepEqual(shape(custom(['agenda.view', 'agenda.book', 'team.manage', 'hours.manage'])), {
-    agenda: ['calendar', 'occupancy', 'team', 'hours'],
+    agenda: ['calendar', 'occupancy', 'sales', 'team', 'hours'],
   });
   // A permission whose module is NOT contracted shows nothing.
   assert.deepEqual(shape(custom(['inbox.view', 'products.view'], ['crm'])), {});

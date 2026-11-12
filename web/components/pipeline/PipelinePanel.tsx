@@ -30,7 +30,7 @@ import {
   type LostReason,
   type StageTotals,
 } from "@/lib/pipelineBoard";
-import { periodPresetOptions, type Period, type PeriodOption } from "@/lib/pipelinePeriod";
+import { type Period, type PeriodOption } from "@/lib/pipelinePeriod";
 import { buildPipelineChips } from "@/lib/pipelineFilters";
 import {
   markOpportunityLostAction,
@@ -41,6 +41,7 @@ import {
 import { confirmAppointmentAction } from "@/lib/schedulingActions";
 import { OpportunityDrawer } from "@/components/pipeline/OpportunityDrawer";
 import { Popover } from "@/components/ui/Popover";
+import { PeriodControl } from "@/components/ui/PeriodControl";
 
 interface QueueItem {
   id: string;
@@ -483,76 +484,6 @@ function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, 
       <MoreFilters filters={filters} apply={apply} owners={owners} moreCount={moreCount} />
       <ViewToggle view={view} />
     </>
-  );
-}
-
-/**
- * JP-9b §1 — the ONE period control, always visible. "Entraron: …" opens a menu with the presets, the
- * list of months (most recent first, back to the first month with data) and a custom range. Picking
- * any option drives the whole page from the shared URL state.
- */
-function PeriodControl({ period, months, onPeriod }: { period: Period; months: PeriodOption[]; onPeriod: (key: string, from?: string, to?: string) => void }) {
-  const presets = periodPresetOptions();
-  const row = (active: boolean) => `u-focus rounded-md px-2.5 py-1.5 text-left text-xs transition hover:bg-subtle ${active ? "font-semibold text-foreground" : "text-muted"}`;
-  return (
-    <Popover
-      label="Periodo en que entraron los leads"
-      contentWidth={236}
-      renderTrigger={({ ref, open, toggle, controls }) => (
-        <button
-          ref={ref}
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={controls}
-          onClick={toggle}
-          className={`${GHOST} max-w-[14rem] ${period.key !== "all" ? "border-foreground text-foreground" : ""}`}
-        >
-          <span className="truncate">{period.controlLabel}</span>
-          <span aria-hidden className="ml-1 shrink-0 text-faint">▾</span>
-        </button>
-      )}
-    >
-      {({ close }) => (
-        <PeriodMenu period={period} months={months} presets={presets} rowClass={row} onPeriod={onPeriod} close={close} />
-      )}
-    </Popover>
-  );
-}
-
-function PeriodMenu({ period, months, presets, rowClass, onPeriod, close }: {
-  period: Period;
-  months: PeriodOption[];
-  presets: PeriodOption[];
-  rowClass: (active: boolean) => string;
-  onPeriod: (key: string, from?: string, to?: string) => void;
-  close: () => void;
-}) {
-  const [custom, setCustom] = useState(period.key === "custom");
-  const [cf, setCf] = useState(period.customFrom);
-  const [ct, setCt] = useState(period.customTo);
-  return (
-    <div className="flex flex-col" role="menu" aria-label="Periodo">
-      {presets.map((o) => (
-        <button key={o.key} type="button" role="menuitem" onClick={() => { onPeriod(o.key); close(); }} className={rowClass(period.key === o.key)}>{o.label}</button>
-      ))}
-      {months.length > 0 ? <div className="my-1 h-px bg-line" /> : null}
-      {months.map((m) => (
-        <button key={m.key} type="button" role="menuitem" onClick={() => { onPeriod(m.key); close(); }} className={rowClass(period.key === m.key)}>{m.label}</button>
-      ))}
-      <div className="my-1 h-px bg-line" />
-      {!custom ? (
-        <button type="button" onClick={() => setCustom(true)} className={rowClass(period.key === "custom")}>
-          {period.key === "custom" ? `Personalizado · ${period.label}` : "Personalizado…"}
-        </button>
-      ) : (
-        <div className="flex flex-col gap-1.5 p-1.5">
-          <label className="flex flex-col gap-0.5 text-[0.625rem] text-muted">Desde<input type="date" value={cf} onChange={(e) => setCf(e.target.value)} className={INPUT} /></label>
-          <label className="flex flex-col gap-0.5 text-[0.625rem] text-muted">Hasta<input type="date" value={ct} onChange={(e) => setCt(e.target.value)} className={INPUT} /></label>
-          <button type="button" disabled={!cf || !ct || cf > ct} onClick={() => { onPeriod("custom", cf, ct); close(); }} className={`${PRIMARY} h-[30px]`}>Aplicar</button>
-        </div>
-      )}
-    </div>
   );
 }
 
