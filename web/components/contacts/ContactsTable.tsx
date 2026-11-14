@@ -2,12 +2,12 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { ContactAvatar } from "@/components/contacts/ContactAvatar";
-import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, OwnerDisc, StackedCell, StageChip, TABLE_HEADER_CLS, VisitsMeter } from "@/components/ui/primitives";
+import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, OwnerDisc, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
 import { channelLabel, sourceLabel } from "@/lib/contactLabels";
 import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
 import { STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
 import type { ContactColumnKey } from "@/lib/contactColumns";
-import { formatStampFull, formatStampShort, relativeAgeShort } from "@/lib/format";
+import { formatDayMonthEs, formatStampFull, formatStampShort, relativeAgeShort } from "@/lib/format";
 import { CORE_TEMPLATE, TABLET_TEMPLATE, mobileRowLines, withOptionalTracks } from "@/lib/contactListLayout";
 import { displayContactName, isMeaningfulName } from "@/lib/contactName";
 
@@ -110,8 +110,8 @@ export function ContactsTable({
   canSeeOrigin: boolean;
   /** contacts.edit — without it the «+ Agregar» prompts (which open the edit dialog) are not offered. */
   canEdit?: boolean;
-  /** Active sort, for the Origen column's aria-sort. */
-  sort: "recent" | "origin";
+  /** Active sort — drives the Origen and "Visitas atendidas" column aria-sort + the latter's toggle. */
+  sort: "recent" | "origin" | "visits";
 }) {
   // The record-link (→) column sits LAST in the core template, so the extras have to be spliced
   // in before it rather than appended — otherwise the row menu drifts into the middle
@@ -123,11 +123,6 @@ export function ContactsTable({
     "--contacts-tpl-md": withOptionalTracks(TABLET_TEMPLATE, optionalColumns.length),
   } as CSSProperties;
   const GRID = "grid [grid-template-columns:var(--contacts-tpl-md)] lg:[grid-template-columns:var(--contacts-tpl)]";
-
-  // The meter is relative to THIS PAGE's busiest contact, so the column reads as
-  // "who comes in most, of the people I'm looking at". A fixed ceiling would make
-  // every bar a sliver for a shop whose regulars have 8 visits, not 80.
-  const maxVisits = contacts.reduce((m, c) => Math.max(m, c.visit_count), 0);
 
   return (
     <>
@@ -200,7 +195,19 @@ export function ContactsTable({
         <span role="columnheader">Nombre</span>
         <span role="columnheader">Teléfono</span>
         <span role="columnheader" aria-sort={sort === "origin" ? "ascending" : undefined}>Origen</span>
-        <span role="columnheader" className="max-lg:hidden">Visitas</span>
+        {/* §2: "Visitas atendidas" — a sortable header. Clicking toggles sort=visits (most-attended
+            first); clicking again clears it back to recency. The figure itself carries no meter. */}
+        <span role="columnheader" className="max-lg:hidden" aria-sort={sort === "visits" ? "descending" : undefined}>
+          <Link
+            href={hrefWith({ sort: sort === "visits" ? undefined : "visits", page: undefined })}
+            scroll={false}
+            className="relative z-10 inline-flex items-center gap-1 text-inherit no-underline hover:text-foreground"
+            title={sort === "visits" ? "Quitar el orden por visitas" : "Ordenar por visitas atendidas"}
+          >
+            Visitas atendidas
+            {sort === "visits" ? <span aria-hidden>↓</span> : null}
+          </Link>
+        </span>
         <span role="columnheader">Última interacción</span>
         <span role="columnheader">Dueño</span>
         {optionalColumns.map((k) => (
@@ -321,9 +328,19 @@ export function ContactsTable({
               <OriginCell c={c} canSeeOrigin={canSeeOrigin} />
             </span>
 
-            {/* ── Visitas (desktop only; the record keeps the figure) ── */}
+            {/* ── Visitas atendidas (desktop only; the record keeps the figure). The COMPLETED-visit
+                   count over the date of the last visit — no meter: a visit count is a magnitude a
+                   shop reads as a number, and the bar only ever said "busy relative to this page". ── */}
             <span role="cell" className="min-w-0 max-lg:hidden">
-              <VisitsMeter value={c.visit_count} max={maxVisits} />
+              <StackedCell
+                mono
+                primary={c.visit_count}
+                secondary={
+                  c.last_visit_at ? (
+                    <span title={formatStampFull(c.last_visit_at)}>última {formatDayMonthEs(c.last_visit_at)}</span>
+                  ) : undefined
+                }
+              />
             </span>
 
             {/* ── Última interacción: the channel we'd reach them on, over how long ago

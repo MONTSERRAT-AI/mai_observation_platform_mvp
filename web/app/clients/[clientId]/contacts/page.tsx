@@ -61,7 +61,8 @@ export default async function ClientContactsPage({
     /** AT-2 lead-origin facets: an origin GROUP key, and a campaign id. */
     origin?: string;
     campaign?: string;
-    /** Sort order for the list: `origin` groups by lead origin; anything else = recency (default). */
+    /** Sort order for the list: `origin` groups by lead origin; `visits` orders by Visitas
+     *  atendidas (§2); anything else = recency (default). */
     sort?: string;
     cols?: string;
     /** The contact whose panel is open, mirroring the inbox's `?c=`. */
@@ -93,7 +94,9 @@ export default async function ClientContactsPage({
   const includeNullOrigin = originGroup === "desconocido";
   // The attribution Origen column + sort have the SAME visibility as the contact's Origen card.
   const canSeeOrigin = can(scope, "campaigns.view", client.id);
-  const sortBy: "recent" | "origin" = canSeeOrigin && sort === "origin" ? "origin" : "recent";
+  // §2: "Visitas atendidas" is sortable by anyone; origin sort stays gated on seeing origin.
+  const sortBy: "recent" | "origin" | "visits" =
+    sort === "visits" ? "visits" : canSeeOrigin && sort === "origin" ? "origin" : "recent";
 
   // Owner names: ONE members query + an in-memory map (never a per-row lookup). Campaigns
   // feed the "Campaña" facet (and validate the campaign filter) — a small bounded query.

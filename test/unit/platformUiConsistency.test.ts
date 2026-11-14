@@ -92,7 +92,10 @@ test('tablet: the table fits the ~723px a 768px screen leaves; desktop keeps the
   // Optional columns splice in before the record link on both.
   assert.equal(withOptionalTracks('a b c', 2), 'a b minmax(110px,1fr) minmax(110px,1fr) c');
   const t = read('components/contacts/ContactsTable.tsx');
-  assert.match(t, /<span role="columnheader" className="max-lg:hidden">Visitas<\/span>/);
+  // §2: the visits column is "Visitas atendidas", still desktop-only, and a sort toggle (sort=visits).
+  assert.match(t, /role="columnheader" className="max-lg:hidden" aria-sort=\{sort === "visits"/);
+  assert.ok(t.includes('Visitas atendidas'), 'the visits column header reads "Visitas atendidas"');
+  assert.match(t, /sort: sort === "visits" \? undefined : "visits"/);
   assert.match(t, /className="hidden md:block md:min-w-\[680px\] lg:min-w-\[860px\]"/);
 });
 

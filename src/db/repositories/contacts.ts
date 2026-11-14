@@ -402,9 +402,10 @@ export async function listContacts(
      *  assigned to this campaign — i.e. the campaign's leads. */
     campaignId?: string;
     /** Sort order. 'recent' (default) = last_contact_at DESC; 'origin' = by origin group then
-     *  recency. 'origin' is OFFSET-only (the keyset cursor is built on recency), so a cursor is
-     *  ignored when it is set. */
-    sort?: 'recent' | 'origin';
+     *  recency; 'visits' (§2) = by Visitas atendidas (completed count) DESC then recency. Both
+     *  'origin' and 'visits' are OFFSET-only (the keyset cursor is built on recency), so a cursor
+     *  is ignored when either is set. */
+    sort?: 'recent' | 'origin' | 'visits';
   } = {},
 ): Promise<ListContactsResult> {
   const pageSize = Math.min(Math.max(opts.limit ?? 50, 1), 200);
@@ -472,12 +473,18 @@ export async function listContacts(
                          WHERE att.id = c.first_touch_id AND ad.is_test IS TRUE))`,
     );
   }
-  // 'origin' sort is OFFSET-only (the keyset cursor orders by recency), so a cursor is ignored there.
+  // 'origin' and 'visits' sorts are OFFSET-only (the keyset cursor orders by recency), so a cursor
+  // is ignored for either.
   const sortByOrigin = opts.sort === 'origin';
-  const cursor = sortByOrigin ? null : decodeContactCursor(opts.cursor);
+  const sortByVisits = opts.sort === 'visits';
+  const offsetOnlySort = sortByOrigin || sortByVisits;
+  const cursor = offsetOnlySort ? null : decodeContactCursor(opts.cursor);
   // Group rank matching the 4 origin groups (anuncio/organico/manual/desconocido), so the sort
   // agrees with the Origen filter. Recency breaks ties and is the secondary order.
-  const orderBy = sortByOrigin
+  const orderBy = sortByVisits
+    ? // §2: most-attended first. COALESCE because a contact with no appointments has a NULL rollup.
+      `ORDER BY COALESCE(a.completed_count, 0) DESC, c.last_contact_at DESC, c.id DESC`
+    : sortByOrigin
     ? `ORDER BY (CASE
          WHEN c.origin_kind IN ('meta_ad','meta_post') THEN 0
          WHEN c.origin_kind IN ('organic_whatsapp','booking_page','booked_by_contact') THEN 1
@@ -607,8 +614,8 @@ export async function listContacts(
   const hasMore = r.rows.length > pageSize;
   const kept = hasMore ? r.rows.slice(0, pageSize) : r.rows;
   const last = kept[kept.length - 1];
-  // No keyset cursor under 'origin' sort — the cursor orders by recency and would mis-page here.
-  const nextCursor = !sortByOrigin && hasMore && last ? encodeContactCursor(last.cursor_ts, last.id) : null;
+  // No keyset cursor under an OFFSET-only sort — the cursor orders by recency and would mis-page.
+  const nextCursor = !offsetOnlySort && hasMore && last ? encodeContactCursor(last.cursor_ts, last.id) : null;
 
   // THE TOTAL, for numbered pagination. It re-derives the same WHERE from the same
   // params rather than counting a second, hand-written predicate set — two copies of
