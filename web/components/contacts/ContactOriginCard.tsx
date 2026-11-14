@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { OriginKind } from "@worker/db/repositories/attribution.js";
-import { originGroupLabel, originGroupOf, originGroupTone, originKindLabel } from "@/lib/originDisplay";
+import { originColumnChip, originKindLabel } from "@/lib/originDisplay";
 import { setContactOriginManualAction } from "@/lib/attributionActions";
 
 /**
@@ -58,7 +58,7 @@ export function ContactOriginCard({
   const [note, setNote] = useState("");
 
   const kind = origin.originKind;
-  const group = originGroupOf(kind);
+  const chip = originColumnChip(kind);
   // The action only sets an unset/unknown/import origin; mirror that here so a captured
   // origin never even offers the control.
   const assignable = canManage && (kind === null || kind === "unknown" || kind === "import");
@@ -85,10 +85,9 @@ export function ContactOriginCard({
       <h2 className="text-[0.6875rem] font-semibold tracking-[0.06em] text-faint">ORIGEN</h2>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${originGroupTone(group)}`}>
-          {originGroupLabel(group)}
+        <span className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${chip.tone}`}>
+          {originKindLabel(kind)}
         </span>
-        <span className="text-sm text-foreground">{originKindLabel(kind)}</span>
       </div>
 
       {origin.campaign ? (
