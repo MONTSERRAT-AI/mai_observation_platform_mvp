@@ -1,19 +1,15 @@
 import { resolveClientModuleContext } from "@/lib/clientModuleAccess";
-import { hasFullAccess } from "@/lib/access";
 import {
   listContacts,
-  UNASSIGNED_OWNER,
   type ContactStage,
-  type ContactTaskFilter,
 } from "@worker/db/repositories/contacts.js";
-import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
 import { bookingChannelLabel, customerTypeLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
 import { reachableContact } from "@/lib/contactName";
 import { isOriginGroupKey, kindsForGroup, originGroupLabel, originGroupOf } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
 
 /**
- * GET /api/crm/v1/contacts/export/[clientId]?q=&stage=&owner=&tasks=
+ * GET /api/crm/v1/contacts/export/[clientId]?q=&stage=&origin=&campaign=&sort=
  *
  * SESSION-authed CSV of the contacts list, for the redesign's `Exportar` control
  * (docs/ui-redesign-crm-inbox.md §2.1). It takes the SAME query params the screen is
@@ -40,7 +36,6 @@ export const dynamic = "force-dynamic";
 const EXPORT_LIMIT = 5000;
 
 const STAGES = new Set<string>(["new", "active", "customer", "archived"]);
-const TASK_FILTERS = new Set<string>(["open", "overdue"]);
 
 /**
  * One CSV field.
@@ -88,8 +83,6 @@ export async function GET(
   // Validate every facet before it reaches SQL — an unknown value is simply no filter,
   // never an error and never an unfiltered tenant-wide read. Same rule as the page.
   const stageRaw = p.get("stage");
-  const tasksRaw = p.get("tasks");
-  const ownerRaw = p.get("owner");
   const search = p.get("q")?.trim() || undefined;
   // Origen / Campaña facets + sort — the export honors what the screen is showing (and stays in
   // sync with the Origen column). A forged campaign id is simply no filter (client-scoped EXISTS).
@@ -103,20 +96,9 @@ export async function GET(
   // §4: hide test data (named "TEST" / test-ad origin) unless ?test=1 — same default as the list.
   const includeTest = p.get("test") === "1" || p.get("test") === "true";
 
-  const members = await listMembersForTenant(scope.tenantId);
-  const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
-  const owner =
-    ownerRaw === UNASSIGNED_OWNER
-      ? UNASSIGNED_OWNER
-      : ownerRaw && ownerName.has(ownerRaw)
-        ? ownerRaw
-        : undefined;
-
   const { items } = await listContacts(scope.tenantId, {
     search,
     stage: stageRaw && STAGES.has(stageRaw) ? (stageRaw as ContactStage) : undefined,
-    tasks: tasksRaw && TASK_FILTERS.has(tasksRaw) ? (tasksRaw as ContactTaskFilter) : undefined,
-    owner,
     originKinds,
     includeNullOrigin,
     includeTest,
@@ -125,10 +107,6 @@ export async function GET(
     clientId: client.id, // ALWAYS the validated client — the export stays inside it
     limit: EXPORT_LIMIT,
   });
-
-  // A member sees the same rows they see on screen; only owner/admin get the internal
-  // owner column filled in, matching how the page gates that information.
-  const full = hasFullAccess(scope);
 
   const header = [
     "Nombre",
@@ -142,7 +120,6 @@ export async function GET(
     "Tipo de cliente",
     "Canal preferido",
     "Autorización de datos",
-    "No contactar",
     "Visitas",
     "No-shows",
     "Citas totales",
@@ -150,9 +127,6 @@ export async function GET(
     "Última interacción",
     "Próxima cita",
     "Barbero habitual",
-    "Tareas abiertas",
-    "Tareas vencidas",
-    ...(full ? ["Dueño"] : []),
     "Creado",
   ];
 
@@ -172,7 +146,6 @@ export async function GET(
         customerTypeLabel(c.customer_type),
         c.preferred_booking_channel ? bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact) : "",
         dataAuthorizationLabel(c),
-        c.do_not_contact ? "Sí" : "No",
         c.visit_count,
         c.no_show_count,
         c.appointment_count,
@@ -180,9 +153,6 @@ export async function GET(
         iso(c.last_contact_at),
         iso(c.next_appointment_at),
         c.usual_staff_name ?? "",
-        c.open_task_count,
-        c.overdue_task_count,
-        ...(full ? [c.assigned_to ? ownerName.get(c.assigned_to) ?? "" : ""] : []),
         iso(c.created_at),
       ]),
     );

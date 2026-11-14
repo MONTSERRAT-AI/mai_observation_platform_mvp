@@ -31,7 +31,7 @@ const HANDLED = new Set<string>([
   'contacts', // self-ref: origin_ref_contact_id, re-pointed
   'conversations',
   'crm_activity_events',
-  'crm_tasks',
+  // §5 retired crm_tasks (table dropped) — no longer references contacts.
   'duplicate_contact_candidates',
   'meeting_speakers',
   'opportunities',

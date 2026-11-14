@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { ContactAvatar } from "@/components/contacts/ContactAvatar";
-import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, OwnerDisc, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
+import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
 import { channelLabel, sourceLabel } from "@/lib/contactLabels";
 import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
 import { STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
@@ -48,13 +48,11 @@ const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   channel: "Canal",
   stage: "Tipo de cliente", // §7 (G-01): the DERIVED type (column key kept as "stage" to avoid a config migration)
   pipeline: "Pipeline",
-  owner: "Dueño asignado",
   nextAppt: "Próxima cita",
   visits: "Visitas totales",
   barbero: "Barbero habitual",
   consent: "Consentimiento",
   created: "Creado",
-  openTasks: "Tareas",
 };
 
 /**
@@ -88,7 +86,6 @@ export function ContactsTable({
   clientId,
   contacts,
   selectedId,
-  ownerName,
   optionalColumns,
   hrefWith,
   now,
@@ -100,8 +97,6 @@ export function ContactsTable({
   clientId: string;
   contacts: ContactListItem[];
   selectedId: string | null;
-  /** userId → display name. Built once by the page; never a per-row lookup. */
-  ownerName: Map<string, string>;
   optionalColumns: ContactColumnKey[];
   /** Builds a link that preserves the whole facet set — the page owns this. */
   hrefWith: (patch: Record<string, string | undefined>) => string;
@@ -134,7 +129,6 @@ export function ContactsTable({
       {contacts.map((c) => {
         const selected = c.id === selectedId;
         const lines = mobileRowLines(c);
-        const overdue = c.overdue_task_count > 0;
         return (
           <li
             key={c.id}
@@ -156,11 +150,6 @@ export function ContactsTable({
                 {c.messaging_consent === "opted_out" ? (
                   <Chip tone="muted" title="Este contacto rechazó la mensajería">
                     no contactar
-                  </Chip>
-                ) : null}
-                {overdue ? (
-                  <Chip tone="warn" title={`${c.overdue_task_count} tarea(s) vencida(s) para este contacto`}>
-                    {c.overdue_task_count === 1 ? "1 vencida" : `${c.overdue_task_count} vencidas`}
                   </Chip>
                 ) : null}
               </span>
@@ -210,7 +199,6 @@ export function ContactsTable({
           </Link>
         </span>
         <span role="columnheader">Última interacción</span>
-        <span role="columnheader">Dueño</span>
         {optionalColumns.map((k) => (
           <span key={k} role="columnheader" className="truncate">
             {OPTIONAL_HEAD[k]}
@@ -224,7 +212,6 @@ export function ContactsTable({
 
       {contacts.map((c) => {
         const selected = c.id === selectedId;
-        const overdue = c.overdue_task_count > 0;
         const named = isMeaningfulName(c.name);
         // The shared display name (real name → @username → masked phone → "Sin nombre"), same as the board.
         const display = displayContactName({ name: c.name, whatsappUsername: c.whatsapp_username, phoneE164: c.phone_e164, channelUserId: c.channel_user_id });
@@ -266,16 +253,6 @@ export function ContactsTable({
                   {c.messaging_consent === "opted_out" ? (
                     <Chip tone="muted" title="Este contacto rechazó la mensajería">
                       no contactar
-                    </Chip>
-                  ) : null}
-                  {/* LATE TASKS, as a chip rather than as a wash over the whole row. It
-                      carries its own TEXT and its own count, so it survives greyscale
-                      outright instead of depending on a colour plus a rule — and it sits
-                      on the name, where the other fact about this person that changes
-                      what you do next already lives. */}
-                  {overdue ? (
-                    <Chip tone="warn" title={`${c.overdue_task_count} tarea(s) vencida(s) para este contacto`}>
-                      {c.overdue_task_count === 1 ? "1 vencida" : `${c.overdue_task_count} vencidas`}
                     </Chip>
                   ) : null}
                 </span>
@@ -363,15 +340,10 @@ export function ContactsTable({
               />
             </span>
 
-            {/* ── Dueño ── */}
-            <span role="cell">
-              <OwnerDisc name={c.assigned_to ? ownerName.get(c.assigned_to) ?? null : null} />
-            </span>
-
             {/* ── The opt-in extras ── */}
             {optionalColumns.map((k) => (
               <span key={k} role="cell" className="min-w-0 truncate text-[0.8125rem] text-muted">
-                <OptionalCell column={k} contact={c} ownerName={ownerName} now={now} />
+                <OptionalCell column={k} contact={c} now={now} />
               </span>
             ))}
 
@@ -404,12 +376,10 @@ export function ContactsTable({
 function OptionalCell({
   column,
   contact: c,
-  ownerName,
   now,
 }: {
   column: ContactColumnKey;
   contact: ContactListItem;
-  ownerName: Map<string, string>;
   now: Date;
 }) {
   switch (column) {
@@ -428,8 +398,6 @@ function OptionalCell({
       ) : (
         <span className="text-faint">—</span>
       );
-    case "owner":
-      return <>{c.assigned_to ? ownerName.get(c.assigned_to) ?? "—" : "—"}</>;
     case "nextAppt":
       return c.next_appointment_at ? (
         <span className="u-mono text-foreground" title={formatStampFull(c.next_appointment_at)}>
@@ -448,12 +416,6 @@ function OptionalCell({
     case "created":
       return (
         <span title={formatStampFull(c.created_at)}>{relativeAgeShort(c.created_at, now)}</span>
-      );
-    case "openTasks":
-      return (
-        <span className={`u-mono ${c.open_task_count > 0 ? "text-foreground" : "text-faint"}`}>
-          {c.open_task_count}
-        </span>
       );
   }
 }

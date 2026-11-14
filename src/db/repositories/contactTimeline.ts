@@ -9,8 +9,8 @@ import { query } from '../client.js';
  *                    confirmed/completed) — faithful history, not just current state.
  *   - note         : contact_notes (active), body excerpt (note_* audit events are NOT
  *                    read here, so a note is never shown twice).
- *   - activity     : crm_activity_events EXCEPT note_* — task_*, tag_*, owner_changed,
- *                    stage_changed, contact_merged, consent_changed (CRM-native facts).
+ *   - activity     : crm_activity_events EXCEPT note_* (and EXCEPT the §5-retired task_* /
+ *                    owner_changed) — tag_*, stage_changed, contact_merged, consent_changed.
  *
  * DATA not prose: an item is { id, kind, occurred_at, actor, title_key, summary, ref,
  * meta } — no user-facing sentences (C-4 renders + translates the copy).
@@ -35,7 +35,7 @@ const ALL_SOURCES: TimelineSource[] = ['conversation', 'appointment', 'note', 'a
 export interface TimelineItem {
   id: string;
   /** Specific event key (translation key), e.g. 'conversation', 'appointment_completed',
-   *  'note', 'task_created', 'tag_added', 'owner_changed'. */
+   *  'note', 'tag_added', 'stage_changed'. */
   kind: string;
   occurred_at: string; // microsecond-precise ISO (UTC)
   actor: TimelineActor;
@@ -138,6 +138,9 @@ const SUBQUERY: Record<TimelineSource, string> = {
       LEFT JOIN "user" u ON u.id = e.actor_user_id
      WHERE e.tenant_id = $1 AND e.client_id = $2 AND e.contact_id = $3
        AND e.event_type NOT LIKE 'note_%'
+       -- §5: Dueño + Tareas were retired; skip their orphan audit rows (kept in the table, never shown).
+       AND e.event_type NOT LIKE 'task_%'
+       AND e.event_type <> 'owner_changed'
        AND ${keyset('e.occurred_at', 'e.id')}
      ORDER BY e.occurred_at DESC, e.id DESC
      LIMIT $6`,

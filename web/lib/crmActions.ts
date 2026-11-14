@@ -7,19 +7,14 @@ import {
   CreateNoteInput,
   UpdateNoteInput,
   NoteRefInput,
-  CreateTaskInput,
-  UpdateTaskInput,
-  TaskRefInput,
   CreateTagInput,
   RenameTagInput,
   TagLinkInput,
 } from "./crmValidation";
 import { NO_PERMISSION } from "./access";
-import { canEditNote, canManageTask, canManageTagCatalog, resolveAssignee, type CrmActor } from "./crmPermissions";
+import { canEditNote, canManageTagCatalog, type CrmActor } from "./crmPermissions";
 import { createNote, getNoteById, updateNote, softDeleteNote } from "@worker/db/repositories/contactNotes.js";
-import { createTask, getTaskById, updateTask, completeTask, cancelTask } from "@worker/db/repositories/crmTasks.js";
 import { createTag, renameTag, attachTag, detachTag } from "@worker/db/repositories/contactTags.js";
-import { getMemberInTenant } from "@worker/db/repositories/tenantMembers.js";
 import { getContactTimeline, type TimelineSource, type TimelinePage } from "@worker/db/repositories/contactTimeline.js";
 import { isUuid } from "./crmValidation";
 
@@ -64,13 +59,6 @@ async function gate(
   return { ok: true, tenantId: scope.tenantId, clientId: client.id, actor: { userId: scope.userId, permissions: scope.permissions } };
 }
 
-/** The assignee must be a tenant member with access to THIS client (owner/admin: any;
- * member: only their own) — same rule as C-2 owner assignment. */
-async function assigneeHasClientAccess(tenantId: string, clientId: string, userId: string): Promise<boolean> {
-  const m = await getMemberInTenant(tenantId, userId);
-  return m != null && (m.member_client_id === null || m.member_client_id === clientId);
-}
-
 function touch(clientId: string, contactId?: string) {
   revalidatePath(`/clients/${clientId}/contacts`);
   if (contactId) revalidatePath(`/clients/${clientId}/contacts/${contactId}`);
@@ -112,81 +100,6 @@ export async function deleteNoteAction(clientId: string, noteId: string): Promis
   if (!canEditNote(g.actor, note)) return { ok: false, error: DENIED };
   await softDeleteNote({ tenantId: g.tenantId, clientId: g.clientId, noteId, actorUserId: g.actor.userId });
   touch(g.clientId, note.contact_id);
-  return { ok: true };
-}
-
-// ── Tasks ──────────────────────────────────────────────────────────────────────
-export async function createTaskAction(
-  clientId: string,
-  contactId: string,
-  input: { title: string; description?: string | null; priority?: "low" | "normal" | "high"; dueAt?: string | null; assignedToUserId?: string | null },
-): Promise<CrmResult> {
-  const v = parse(CreateTaskInput, { clientId, contactId, ...input });
-  if (!v.ok) return { ok: false, error: INVALID };
-  const g = await gate(clientId);
-  if (!g.ok) return { ok: false, error: g.error };
-  const decided = resolveAssignee(g.actor, v.value.assignedToUserId);
-  if (!decided.ok) return { ok: false, error: DENIED };
-  if (decided.assignee && !(await assigneeHasClientAccess(g.tenantId, g.clientId, decided.assignee))) {
-    return { ok: false, error: "That assignee has no access to this client." };
-  }
-  const row = await createTask({
-    tenantId: g.tenantId,
-    clientId: g.clientId,
-    contactId,
-    title: v.value.title,
-    description: v.value.description ?? null,
-    priority: v.value.priority,
-    dueAt: v.value.dueAt ? new Date(v.value.dueAt) : null,
-    assignedToUserId: decided.assignee,
-    createdByUserId: g.actor.userId,
-  });
-  if (!row) return { ok: false, error: GENERIC };
-  touch(g.clientId, contactId);
-  return { ok: true, id: row.id };
-}
-
-export async function completeTaskAction(clientId: string, taskId: string): Promise<CrmResult> {
-  const v = parse(TaskRefInput, { clientId, taskId });
-  if (!v.ok) return { ok: false, error: INVALID };
-  const g = await gate(clientId);
-  if (!g.ok) return { ok: false, error: g.error };
-  const task = await getTaskById(g.tenantId, g.clientId, taskId);
-  if (!task) return { ok: false, error: GENERIC };
-  if (!canManageTask(g.actor, task)) return { ok: false, error: DENIED };
-  await completeTask({ tenantId: g.tenantId, clientId: g.clientId, taskId, actorUserId: g.actor.userId });
-  touch(g.clientId, task.contact_id);
-  return { ok: true };
-}
-
-export async function reassignTaskAction(clientId: string, taskId: string, assignedToUserId: string | null): Promise<CrmResult> {
-  const v = parse(UpdateTaskInput, { clientId, taskId, assignedToUserId });
-  if (!v.ok) return { ok: false, error: INVALID };
-  const g = await gate(clientId);
-  if (!g.ok) return { ok: false, error: g.error };
-  const task = await getTaskById(g.tenantId, g.clientId, taskId);
-  if (!task) return { ok: false, error: GENERIC };
-  if (!canManageTask(g.actor, task)) return { ok: false, error: DENIED };
-  const decided = resolveAssignee(g.actor, v.value.assignedToUserId);
-  if (!decided.ok) return { ok: false, error: DENIED };
-  if (decided.assignee && !(await assigneeHasClientAccess(g.tenantId, g.clientId, decided.assignee))) {
-    return { ok: false, error: "That assignee has no access to this client." };
-  }
-  await updateTask({ tenantId: g.tenantId, clientId: g.clientId, taskId, actorUserId: g.actor.userId, patch: { assignedToUserId: decided.assignee } });
-  touch(g.clientId, task.contact_id);
-  return { ok: true };
-}
-
-export async function deleteTaskAction(clientId: string, taskId: string): Promise<CrmResult> {
-  const v = parse(TaskRefInput, { clientId, taskId });
-  if (!v.ok) return { ok: false, error: INVALID };
-  const g = await gate(clientId);
-  if (!g.ok) return { ok: false, error: g.error };
-  const task = await getTaskById(g.tenantId, g.clientId, taskId);
-  if (!task) return { ok: false, error: GENERIC };
-  if (!canManageTask(g.actor, task)) return { ok: false, error: DENIED };
-  await cancelTask({ tenantId: g.tenantId, clientId: g.clientId, taskId, actorUserId: g.actor.userId });
-  touch(g.clientId, task.contact_id);
   return { ok: true };
 }
 

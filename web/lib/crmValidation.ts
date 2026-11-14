@@ -19,14 +19,12 @@ export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
 const uuid = z.string().refine(isUuid, "must be a UUID");
-const userId = z.string().min(1).max(255); // Better Auth id (text)
-const iso = z.string().datetime({ offset: true });
+// (§5 retired Tareas — `userId` + `iso` validators are gone with the task schemas.)
 
 export const TAG_COLORS = [
   "gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "purple", "pink",
 ] as const;
 export const CONTACT_STAGES = ["new", "active", "customer", "archived"] as const;
-export const TASK_PRIORITIES = ["low", "normal", "high"] as const;
 
 const nonEmpty = (max: number) => z.string().trim().min(1).max(max);
 
@@ -38,31 +36,6 @@ export const UpdateNoteInput = z
   .object({ clientId: uuid, noteId: uuid, body: nonEmpty(10000) })
   .strict();
 export const NoteRefInput = z.object({ clientId: uuid, noteId: uuid }).strict();
-
-// ── Tasks ────────────────────────────────────────────────────────────────────
-export const CreateTaskInput = z
-  .object({
-    clientId: uuid,
-    contactId: uuid,
-    title: nonEmpty(300),
-    description: z.string().max(10000).nullable().optional(),
-    priority: z.enum(TASK_PRIORITIES).optional(),
-    dueAt: iso.nullable().optional(),
-    assignedToUserId: userId.nullable().optional(),
-  })
-  .strict();
-export const UpdateTaskInput = z
-  .object({
-    clientId: uuid,
-    taskId: uuid,
-    title: nonEmpty(300).optional(),
-    description: z.string().max(10000).nullable().optional(),
-    priority: z.enum(TASK_PRIORITIES).optional(),
-    dueAt: iso.nullable().optional(),
-    assignedToUserId: userId.nullable().optional(),
-  })
-  .strict();
-export const TaskRefInput = z.object({ clientId: uuid, taskId: uuid }).strict();
 
 // ── Tags ─────────────────────────────────────────────────────────────────────
 export const CreateTagInput = z

@@ -27,8 +27,6 @@ export const COPY = {
   addPhone: "+ Agregar número",
   optionalDivider: "Todo lo de abajo es opcional",
   businessConfigured: "CONFIGURADO POR EL NEGOCIO",
-  doNotContact: "No contactar",
-  doNotContactNote: "Suprime todos los envíos, incluidos los recordatorios",
   invalidPhone: "Ese número no parece válido. Incluye el indicativo del país.",
   invalidEmail: "Ese email no parece válido.",
 } as const;
@@ -153,8 +151,6 @@ export function createDraftKey(values: ContactFormValues, phones: string[], emai
   return JSON.stringify([
     values.name.trim(),
     values.stage,
-    values.assignedTo ?? null,
-    values.doNotContact,
     values.consent,
     sortedCustom,
     [...values.tags].sort(),
@@ -172,8 +168,6 @@ export function createDraftKey(values: ContactFormValues, phones: string[], emai
 export interface ContactFormValues {
   name: string;
   stage: string;
-  assignedTo: string | null;
-  doNotContact: boolean;
   consent: string;
   customFields: Record<string, unknown>;
   tags: string[];
@@ -208,8 +202,6 @@ export function changedFields(initial: ContactFormValues, current: ContactFormVa
   const changed: string[] = [];
   if (initial.name.trim() !== current.name.trim()) changed.push("name");
   if (initial.stage !== current.stage) changed.push("stage");
-  if ((initial.assignedTo ?? null) !== (current.assignedTo ?? null)) changed.push("assigned_to");
-  if (initial.doNotContact !== current.doNotContact) changed.push("do_not_contact");
   if (initial.consent !== current.consent) changed.push("messaging_consent");
   if (!sameCustom(initial.customFields, current.customFields)) changed.push("custom_fields");
   if (!sameSet(initial.tags, current.tags)) changed.push("tags");
@@ -243,8 +235,6 @@ export function buildEditPatch(
   const changed = new Set(changedFields(initial, current));
   if (changed.has("name")) patch.name = current.name.trim() === "" ? null : current.name.trim();
   if (changed.has("stage")) patch.stage = current.stage;
-  if (changed.has("assigned_to")) patch.assigned_to = current.assignedTo;
-  if (changed.has("do_not_contact")) patch.do_not_contact = current.doNotContact;
   if (changed.has("messaging_consent")) patch.messaging_consent = current.consent;
   if (changed.has("custom_fields")) patch.custom_fields = current.customFields;
   return patch;

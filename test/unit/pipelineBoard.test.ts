@@ -16,7 +16,6 @@ import {
   lossReasonCounts,
   originLineOf,
   originTitleOf,
-  ownerInitials,
   qualificationLineOf,
   reminderText,
   sortBoardColumn,
@@ -44,7 +43,7 @@ const mkCard = (over: Partial<BoardCard> = {}): BoardCard => ({
   isTestAd: false, stageSince: null, lastMessageAt: null, spokeLast: null, lostReason: null, lostNote: null,
   paidAmount: null, paidMethod: null,
   lastMessageText: null, qualService: null, qualTimeframe: null, qualifiedBy: null,
-  apptStartAt: null, apptStatus: null, apptTz: null, apptListAmount: null, owner: null, stale: null,
+  apptStartAt: null, apptStatus: null, apptTz: null, apptListAmount: null, stale: null,
   avatar: "·", nameMuted: false, apptId: null, apptService: null, apptStaffName: null, hasPayment: false,
   paymentTracked: true, // default: a tracking-era visit (the pre-tracking case is tested explicitly)
   ...over,
@@ -58,7 +57,7 @@ const mkRow = (over: Partial<BoardOpportunityRow> & { id: string; contact_id: st
   paid_total: null, paid_method: null, last_message_text: null, qualification_service: null, qualification_timeframe: null,
   qualified_by: null, qualified_by_name: null, appt_start_at: null, appt_status: null, appt_tz: null, appt_list_price: null,
   appt_id: null, appt_service: null, appt_staff_name: null,
-  owner_user_id: null, owner_name: null, appt_payment_tracked: true,
+  appt_payment_tracked: true,
   ...over,
 });
 
@@ -83,7 +82,7 @@ test('toBoardCard maps origin (reuses the origin vocabulary), ad name, stage_sin
     last_sender: 'user', last_message_at: new Date('2026-06-02'), paid_total: null, paid_method: null,
     last_message_text: 'Quiero una cita', qualification_service: null, qualification_timeframe: null,
     qualified_by: null, qualified_by_name: null, appt_start_at: null, appt_status: null, appt_tz: null,
-    appt_list_price: null, owner_user_id: null, owner_name: null,
+    appt_list_price: null,
   };
   const c = toBoardCard(row);
   assert.equal(c.name, 'Ana');
@@ -103,7 +102,6 @@ test('toBoardCard falls back to a masked phone when the stored name is junk', ()
     last_sender: null, last_message_at: null, paid_total: null, paid_method: null,
     last_message_text: null, qualification_service: null, qualification_timeframe: null, qualified_by: null,
     qualified_by_name: null, appt_start_at: null, appt_status: null, appt_tz: null, appt_list_price: null,
-    owner_user_id: null, owner_name: null,
   };
   const junk = toBoardCard({ ...base, contact_name: '.', contact_channel_user_id: 'wa:x', contact_phone_e164: '+573120000220' } as BoardOpportunityRow);
   assert.equal(junk.name, '+57 312 ••• 0220', 'junk name "." → masked phone');
@@ -277,19 +275,15 @@ test('JP-7 funnelSteps: counts + conversion % from the previous step', () => {
   assert.deepEqual(f.map((s) => s.convPct), [null, 50, 80, 50, 50]);
 });
 
-test('JP-7 lossReasonCounts + ownerInitials', () => {
+test('JP-7 lossReasonCounts', () => {
   const lost = [mkCard({ id: '1', lostReason: 'precio' }), mkCard({ id: '2', lostReason: 'precio' }), mkCard({ id: '3', lostReason: 'no_asistio' })];
   assert.deepEqual(lossReasonCounts(lost), [{ reason: 'precio', count: 2 }, { reason: 'no_asistio', count: 1 }]);
-  assert.equal(ownerInitials('Ana Ruiz'), 'AR');
-  assert.equal(ownerInitials('Beto'), 'B');
-  assert.equal(ownerInitials(null), '?');
 });
 
 test('JP-7 toBoardCard gates the appointment list price behind payments.view', () => {
-  const row = mkRow({ id: 'a', contact_id: 'c', status: 'won', stage: 'attended', appt_list_price: '90000', owner_user_id: 'u1', owner_name: 'Ana' });
+  const row = mkRow({ id: 'a', contact_id: 'c', status: 'won', stage: 'attended', appt_list_price: '90000' });
   assert.equal(toBoardCard(row, true).apptListAmount, '90000');
   assert.equal(toBoardCard(row, false).apptListAmount, null);
-  assert.deepEqual(toBoardCard(row, true).owner, { userId: 'u1', name: 'Ana' });
 });
 
 test('JP-7 revenue totals are a Client-Owner/agency view — the Setter never gets them', () => {
@@ -311,7 +305,7 @@ test('JP-9 header: Activos/Te esperan/Sin respuesta/Perdidos tabs, search, Más 
   for (const t of ['Activos', 'Te esperan', 'Sin respuesta', 'Perdidos']) assert.ok(PANEL.includes(`label="${t}"`), `tab: ${t}`);
   assert.ok(PANEL.includes('attention') && PANEL.includes('bg-warn'), '"Te esperan" shows the attention dot');
   assert.ok(PANEL.includes("apply({ q: searchDraft.trim() })") && PANEL.includes('Nombre, teléfono o @usuario'), 'search submits ?q=');
-  assert.ok(PANEL.includes('Más filtros') && PANEL.includes('label="Anuncio"') && PANEL.includes('label="Dueño"'), '§9: Anuncio is in the Origen cascade; Dueño lives in Más filtros');
+  assert.ok(PANEL.includes('Más filtros') && PANEL.includes('label="Anuncio"'), '§9: Anuncio is in the Origen cascade (§5 retired Dueño)');
   assert.ok(PANEL.includes('useSyncExternalStore(viewPref.subscribe'), 'the Tablero/Lista choice is remembered per user, SSR-safe');
   assert.ok(PANEL.includes('function BoardListView') && PANEL.includes('aria-sort='), 'the sortable list view exists');
 });
@@ -327,10 +321,10 @@ test('JP-9b §1 the ONE period control is always in the header filter row (never
   assert.ok(!PANEL.includes('Buscar y filtrar'), 'filters are not hidden behind a mobile toggle');
 });
 
-test('JP-9b §2 / §9 "Más filtros" is a viewport-safe popover with only Dueño/Estado (Anuncio moved to the cascade)', () => {
+test('JP-9b §2 / §9 "Más filtros" is a viewport-safe popover with only Estado (§5 retired Dueño; Anuncio moved to the cascade)', () => {
   assert.ok(PANEL.includes('function MoreFilters'), 'Más filtros is its own popover component');
   const more = PANEL.slice(PANEL.indexOf('function MoreFilters'), PANEL.indexOf('function CohortStrip'));
-  assert.ok(more.includes('label="Dueño"') && more.includes('label="Estado"'), 'Dueño + Estado live here');
+  assert.ok(more.includes('label="Estado"') && !more.includes('label="Dueño"'), 'only Estado lives here now (§5 retired Dueño)');
   assert.ok(!more.includes('label="Anuncio"'), '§9: Anuncio is no longer in Más filtros — it drills down under Origen');
   assert.ok(more.includes('sheetOnMobile'), 'becomes a bottom sheet on a phone');
   assert.ok(!more.includes('type="date"') && !more.includes('Origen') && !more.includes('Campaña'), 'no date range / Origen / Campaña inside Más filtros');

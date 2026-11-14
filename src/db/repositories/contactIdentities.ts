@@ -815,7 +815,7 @@ export interface MergeResult {
  * test/integration/mergeContactFkCoverage.test.ts, which reads the live FK catalog and fails the
  * build if a referencing table is not explicitly covered — so a future table can't reintroduce the
  * opportunities data-loss bug (FIX-1 §1). Handled: contact_identities, appointments, conversations,
- * contact_notes, crm_tasks, contact_tag_links, attribution_touches, contacts.origin_ref_contact_id,
+ * contact_notes, contact_tag_links, attribution_touches, contacts.origin_ref_contact_id,
  * duplicate_contact_candidates, opportunities (+stage events), payments, crm_activity_events,
  * meeting_speakers.
  */
@@ -854,10 +854,10 @@ export async function mergeContacts(
     // Move child rows. Appointments + conversations re-point by id.
     await run(`UPDATE appointments SET contact_id=$4, updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
     await run(`UPDATE conversations SET contact_id=$3, updated_at=now() WHERE tenant_id=$1 AND contact_id=$2`, [tenantId, dropId, keepId]);
-    // ID-H §3: notes + tasks move wholesale — they'd otherwise CASCADE-delete with the drop row,
-    // losing history on exactly the human-reviewed merges that I-1's duplicate candidates create.
+    // ID-H §3: notes move wholesale — they'd otherwise CASCADE-delete with the drop row, losing
+    // history on exactly the human-reviewed merges that I-1's duplicate candidates create. (§5
+    // retired crm_tasks, so there is nothing to reparent there any more.)
     await run(`UPDATE contact_notes SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
-    await run(`UPDATE crm_tasks SET contact_id=$4, updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
     // Tag links move only where the survivor doesn't already carry the tag (UNIQUE(contact_id,tag_id));
     // the rest are true duplicates and are dropped.
     await run(
@@ -903,12 +903,11 @@ export async function mergeContacts(
     await run(`UPDATE meeting_speakers SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
 
     // ID-H §3: consent = the MOST RESTRICTIVE of the two (never widen permission on a merge):
-    // opted_out beats unknown beats opted_in; do_not_contact true wins.
+    // opted_out beats unknown beats opted_in.
     const consentRank: Record<MessagingConsent, number> = { opted_out: 2, unknown: 1, opted_in: 0 };
     const mergedConsent: MessagingConsent =
       consentRank[drop.messaging_consent] > consentRank[keep.messaging_consent] ? drop.messaging_consent : keep.messaging_consent;
-    const mergedDnc = keep.do_not_contact || drop.do_not_contact;
-    const consentChanged = mergedConsent !== keep.messaging_consent || mergedDnc !== keep.do_not_contact;
+    const consentChanged = mergedConsent !== keep.messaging_consent;
 
     // Survivor: keep earliest created_at; fill only empty fields; union custom_fields (keep wins);
     // apply the most-restrictive consent.
@@ -916,12 +915,11 @@ export async function mergeContacts(
       `UPDATE contacts
           SET created_at = LEAST(created_at, $4::timestamptz),
               name = COALESCE(name, $5), phone_e164 = COALESCE(phone_e164, $6), email = COALESCE(email, $7),
-              assigned_to = COALESCE(assigned_to, $8),
-              custom_fields = $9::jsonb || custom_fields,
-              messaging_consent = $10, do_not_contact = $11,
+              custom_fields = $8::jsonb || custom_fields,
+              messaging_consent = $9,
               updated_at = now()
         WHERE id=$1 AND tenant_id=$2 AND client_id=$3`,
-      [keepId, tenantId, clientId, drop.created_at, drop.name, drop.phone_e164, drop.email, drop.assigned_to, JSON.stringify(drop.custom_fields ?? {}), mergedConsent, mergedDnc],
+      [keepId, tenantId, clientId, drop.created_at, drop.name, drop.phone_e164, drop.email, JSON.stringify(drop.custom_fields ?? {}), mergedConsent],
     );
     // §7 (G-01): the survivor absorbed the dropped contact's completed appointments → recompute its
     // derived "Tipo de cliente" atomically (single-sourced derivation; the appointments moved above).

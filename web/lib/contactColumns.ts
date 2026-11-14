@@ -18,13 +18,11 @@ export const OPTIONAL_COLUMNS = [
   { key: "channel", label: "Canal" },
   { key: "stage", label: "Tipo de cliente" }, // §7 (G-01): derived type; the key stays `stage` to avoid a config migration
   { key: "pipeline", label: "Pipeline" },
-  { key: "owner", label: "Dueño" },
   { key: "nextAppt", label: "Próxima cita" },
   { key: "visits", label: "Visitas" },
   { key: "barbero", label: "Barbero habitual" },
   { key: "consent", label: "Consentimiento" },
   { key: "created", label: "Creado" },
-  { key: "openTasks", label: "Tareas abiertas" },
 ] as const;
 
 export type ContactColumnKey = (typeof OPTIONAL_COLUMNS)[number]["key"];

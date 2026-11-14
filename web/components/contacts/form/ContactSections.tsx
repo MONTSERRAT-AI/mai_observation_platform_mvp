@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { PreferredBookingChannel } from "@worker/db/repositories/contacts.js";
 import type { TagView } from "@/lib/contactShared";
 import { COPY, type ContactFormValues } from "@/lib/contactForm";
-import { EMPTY, bookingChannelLabel, consentLabel, customFieldLabel, dataAuthorizationLabel, yesNoLabel } from "@/lib/contactLabels";
+import { EMPTY, bookingChannelLabel, consentLabel, customFieldLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
 import { CustomerTypeChip, StageChip } from "@/components/ui/primitives";
 import { tagChipClass } from "@/lib/tagColors";
 import type { FieldDefView } from "../ContactProperties";
@@ -21,7 +21,6 @@ import {
   IconInternal,
   OptionalDivider,
   TagChips,
-  type OwnerOption,
 } from "./formPrimitives";
 
 /**
@@ -55,8 +54,6 @@ export interface ContactReadValues {
   /** Identities already on record, in the order the loader resolved them. */
   phones: string[];
   emails: string[];
-  /** Resolved display name of the owner, or null for unassigned. */
-  ownerLabel: string | null;
   stage: string;
   /** §7 (G-01): the DERIVED "Tipo de cliente". */
   customerType: string;
@@ -65,7 +62,6 @@ export interface ContactReadValues {
   preferredBookingChannelIsFirstContact: boolean;
   /** JP-3: the visible WhatsApp username (without "@"), or null. */
   whatsappUsername: string | null;
-  doNotContact: boolean;
   consent: string;
   consentUpdatedAt: string | null;
   consentSource: string | null;
@@ -81,7 +77,6 @@ export interface ContactReadValues {
 export interface ContactEditHandles {
   values: ContactFormValues;
   onChange: (patch: Partial<ContactFormValues>) => void;
-  owners: OwnerOption[];
   /** Identity inputs are ADD-ONLY on edit; the existing ones render as facts above. */
   existingPhones: string[];
   existingEmails: string[];
@@ -263,11 +258,10 @@ export function ContactSections(props: Props) {
         )}
       </FormSection>
 
-      {/* ── ASIGNACIÓN ────────────────────────────────────────────────────── */}
-      <FormSection title="Asignación" icon={<IconAssign />}>
+      {/* ── TIPO DE CLIENTE (§5 retired Dueño; the derived type is all this section carries now) ── */}
+      <FormSection title="Tipo de cliente" icon={<IconAssign />}>
         {mode === "read" ? (
           <ReadGrid columns={cols}>
-            <ReadField label="Dueño">{props.read.ownerLabel ?? <span className="text-faint">Sin asignar</span>}</ReadField>
             {/* §7 (G-01): the SAME derived "Tipo de cliente" chip the record header and list use;
                 archived (an action, not a type) keeps its own badge. */}
             <ReadField label="Tipo de cliente">
@@ -275,11 +269,7 @@ export function ContactSections(props: Props) {
             </ReadField>
           </ReadGrid>
         ) : (
-          <AssignmentSection
-            owners={props.edit.owners}
-            ownerId={props.edit.values.assignedTo}
-            onOwnerChange={(v) => props.edit.onChange({ assignedTo: v })}
-          />
+          <AssignmentSection />
         )}
       </FormSection>
 
@@ -323,18 +313,11 @@ export function ContactSections(props: Props) {
                     </span>
                   }
                 />
-                <StateRow
-                  label={COPY.doNotContact}
-                  tone={props.read.doNotContact ? "pending" : "off"}
-                  value={yesNoLabel(props.read.doNotContact)}
-                />
               </>
             )}
           </div>
         ) : (
           <CommunicationSection
-            doNotContact={props.edit.values.doNotContact}
-            onDoNotContactChange={(v) => props.edit.onChange({ doNotContact: v })}
             consent={props.edit.values.consent}
             consentUpdatedAt={props.edit.consentUpdatedAt}
             consentSource={props.edit.consentSource}

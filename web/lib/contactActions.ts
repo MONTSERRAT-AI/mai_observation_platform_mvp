@@ -6,7 +6,6 @@ import { isUuid } from "./clientModuleValidation";
 import { NO_PERMISSION, can } from "./access";
 import { parseContactPatch, parseContactCreate } from "./contactActionValidation";
 import { updateContact, deleteContact, contactHasFinancialHistory, type UpdateContactInput } from "@worker/db/repositories/contacts.js";
-import { getMemberInTenant } from "@worker/db/repositories/tenantMembers.js";
 import { listFieldDefinitions, validateCustomFieldValues } from "@worker/db/repositories/clientFieldDefinitions.js";
 import {
   mergeContacts,
@@ -44,23 +43,10 @@ export async function updateContactAction(
   if (!resolved.ok) return { ok: false, error: resolved.forbidden ? NO_PERMISSION : GENERIC };
   const { scope, client } = resolved.context;
 
-  // Build the repo patch from validated fields; the two dynamic ones (owner, custom
-  // fields) get their own server-side checks below.
-  const { assigned_to, custom_fields, ...rest } = parsedPatch.value;
+  // Build the repo patch from validated fields; custom_fields gets its own server-side
+  // check below.
+  const { custom_fields, ...rest } = parsedPatch.value;
   const repoPatch: UpdateContactInput = { ...rest };
-
-  // Owner: the assignee must be a tenant member WITH access to THIS client
-  // (owner/admin = any; member = only their own). Null clears the owner.
-  if (assigned_to !== undefined) {
-    if (assigned_to === null || assigned_to === "") {
-      repoPatch.assigned_to = null;
-    } else {
-      const member = await getMemberInTenant(scope.tenantId, assigned_to);
-      const canAccess = member != null && (member.member_client_id === null || member.member_client_id === client.id);
-      if (!canAccess) return { ok: false, error: "That user cannot be assigned to this client." };
-      repoPatch.assigned_to = assigned_to;
-    }
-  }
 
   // Custom fields: validate the whole blob against the client's definitions (unknown
   // key / wrong type → 422-equivalent). Only enabled definitions are accepted.
@@ -123,16 +109,6 @@ export async function createContactAction(clientId: string, input: unknown): Pro
   const tenantId = scope.tenantId;
   const v = parsed.value;
 
-  // Owner: same rule as updateContactAction — the assignee must be a member with
-  // access to THIS client (owner/admin may pick anyone, a member only themselves).
-  let assignedTo: string | null = null;
-  if (v.assigned_to) {
-    const member = await getMemberInTenant(tenantId, v.assigned_to);
-    const canAccess = member != null && (member.member_client_id === null || member.member_client_id === client.id);
-    if (!canAccess) return { ok: false, error: "That user cannot be assigned to this client." };
-    assignedTo = v.assigned_to;
-  }
-
   // Custom fields validated BEFORE anything is written, so a bad blob can't leave a
   // half-populated contact behind.
   let customValue: Record<string, unknown> | undefined;
@@ -179,8 +155,6 @@ export async function createContactAction(clientId: string, input: unknown): Pro
   const patch: UpdateContactInput = {};
   if (created) {
     if (v.stage !== undefined) patch.stage = v.stage;
-    if (assignedTo !== null) patch.assigned_to = assignedTo;
-    if (v.do_not_contact !== undefined) patch.do_not_contact = v.do_not_contact;
     if (v.messaging_consent !== undefined) {
       patch.messaging_consent = v.messaging_consent;
       patch.consent_source = v.consent_source ?? "manual";

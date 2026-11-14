@@ -15,15 +15,15 @@ test('timelineCopy maps every kind to its source bucket + a factual title', () =
   for (const k of ['appointment_created', 'appointment_completed', 'appointment_no_show', 'appointment_cancelled']) {
     assert.equal(timelineCopy(k).source, 'appointment', `${k} → appointment source`);
   }
-  // task_* AND the CRM facts all live in the single 'activity' API source.
-  for (const k of ['task_created', 'task_completed', 'tag_added', 'tag_removed', 'owner_changed', 'stage_changed', 'contact_merged', 'consent_changed', 'origin_set', 'attribution_touch']) {
+  // The CRM facts all live in the single 'activity' API source. (§5 retired task_* / owner_changed.)
+  for (const k of ['tag_added', 'tag_removed', 'stage_changed', 'contact_merged', 'consent_changed', 'origin_set', 'attribution_touch']) {
     assert.equal(timelineCopy(k).source, 'activity', `${k} → activity source`);
   }
   // Factual titles, in the product's language (Spanish). The stored `kind` stays
   // English because it is storage; the words a human reads are not.
   assert.equal(timelineCopy('appointment_created').title, 'Cita agendada');
   assert.equal(timelineCopy('appointment_no_show').title, 'No asistió');
-  assert.equal(timelineCopy('owner_changed').title, 'Cambio de dueño');
+  assert.equal(timelineCopy('stage_changed').title, 'Cambio de stage');
 });
 
 test('timelineCopy: every kind is really mapped — no raw key leaks to the screen', () => {
@@ -33,8 +33,7 @@ test('timelineCopy: every kind is really mapped — no raw key leaks to the scre
     'conversation', 'note',
     'appointment_created', 'appointment_rescheduled', 'appointment_confirmed',
     'appointment_completed', 'appointment_cancelled', 'appointment_no_show',
-    'task_created', 'task_completed', 'task_reopened', 'task_cancelled', 'task_assigned',
-    'tag_added', 'tag_removed', 'owner_changed', 'stage_changed', 'contact_merged', 'consent_changed',
+    'tag_added', 'tag_removed', 'stage_changed', 'contact_merged', 'consent_changed',
     'origin_set', 'attribution_touch',
   ];
   const fallbackTitle = timelineCopy('__definitely_not_a_kind__').title;
@@ -52,7 +51,7 @@ test('timelineCopy weight: appointments/conversations/notes substantive; CRM fac
   for (const k of ['conversation', 'note', 'appointment_created']) {
     assert.equal(timelineCopy(k).weight, 'substantive', `${k} substantive`);
   }
-  for (const k of ['task_created', 'tag_added', 'owner_changed', 'consent_changed']) {
+  for (const k of ['tag_added', 'consent_changed']) {
     assert.equal(timelineCopy(k).weight, 'quiet', `${k} quiet`);
   }
 });

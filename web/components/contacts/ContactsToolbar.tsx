@@ -245,33 +245,25 @@ function MenuLabel({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * `Filtrar` — the facets the pill row cannot hold.
- *
- * The pills cover the five buckets an operator lives in (all / new / active / customer /
- * unowned) because those are the ones worth a permanent, counted control. This holds the
- * rest: a SPECIFIC owner, the task filters, and the archived stage. They are here rather
- * than as more pills because a row of twelve pills stops being scannable, and because
- * these compose WITH a pill (owner "Paola" ∧ stage "Clientes") where the pills
- * themselves are one-of-N.
+ * `Filtrar` — the facets the pill row cannot hold: the lead ORIGEN (and its Campaña
+ * drill-down) and the archived stage. They are here rather than as more pills because a
+ * row of pills stops being scannable, and because these compose WITH a pill (origin
+ * "Anuncio" ∧ stage "Clientes") where the pills themselves are one-of-N. (§5 retired the
+ * Dueño + Tareas facets.)
  */
 export function ContactsFilterMenu({
-  owners,
   campaigns = [],
 }: {
-  owners: { userId: string; label: string }[];
   /** AT-2: campaigns of this client, for the "Campaña" facet. Empty → the facet is hidden. */
   campaigns?: { id: string; name: string }[];
 }) {
   const { searchParams, apply } = useApply();
-  const owner = searchParams.get("owner") ?? "";
-  const tasks = searchParams.get("tasks") ?? "";
   const stage = searchParams.get("stage") ?? "";
   const origin = searchParams.get("origin") ?? "";
   const campaign = searchParams.get("campaign") ?? "";
-  // "Sin dueño" and the three live stages are the PILLS' job; a filter is only "on" here
-  // when it is something the pills cannot express.
-  const activeHere =
-    tasks !== "" || stage === "archived" || (owner !== "" && owner !== "unassigned") || origin !== "" || campaign !== "";
+  // The live stages are the PILLS' job; a filter is only "on" here when it is something the
+  // pills cannot express. (§5 retired the Dueño + Tareas facets.)
+  const activeHere = stage === "archived" || origin !== "" || campaign !== "";
 
   return (
     <Menu label="Filtrar" icon={<FilterIcon />} active={activeHere} width="w-64">
@@ -324,44 +316,6 @@ export function ContactsFilterMenu({
               ))}
             </>
           ) : null}
-
-          <MenuLabel>Tareas</MenuLabel>
-          {[
-            { value: "", label: "Cualquier tarea" },
-            { value: "open", label: "Con tareas abiertas" },
-            { value: "overdue", label: "Con tareas vencidas" },
-          ].map((o) => (
-            <MenuOption
-              key={o.value || "any"}
-              label={o.label}
-              selected={tasks === o.value}
-              onSelect={() => {
-                apply({ tasks: o.value });
-                close();
-              }}
-            />
-          ))}
-
-          <MenuLabel>Dueño</MenuLabel>
-          <MenuOption
-            label="Cualquier dueño"
-            selected={owner === ""}
-            onSelect={() => {
-              apply({ owner: "" });
-              close();
-            }}
-          />
-          {owners.map((o) => (
-            <MenuOption
-              key={o.userId}
-              label={o.label}
-              selected={owner === o.userId}
-              onSelect={() => {
-                apply({ owner: o.userId });
-                close();
-              }}
-            />
-          ))}
 
           <MenuLabel>Archivados</MenuLabel>
           <MenuOption

@@ -149,7 +149,6 @@ export function OpportunityDrawer({
                 {card.originChip.label}
                 {card.originDetail ? <span className="font-normal opacity-80">· {card.originDetail}</span> : null}
               </span>
-              {card.owner ? <span className="text-[0.625rem] text-faint">Dueño: {card.owner.name ?? "asignado"}</span> : null}
             </div>
           </div>
           <button type="button" onClick={close} aria-label="Cerrar" className="u-focus -mr-1 shrink-0 rounded-lg p-1.5 text-muted transition hover:bg-subtle hover:text-foreground">

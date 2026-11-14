@@ -89,8 +89,6 @@ export interface BoardCard {
   apptTz: string | null;
   /** The appointment's list price — only for a viewer with payments.view (same gate as paidAmount). */
   apptListAmount: string | null;
-  /** The contact's assigned owner, when one is set (for the avatar/initials). */
-  owner: { userId: string; name: string | null } | null;
   /** A calm "waited too long" state with a short reason, or null. */
   stale: { reason: string } | null;
   // ── JP-9 ──
@@ -191,7 +189,6 @@ export function toBoardCard(row: BoardOpportunityRow, showAmounts = true, nowMs 
     apptStatus: row.appt_status,
     apptTz: row.appt_tz,
     apptListAmount: showAmounts ? row.appt_list_price : null,
-    owner: row.owner_user_id ? { userId: row.owner_user_id, name: row.owner_name } : null,
     stale: computeStale(row, nowMs),
     avatar: av.avatar,
     nameMuted: av.nameMuted,
@@ -427,13 +424,6 @@ export function lossReasonCounts(lostCards: BoardCard[]): Array<{ reason: LostRe
   const counts = new Map<LostReason, number>();
   for (const c of lostCards) if (c.lostReason) counts.set(c.lostReason, (counts.get(c.lostReason) ?? 0) + 1);
   return LOST_REASONS.filter((r) => counts.has(r)).map((reason) => ({ reason, count: counts.get(reason)! }));
-}
-
-/** Up to two initials for an owner avatar, from the owner's name (else "?"). */
-export function ownerInitials(name: string | null): string {
-  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "?";
-  return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : "")).toLocaleUpperCase("es");
 }
 
 /** Group cards by stage (every stage key present, even when empty), preserving input order. */

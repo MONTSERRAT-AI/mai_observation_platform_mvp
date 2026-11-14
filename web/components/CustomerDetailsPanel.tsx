@@ -6,7 +6,6 @@ import type { ContactPanelData } from "@/lib/contactPanel";
 import { SectionHeading } from "@/components/ui/primitives";
 import { bookingChannelLabel } from "@/lib/contactLabels";
 import { AppointmentsSection } from "@/components/contacts/shared/AppointmentsSection";
-import { TasksSection } from "@/components/contacts/shared/TasksSection";
 import { NotesSection } from "@/components/contacts/shared/NotesSection";
 import { TagsSection } from "@/components/contacts/shared/TagsSection";
 import { linkConversationContactAction } from "@/lib/inboxContactActions";
@@ -188,7 +187,7 @@ function Ready({
   viewerIsFullAccess: boolean;
   onChanged: () => void;
 }) {
-  const [open, setOpen] = useState<null | "task" | "note" | "tag">(null);
+  const [open, setOpen] = useState<null | "note" | "tag">(null);
   const [manageAppts, setManageAppts] = useState(false);
   // §3: the DERIVED "Canal preferido" (the channel they book through), not a defaulted "WhatsApp".
   const channel = data.summary.preferredBookingChannel
@@ -197,7 +196,7 @@ function Ready({
   const next = data.appointments.next;
   const visits = data.summary.visitCount;
   const noShows = data.summary.noShowCount;
-  const toggle = (k: "task" | "note" | "tag") => setOpen((o) => (o === k ? null : k));
+  const toggle = (k: "note" | "tag") => setOpen((o) => (o === k ? null : k));
 
   return (
     <div className="flex flex-col">
@@ -248,20 +247,6 @@ function Ready({
           </div>
         ) : null}
       </div>
-
-      <Section title={`Tareas abiertas (${data.openTasks.length})`} add="Tarea" open={open === "task"} onAdd={() => toggle("task")}>
-        <TasksSection
-          clientId={clientId}
-          contactId={contactId}
-          tasks={data.openTasks}
-          assignableMembers={[]}
-          viewerUserId={viewerUserId}
-          viewerIsFullAccess={viewerIsFullAccess}
-          onChanged={onChanged}
-          addOpen={open === "task"}
-          onAddOpenChange={(o) => setOpen(o ? "task" : null)}
-        />
-      </Section>
 
       <Section title={`Notas (${data.recentNotes.length})`} add="Nota" open={open === "note"} onAdd={() => toggle("note")}>
         <NotesSection

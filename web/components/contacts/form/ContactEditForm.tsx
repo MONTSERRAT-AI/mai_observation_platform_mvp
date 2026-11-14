@@ -12,7 +12,7 @@ import { ContactFormDrawer, DrawerActions, DrawerCloseButton } from "./ContactFo
 import { buttonClass } from "@/components/ui/controls";
 import { useLeaveGuard } from "@/components/ui/useLeaveGuard";
 import { ContactSections } from "./ContactSections";
-import { Avatar, INPUT_CLS, type OwnerOption } from "./formPrimitives";
+import { Avatar, INPUT_CLS } from "./formPrimitives";
 import { ContactPanelHeader } from "../shared/ContactPanelShell";
 import { contactToneStyle } from "../shared/ContactHeaderBlock";
 
@@ -38,7 +38,6 @@ export type { ContactEditInitial };
 export function ContactEditForm({
   clientId,
   initial,
-  owners,
   fieldDefs,
   tags,
   tagCatalogue,
@@ -49,7 +48,6 @@ export function ContactEditForm({
 }: {
   clientId: string;
   initial: ContactEditInitial;
-  owners: OwnerOption[];
   fieldDefs: FieldDefView[];
   tags: TagView[];
   /** The client's WHOLE tag catalogue, not just this contact's. Without it, re-adding a
@@ -68,8 +66,6 @@ export function ContactEditForm({
     () => ({
       name: initial.name ?? "",
       stage: initial.stage,
-      assignedTo: initial.assignedTo,
-      doNotContact: initial.doNotContact,
       consent: initial.consent,
       customFields: initial.customFields,
       tags: tags.map((t) => t.name),
@@ -288,7 +284,6 @@ export function ContactEditForm({
         edit={{
           values,
           onChange: patch,
-          owners,
           existingPhones: initial.phones,
           existingEmails: initial.emails,
           newPhones,

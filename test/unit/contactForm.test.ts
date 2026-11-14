@@ -91,8 +91,6 @@ test('an unnormalizable value still reaches the server rather than vanishing', (
 const base: ContactFormValues = {
   name: 'Camila Reyes',
   stage: 'customer',
-  assignedTo: 'user-paola',
-  doNotContact: false,
   consent: 'opted_in',
   customFields: { origen: 'Referido' },
   tags: ['VIP', 'Renueva en nov'],
@@ -120,8 +118,8 @@ test('an untouched consent is NEVER in the patch', () => {
 test('untouched custom fields are NEVER in the patch', () => {
   // Re-asserting the whole blob on every save defeats the partial merge that stops one
   // editor wiping another's enrichment.
-  const next = { ...base, doNotContact: true };
-  assert.deepEqual(buildEditPatch(base, next), { do_not_contact: true });
+  const next = { ...base, stage: 'active' };
+  assert.deepEqual(buildEditPatch(base, next), { stage: 'active' });
 });
 
 test('reordering tags or chips is not a change', () => {
@@ -132,11 +130,6 @@ test('reordering tags or chips is not a change', () => {
 test('clearing the name sends null, not an empty string', () => {
   const patch = buildEditPatch(base, { ...base, name: '   ' });
   assert.deepEqual(patch, { name: null });
-});
-
-test('clearing the owner sends null', () => {
-  const patch = buildEditPatch(base, { ...base, assignedTo: null });
-  assert.deepEqual(patch, { assigned_to: null });
 });
 
 test('identities are never part of the patch (they are add-only, via the spine)', () => {

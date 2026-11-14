@@ -57,7 +57,6 @@ interface Filters {
   ad: string;
   status: string;
   q: string;
-  owner: string;
 }
 interface CohortView {
   steps: CohortStep[];
@@ -112,7 +111,7 @@ const viewPref = makePref("mai.pipelineView", "board");
 /** JP-9b: the chosen period, remembered per user (restored when a fresh /pipeline visit has no ?period). */
 const periodPref = makePref("mai.pipelinePeriod", "all");
 
-type SortKey = "name" | "stage" | "time" | "appt" | "lastMsg" | "owner";
+type SortKey = "name" | "stage" | "time" | "appt" | "lastMsg";
 interface Sort {
   key: SortKey;
   dir: "asc" | "desc";
@@ -130,7 +129,6 @@ export function PipelinePanel({
   followup,
   campaigns,
   ads,
-  owners,
   filters,
   reopenWindowDays,
 }: {
@@ -152,7 +150,6 @@ export function PipelinePanel({
   followup: QueueItem[];
   campaigns: Array<{ id: string; name: string }>;
   ads: Array<{ id: string; label: string; campaignId: string | null }>;
-  owners: Array<{ id: string; label: string }>;
   filters: Filters;
 }) {
   const router = useRouter();
@@ -223,25 +220,23 @@ export function PipelinePanel({
   };
 
   const grouped = groupBoard(cards, now);
-  // §9: "Más filtros" now holds only Dueño and Estado (Anuncio moved to the Origen cascade).
-  const moreCount = [filters.owner, filters.status].filter(Boolean).length;
+  // §9: "Más filtros" now holds only Estado (§5 retired Dueño; Anuncio moved to the Origen cascade).
+  const moreCount = [filters.status].filter(Boolean).length;
   const columnMoney: Partial<Record<BoardCard["stage"], number>> = moneyTotals
     ? { booked: moneyTotals.bookedExpected, attended: moneyTotals.attendedPending, paid: moneyTotals.paidCollected }
     : {};
   const losses = lossReasonCounts(lostCards);
 
   // §3 — a visible chip for EVERY active filter (period included), each knowing how to remove itself.
-  const ownerLabel = filters.owner === "unassigned" ? "Sin dueño" : owners.find((o) => o.id === filters.owner)?.label ?? null;
   const chips = buildPipelineChips({
     period: period.key === "all" ? null : period.controlLabel,
     origin: ORIGIN_GROUPS.find((g) => g.key === filters.origin)?.label ?? null,
     campaign: campaigns.find((c) => c.id === filters.campaign)?.name ?? null,
     ad: ads.find((a) => a.id === filters.ad)?.label ?? null,
-    owner: filters.owner ? ownerLabel : null,
     status: STATUS_FILTER_LABEL[filters.status] ?? null,
     search: filters.q,
   });
-  const clearAll = () => { setSearchDraft(""); go({ origin: "", campaign: "", ad: "", status: "", q: "", owner: "", period: "", from: "", to: "" }); };
+  const clearAll = () => { setSearchDraft(""); go({ origin: "", campaign: "", ad: "", status: "", q: "", period: "", from: "", to: "" }); };
 
   const filterControls = (
     <FilterControls
@@ -254,7 +249,6 @@ export function PipelinePanel({
       apply={apply}
       campaigns={campaigns}
       ads={ads}
-      owners={owners}
       moreCount={moreCount}
       view={view}
     />
@@ -449,7 +443,7 @@ function Tab({ active, onClick, label, count, attention }: { active: boolean; on
   );
 }
 
-function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, setSearchDraft, apply, campaigns, ads, owners, moreCount, view }: {
+function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, setSearchDraft, apply, campaigns, ads, moreCount, view }: {
   filters: Filters;
   period: Period;
   periodMonths: PeriodOption[];
@@ -459,7 +453,6 @@ function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, 
   apply: (patch: Partial<Filters>) => void;
   campaigns: Array<{ id: string; name: string }>;
   ads: Array<{ id: string; label: string; campaignId: string | null }>;
-  owners: Array<{ id: string; label: string }>;
   moreCount: number;
   view: View;
 }) {
@@ -481,21 +474,20 @@ function FilterControls({ filters, period, periodMonths, onPeriod, searchDraft, 
       {isAdOrigin && filters.campaign && campaignAds.length ? (
         <Select label="Anuncio" value={filters.ad} onChange={(v) => apply({ ad: v })} options={[{ value: "", label: "Todos los anuncios" }, ...campaignAds.map((a) => ({ value: a.id, label: a.label }))]} />
       ) : null}
-      <MoreFilters filters={filters} apply={apply} owners={owners} moreCount={moreCount} />
+      <MoreFilters filters={filters} apply={apply} moreCount={moreCount} />
       <ViewToggle view={view} />
     </>
   );
 }
 
 /**
- * JP-9b §2 — "Más filtros": Dueño and Estado. (§9 moved Anuncio out to the Origen→Campaña→Anuncio
- * cascade.) The popover is anchored, flips/clamps to stay on-screen, becomes a bottom sheet on a
- * phone, and applies on change. The badge counts the active ones.
+ * JP-9b §2 — "Más filtros": Estado. (§9 moved Anuncio out to the Origen→Campaña→Anuncio cascade;
+ * §5 retired Dueño.) The popover is anchored, flips/clamps to stay on-screen, becomes a bottom
+ * sheet on a phone, and applies on change. The badge counts the active ones.
  */
-function MoreFilters({ filters, apply, owners, moreCount }: {
+function MoreFilters({ filters, apply, moreCount }: {
   filters: Filters;
   apply: (patch: Partial<Filters>) => void;
-  owners: Array<{ id: string; label: string }>;
   moreCount: number;
 }) {
   return (
@@ -518,7 +510,6 @@ function MoreFilters({ filters, apply, owners, moreCount }: {
         </button>
       )}
     >
-      {owners.length ? <LabeledSelect label="Dueño" value={filters.owner} onChange={(v) => apply({ owner: v })} options={[{ value: "", label: "Cualquier dueño" }, { value: "unassigned", label: "Sin dueño" }, ...owners.map((o) => ({ value: o.id, label: o.label }))]} /> : null}
       <LabeledSelect label="Estado" value={filters.status} onChange={(v) => apply({ status: v })} options={[{ value: "", label: "Abiertas y ganadas" }, { value: "open", label: "Abiertas" }, { value: "won", label: "Ganadas" }]} />
     </Popover>
   );
@@ -802,7 +793,7 @@ function QueueList({ clientId, now, items, action, emptyText, intro }: { clientI
 
 function SortTh({ sort, onSort, k, label, className = "" }: { sort: Sort; onSort: (s: Sort) => void; k: SortKey; label: string; className?: string }) {
   const active = sort.key === k;
-  const toggle = () => onSort(active ? { key: k, dir: sort.dir === "asc" ? "desc" : "asc" } : { key: k, dir: k === "name" || k === "owner" || k === "stage" ? "asc" : "desc" });
+  const toggle = () => onSort(active ? { key: k, dir: sort.dir === "asc" ? "desc" : "asc" } : { key: k, dir: k === "name" || k === "stage" ? "asc" : "desc" });
   return (
     <th scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={`whitespace-nowrap px-2.5 py-1.5 text-left font-medium ${className}`}>
       <button type="button" onClick={toggle} className="u-focus inline-flex items-center gap-1 hover:text-foreground">{label}<span aria-hidden className="text-[0.625rem] text-faint">{active ? (sort.dir === "asc" ? "▲" : "▼") : ""}</span></button>
@@ -818,7 +809,6 @@ function BoardListView({ cards, now, sort, onSort, onOpen }: { cards: BoardCard[
       case "stage": return STAGE_ORDER[c.stage];
       case "appt": return c.apptStartAt ?? "";
       case "lastMsg": return c.lastMessageAt ?? "";
-      case "owner": return (c.owner?.name ?? "").toLocaleLowerCase("es");
       default: return c.stageSince ?? "";
     }
   };
@@ -839,8 +829,7 @@ function BoardListView({ cards, now, sort, onSort, onOpen }: { cards: BoardCard[
               <SortTh sort={sort} onSort={onSort} k="stage" label="Etapa" />
               <th scope="col" className="whitespace-nowrap px-2.5 py-1.5 text-left font-medium">Siguiente paso</th>
               <SortTh sort={sort} onSort={onSort} k="appt" label="Cita" />
-              <SortTh sort={sort} onSort={onSort} k="time" label="En etapa" />
-              <SortTh sort={sort} onSort={onSort} k="owner" label="Dueño" className="pr-4" />
+              <SortTh sort={sort} onSort={onSort} k="time" label="En etapa" className="pr-4" />
             </tr>
           </thead>
           <tbody>
@@ -850,8 +839,7 @@ function BoardListView({ cards, now, sort, onSort, onOpen }: { cards: BoardCard[
                 <td className="whitespace-nowrap px-2.5 py-2 text-muted">{STAGE_LABEL[c.stage]}</td>
                 <td className="max-w-[16rem] truncate px-2.5 py-2 text-muted">{nextStep(c)}</td>
                 <td className="whitespace-nowrap px-2.5 py-2 text-muted">{apptWhenLine(c, now) ?? "—"}</td>
-                <td className="whitespace-nowrap px-2.5 py-2 text-muted">{c.stageSince ? agoShort(c.stageSince, now) : "—"}</td>
-                <td className="whitespace-nowrap px-2.5 py-2 pr-4 text-muted">{c.owner?.name ?? "—"}</td>
+                <td className="whitespace-nowrap px-2.5 py-2 pr-4 text-muted">{c.stageSince ? agoShort(c.stageSince, now) : "—"}</td>
               </tr>
             ))}
           </tbody>

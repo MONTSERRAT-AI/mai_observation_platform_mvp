@@ -5,12 +5,11 @@ import Link from "next/link";
 import { useState, type RefObject } from "react";
 import type { ContactPanelData } from "@/lib/contactPanel";
 import { AppointmentsSection } from "@/components/contacts/shared/AppointmentsSection";
-import { TasksSection } from "@/components/contacts/shared/TasksSection";
 import { NotesSection } from "@/components/contacts/shared/NotesSection";
 import { ContactEditForm } from "@/components/contacts/form/ContactEditForm";
 import type { ContactEditPayload } from "@/lib/contactPanel";
 import { CRM_COPY } from "@/lib/contactLabels";
-import { FormSection, IconCalendar, IconComms, IconInternal, IconNote, IconPencil, IconTask } from "@/components/contacts/form/formPrimitives";
+import { FormSection, IconCalendar, IconComms, IconInternal, IconNote, IconPencil } from "@/components/contacts/form/formPrimitives";
 import { formatStampShort } from "@/lib/format";
 import { BOOK_CLS, PanelAlertStrip } from "@/components/ui/primitives";
 import { IconPlus } from "@/components/ui/icons";
@@ -326,14 +325,11 @@ export function ContactSidePanel({
                     name: edit.initial.name,
                     phones: edit.initial.phones,
                     emails: edit.initial.emails,
-                    ownerLabel:
-                      edit.owners.find((o) => o.userId === edit.initial.assignedTo)?.label ?? null,
                     stage: edit.initial.stage,
                     customerType: edit.initial.customerType,
                     preferredBookingChannel: edit.initial.preferredBookingChannel,
                     preferredBookingChannelIsFirstContact: edit.initial.preferredBookingChannelIsFirstContact,
                     whatsappUsername: edit.initial.whatsappUsername,
-                    doNotContact: edit.initial.doNotContact,
                     consent: edit.initial.consent,
                     consentUpdatedAt: edit.initial.consentUpdatedAt,
                     consentSource: edit.initial.consentSource,
@@ -388,18 +384,6 @@ export function ContactSidePanel({
                   dense
                 />
               </FormSection>
-
-              <FormSection title={CRM_COPY.headings.openTasks} icon={<IconTask />}>
-                <TasksSection
-                  clientId={clientId}
-                  contactId={contactId}
-                  tasks={data.openTasks}
-                  assignableMembers={[]}
-                  viewerUserId={viewerUserId}
-                  viewerIsFullAccess={viewerIsFullAccess}
-                  onChanged={onChanged}
-                />
-              </FormSection>
             </div>
           ) : null}
 
@@ -439,7 +423,6 @@ export function ContactSidePanel({
         <ContactEditForm
           clientId={clientId}
           initial={edit.initial}
-          owners={edit.owners}
           fieldDefs={edit.fieldDefs}
           tags={edit.tags}
           tagCatalogue={edit.tagCatalogue}

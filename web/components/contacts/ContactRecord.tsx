@@ -12,7 +12,7 @@ import {
 } from "./ContactValueCard";
 import { relativeAgeShort } from "@/lib/format";
 import { consentLabel, sourceLabel } from "@/lib/contactLabels";
-import type { AppointmentSummary, ContactSummary, IdentityView, MemberOption, TagView, TaskView } from "@/lib/contactShared";
+import type { AppointmentSummary, ContactSummary, IdentityView, MemberOption, TagView } from "@/lib/contactShared";
 import { ContactProperties, type FieldDefView } from "./ContactProperties";
 import type { ContactReadValues } from "./form/ContactSections";
 import { ContactTimeline, type TimelineItemView } from "./ContactTimeline";
@@ -49,13 +49,10 @@ export interface ContactRecordProps {
   source: string;
   createdAt: string;
   members: MemberOption[];
-  /** Resolved owner display name — a record-header fact. */
-  ownerName: string | null;
   fieldDefs: FieldDefView[];
   timelineItems: TimelineItemView[];
   timelineCursor: string | null;
   appointments: AppointmentSummary;
-  openTasks: TaskView[];
   tags: TagView[];
   tagCatalogue: TagView[];
   viewerUserId: string;
@@ -148,13 +145,7 @@ export function ContactRecord(props: ContactRecordProps) {
       />
 
       <div className="flex min-w-0 flex-col gap-3">
-        <ContactValueCard
-          profile={props.valueProfile}
-          ownerName={props.ownerName}
-          // Assignment lives in the edit drawer, so "Cambiar" is a link into it rather
-          // than a second place that writes the owner.
-          changeOwnerHref={props.edit ? `?edit=1` : undefined}
-        />
+        <ContactValueCard profile={props.valueProfile} />
         <ContactPreferencesCard profile={props.valueProfile} />
         {props.originDetail ? (
           <ContactOriginCard
@@ -170,12 +161,8 @@ export function ContactRecord(props: ContactRecordProps) {
           clientId={props.clientId}
           contactId={props.contactId}
           appointments={props.appointments}
-          openTasks={props.openTasks}
           tags={props.tags}
           tagCatalogue={props.tagCatalogue}
-          assignableMembers={props.members}
-          viewerUserId={props.viewerUserId}
-          viewerIsFullAccess={props.viewerIsFullAccess}
           canManageTags={props.canManageTags}
           mostRecentConversationId={props.mostRecentConversationId}
           schedulingEnabled={props.schedulingEnabled}
@@ -195,8 +182,7 @@ export function ContactRecord(props: ContactRecordProps) {
  * `<dl>` of Origen / Dueño / Visitas / No-shows. The design collapses the last two into a
  * single dot-separated run, which fits because none of those facts needs a label: a phone
  * number, "Origen WhatsApp" and "14 visitas" all say what they are. That bought back ~40px
- * of chrome above the content, and the DUEÑO moved to the value card, where it sits beside
- * the money it is responsible for.
+ * of chrome above the content. (§5 retired the owner field entirely.)
  */
 function ContactRecordHeader({
   clientId,
@@ -276,7 +262,6 @@ function ContactRecordHeader({
           <EditContactButton
             clientId={clientId}
             initial={edit.initial}
-            owners={edit.owners}
             fieldDefs={edit.fieldDefs}
             tags={edit.tags}
             tagCatalogue={edit.tagCatalogue}

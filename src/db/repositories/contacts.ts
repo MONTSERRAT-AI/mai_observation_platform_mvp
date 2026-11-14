@@ -182,7 +182,6 @@ export interface ContactRow {
   stage: ContactStage;
   /** §7 (G-01): the DERIVED "Tipo de cliente" (maintained, never hand-edited). */
   customer_type: CustomerType;
-  assigned_to: string | null;
   /** Consent is STORE-ONLY (C-2): recorded, never gates service replies. */
   messaging_consent: MessagingConsent;
   consent_updated_at: Date | null;
@@ -198,10 +197,6 @@ export interface ContactRow {
    *  point ONLY — never a match key. `whatsapp_username_seen_at` is when it was last seen. */
   whatsapp_username: string | null;
   whatsapp_username_seen_at: Date | null;
-  /** The SHOP suppressing its own sends — a different statement from the customer's
-   *  consent, which is why it is a separate column. Stored this phase; the send paths
-   *  adopt it when they exist (same staging as consent). */
-  do_not_contact: boolean;
   custom_fields: Record<string, unknown>;
   first_contact_at: Date;
   last_contact_at: Date;
@@ -332,10 +327,6 @@ export interface ContactListItem extends ContactRow {
   /** §4 "Barbero habitual": the staff with the MOST COMPLETED appointments, ties broken by the
    *  MOST RECENT visit. null when the contact has no completed visit (shown as "—"). */
   usual_staff_name: string | null;
-  /** Open (not completed/cancelled) tasks on this contact. */
-  open_task_count: number;
-  /** Of those, the ones whose due_at is in the past. */
-  overdue_task_count: number;
   /**
    * Appointments this contact did not show up for. Distinct from `cancelled`: a
    * cancellation is a message, a no-show is a cost, and the redesign's client panel
@@ -371,12 +362,6 @@ export interface ContactListItem extends ContactRow {
   pipeline_status: import('./pipeline.js').OpportunityStatus | null;
 }
 
-/** The Tasks facet on the contacts list. */
-export type ContactTaskFilter = 'open' | 'overdue';
-
-/** Sentinel owner value meaning "no owner assigned" (a real filter, not a user id). */
-export const UNASSIGNED_OWNER = 'unassigned';
-
 /**
  * Compact counters for the contacts list summary strip. ONE grouped query over
  * the same client-scoped set the list pages through — never a per-row lookup and
@@ -389,8 +374,6 @@ export interface ContactsSummary {
   cliente: number;
   recurrente: number;
   inactivo: number;
-  overdueTasks: number;
-  unassigned: number;
 }
 
 export interface ListContactsResult {
@@ -452,10 +435,6 @@ export async function listContacts(
   opts: {
     search?: string;
     stage?: ContactStage;
-    /** Owner filter: a user id, or 'unassigned' for contacts with no owner. */
-    owner?: string;
-    /** Task filter: contacts with ≥1 open task, or ≥1 OVERDUE open task. */
-    tasks?: ContactTaskFilter;
     limit?: number;
     clientId?: string | null;
     /** Opaque cursor from a previous result's nextCursor. Malformed → ignored. */
@@ -504,21 +483,6 @@ export async function listContacts(
   if (opts.stage) {
     params.push(opts.stage);
     where.push(`c.stage = $${params.length}`);
-  }
-  // Owner: a concrete user, or the "nobody owns this" bucket. Both are plain
-  // predicates on the already client-scoped contacts row (no extra join).
-  if (opts.owner === UNASSIGNED_OWNER) {
-    where.push('c.assigned_to IS NULL');
-  } else if (opts.owner) {
-    params.push(opts.owner);
-    where.push(`c.assigned_to = $${params.length}`);
-  }
-  // Tasks: served by the `t` aggregate below (open counts per contact), which is
-  // index-backed by crm_tasks_contact_idx / crm_tasks_open_due_idx.
-  if (opts.tasks === 'open') {
-    where.push('COALESCE(t.open_count, 0) > 0');
-  } else if (opts.tasks === 'overdue') {
-    where.push('COALESCE(t.overdue_count, 0) > 0');
   }
   const search = opts.search?.trim();
   if (search) {
@@ -607,8 +571,6 @@ export async function listContacts(
             a.last_visit_at,
             us.name AS usual_staff_name,
             a.next_appointment_at,
-            COALESCE(t.open_count, 0)::int AS open_task_count,
-            COALESCE(t.overdue_count, 0)::int AS overdue_task_count,
             COALESCE(a.no_show_count, 0)::int AS no_show_count,
             -- The channel we'd REACH them on: the kind of their most recent identity. (§3 retired the
             -- manual preferred_channel that used to take precedence here; it was empty in practice.)
@@ -652,17 +614,6 @@ export async function listContacts(
          ) z WHERE z.rk = 1
        ) ub ON ub.contact_id = c.id AND ub.client_id = c.client_id
        LEFT JOIN staff us ON us.id = ub.staff_id AND us.tenant_id = $1
-       -- OPEN TASKS (the list column + the Tasks filter). ONE grouped aggregate,
-       -- never a per-row lookup, and client-scoped on both sides of the join so a
-       -- mislinked cross-client task can never be counted onto a contact.
-       LEFT JOIN (
-         SELECT contact_id, client_id,
-                COUNT(*)::int AS open_count,
-                (COUNT(*) FILTER (WHERE due_at IS NOT NULL AND due_at < now()))::int AS overdue_count
-           FROM crm_tasks
-          WHERE tenant_id = $1 AND status = 'open'
-          GROUP BY contact_id, client_id
-       ) t ON t.contact_id = c.id AND t.client_id = c.client_id
        -- The most recently added identity's KIND, as one grouped pass over the spine.
        -- DISTINCT ON inside a grouped subquery rather than a LATERAL per row: this list
        -- pages 50 at a time and a correlated lookup here is the difference between one
@@ -713,26 +664,15 @@ export async function listContacts(
   // THE TOTAL, for numbered pagination. It re-derives the same WHERE from the same
   // params rather than counting a second, hand-written predicate set — two copies of
   // "which contacts match" is how a page count starts disagreeing with its own list.
-  //
-  // The `t` aggregate is joined because the Tasks facet filters ON it; the appointment,
-  // identity and conversation rollups are NOT, because nothing in `where` reads them,
-  // and joining them here would make the count several times more expensive than the
-  // question deserves. The cursor predicate is excluded for the same reason it must be:
-  // a total is about the whole filtered set, not the page's remainder.
+  // Nothing in `where` reads a joined rollup now, so the count is a plain scan over the
+  // client-scoped contacts. The cursor predicate is excluded: a total is about the whole
+  // filtered set, not the page's remainder.
   let total: number | undefined;
   if (opts.withTotal) {
     const countWhere = where.filter((w) => !w.startsWith('(c.last_contact_at, c.id) <'));
     const cr = await query<{ n: string }>(
       `SELECT COUNT(*)::text AS n
          FROM contacts c
-         LEFT JOIN (
-           SELECT contact_id, client_id,
-                  COUNT(*)::int AS open_count,
-                  (COUNT(*) FILTER (WHERE due_at IS NOT NULL AND due_at < now()))::int AS overdue_count
-             FROM crm_tasks
-            WHERE tenant_id = $1 AND status = 'open'
-            GROUP BY contact_id, client_id
-         ) t ON t.contact_id = c.id AND t.client_id = c.client_id
         WHERE ${countWhere.join(' AND ')}`,
       // Only the params the surviving predicates actually reference. The cursor pushes
       // its two values LAST before the limit/offset pair, so dropping the tail is safe
@@ -754,18 +694,14 @@ export async function listContacts(
  * strip can never disagree with the table, and adding it costs a single bounded
  * round-trip rather than one query per metric or an N+1 over the rows.
  *
- * NOTE the deliberate asymmetry: `total`/stage/owner counters describe the whole
- * FILTERED set (not just the current keyset page), which is what an operator
- * needs from a summary. `overdueTasks` counts CONTACTS carrying ≥1 overdue open
- * task, matching the row-level OVERDUE marker.
+ * The counters describe the whole FILTERED set (not just the current page), which is
+ * what an operator needs from a summary — the four derived customer_type buckets.
  */
 export async function summarizeContacts(
   tenantId: string,
   opts: {
     search?: string;
     stage?: ContactStage;
-    owner?: string;
-    tasks?: ContactTaskFilter;
     clientId?: string | null;
   } = {},
 ): Promise<ContactsSummary> {
@@ -778,17 +714,6 @@ export async function summarizeContacts(
   if (opts.stage) {
     params.push(opts.stage);
     where.push(`c.stage = $${params.length}`);
-  }
-  if (opts.owner === UNASSIGNED_OWNER) {
-    where.push('c.assigned_to IS NULL');
-  } else if (opts.owner) {
-    params.push(opts.owner);
-    where.push(`c.assigned_to = $${params.length}`);
-  }
-  if (opts.tasks === 'open') {
-    where.push('COALESCE(t.open_count, 0) > 0');
-  } else if (opts.tasks === 'overdue') {
-    where.push('COALESCE(t.overdue_count, 0) > 0');
   }
   const search = opts.search?.trim();
   if (search) {
@@ -807,26 +732,14 @@ export async function summarizeContacts(
     cliente_count: string;
     recurrente_count: string;
     inactivo_count: string;
-    overdue_tasks: string;
-    unassigned: string;
   }>(
     // §7 (G-01): counts by the DERIVED customer_type (the old manual stage never auto-advanced).
     `SELECT COUNT(*) AS total,
             COUNT(*) FILTER (WHERE c.customer_type = 'sin_visitas') AS sin_visitas_count,
             COUNT(*) FILTER (WHERE c.customer_type = 'cliente') AS cliente_count,
             COUNT(*) FILTER (WHERE c.customer_type = 'recurrente') AS recurrente_count,
-            COUNT(*) FILTER (WHERE c.customer_type = 'inactivo') AS inactivo_count,
-            COUNT(*) FILTER (WHERE COALESCE(t.overdue_count, 0) > 0) AS overdue_tasks,
-            COUNT(*) FILTER (WHERE c.assigned_to IS NULL) AS unassigned
+            COUNT(*) FILTER (WHERE c.customer_type = 'inactivo') AS inactivo_count
        FROM contacts c
-       LEFT JOIN (
-         SELECT contact_id, client_id,
-                COUNT(*)::int AS open_count,
-                (COUNT(*) FILTER (WHERE due_at IS NOT NULL AND due_at < now()))::int AS overdue_count
-           FROM crm_tasks
-          WHERE tenant_id = $1 AND status = 'open'
-          GROUP BY contact_id, client_id
-       ) t ON t.contact_id = c.id AND t.client_id = c.client_id
       WHERE ${where.join(' AND ')}`,
     params,
   );
@@ -837,8 +750,6 @@ export async function summarizeContacts(
     cliente: Number(row?.cliente_count ?? 0),
     recurrente: Number(row?.recurrente_count ?? 0),
     inactivo: Number(row?.inactivo_count ?? 0),
-    overdueTasks: Number(row?.overdue_tasks ?? 0),
-    unassigned: Number(row?.unassigned ?? 0),
   };
 }
 
@@ -918,10 +829,8 @@ export interface UpdateContactInput {
   email?: string | null;
   stage?: ContactStage;
   bot_human_mode?: BotHumanMode;
-  assigned_to?: string | null;
   messaging_consent?: MessagingConsent;
   consent_source?: string | null;
-  do_not_contact?: boolean;
   /** Custom-fields to SET, already validated against the client's field definitions (see
    * validateCustomFieldValues). PARTIAL: these keys are merged into the stored blob; every
    * key NOT named here is preserved. To remove a key, name it in `custom_fields_clear`. */
@@ -950,8 +859,6 @@ export async function updateContact(
   if (patch.email !== undefined) add('email', patch.email);
   if (patch.stage !== undefined) add('stage', patch.stage);
   if (patch.bot_human_mode !== undefined) add('bot_human_mode', patch.bot_human_mode);
-  if (patch.assigned_to !== undefined) add('assigned_to', patch.assigned_to);
-  if (patch.do_not_contact !== undefined) add('do_not_contact', patch.do_not_contact);
   if (patch.messaging_consent !== undefined) {
     add('messaging_consent', patch.messaging_consent);
     sets.push('consent_updated_at = now()');
@@ -999,12 +906,6 @@ export async function updateContact(
         actorKind: actor.kind, actorUserId: actor.userId, detail: { from: before.stage, to: after.stage },
       });
     }
-    if (patch.assigned_to !== undefined && before.assigned_to !== after.assigned_to) {
-      await recordCrmActivity(client, {
-        tenantId, clientId: after.client_id, contactId: id, eventType: 'owner_changed',
-        actorKind: actor.kind, actorUserId: actor.userId, detail: { from: before.assigned_to, to: after.assigned_to },
-      });
-    }
     return after;
   });
 }
@@ -1014,7 +915,7 @@ export async function updateContact(
  * foreign id writes nothing rather than 500-ing).
  *
  * A HARD delete, deliberately, and the schema is what makes that safe rather than
- * lossy: contact_identities / contact_notes / contact_tags / crm_tasks all carry
+ * lossy: contact_identities / contact_notes / contact_tags all carry
  * ON DELETE CASCADE, while conversations.contact_id and appointments.contact_id are
  * ON DELETE SET NULL — so the person's record goes and the shop's operational history
  * (the chat, the appointments that were actually served) survives, unlinked. Freeing

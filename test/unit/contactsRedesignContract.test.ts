@@ -272,7 +272,7 @@ test('contacts: ONE card holds the screen, with the table recessed inside it', (
   assert.ok(!src.includes('<FacetPills'), 'the facet-pill row is gone — filtering is the Filtrar menu');
   // AT-2 added the `campaigns` facet (origin + campaign filters), so the control now takes a
   // second prop — match the opening tag + owners rather than the exact closing.
-  assert.ok(src.includes('<ContactsFilterMenu owners={ownerOptions}'), 'the filter control renders');
+  assert.ok(src.includes('<ContactsFilterMenu campaigns={'), 'the filter control renders');
   assert.ok(
     src.indexOf('<ModuleHeader') < src.indexOf('<ContactsSearch />'),
     'and the search is a slot of that header, not floating above it',
@@ -481,9 +481,9 @@ test('contacts: a duplicate WARNS and never blocks', () => {
 test('contacts: every facet is validated server-side before it reaches SQL', () => {
   const src = read(CONTACTS_PAGE);
   assert.ok(src.includes('STAGES.has(stage)'), 'stage is whitelisted');
-  assert.ok(src.includes('TASK_FILTERS.has(tasks)'), 'tasks filter is whitelisted');
-  assert.ok(src.includes('ownerName.has(owner)'), 'owner must be a real member of the tenant');
-  assert.ok(src.includes('UNASSIGNED_OWNER'), 'the unassigned bucket is an explicit sentinel');
+  // §5 retired the Dueño + Tareas facets; the surviving origin/campaign facets are validated below.
+  assert.ok(src.includes('isOriginGroupKey(origin)'), 'the origin group is whitelisted');
+  assert.ok(src.includes('campaigns.some((c) => c.id === campaign)'), 'the campaign must be a real campaign');
 });
 
 test('contacts: the list, the summary and the facets all carry the VALIDATED clientId', () => {
@@ -617,22 +617,17 @@ test('contacts: a number without a name shows the masked phone, in mono so it re
   assert.ok(src.includes('named ? "" : "u-mono"'), 'an unnamed contact renders its fallback in mono');
 });
 
-test('contacts: a late task is a CHIP on the name — it never paints the row', () => {
+test('contacts: the row ground stays neutral — only selection changes it', () => {
   const src = read(CONTACTS_TABLE);
   // Comments stripped for the "is gone" half: the file's own note NAMES the class it
   // dropped, to explain why, and prose must not satisfy or break a "does not contain".
   const code = stripComments(src);
-  // The treatment went `.u-row-danger` (red wash + 3px red bar) → `.u-row-overdue`
-  // (amber wash + 2px amber rule) → a chip. Both washes had the same defect: a row's
-  // GROUND already means something in this table — `bg-chip` is selection, `bg-subtle`
-  // is hover — so a third tinted state read as "you are hovering this" or "this one is
-  // open" instead of as a fact about the person. A chip carries its own TEXT and count,
-  // which survives greyscale outright rather than depending on colour plus a rule.
+  // A row's GROUND already means something in this table — `bg-chip` is selection, `bg-subtle`
+  // is hover — so no third tinted state ever paints a row. (§5 retired Tareas, so the old
+  // overdue-task wash AND its "N vencidas" chip are both gone.)
   assert.equal(code.includes('u-row-overdue'), false, 'the row itself stays neutral');
   assert.equal(read('app/globals.css').includes('.u-row-overdue {'), false, 'and the rule is gone, not just unused');
-  assert.ok(src.includes('c.overdue_task_count'), 'the overdue count still reaches the row');
-  assert.ok(/vencida/.test(src), 'and says so in words');
-  assert.ok(/tone="warn"/.test(src), 'in the amber the system reserves for "late"');
+  assert.equal(code.includes('overdue_task_count'), false, 'the retired task count no longer reaches the row');
   // Selection stays the ONE thing that changes a row's ground, hover the one grey.
   assert.ok(src.includes('selected ? "bg-chip" : "hover:bg-subtle"'), 'selection is the ground change; hover is the grey');
 });
@@ -655,7 +650,7 @@ test('record: the three-region model survives the restyle', () => {
   const src = read(RECORD);
   assert.ok(src.includes('<ContactProperties'), 'left: identity + properties + custom fields');
   assert.ok(src.includes('<ContactTimeline'), 'center: the timeline');
-  assert.ok(src.includes('<ContactAssociations'), 'right: appointments + tasks + tags');
+  assert.ok(src.includes('<ContactAssociations'), 'right: appointments + tags');
   assert.ok(src.includes('xl:grid-cols-['), 'three columns at wide viewports, stacked below');
 });
 
@@ -667,7 +662,8 @@ test('record + drawer: ONE component declares the sections, their order and thei
   // Sentence case, per the rework — `SectionHeading` moved to sans/590 and the labels
   // stopped shouting (§2.5). "COMUNICACIÓN" also became "Mensajería", matching the
   // artboard's own word for that group.
-  const order = ['Contacto', 'Asignación', 'Mensajería', 'Interno'].map((t) => body.indexOf(`title="${t}"`));
+  // §5 retired Dueño, so the "Asignación" section is now just the derived "Tipo de cliente".
+  const order = ['Contacto', 'Tipo de cliente', 'Mensajería', 'Interno'].map((t) => body.indexOf(`title="${t}"`));
   assert.ok(order.every((i) => i > 0), 'all four sections are declared in one place');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'and in a fixed order');
   // The optional divider and the tenant-configured block come last, in both modes.
@@ -729,7 +725,8 @@ test('contacts: stored enums are never printed raw', () => {
   // And nothing renders the raw value inline instead of going through the helper.
   const body = stripComments(read('components/contacts/form/ContactSections.tsx'));
   assert.equal(/>\s*\{?\s*props\.read\.stage\s*\}?\s*</.test(body), false, 'stage is never printed bare');
-  assert.ok(body.includes('consentLabel(') && body.includes('channelLabel('), 'consent + channel go through the helper');
+  // §3: Canal preferido is the derived booking channel (bookingChannelLabel), not the old channelLabel.
+  assert.ok(body.includes('consentLabel(') && body.includes('bookingChannelLabel('), 'consent + canal preferido go through the helper');
 });
 
 test('contacts: no out-of-palette green survives in the CRM surfaces', () => {
@@ -737,7 +734,6 @@ test('contacts: no out-of-palette green survives in the CRM surfaces', () => {
   // neither, and it read as "already saved". Same correction as Inbox and Staff.
   for (const rel of [
     'components/contacts/shared/NotesSection.tsx',
-    'components/contacts/shared/TasksSection.tsx',
     'components/contacts/ContactTimeline.tsx',
     'components/contacts/DuplicateCandidates.tsx',
     'components/contacts/FieldDefinitions.tsx',
@@ -1104,7 +1100,6 @@ test('panel: the CRM surfaces speak Spanish, from the shared helper', () => {
     'components/contacts/ContactSidePanel.tsx',
     'components/contacts/ContactAssociations.tsx',
     'components/contacts/shared/AppointmentsSection.tsx',
-    'components/contacts/shared/TasksSection.tsx',
     'components/contacts/shared/TagsSection.tsx',
     'components/contacts/shared/NotesSection.tsx',
   ];
@@ -1143,7 +1138,6 @@ test('CRM surfaces carry no raw palette colour', () => {
     'components/contacts/DuplicateBanner.tsx',
     'components/contacts/DuplicateCandidates.tsx',
     'components/contacts/shared/AppointmentsSection.tsx',
-    'components/contacts/shared/TasksSection.tsx',
     'components/contacts/shared/TagsSection.tsx',
     'components/contacts/shared/NotesSection.tsx',
     'components/contacts/ContactTimeline.tsx',
@@ -1157,7 +1151,8 @@ test('CRM surfaces carry no raw palette colour', () => {
 
 test('record: the compact header carries identity + the operative facts + both actions', () => {
   const src = read(RECORD);
-  for (const needle of ['summary.displayName', '<StageChip', 'Origen', 'Dueño', 'Visitas', 'No-shows']) {
+  // §5 retired Dueño from the record header.
+  for (const needle of ['summary.displayName', '<StageChip', 'Origen', 'Visitas', 'No-shows']) {
     assert.ok(src.includes(needle), `header shows ${needle}`);
   }
   assert.ok(src.includes('Ver conversación'), 'the conversation action is present');

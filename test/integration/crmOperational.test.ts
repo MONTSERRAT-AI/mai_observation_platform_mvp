@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import { after, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import * as notes from '../../src/db/repositories/contactNotes.js';
-import * as tasks from '../../src/db/repositories/crmTasks.js';
 import * as tags from '../../src/db/repositories/contactTags.js';
 import { getContactTimeline } from '../../src/db/repositories/contactTimeline.js';
 import { getOrCreateConversation, insertMessage } from '../../src/db/repositories/handoff.js';
@@ -19,7 +18,7 @@ import {
 } from './fixtures.js';
 
 /**
- * Operational-CRM phase 1 (contact_notes, crm_tasks, contact_tags, timeline),
+ * Operational-CRM phase 1 (contact_notes, contact_tags, timeline; §5 retired crm_tasks),
  * proven behaviorally against PostgreSQL: cross-client/tenant isolation, the
  * composite-FK guarantee, task lifecycle + events (same transaction), tag rules,
  * the unified timeline, and history preservation when a member leaves.
@@ -92,37 +91,7 @@ test('composite FK: a note cannot reference a contact of another client (DB reje
   );
 });
 
-test('tasks: lifecycle sets/clears completed_at, overdue works, events written in-tx, client-scoped', async () => {
-  const s = await seedScenario();
-  tenants.push(s.tenantId);
-  const creator = await seedMember(s.tenantId, { role: 'owner' });
-  const contact = await seedContact(s.tenantId, s.clientId);
-  const yesterday = new Date(Date.now() - 24 * 3600 * 1000);
-
-  const t = (await tasks.createTask({ tenantId: s.tenantId, clientId: s.clientId, contactId: contact, title: 'Follow up', dueAt: yesterday, assignedToUserId: creator, createdByUserId: creator }))!;
-  assert.ok(t && t.status === 'open' && t.completed_at === null);
-  assert.equal(await eventCount(s.tenantId, contact, 'task_created'), 1);
-
-  const done = (await tasks.completeTask({ tenantId: s.tenantId, clientId: s.clientId, taskId: t.id, actorUserId: creator }))!;
-  assert.equal(done.status, 'completed');
-  assert.ok(done.completed_at, 'completed_at set');
-  const reopened = (await tasks.reopenTask({ tenantId: s.tenantId, clientId: s.clientId, taskId: t.id, actorUserId: creator }))!;
-  assert.equal(reopened.status, 'open');
-  assert.equal(reopened.completed_at, null, 'completed_at cleared on reopen');
-
-  // Overdue summary (batched, no N+1).
-  const summ = await tasks.openTaskSummaryByContacts(s.tenantId, s.clientId, [contact]);
-  assert.equal(summ.get(contact)?.overdue_count, 1, 'overdue task counted');
-
-  await tasks.cancelTask({ tenantId: s.tenantId, clientId: s.clientId, taskId: t.id, actorUserId: creator });
-  assert.equal((await tasks.getTaskById(s.tenantId, s.clientId, t.id))!.status, 'cancelled');
-  assert.equal(await eventCount(s.tenantId, contact, 'task_completed'), 1);
-  assert.equal(await eventCount(s.tenantId, contact, 'task_reopened'), 1);
-  assert.equal(await eventCount(s.tenantId, contact, 'task_cancelled'), 1);
-
-  // Client B never sees A's task.
-  assert.equal(await tasks.getTaskById(s.tenantId, s.otherClientId, t.id), null, 'wrong client → null');
-});
+// §5 retired Tareas (crm_tasks dropped) — the whole task lifecycle test is gone with it.
 
 test('tags: case-insensitive unique per client; same name across clients OK; attach idempotent; detach; delete keeps contact', async () => {
   const s = await seedScenario();
@@ -215,19 +184,18 @@ test('timeline: ONE entry per conversation, faithful appointment history, all so
   await mkEvent(a2, 'appointment_completed', '2027-02-04T16:00:00Z');
   await mkEvent(a3, 'appointment_created', '2027-02-05T10:00:00Z');
 
-  // Two notes, one completed task (→ task_created + task_completed events), two tags.
+  // Two notes and two tags. (§5 retired Tareas, so there are no task timeline entries.)
   await notes.createNote({ tenantId: s.tenantId, clientId: s.clientId, contactId: contact, body: 'n1', createdByUserId: u });
   await notes.createNote({ tenantId: s.tenantId, clientId: s.clientId, contactId: contact, body: 'n2', createdByUserId: u });
-  const task = (await tasks.createTask({ tenantId: s.tenantId, clientId: s.clientId, contactId: contact, title: 'T', assignedToUserId: u, createdByUserId: u }))!;
-  await tasks.completeTask({ tenantId: s.tenantId, clientId: s.clientId, taskId: task.id, actorUserId: u });
   const vip = await tags.createTag({ tenantId: s.tenantId, clientId: s.clientId, name: 'VIP', color: 'amber' });
   const reg = await tags.createTag({ tenantId: s.tenantId, clientId: s.clientId, name: 'Regular', color: 'blue' });
   if (vip.ok) await tags.attachTag({ tenantId: s.tenantId, clientId: s.clientId, contactId: contact, tagId: vip.tag.id, actorUserId: u });
   if (reg.ok) await tags.attachTag({ tenantId: s.tenantId, clientId: s.clientId, contactId: contact, tagId: reg.tag.id, actorUserId: u });
 
   // Two entries from DIFFERENT contexts sharing the SAME occurred_at to the microsecond.
+  // (§5 retired owner_changed from the timeline; consent_changed + stage_changed both survive.)
   const SAME = '2027-02-06T12:00:00.123456Z';
-  await query(`INSERT INTO crm_activity_events (tenant_id, client_id, contact_id, event_type, actor_user_id, occurred_at) VALUES ($1,$2,$3,'owner_changed',$4,$5),($1,$2,$3,'stage_changed',$4,$5)`, [s.tenantId, s.clientId, contact, u, SAME]);
+  await query(`INSERT INTO crm_activity_events (tenant_id, client_id, contact_id, event_type, actor_user_id, occurred_at) VALUES ($1,$2,$3,'consent_changed',$4,$5),($1,$2,$3,'stage_changed',$4,$5)`, [s.tenantId, s.clientId, contact, u, SAME]);
 
   // Full single-page snapshot: ONE entry per conversation (not per message).
   const all = await getContactTimeline(s.tenantId, s.clientId, contact, { limit: 100 });
@@ -281,7 +249,7 @@ test('timeline: ONE entry per conversation, faithful appointment history, all so
   }
   assert.ok(pages >= 4, `paged across ≥4 pages (got ${pages})`);
   // The two same-microsecond events both surfaced exactly once.
-  assert.equal([...seen].filter((id) => id.startsWith('owner_changed:') || id.startsWith('stage_changed:')).length, 2, 'both same-microsecond events appear exactly once');
+  assert.equal([...seen].filter((id) => id.startsWith('consent_changed:') || id.startsWith('stage_changed:')).length, 2, 'both same-microsecond events appear exactly once');
   assert.equal(seen.size, total, 'paged set equals the full set (nothing skipped; the mid-insert, being newer than the cursor, simply is not re-paged)');
 
   // Client B's contact timeline never shows client A's items.

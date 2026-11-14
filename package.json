@@ -29,6 +29,7 @@
     "pipeline:backfill-paid": "tsx src/scripts/pipelinePaidBackfillPlan.ts",
     "customer-type:backfill": "tsx src/scripts/customerTypeBackfillPlan.ts",
     "canal-preferido:backfill": "tsx src/scripts/canalPreferidoBackfillPlan.ts",
+    "crm-legacy:export": "tsx src/scripts/crmLegacyExport.ts",
     "data-authorization:backfill": "tsx src/scripts/dataAuthorizationBackfillPlan.ts",
     "occupancy:backfill": "tsx src/scripts/occupancyBackfillPlan.ts",
     "link:founder": "tsx src/scripts/linkFounder.ts",

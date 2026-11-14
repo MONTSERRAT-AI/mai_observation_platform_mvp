@@ -209,19 +209,16 @@ export const CRM_COPY = {
   headings: {
     nextAppointment: "Próxima cita",
     appointments: "Citas",
-    openTasks: "Tareas abiertas",
     tags: "Etiquetas",
     notes: "Notas",
   },
   empty: {
     appointments: "Sin próximas citas.",
-    tasks: "No hay tareas abiertas.",
     tags: "Sin etiquetas.",
     notes: "Todavía no hay notas.",
     history: "Sin citas registradas.",
   },
   actions: {
-    addTask: "Agregar tarea",
     addNote: "Agregar nota",
     newTag: "Nueva etiqueta",
     addTag: "Agregar etiqueta…",

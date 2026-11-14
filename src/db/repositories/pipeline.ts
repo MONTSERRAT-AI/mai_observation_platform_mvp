@@ -202,9 +202,6 @@ export interface BoardOpportunityRow {
   appt_id: string | null;
   appt_service: string | null;
   appt_staff_name: string | null;
-  /** The contact's assigned owner (avatar/initials), when one is set. */
-  owner_user_id: string | null;
-  owner_name: string | null;
   /** §5 follow-up: the attended appointment falls in the client's payment-tracking era. When false
    *  (a pre-tracking visit, e.g. a backfilled sale), the board must NOT prompt to collect. */
   appt_payment_tracked: boolean | null;
@@ -226,8 +223,6 @@ export interface BoardFilters {
   includeTest?: boolean;
   /** JP-7: free-text search over the contact's name / phone / @username / channel id. */
   search?: string;
-  /** JP-7: the contact's assigned owner — a user id, or 'unassigned' for no owner. */
-  owner?: string;
   limit?: number;
 }
 
@@ -287,12 +282,6 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
     const i = params.length;
     where.push(`(ct.name ILIKE $${i} OR ct.phone_e164 ILIKE $${i} OR ct.whatsapp_username ILIKE $${i} OR ct.channel_user_id ILIKE $${i})`);
   }
-  if (filters.owner === "unassigned") {
-    where.push(`ct.assigned_to IS NULL`);
-  } else if (filters.owner) {
-    params.push(filters.owner);
-    where.push(`ct.assigned_to = $${params.length}`);
-  }
   if (filters.openedFrom) {
     params.push(filters.openedFrom);
     where.push(`o.created_at >= $${params.length}::timestamptz`);
@@ -318,7 +307,6 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
             o.qualification_service, o.qualification_timeframe, o.qualified_by, qu.name AS qualified_by_name,
             appt.start_at AS appt_start_at, appt.status AS appt_status, appt.price_snapshot AS appt_list_price, appt.tz AS appt_tz,
             appt.id AS appt_id, appt.service_name_snapshot AS appt_service, appt.staff_name AS appt_staff_name,
-            ct.assigned_to AS owner_user_id, ou.name AS owner_name,
             -- §5 follow-up: is the attended appointment in the client's payment-TRACKING era? A visit
             -- before payments_tracking_started_at (e.g. a pre-tracking backfilled sale) is NOT "pending
             -- collection" — there was no payment system then. Mirrors the agenda (payments.ts).
@@ -331,7 +319,6 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
        LEFT JOIN ads ad ON ad.id = ft.ad_id AND ad.tenant_id = o.tenant_id
        LEFT JOIN campaigns camp ON camp.id = ad.campaign_id AND camp.tenant_id = o.tenant_id
        LEFT JOIN "user" qu ON qu.id = o.qualified_by
-       LEFT JOIN "user" ou ON ou.id = ct.assigned_to
        LEFT JOIN LATERAL (
          SELECT hm.sender, hm.created_at, hm.text FROM handoff_messages hm
           WHERE hm.tenant_id = o.tenant_id AND hm.conversation_id = o.conversation_id
@@ -366,13 +353,12 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
   return r.rows;
 }
 
-/** JP-7b §1 — the cohort-funnel filters: the SAME origin/campaign/ad/owner facets as the board (NO
+/** JP-7b §1 — the cohort-funnel filters: the SAME origin/campaign/ad facets as the board (NO
  *  search/status — the cohort is a time group), plus the opened-in window and the test exclusion. */
 export interface CohortFilters {
   originKinds?: OriginKind[];
   campaignId?: string;
   adId?: string;
-  owner?: string; // a user id, or 'unassigned'
   includeTest?: boolean;
 }
 
@@ -436,12 +422,6 @@ export async function getCohortFunnel(
     params.push(filters.adId);
     where.push(`ft.ad_id = $${params.length}`);
   }
-  if (filters.owner === 'unassigned') {
-    where.push(`ct.assigned_to IS NULL`);
-  } else if (filters.owner) {
-    params.push(filters.owner);
-    where.push(`ct.assigned_to = $${params.length}`);
-  }
   if (!filters.includeTest) {
     where.push(NOT_TEST);
   }
@@ -502,7 +482,7 @@ export async function getEarliestCohortMonth(tenantId: string, clientId: string)
  * tab counts reflect the current period and filters (they used to ignore every filter). No `status`
  * (these queues are open lead/qualified by definition).
  */
-export type QueueFilters = Pick<BoardFilters, 'originKinds' | 'campaignId' | 'adId' | 'owner' | 'search' | 'openedFrom' | 'openedTo' | 'includeTest'>;
+export type QueueFilters = Pick<BoardFilters, 'originKinds' | 'campaignId' | 'adId' | 'search' | 'openedFrom' | 'openedTo' | 'includeTest'>;
 
 /** The facet/window predicates shared by both queues — appends to `params` (which already holds
  *  tenant_id = $1, client_id = $2) and returns the SQL fragments. Mirrors `listBoardOpportunities`. */
@@ -519,12 +499,6 @@ function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
   if (filters.adId) {
     params.push(filters.adId);
     where.push(`ft.ad_id = $${params.length}`);
-  }
-  if (filters.owner === 'unassigned') {
-    where.push(`ct.assigned_to IS NULL`);
-  } else if (filters.owner) {
-    params.push(filters.owner);
-    where.push(`ct.assigned_to = $${params.length}`);
   }
   if (filters.search && filters.search.trim()) {
     params.push(`%${filters.search.trim()}%`);

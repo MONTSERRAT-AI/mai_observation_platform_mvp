@@ -29,15 +29,6 @@ export interface AppointmentView {
   siteTimezone: string;
 }
 
-export interface TaskView {
-  id: string;
-  title: string;
-  dueAt: string | null; // ISO
-  assigneeName: string | null;
-  createdByUserId: string | null;
-  assignedToUserId: string | null;
-}
-
 export interface NoteView {
   id: string;
   body: string;
@@ -105,13 +96,11 @@ export interface ContactEditInitial {
   /** DERIVED (≥1 completed appointment), never stored — the header's "cliente" chip.
    *  It rides on this payload so the drawer and the quick view show the same chips. */
   isCustomer: boolean;
-  assignedTo: string | null;
   /** §3: the DERIVED "Canal preferido" (read-only in the record; no longer an edit control). */
   preferredBookingChannel: PreferredBookingChannel | null;
   preferredBookingChannelIsFirstContact: boolean;
   /** JP-3: the visible WhatsApp username (without "@"), or null. Display only. */
   whatsappUsername: string | null;
-  doNotContact: boolean;
   consent: string;
   consentUpdatedAt: string | null; // ISO
   consentSource: string | null;

@@ -8,10 +8,10 @@ import { issueToken } from '../../src/db/repositories/handoffTokens.js';
 import { cleanupTenant, closeDb, seedContact, seedMember, seedScenario, seedWorkflow } from './fixtures.js';
 
 /**
- * MF-1 item 6 — stage_changed / owner_changed are recorded in ONE place (updateContact,
- * the repository write path), so a change leaves identical history whether it comes from
- * the web action or the machine API, and the machine PATCH records it exactly once (no
- * route-level duplicate).
+ * MF-1 item 6 — stage_changed is recorded in ONE place (updateContact, the repository write
+ * path), so a change leaves identical history whether it comes from the web action or the
+ * machine API, and the machine PATCH records it exactly once (no route-level duplicate).
+ * (§5 retired Dueño, so owner_changed is no longer written.)
  */
 let CURRENT: { id: string; email: string } | null = null;
 mock.module('../../web/lib/session.ts', {
@@ -61,24 +61,7 @@ test('item 6: a web-action stage change records exactly one stage_changed (actor
   }
 });
 
-test('item 6: a web-action owner change records exactly one owner_changed (actor=user, from/to)', async () => {
-  const s = await seedScenario({ enableCrm: true });
-  try {
-    const owner = await seedMember(s.tenantId, { role: 'owner' });
-    const contact = await seedContact(s.tenantId, s.clientId, { name: 'Lead' }); // assigned_to defaults null
-    asUser(owner);
-
-    const res = await updateContactAction(s.clientId, contact, { assigned_to: owner });
-    assert.equal(res.ok, true);
-    const evs = await events(contact, 'owner_changed');
-    assert.equal(evs.length, 1, 'exactly one owner_changed');
-    assert.deepEqual({ f: evs[0].f, t: evs[0].t }, { f: null, t: owner }, 'from null → owner');
-    assert.equal(evs[0].actor_kind, 'user');
-    assert.equal(evs[0].actor_user_id, owner);
-  } finally {
-    await cleanupTenant(s.tenantId);
-  }
-});
+// §5 retired Dueño — there is no owner_changed event to record any more.
 
 test('item 6: a machine-API stage change records exactly one stage_changed (actor=automation, no duplicate)', async () => {
   const s = await seedScenario({ enableCrm: true });

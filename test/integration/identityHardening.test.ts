@@ -117,34 +117,31 @@ test('ID-H §3: merge preserves every child row, applies most-restrictive consen
   try {
     const keep = await seedContact(s.tenantId, s.clientId, { name: 'Keep', channelUserId: 'wa:keep' });
     const drop = await seedContact(s.tenantId, s.clientId, { name: 'Drop', channelUserId: 'wa:drop' });
-    // Child rows on the DROP contact (these used to CASCADE-delete and be lost).
+    // Child rows on the DROP contact (these used to CASCADE-delete and be lost). (§5 retired crm_tasks.)
     await query(`INSERT INTO contact_notes (tenant_id, client_id, contact_id, body) VALUES ($1,$2,$3,'a note')`, [s.tenantId, s.clientId, drop]);
-    await query(`INSERT INTO crm_tasks (tenant_id, client_id, contact_id, title) VALUES ($1,$2,$3,'a task')`, [s.tenantId, s.clientId, drop]);
     const tag = (await query<{ id: string }>(`INSERT INTO contact_tags (tenant_id, client_id, name) VALUES ($1,$2,'VIP') RETURNING id`, [s.tenantId, s.clientId])).rows[0].id;
     await query(`INSERT INTO contact_tag_links (tenant_id, client_id, contact_id, tag_id) VALUES ($1,$2,$3,$4)`, [s.tenantId, s.clientId, drop, tag]);
-    // Consent: drop is MORE restrictive; custom fields on drop only.
-    await query(`UPDATE contacts SET messaging_consent='opted_out', do_not_contact=true, custom_fields='{"barber":"Ana"}'::jsonb WHERE id=$1`, [drop]);
-    await query(`UPDATE contacts SET messaging_consent='opted_in', do_not_contact=false WHERE id=$1`, [keep]);
+    // Consent: drop is MORE restrictive; custom fields on drop only. (§5 retired do_not_contact.)
+    await query(`UPDATE contacts SET messaging_consent='opted_out', custom_fields='{"barber":"Ana"}'::jsonb WHERE id=$1`, [drop]);
+    await query(`UPDATE contacts SET messaging_consent='opted_in' WHERE id=$1`, [keep]);
 
     const childCount = async (tbl: string) => (await query<{ n: number }>(`SELECT count(*)::int n FROM ${tbl} WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, s.clientId])).rows[0].n;
-    const before = { notes: await childCount('contact_notes'), tasks: await childCount('crm_tasks'), links: await childCount('contact_tag_links') };
+    const before = { notes: await childCount('contact_notes'), links: await childCount('contact_tag_links') };
 
     const result = await mergeContacts(s.tenantId, s.clientId, keep, drop, null);
     assert.equal(result.ok, true);
 
     // Nothing lost: the client-wide child counts are identical before and after.
-    assert.deepEqual({ notes: await childCount('contact_notes'), tasks: await childCount('crm_tasks'), links: await childCount('contact_tag_links') }, before, 'no child row deleted');
+    assert.deepEqual({ notes: await childCount('contact_notes'), links: await childCount('contact_tag_links') }, before, 'no child row deleted');
     // All moved to the survivor.
     const onKeep = async (tbl: string) => (await query<{ n: number }>(`SELECT count(*)::int n FROM ${tbl} WHERE contact_id=$1`, [keep])).rows[0].n;
     assert.equal(await onKeep('contact_notes'), 1);
-    assert.equal(await onKeep('crm_tasks'), 1);
     assert.equal(await onKeep('contact_tag_links'), 1);
     assert.equal((await query('SELECT count(*)::int n FROM contacts WHERE id=$1', [drop])).rows[0].n, 0, 'drop contact deleted');
 
-    const survivor = (await query<{ messaging_consent: string; do_not_contact: boolean; custom_fields: Record<string, unknown> }>(
-      'SELECT messaging_consent, do_not_contact, custom_fields FROM contacts WHERE id=$1', [keep])).rows[0];
+    const survivor = (await query<{ messaging_consent: string; custom_fields: Record<string, unknown> }>(
+      'SELECT messaging_consent, custom_fields FROM contacts WHERE id=$1', [keep])).rows[0];
     assert.equal(survivor.messaging_consent, 'opted_out', 'most-restrictive consent wins');
-    assert.equal(survivor.do_not_contact, true, 'do_not_contact true wins');
     assert.equal(survivor.custom_fields.barber, 'Ana', 'survivor fills empty custom field from loser');
 
     const ev = await query('SELECT count(*)::int n FROM crm_activity_events WHERE contact_id=$1 AND event_type=$2', [keep, 'contact_merged']);
