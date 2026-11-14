@@ -1,0 +1,382 @@
+import { query, withTransaction } from '../db/client.js';
+import { decrypt } from '../crypto.js';
+import { logger } from '../logger.js';
+import { getDestinationSecrets, insertOutboundAudit } from '../db/repositories/outbound.js';
+import {
+  AUTO_PAUSE_CONSECUTIVE_FAILURES,
+  AUTO_PAUSE_FAILING_WINDOW_MS,
+  DEFAULT_DELIVERY_WINDOW_MS,
+  DISPATCH_DESTINATIONS_PER_CYCLE,
+  MAX_IN_FLIGHT_PER_DESTINATION,
+  STUCK_SENDING_MS,
+  USER_AGENT,
+} from './constants.js';
+import { serializeEnvelope } from './payload.js';
+import { backoffMs, classifyAttempt, type AttemptOutcome } from './retry.js';
+import { signatureHeader } from './signing.js';
+import { pinnedTransport, type Transport } from './transport.js';
+import { URL_POLICY_MESSAGE, resolveOutboundUrl, systemLookup, type Lookup } from './urlPolicy.js';
+
+/**
+ * DISPATCH — send due deliveries. Safe with any number of worker instances:
+ *
+ *  1. RECOVER: a delivery `sending` for > 2 min (its worker died mid-request) → back to `pending`
+ *     (a test delivery → `failed`: tests never retry). An `interrupted` attempt row records it.
+ *  2. EXPIRE: `pending` past its deadline (deadline_at, else created_at + 24 h) → `expired`, never sent.
+ *  3. CANCEL: `pending` whose trigger was disabled/deleted or whose destination was deleted →
+ *     `cancelled`. A PAUSED / AUTO-PAUSED destination does NOT cancel: its deliveries stay `pending`
+ *     (nothing is sent while paused) and expire by their deadline if it is not resumed in time.
+ *  4. CLAIM, per destination, in a short transaction holding that destination's row lock
+ *     (FOR UPDATE SKIP LOCKED): count its in-flight (`sending`) real deliveries, claim at most
+ *     5 − in-flight due ones (FOR UPDATE SKIP LOCKED), mark them `sending`. The row lock serialises
+ *     the count-and-claim across instances, so the 5-per-destination cap is global, and one
+ *     client's slow receiver never starves the others (each destination is capped separately and
+ *     sends are not awaited by the cycle).
+ *  5. SEND each claimed delivery (outside any transaction): re-validate the URL (DNS can change)
+ *     and connect to the pinned IP; sign; POST; record the attempt + the outcome + the
+ *     destination's failure streak (auto-pause) in one short transaction.
+ *
+ * Payload: the EXACT body is the stored envelope (built at fan-out). SEAM for hooks-3: a scheduled
+ * delivery will have its payload built here, at send time, before step 5 signs it.
+ */
+
+export interface DispatchDeps {
+  transport: Transport;
+  lookup: Lookup;
+  now: () => Date;
+  random: () => number;
+}
+
+export const defaultDispatchDeps = (): DispatchDeps => ({
+  transport: pinnedTransport(),
+  lookup: systemLookup,
+  now: () => new Date(),
+  random: Math.random,
+});
+
+export interface ClaimedDelivery {
+  id: string;
+  tenant_id: string;
+  client_id: string;
+  destination_id: string;
+  trigger_id: string | null;
+  is_test: boolean;
+  attempt_count: number;
+  payload: Record<string, unknown> | null;
+  sending_started_at: Date;
+}
+
+const CLAIM_COLS = `id, tenant_id, client_id, destination_id, trigger_id, is_test, attempt_count, payload, sending_started_at`;
+const LOOKUP_TIMEOUT_MS = 5_000;
+
+export interface DispatchResult {
+  recovered: number;
+  expired: number;
+  cancelled: number;
+  claimed: number;
+  succeeded: number;
+  retried: number;
+  failed: number;
+}
+
+/** In-flight sends of this process (so shutdown can wait for them). */
+const inFlight = new Set<Promise<unknown>>();
+
+export async function waitForInFlight(): Promise<void> {
+  await Promise.allSettled([...inFlight]);
+}
+
+// ── 1–3: housekeeping ─────────────────────────────────────────────────────────
+
+async function recoverStuck(tenantScope: string | undefined): Promise<number> {
+  const params: unknown[] = [STUCK_SENDING_MS];
+  const scope = tenantScope ? (params.push(tenantScope), 'AND tenant_id = $2') : '';
+  const r = await query<{ id: string; tenant_id: string; client_id: string; attempt_count: number }>(
+    `UPDATE outbound_deliveries
+        SET status = CASE WHEN is_test THEN 'failed' ELSE 'pending' END,
+            next_attempt_at = now(), sending_started_at = NULL,
+            last_error = 'El envío se interrumpió; se reintentará.', updated_at = now()
+      WHERE status = 'sending' AND sending_started_at < now() - ($1::bigint * interval '1 millisecond') ${scope}
+      RETURNING id, tenant_id, client_id, attempt_count`,
+    params,
+  );
+  for (const d of r.rows) {
+    await query(
+      `INSERT INTO outbound_delivery_attempts (tenant_id, client_id, delivery_id, attempt_number, started_at, error)
+       VALUES ($1, $2, $3, $4, now(), 'interrupted') ON CONFLICT (delivery_id, attempt_number) DO NOTHING`,
+      [d.tenant_id, d.client_id, d.id, Math.max(d.attempt_count, 1)],
+    );
+  }
+  return r.rowCount ?? 0;
+}
+
+async function expireOverdue(tenantScope: string | undefined): Promise<number> {
+  const params: unknown[] = [DEFAULT_DELIVERY_WINDOW_MS];
+  const scope = tenantScope ? (params.push(tenantScope), 'AND tenant_id = $2') : '';
+  const r = await query(
+    `UPDATE outbound_deliveries
+        SET status = 'expired', updated_at = now(),
+            last_error = COALESCE(last_error, 'Venció el plazo sin poder entregarse.')
+      WHERE status = 'pending'
+        AND COALESCE(deadline_at, created_at + ($1::bigint * interval '1 millisecond')) <= now() ${scope}`,
+    params,
+  );
+  return r.rowCount ?? 0;
+}
+
+async function cancelOrphans(tenantScope: string | undefined): Promise<number> {
+  const params: unknown[] = [];
+  const scope = tenantScope ? (params.push(tenantScope), 'AND d.tenant_id = $1') : '';
+  const a = await query(
+    `UPDATE outbound_deliveries d
+        SET status = 'cancelled', last_error = 'El disparador se desactivó o se eliminó.', updated_at = now()
+       FROM outbound_triggers t
+      WHERE d.status = 'pending' AND t.id = d.trigger_id AND (NOT t.enabled OR t.deleted_at IS NOT NULL) ${scope}`,
+    params,
+  );
+  const b = await query(
+    `UPDATE outbound_deliveries d
+        SET status = 'cancelled', last_error = 'El destino se eliminó.', updated_at = now()
+       FROM outbound_destinations ds
+      WHERE d.status = 'pending' AND ds.id = d.destination_id AND ds.deleted_at IS NOT NULL ${scope}`,
+    params,
+  );
+  return (a.rowCount ?? 0) + (b.rowCount ?? 0);
+}
+
+// ── 4: claim ──────────────────────────────────────────────────────────────────
+
+async function claimForDestination(dest: { destination_id: string; tenant_id: string; client_id: string }): Promise<ClaimedDelivery[]> {
+  return withTransaction(async (c) => {
+    const lock = await c.query(
+      `SELECT id FROM outbound_destinations
+        WHERE id = $1 AND tenant_id = $2 AND client_id = $3 AND status = 'active' AND deleted_at IS NULL
+        FOR UPDATE SKIP LOCKED`,
+      [dest.destination_id, dest.tenant_id, dest.client_id],
+    );
+    if (lock.rowCount === 0) return []; // paused, deleted, or another instance is claiming for it now
+    const busy = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM outbound_deliveries WHERE destination_id = $1 AND status = 'sending' AND is_test = false`,
+      [dest.destination_id],
+    );
+    const slots = MAX_IN_FLIGHT_PER_DESTINATION - (busy.rows[0]?.n ?? 0);
+    if (slots <= 0) return [];
+    const r = await c.query<ClaimedDelivery>(
+      `UPDATE outbound_deliveries
+          SET status = 'sending', sending_started_at = now(), attempt_count = attempt_count + 1, updated_at = now()
+        WHERE id IN (
+          SELECT d.id FROM outbound_deliveries d
+            JOIN outbound_triggers t ON t.id = d.trigger_id AND t.tenant_id = d.tenant_id AND t.client_id = d.client_id
+           WHERE d.destination_id = $1 AND d.tenant_id = $2 AND d.client_id = $3
+             AND d.status = 'pending' AND d.next_attempt_at <= now()
+             AND COALESCE(d.deadline_at, d.created_at + ($5::bigint * interval '1 millisecond')) > now()
+             AND t.enabled AND t.deleted_at IS NULL
+           ORDER BY d.next_attempt_at
+           LIMIT $4
+           FOR UPDATE OF d SKIP LOCKED)
+        RETURNING ${CLAIM_COLS}`,
+      [dest.destination_id, dest.tenant_id, dest.client_id, slots, DEFAULT_DELIVERY_WINDOW_MS],
+    );
+    return r.rows;
+  });
+}
+
+// ── 5: send + record ──────────────────────────────────────────────────────────
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('lookup timeout')), ms);
+    p.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e) => (clearTimeout(t), reject(e)),
+    );
+  });
+}
+
+export interface AttemptReport {
+  outcome: AttemptOutcome;
+  latencyMs: number | null;
+}
+
+/** Send ONE delivery that is already `sending` (claimed by the worker, or created so by a test send),
+ *  and record the result. Never throws for a receiver problem; it records it. */
+export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Promise<AttemptReport> {
+  const startedAt = deps.now();
+  const dest = await query<{ url: string; deleted_at: Date | null }>(
+    `SELECT url, deleted_at FROM outbound_destinations WHERE id = $1 AND tenant_id = $2 AND client_id = $3`,
+    [d.destination_id, d.tenant_id, d.client_id],
+  );
+  const row = dest.rows[0];
+  let outcome: AttemptOutcome;
+  let latencyMs: number | null = null;
+
+  if (!row || row.deleted_at) {
+    await query(
+      `UPDATE outbound_deliveries SET status = 'cancelled', sending_started_at = NULL, last_error = 'El destino se eliminó.', updated_at = now()
+        WHERE id = $1 AND status = 'sending'`,
+      [d.id],
+    );
+    return { outcome: { kind: 'fail', statusCode: null, error: 'El destino se eliminó.', excerpt: null }, latencyMs: null };
+  }
+
+  if (!d.payload) {
+    // hooks-3 seam: a scheduled delivery builds its payload here. Event deliveries always carry one.
+    outcome = { kind: 'fail', statusCode: null, error: 'La entrega no tiene contenido para enviar.', excerpt: null };
+  } else {
+    const resolved = await resolveOutboundUrl(row.url, (h) => withTimeout(deps.lookup(h), LOOKUP_TIMEOUT_MS)).catch(
+      () => ({ ok: false as const, error: 'dns_failed' as const }),
+    );
+    if (!resolved.ok) {
+      // DNS trouble is transient → retry; a URL that now points somewhere internal never is.
+      outcome =
+        resolved.error === 'dns_failed'
+          ? { kind: 'retry', statusCode: null, error: URL_POLICY_MESSAGE.dns_failed, excerpt: null, retryAfterMs: null }
+          : { kind: 'fail', statusCode: null, error: URL_POLICY_MESSAGE[resolved.error], excerpt: null };
+    } else {
+      const secrets = await getDestinationSecrets(d.tenant_id, d.client_id, d.destination_id);
+      if (!secrets) {
+        outcome = { kind: 'fail', statusCode: null, error: 'El destino no tiene una clave de firma.', excerpt: null };
+      } else {
+        const keys = [decrypt(secrets.secret_encrypted)];
+        if (secrets.previous_secret_encrypted) keys.push(decrypt(secrets.previous_secret_encrypted));
+        const body = serializeEnvelope(d.payload);
+        const t = Math.floor(deps.now().getTime() / 1000);
+        const result = await deps.transport({
+          url: resolved.url,
+          address: resolved.address,
+          family: resolved.family,
+          body,
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': USER_AGENT,
+            'MAI-Event-Id': String(d.payload.id ?? ''),
+            'MAI-Delivery-Id': String(d.payload.delivery_id ?? ''),
+            'MAI-Event-Type': String(d.payload.type ?? ''),
+            'MAI-Signature': signatureHeader(body, keys, t),
+          },
+        });
+        latencyMs = result.latencyMs;
+        outcome = classifyAttempt(result, deps.now());
+      }
+    }
+  }
+
+  await recordOutcome(deps, d, startedAt, outcome, latencyMs);
+  return { outcome, latencyMs };
+}
+
+async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: Date, outcome: AttemptOutcome, latencyMs: number | null): Promise<void> {
+  const now = deps.now();
+  const error = outcome.kind === 'success' ? null : outcome.error;
+  // A test never retries; everything else retries per the schedule (Retry-After wins on 429).
+  const retry = outcome.kind === 'retry' && !d.is_test;
+  const status = outcome.kind === 'success' ? 'succeeded' : retry ? 'pending' : 'failed';
+  const nextAt = retry
+    ? new Date(now.getTime() + Math.max(outcome.kind === 'retry' && outcome.retryAfterMs != null ? outcome.retryAfterMs : backoffMs(d.attempt_count, deps.random), 1000))
+    : now;
+
+  await withTransaction(async (c) => {
+    await c.query(
+      `INSERT INTO outbound_delivery_attempts (tenant_id, client_id, delivery_id, attempt_number, started_at, status_code, latency_ms, error, response_excerpt)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (delivery_id, attempt_number) DO NOTHING`,
+      [d.tenant_id, d.client_id, d.id, d.attempt_count, startedAt, outcome.statusCode, latencyMs, error, outcome.excerpt],
+    );
+    const upd = await c.query(
+      `UPDATE outbound_deliveries
+          SET status = $2, next_attempt_at = $3, sending_started_at = NULL,
+              last_status_code = $4, last_latency_ms = $5, last_error = $6, last_response_excerpt = $7,
+              external_id = COALESCE($8, external_id), updated_at = now()
+        WHERE id = $1 AND status = 'sending'`,
+      [d.id, status, nextAt, outcome.statusCode, latencyMs, error, outcome.excerpt, outcome.kind === 'success' ? outcome.externalId : null],
+    );
+    // Recovered as stuck meanwhile (cannot happen within the 10 s timeout, but never double-count).
+    if (upd.rowCount === 0 || d.is_test) return;
+
+    if (outcome.kind === 'success') {
+      await c.query(
+        `UPDATE outbound_destinations SET consecutive_failures = 0, failing_since = NULL, updated_at = now()
+          WHERE id = $1 AND (consecutive_failures <> 0 OR failing_since IS NOT NULL)`,
+        [d.destination_id],
+      );
+      return;
+    }
+    const streak = await c.query<{ status: string; consecutive_failures: number; failing_since: Date }>(
+      `UPDATE outbound_destinations
+          SET consecutive_failures = consecutive_failures + 1, failing_since = COALESCE(failing_since, $2), updated_at = now()
+        WHERE id = $1 RETURNING status, consecutive_failures, failing_since`,
+      [d.destination_id, startedAt],
+    );
+    const s = streak.rows[0];
+    if (!s || s.status !== 'active') return;
+    const reason =
+      s.consecutive_failures >= AUTO_PAUSE_CONSECUTIVE_FAILURES
+        ? `${AUTO_PAUSE_CONSECUTIVE_FAILURES} intentos fallidos seguidos.`
+        : new Date(s.failing_since).getTime() <= now.getTime() - AUTO_PAUSE_FAILING_WINDOW_MS
+          ? 'Solo fallos durante las últimas 24 horas.'
+          : null;
+    if (!reason) return;
+    const paused = await c.query(
+      `UPDATE outbound_destinations SET status = 'auto_paused', auto_paused_at = now(), auto_paused_reason = $2, updated_at = now()
+        WHERE id = $1 AND status = 'active' RETURNING id`,
+      [d.destination_id, reason],
+    );
+    if (paused.rowCount) {
+      await insertOutboundAudit(c, {
+        tenantId: d.tenant_id,
+        clientId: d.client_id,
+        actorUserId: null,
+        action: 'destination.auto_paused',
+        targetType: 'destination',
+        targetId: d.destination_id,
+        before: { status: 'active' },
+        after: { status: 'auto_paused', reason },
+      });
+      logger.warn({ destinationId: d.destination_id, clientId: d.client_id, reason }, 'outbound: destination auto-paused');
+    }
+  });
+}
+
+// ── the cycle ─────────────────────────────────────────────────────────────────
+
+export async function runDispatchOnce(
+  deps: DispatchDeps = defaultDispatchDeps(),
+  opts: { tenantId?: string; awaitSends?: boolean } = {},
+): Promise<DispatchResult> {
+  const result: DispatchResult = { recovered: 0, expired: 0, cancelled: 0, claimed: 0, succeeded: 0, retried: 0, failed: 0 };
+  result.recovered = await recoverStuck(opts.tenantId);
+  result.expired = await expireOverdue(opts.tenantId);
+  result.cancelled = await cancelOrphans(opts.tenantId);
+
+  const params: unknown[] = [DISPATCH_DESTINATIONS_PER_CYCLE];
+  const scope = opts.tenantId ? (params.push(opts.tenantId), 'AND d.tenant_id = $2') : '';
+  const due = await query<{ destination_id: string; tenant_id: string; client_id: string }>(
+    `SELECT d.destination_id, d.tenant_id, d.client_id
+       FROM outbound_deliveries d
+       JOIN outbound_destinations ds ON ds.id = d.destination_id AND ds.tenant_id = d.tenant_id AND ds.client_id = d.client_id
+      WHERE d.status = 'pending' AND d.next_attempt_at <= now() AND ds.status = 'active' AND ds.deleted_at IS NULL ${scope}
+      GROUP BY d.destination_id, d.tenant_id, d.client_id
+      ORDER BY min(d.next_attempt_at)
+      LIMIT $1`,
+    params,
+  );
+
+  const sends: Promise<void>[] = [];
+  for (const dest of due.rows) {
+    const claimed = await claimForDestination(dest);
+    result.claimed += claimed.length;
+    for (const d of claimed) {
+      const p = deliverClaimed(deps, d)
+        .then((r) => {
+          if (r.outcome.kind === 'success') result.succeeded += 1;
+          else if (r.outcome.kind === 'retry') result.retried += 1;
+          else result.failed += 1;
+        })
+        .catch((err) => logger.error({ err, deliveryId: d.id }, 'outbound: send crashed (stuck recovery will retry it)'));
+      inFlight.add(p);
+      void p.finally(() => inFlight.delete(p));
+      sends.push(p);
+    }
+  }
+  if (opts.awaitSends !== false) await Promise.all(sends);
+  return result;
+}
