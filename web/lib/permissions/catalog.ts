@@ -57,6 +57,11 @@ export interface PermissionDef {
   /** false = never assignable to a business role, even by the agency, because the server
    *  side that enforces it is still tier-based (agency only). Hidden from the editor. */
   businessGrantable?: false;
+  /** Held by the agency and by the DUEÑO tier only — never by Recepción, Profesional or any
+   *  custom role, and never assignable in the role editor (it is not business-grantable). The
+   *  owner holds it by being the owner (OWNER_ONLY_KEYS, bound at scope resolution), so an
+   *  agency override of the Dueño role cannot drop it and no other role can ever gain it. */
+  ownerOnly?: true;
 }
 
 export const PERMISSION_AREAS: ReadonlyArray<{ id: PermissionArea; label: string; help: string }> = [
@@ -126,6 +131,9 @@ export const PERMISSIONS = [
   { key: "access.roles.manage", area: "access", module: null, requires: ["access.users.view"], sensitive: true, label: "Gestionar roles", help: "Crear, editar y eliminar roles personalizados, solo con permisos que la persona ya tiene." },
   // ── Automatizaciones ───────────────────────────────────────────────────────────
   { key: "automations.view", area: "automations", module: null, requires: [], label: "Ver flujos", help: "Ver los flujos del negocio y sus ejecuciones." },
+  // HOOKS-1: outbound webhooks (src/outbound). Operator decision: the agency and the Dueño only —
+  // Recepción, Profesional and custom roles get nothing, not even read access.
+  { key: "automations.outbound.manage", area: "automations", module: null, requires: [], sensitive: true, ownerOnly: true, label: "Webhooks de salida", help: "Configurar qué datos se envían a otras apps (n8n, Make, Zapier…), cuándo, y ver sus entregas. Solo el Dueño y la agencia." },
   // ── Reuniones ──────────────────────────────────────────────────────────────────
   { key: "meetings.view", area: "meetings", module: "meetings", requires: [], label: "Usar Reuniones", help: "Ver, subir y analizar reuniones y descargar sus informes." },
   { key: "meetings.manage", area: "meetings", module: "meetings", requires: ["meetings.view"], sensitive: true, businessGrantable: false, label: "Administrar Reuniones", help: "Eliminar reuniones y editar plantillas de informe. Solo la agencia." },
@@ -145,10 +153,14 @@ export function permissionDef(key: PermissionKey): PermissionDef {
   return BY_KEY.get(key) as PermissionDef;
 }
 
-/** Keys a BUSINESS role may ever hold (everything but the agency-enforced ones). */
+/** Keys a BUSINESS role may ever hold in the editor (everything but the agency-enforced and the
+ *  owner-tier ones). */
 export const BUSINESS_GRANTABLE_KEYS: readonly PermissionKey[] = PERMISSIONS.filter(
-  (p) => (p as PermissionDef).businessGrantable !== false,
+  (p) => (p as PermissionDef).businessGrantable !== false && (p as PermissionDef).ownerOnly !== true,
 ).map((p) => p.key);
+
+/** Keys the DUEÑO tier holds by being the owner (and the agency, which holds every key). */
+export const OWNER_ONLY_KEYS: readonly PermissionKey[] = PERMISSIONS.filter((p) => (p as PermissionDef).ownerOnly === true).map((p) => p.key);
 
 /** Keep only catalog keys a business role may hold — unknown / retired / agency-only keys
  *  stored in the DB are dropped (deny by default). */
@@ -253,6 +265,16 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleKey, ReadonlySet<Permissi
 export const AGENCY_PERMISSIONS: ReadonlySet<PermissionKey> = new Set(
   ALL_PERMISSION_KEYS.filter((k) => k !== "analytics.assumptions.confirm"),
 );
+
+/**
+ * What a SYSTEM-role member may do on its business: the role's set (this business's override, or the
+ * default) plus, for the Dueño, the owner-tier keys. The one place the owner tier is bound to keys —
+ * the same protected tier isClientOwner() identifies, not a capability branch on a role's label.
+ */
+export function systemRoleEffectivePermissions(role: SystemRoleKey, base: ReadonlySet<PermissionKey>): ReadonlySet<PermissionKey> {
+  if (role !== "owner" || OWNER_ONLY_KEYS.length === 0) return base;
+  return new Set<PermissionKey>([...base, ...OWNER_ONLY_KEYS]);
+}
 
 export function isSystemRoleKey(value: unknown): value is SystemRoleKey {
   return value === "owner" || value === "setter" || value === "staff";

@@ -63,7 +63,7 @@ export function buildEnvelope(input: {
     occurred_at: new Date(input.occurredAt).toISOString(),
     test: input.test,
     client: { id: input.client.id, name: input.client.name },
-    trigger: { id: input.trigger.id ? publicId('trg', input.trigger.id) : null, name: input.trigger.name },
+    trigger: { id: input.trigger.id, name: input.trigger.name },
     data: input.data,
   };
 }

@@ -1,0 +1,54 @@
+import { listDeliveries, type DeliveryStatus } from "@worker/db/repositories/outbound.js";
+import { deliveryView } from "@worker/outbound/service.js";
+import { parsePublicId } from "@worker/outbound/constants.js";
+import { json, uuidParam, withOutboundAccess } from "@/lib/outboundApi";
+
+/**
+ * GET /api/outbound/{clientId}/deliveries?status=&trigger_id=&destination_id=&from=&to=&include_tests=1&limit=&cursor=
+ * Newest first, keyset-paginated: pass the response's `next_cursor` as `cursor`. Real deliveries
+ * only unless include_tests=1.
+ */
+export const dynamic = "force-dynamic";
+
+const STATUSES: readonly DeliveryStatus[] = ["pending", "sending", "succeeded", "failed", "expired", "cancelled"];
+
+function parseCursor(raw: string | null): { createdAt: Date; id: string } | null | "bad" {
+  if (!raw) return null;
+  try {
+    const [ts, id] = Buffer.from(raw, "base64url").toString("utf8").split("|");
+    const d = new Date(ts);
+    const uuid = parsePublicId("dlv", id ?? "");
+    return Number.isNaN(d.getTime()) || !uuid ? "bad" : { createdAt: d, id: uuid };
+  } catch {
+    return "bad";
+  }
+}
+
+const date = (v: string | null) => (v && !Number.isNaN(new Date(v).getTime()) ? new Date(v) : undefined);
+
+export async function GET(req: Request, { params }: { params: Promise<{ clientId: string }> }): Promise<Response> {
+  const { clientId } = await params;
+  return withOutboundAccess(req, clientId, { mutation: false }, async (ctx) => {
+    const sp = new URL(req.url).searchParams;
+    const status = sp.get("status");
+    if (status && !STATUSES.includes(status as DeliveryStatus)) return json({ error: "Estado no válido." }, 400);
+    const cursor = parseCursor(sp.get("cursor"));
+    if (cursor === "bad") return json({ error: "Cursor no válido." }, 400);
+    const limit = Math.min(Math.max(Number(sp.get("limit")) || 50, 1), 200);
+    const trig = sp.get("trigger_id");
+    const dest = sp.get("destination_id");
+    const rows = await listDeliveries(ctx.tenantId, ctx.clientId, {
+      status: (status as DeliveryStatus) || undefined,
+      triggerId: trig ? (uuidParam(trig) ?? "00000000-0000-0000-0000-000000000000") : undefined,
+      destinationId: dest ? (uuidParam(dest) ?? "00000000-0000-0000-0000-000000000000") : undefined,
+      from: date(sp.get("from")),
+      to: date(sp.get("to")),
+      includeTests: sp.get("include_tests") === "1",
+      before: cursor ?? undefined,
+      limit,
+    });
+    const last = rows[rows.length - 1];
+    const next = rows.length === limit && last ? Buffer.from(`${new Date(last.created_at).toISOString()}|${last.id}`, "utf8").toString("base64url") : null;
+    return json({ deliveries: rows.map(deliveryView), next_cursor: next });
+  });
+}

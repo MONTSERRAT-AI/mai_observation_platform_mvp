@@ -15,6 +15,7 @@ import {
   type SystemRoleKey,
   missingRequirements,
   sanitizeBusinessPermissions,
+  systemRoleEffectivePermissions,
   type PermissionKey,
 } from "./permissions/catalog";
 
@@ -183,9 +184,13 @@ export function buildScope(userId: string, membership: MembershipScopeRow | null
   } else if (clientRole === "owner" || clientRole === "setter" || clientRole === "staff") {
     if (accessRoleId !== null) return { ok: false };
     // The agency may have adjusted this system role for THIS business; otherwise the default.
-    permissions = Array.isArray(membership.system_override)
-      ? closeOverRequirements(sanitizeBusinessPermissions(membership.system_override))
-      : SYSTEM_ROLE_PERMISSIONS[clientRole];
+    // The Dueño tier also holds the owner-only keys (HOOKS-1: outbound webhooks), override or not.
+    permissions = systemRoleEffectivePermissions(
+      clientRole,
+      Array.isArray(membership.system_override)
+        ? closeOverRequirements(sanitizeBusinessPermissions(membership.system_override))
+        : SYSTEM_ROLE_PERMISSIONS[clientRole],
+    );
   } else if (clientRole === "custom") {
     // The custom role must resolve (same tenant + client, enforced by the composite FK and
     // re-checked by the join in getMembershipForUser); otherwise fail closed.
