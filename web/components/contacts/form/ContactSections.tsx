@@ -1,10 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
+import type { PreferredBookingChannel } from "@worker/db/repositories/contacts.js";
 import type { TagView } from "@/lib/contactShared";
 import { COPY, type ContactFormValues } from "@/lib/contactForm";
-import { EMPTY, channelLabel, consentLabel, customFieldLabel, dataAuthorizationLabel, yesNoLabel } from "@/lib/contactLabels";
+import { EMPTY, bookingChannelLabel, consentLabel, customFieldLabel, dataAuthorizationLabel, yesNoLabel } from "@/lib/contactLabels";
 import { CustomerTypeChip, StageChip } from "@/components/ui/primitives";
 import { tagChipClass } from "@/lib/tagColors";
 import type { FieldDefView } from "../ContactProperties";
@@ -60,7 +60,9 @@ export interface ContactReadValues {
   stage: string;
   /** §7 (G-01): the DERIVED "Tipo de cliente". */
   customerType: string;
-  preferredChannel: PreferredChannel | null;
+  /** §3: the DERIVED "Canal preferido" (read-only). */
+  preferredBookingChannel: PreferredBookingChannel | null;
+  preferredBookingChannelIsFirstContact: boolean;
   /** JP-3: the visible WhatsApp username (without "@"), or null. */
   whatsappUsername: string | null;
   doNotContact: boolean;
@@ -287,12 +289,12 @@ export function ContactSections(props: Props) {
           <div className="flex flex-col gap-1.5">
             <StateRow
               label="Canal preferido"
-              tone={props.read.preferredChannel ? "ok" : "off"}
+              tone={props.read.preferredBookingChannel ? "ok" : "off"}
               value={
-                props.read.preferredChannel ? (
-                  channelLabel(props.read.preferredChannel)
+                props.read.preferredBookingChannel ? (
+                  bookingChannelLabel(props.read.preferredBookingChannel, props.read.preferredBookingChannelIsFirstContact)
                 ) : (
-                  <span className="font-normal text-faint">{channelLabel(null)}</span>
+                  <span className="font-normal text-faint">{EMPTY}</span>
                 )
               }
             />
@@ -331,8 +333,6 @@ export function ContactSections(props: Props) {
           </div>
         ) : (
           <CommunicationSection
-            channel={props.edit.values.preferredChannel}
-            onChannelChange={(v) => props.edit.onChange({ preferredChannel: v })}
             doNotContact={props.edit.values.doNotContact}
             onDoNotContactChange={(v) => props.edit.onChange({ doNotContact: v })}
             consent={props.edit.values.consent}

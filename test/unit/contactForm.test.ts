@@ -92,7 +92,6 @@ const base: ContactFormValues = {
   name: 'Camila Reyes',
   stage: 'customer',
   assignedTo: 'user-paola',
-  preferredChannel: 'whatsapp',
   doNotContact: false,
   consent: 'opted_in',
   customFields: { origen: 'Referido' },
@@ -135,9 +134,9 @@ test('clearing the name sends null, not an empty string', () => {
   assert.deepEqual(patch, { name: null });
 });
 
-test('clearing the owner and the channel sends null for each', () => {
-  const patch = buildEditPatch(base, { ...base, assignedTo: null, preferredChannel: null });
-  assert.deepEqual(patch, { assigned_to: null, preferred_channel: null });
+test('clearing the owner sends null', () => {
+  const patch = buildEditPatch(base, { ...base, assignedTo: null });
+  assert.deepEqual(patch, { assigned_to: null });
 });
 
 test('identities are never part of the patch (they are add-only, via the spine)', () => {

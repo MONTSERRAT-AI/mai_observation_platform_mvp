@@ -1,20 +1,13 @@
 "use client";
 
-import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { COPY, consentProvenance } from "@/lib/contactForm";
-import { CHANNEL_LABELS, CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
-import { CheckRow, Field, OwnerPicker, Segmented, Switch, type OwnerOption } from "./formPrimitives";
+import { CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
+import { CheckRow, Field, OwnerPicker, Switch, type OwnerOption } from "./formPrimitives";
 
 /**
  * The two sections both forms share verbatim — the "mismo esqueleto" requirement made
- * literal, so create and edit cannot drift into offering different stages or a
- * different set of channels.
+ * literal, so create and edit cannot drift into offering different stages.
  */
-
-const CHANNEL_OPTIONS = (Object.keys(CHANNEL_LABELS) as PreferredChannel[]).map((c) => ({
-  value: c,
-  label: CHANNEL_LABELS[c],
-}));
 
 export function AssignmentSection({
   owners,
@@ -40,8 +33,6 @@ export function AssignmentSection({
 }
 
 export function CommunicationSection({
-  channel,
-  onChannelChange,
   doNotContact,
   onDoNotContactChange,
   consent,
@@ -49,8 +40,6 @@ export function CommunicationSection({
   consentUpdatedAt,
   consentSource,
 }: {
-  channel: PreferredChannel | null;
-  onChannelChange: (v: PreferredChannel | null) => void;
   doNotContact: boolean;
   onDoNotContactChange: (v: boolean) => void;
   consent: string;
@@ -66,18 +55,9 @@ export function CommunicationSection({
 
   return (
     <>
-      <Field label="Canal preferido">
-        <Segmented
-          name="contact-channel"
-          ariaLabel="Canal preferido"
-          value={channel}
-          onChange={(v) => onChannelChange(v === channel ? null : v)}
-          options={CHANNEL_OPTIONS}
-        />
-      </Field>
-
-      {/* SEPARATE from the segmented control, and a switch rather than a checkbox: this
-          is not "another channel", it is the suppression of all of them. */}
+      {/* §3: "Canal preferido" is no longer a manual control — it is DERIVED from the contact's
+          bookings and shown read-only in the record. The suppression switch below is a different
+          statement: not "another channel" but the suppression of all of them. */}
       <Switch
         checked={doNotContact}
         onChange={onDoNotContactChange}

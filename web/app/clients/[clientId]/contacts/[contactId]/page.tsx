@@ -169,7 +169,8 @@ export default async function ClientContactDetailPage({
           consent: contact.messaging_consent,
           visitCount: appointments.visitCount,
           noShowCount: appointments.noShowCount,
-          preferredChannel: contact.preferred_channel,
+          preferredBookingChannel: contact.preferred_booking_channel,
+          preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
         }}
         // Derived commercial facts (SUM/AVG/mode over completed appointments) — see
         // getContactValueProfile. Null for a contact who has never completed a visit.
@@ -216,7 +217,8 @@ export default async function ClientContactDetailPage({
           ownerLabel: ownerName,
           stage: contact.stage,
           customerType: contact.customer_type,
-          preferredChannel: contact.preferred_channel,
+          preferredBookingChannel: contact.preferred_booking_channel,
+          preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
           whatsappUsername: contact.whatsapp_username,
           doNotContact: contact.do_not_contact,
           consent: contact.messaging_consent,

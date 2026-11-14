@@ -82,10 +82,91 @@ export async function recomputeCustomerTypeSafe(tenantId: string, clientId: stri
   }
 }
 
-/** The channels the contact form offers. MUST stay in sync with the CHECK constraint in
- *  migrations/1783300000000_contact-communication.ts — a fifth entry is a migration. */
+/** The reach-channel vocabulary for channelLabel / the list's "Última interacción" column (the kind of
+ *  a contact's most recent identity). Formerly also the manual "Canal preferido" field; §3 retired that
+ *  field (now derived — see PreferredBookingChannel), so this is display-only now. */
 export const PREFERRED_CHANNELS = ['whatsapp', 'email', 'phone', 'sms'] as const;
 export type PreferredChannel = (typeof PREFERRED_CHANNELS)[number];
+
+/** §3: the DERIVED "Canal preferido" vocabulary — the channel a contact BOOKS through. */
+export type PreferredBookingChannel = 'whatsapp' | 'pagina_reservas' | 'presencial';
+
+/** appointments.origin → the booking channel. n8n = the bot (WhatsApp); public = the booking page;
+ *  internal / walk_in = created in the agenda (Presencial). The single source of the mapping. */
+export const BOOKING_CHANNEL_CASE =
+  `CASE a.origin WHEN 'n8n' THEN 'whatsapp' WHEN 'public' THEN 'pagina_reservas' ELSE 'presencial' END`;
+
+/**
+ * The SELECT that derives (id, ch, is_first) for every contact matched by `ctWhere` — the single source
+ * of the Canal preferido derivation, shared by recomputePreferredChannel() and the merge path.
+ *   ch       = the mode channel over the last ≤10 non-cancelled bookings (ties → most recent), else the
+ *              first-contact channel (whatsapp for an organic/ad origin, pagina_reservas for a
+ *              booking-page origin). NULL when neither is determinable.
+ *   is_first = the booking mode was empty and the first-contact fallback supplied the channel.
+ * The per-contact LATERALs keep a single-contact recompute an index scan, not a full table pass.
+ */
+export function preferredChannelSelect(ctWhere: string): string {
+  return `SELECT ct.id,
+                 COALESCE(b.ch, fc.ch) AS ch,
+                 (b.ch IS NULL AND fc.ch IS NOT NULL) AS is_first
+            FROM contacts ct
+            LEFT JOIN LATERAL (
+              SELECT ch
+                FROM (
+                  SELECT ${BOOKING_CHANNEL_CASE} AS ch, a.start_at
+                    FROM appointments a
+                   WHERE a.contact_id = ct.id AND a.tenant_id = ct.tenant_id AND a.status <> 'cancelled'
+                   ORDER BY a.start_at DESC
+                   LIMIT 10
+                ) last10
+               GROUP BY ch
+               ORDER BY count(*) DESC, max(start_at) DESC
+               LIMIT 1
+            ) b ON true
+            LEFT JOIN LATERAL (
+              SELECT CASE
+                WHEN ct.origin_kind = 'booking_page' THEN 'pagina_reservas'
+                WHEN ct.origin_kind IN ('organic_whatsapp','meta_ad','meta_post') THEN 'whatsapp'
+                ELSE NULL END AS ch
+            ) fc ON true
+           WHERE ${ctWhere}`;
+}
+
+/**
+ * Recompute the derived "Canal preferido" — for one contact (after a booking / cancellation / merge)
+ * or in bulk (the backfill + the periodic worker refresh). Set-based and idempotent: only rows whose
+ * value actually changed are written. Returns how many changed.
+ */
+export async function recomputePreferredChannel(scope: { tenantId?: string | null; clientId?: string | null; contactId?: string | null } = {}): Promise<number> {
+  const params: unknown[] = [];
+  const filt: string[] = [];
+  if (scope.tenantId) { params.push(scope.tenantId); filt.push(`ct.tenant_id = $${params.length}`); }
+  if (scope.clientId) { params.push(scope.clientId); filt.push(`ct.client_id = $${params.length}`); }
+  if (scope.contactId) { params.push(scope.contactId); filt.push(`ct.id = $${params.length}`); }
+  const ctWhere = filt.length ? filt.join(' AND ') : 'true'; // no scope → all tenants (the worker refresh)
+  const r = await query(
+    `UPDATE contacts c
+        SET preferred_booking_channel = v.ch,
+            preferred_booking_channel_is_first_contact = v.is_first,
+            updated_at = now()
+       FROM (${preferredChannelSelect(ctWhere)}) v
+      WHERE c.id = v.id
+        AND (c.preferred_booking_channel IS DISTINCT FROM v.ch
+             OR c.preferred_booking_channel_is_first_contact IS DISTINCT FROM v.is_first)`,
+    params,
+  );
+  return r.rowCount ?? 0;
+}
+
+/** Fail-safe one-contact recompute for the write-path hooks: a recompute error must never fail the
+ *  underlying booking/cancel/merge write. */
+export async function recomputePreferredChannelSafe(tenantId: string, clientId: string, contactId: string): Promise<void> {
+  try {
+    await recomputePreferredChannel({ tenantId, clientId, contactId });
+  } catch (err) {
+    logger.warn({ clientId, contactId, err: String(err) }, 'canal-preferido: recompute failed (swallowed)');
+  }
+}
 
 export interface ContactRow {
   id: string;
@@ -106,8 +187,13 @@ export interface ContactRow {
   messaging_consent: MessagingConsent;
   consent_updated_at: Date | null;
   consent_source: string | null;
-  /** NULL = no preference on record, which is not the same as "WhatsApp". */
-  preferred_channel: PreferredChannel | null;
+  /** §3: the DERIVED "Canal preferido" — the channel the contact books through most (over their last
+   *  ≤10 non-cancelled bookings; ties → most recent), or their first-contact channel when they have
+   *  no bookings yet. Maintained, never hand-edited. NULL = not determinable. */
+  preferred_booking_channel: PreferredBookingChannel | null;
+  /** True when preferred_booking_channel came from the first-contact fallback (no bookings yet) —
+   *  the UI labels it "(primer contacto)". */
+  preferred_booking_channel_is_first_contact: boolean;
   /** JP-3: the customer's visible WhatsApp username (stored without "@"), or null. DISPLAY/contact-
    *  point ONLY — never a match key. `whatsapp_username_seen_at` is when it was last seen. */
   whatsapp_username: string | null;
@@ -524,10 +610,9 @@ export async function listContacts(
             COALESCE(t.open_count, 0)::int AS open_task_count,
             COALESCE(t.overdue_count, 0)::int AS overdue_task_count,
             COALESCE(a.no_show_count, 0)::int AS no_show_count,
-            -- The channel we'd REACH them on: their stated preference, else the kind of
-            -- their most recent identity. COALESCE and not a join order, so a contact
-            -- with a preference but no identities still resolves.
-            COALESCE(c.preferred_channel, ident.last_kind) AS last_channel,
+            -- The channel we'd REACH them on: the kind of their most recent identity. (§3 retired the
+            -- manual preferred_channel that used to take precedence here; it was empty in practice.)
+            ident.last_kind AS last_channel,
             conv.last_conversation_at,
             -- AT: the ORIGIN ad + campaign for the Origen column (origin_kind already comes via c.*).
             ad.name AS origin_ad_name,
@@ -828,8 +913,6 @@ export interface UpdateContactInput {
   assigned_to?: string | null;
   messaging_consent?: MessagingConsent;
   consent_source?: string | null;
-  /** null clears the preference (back to "nobody chose"). */
-  preferred_channel?: PreferredChannel | null;
   do_not_contact?: boolean;
   /** Custom-fields to SET, already validated against the client's field definitions (see
    * validateCustomFieldValues). PARTIAL: these keys are merged into the stored blob; every
@@ -860,7 +943,6 @@ export async function updateContact(
   if (patch.stage !== undefined) add('stage', patch.stage);
   if (patch.bot_human_mode !== undefined) add('bot_human_mode', patch.bot_human_mode);
   if (patch.assigned_to !== undefined) add('assigned_to', patch.assigned_to);
-  if (patch.preferred_channel !== undefined) add('preferred_channel', patch.preferred_channel);
   if (patch.do_not_contact !== undefined) add('do_not_contact', patch.do_not_contact);
   if (patch.messaging_consent !== undefined) {
     add('messaging_consent', patch.messaging_consent);

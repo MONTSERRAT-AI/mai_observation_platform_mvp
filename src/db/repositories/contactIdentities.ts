@@ -5,7 +5,7 @@ import { isSentinelIdentifier } from '../../identity/sentinel.js';
 import { recordCrmActivity } from './crmActivityEvents.js';
 import { logger } from '../../logger.js';
 import type { ContactRow, MessagingConsent } from './contacts.js';
-import { CUSTOMER_TYPE_CASE } from './contacts.js';
+import { CUSTOMER_TYPE_CASE, preferredChannelSelect } from './contacts.js';
 import type { AdSourceType, OriginKind } from './attribution.js';
 
 /**
@@ -930,6 +930,16 @@ export async function mergeContacts(
          FROM (SELECT ${CUSTOMER_TYPE_CASE} AS ct
                  FROM contacts ct LEFT JOIN appointments a ON a.contact_id = ct.id AND a.tenant_id = ct.tenant_id
                 WHERE ct.id = $1 AND ct.tenant_id = $2 GROUP BY ct.id) sub
+        WHERE c.id = $1 AND c.tenant_id = $2`,
+      [keepId, tenantId],
+    );
+    // §3: the survivor's bookings changed too → recompute its derived "Canal preferido" atomically,
+    // using the same single-sourced derivation the hooks + backfill use.
+    await run(
+      `UPDATE contacts c
+          SET preferred_booking_channel = sub.ch,
+              preferred_booking_channel_is_first_contact = sub.is_first
+         FROM (${preferredChannelSelect('ct.id = $1 AND ct.tenant_id = $2')}) sub
         WHERE c.id = $1 AND c.tenant_id = $2`,
       [keepId, tenantId],
     );

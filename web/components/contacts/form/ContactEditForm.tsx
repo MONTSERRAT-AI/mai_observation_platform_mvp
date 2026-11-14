@@ -69,7 +69,6 @@ export function ContactEditForm({
       name: initial.name ?? "",
       stage: initial.stage,
       assignedTo: initial.assignedTo,
-      preferredChannel: initial.preferredChannel,
       doNotContact: initial.doNotContact,
       consent: initial.consent,
       customFields: initial.customFields,

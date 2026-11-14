@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition, type ReactNode } from 
 import Link from "next/link";
 import type { ContactPanelData } from "@/lib/contactPanel";
 import { SectionHeading } from "@/components/ui/primitives";
-import { channelLabel } from "@/lib/contactLabels";
+import { bookingChannelLabel } from "@/lib/contactLabels";
 import { AppointmentsSection } from "@/components/contacts/shared/AppointmentsSection";
 import { TasksSection } from "@/components/contacts/shared/TasksSection";
 import { NotesSection } from "@/components/contacts/shared/NotesSection";
@@ -190,7 +190,10 @@ function Ready({
 }) {
   const [open, setOpen] = useState<null | "task" | "note" | "tag">(null);
   const [manageAppts, setManageAppts] = useState(false);
-  const channel = data.summary.preferredChannel ? channelLabel(data.summary.preferredChannel) : "WhatsApp";
+  // §3: the DERIVED "Canal preferido" (the channel they book through), not a defaulted "WhatsApp".
+  const channel = data.summary.preferredBookingChannel
+    ? bookingChannelLabel(data.summary.preferredBookingChannel, data.summary.preferredBookingChannelIsFirstContact)
+    : null;
   const next = data.appointments.next;
   const visits = data.summary.visitCount;
   const noShows = data.summary.noShowCount;

@@ -1,7 +1,7 @@
 import type { ActorType, AppointmentRow, AppointmentStatus } from '../db/repositories/scheduling/appointments.js';
 import { recordPipelineFailure } from './failures.js';
 import { bookingActor, ensureOpportunityPaidForPayment, onAppointmentStatusChanged, onBookingCreated, openOnInbound, revertOpportunityPaid } from './engine.js';
-import { recomputeCustomerTypeSafe } from '../db/repositories/contacts.js';
+import { recomputeCustomerTypeSafe, recomputePreferredChannelSafe } from '../db/repositories/contacts.js';
 
 /**
  * FAIL-SAFE pipeline hooks. Each wraps an engine operation in try/catch so a pipeline error NEVER
@@ -27,7 +27,11 @@ export async function pipelineOnBookingCreated(appt: AppointmentRow, actorType: 
     recordPipelineFailure({ hook: 'booking_created', clientId: appt.client_id, appointmentId: appt.id }, err);
   }
   // §7 (G-01): a past-walk-in is created already completed → refresh the attendee's "Tipo de cliente".
-  if (appt.contact_id) await recomputeCustomerTypeSafe(appt.tenant_id, appt.client_id, appt.contact_id);
+  // §3: a new booking also changes their "Canal preferido" (the channel they book through most).
+  if (appt.contact_id) {
+    await recomputeCustomerTypeSafe(appt.tenant_id, appt.client_id, appt.contact_id);
+    await recomputePreferredChannelSafe(appt.tenant_id, appt.client_id, appt.contact_id);
+  }
 }
 
 /** An appointment status changed → drive its sale. Call post-commit from the booking chokepoint. */
@@ -38,7 +42,11 @@ export async function pipelineOnAppointmentStatusChanged(appt: AppointmentRow, t
     recordPipelineFailure({ hook: 'appointment_status', clientId: appt.client_id, appointmentId: appt.id, target }, err);
   }
   // §7 (G-01): completion / no-show / cancellation changes the attendee's visit facts → recompute.
-  if (appt.contact_id) await recomputeCustomerTypeSafe(appt.tenant_id, appt.client_id, appt.contact_id);
+  // §3: a cancellation also drops a booking from the Canal preferido window → recompute.
+  if (appt.contact_id) {
+    await recomputeCustomerTypeSafe(appt.tenant_id, appt.client_id, appt.contact_id);
+    await recomputePreferredChannelSafe(appt.tenant_id, appt.client_id, appt.contact_id);
+  }
 }
 
 /** PY-1 / JP-6: a payment was recorded → its sale must end at `paid`. Fast-forwards the linked sale,

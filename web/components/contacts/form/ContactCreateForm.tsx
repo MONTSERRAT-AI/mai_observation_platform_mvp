@@ -67,7 +67,6 @@ export function ContactCreateForm({
     name: "",
     stage: "new",
     assignedTo: defaultOwnerId ?? null,
-    preferredChannel: null,
     doNotContact: false,
     // Consent OFF by default — non-negotiable. `unknown` (never asked), not `opted_out`.
     consent: "unknown",
@@ -121,7 +120,6 @@ export function ContactCreateForm({
         emails: identity.emails,
         stage: values.stage,
         assigned_to: values.assignedTo,
-        preferred_channel: values.preferredChannel,
         do_not_contact: values.doNotContact,
         messaging_consent: values.consent,
         consent_source: values.consent === "opted_in" ? "manual" : undefined,

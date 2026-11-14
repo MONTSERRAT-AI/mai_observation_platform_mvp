@@ -190,7 +190,8 @@ export async function loadContactEditPayload(
       // appointments this loader already read.
       isCustomer: appts.some((a) => a.status === 'completed'),
       assignedTo: contact.assigned_to,
-      preferredChannel: contact.preferred_channel,
+      preferredBookingChannel: contact.preferred_booking_channel,
+      preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
       whatsappUsername: contact.whatsapp_username,
       doNotContact: contact.do_not_contact,
       consent: contact.messaging_consent,
@@ -285,7 +286,8 @@ export async function loadContactPanel(
     consent: contact.messaging_consent,
     visitCount: appointments.visitCount,
     noShowCount: appointments.noShowCount,
-    preferredChannel: contact.preferred_channel,
+    preferredBookingChannel: contact.preferred_booking_channel,
+    preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
   };
 
   return {

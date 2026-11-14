@@ -7,11 +7,10 @@ import {
   type ContactTaskFilter,
 } from "@worker/db/repositories/contacts.js";
 import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
-import { channelLabel, customerTypeLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
+import { bookingChannelLabel, customerTypeLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
 import { reachableContact } from "@/lib/contactName";
 import { isOriginGroupKey, kindsForGroup, originGroupLabel, originGroupOf } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
-import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
 
 /**
  * GET /api/crm/v1/contacts/export/[clientId]?q=&stage=&owner=&tasks=
@@ -171,7 +170,7 @@ export async function GET(
         c.origin_campaign_name ?? "",
         c.origin_ad_is_test ? "Anuncio de prueba" : c.origin_ad_name ?? c.origin_ad_headline ?? "",
         customerTypeLabel(c.customer_type),
-        c.preferred_channel ? channelLabel(c.preferred_channel as PreferredChannel) : "",
+        c.preferred_booking_channel ? bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact) : "",
         dataAuthorizationLabel(c),
         c.do_not_contact ? "Sí" : "No",
         c.visit_count,

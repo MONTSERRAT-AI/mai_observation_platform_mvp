@@ -123,7 +123,6 @@ const BLANK: ContactFormValues = {
   name: '',
   stage: 'new',
   assignedTo: 'u1',
-  preferredChannel: null,
   doNotContact: false,
   consent: 'unknown',
   customFields: {},

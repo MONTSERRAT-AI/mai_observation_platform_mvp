@@ -180,7 +180,6 @@ export async function createContactAction(clientId: string, input: unknown): Pro
   if (created) {
     if (v.stage !== undefined) patch.stage = v.stage;
     if (assignedTo !== null) patch.assigned_to = assignedTo;
-    if (v.preferred_channel !== undefined) patch.preferred_channel = v.preferred_channel;
     if (v.do_not_contact !== undefined) patch.do_not_contact = v.do_not_contact;
     if (v.messaging_consent !== undefined) {
       patch.messaging_consent = v.messaging_consent;

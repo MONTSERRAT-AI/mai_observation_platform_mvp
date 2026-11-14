@@ -1,4 +1,4 @@
-import type { PreferredChannel } from "@worker/db/repositories/contacts.js";
+import type { PreferredBookingChannel, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import type { AppointmentStatus } from "@worker/db/repositories/scheduling/appointments.js";
 import { STATUS_NAME } from "@/components/scheduling/agenda/status";
 
@@ -67,6 +67,25 @@ export const CHANNEL_LABELS: Record<PreferredChannel, string> = {
 
 export function channelLabel(channel: PreferredChannel | null): string {
   return channel ? CHANNEL_LABELS[channel] : "Sin preferencia";
+}
+
+// ── Canal preferido (§3 — DERIVED booking channel, never typed) ──────────────────
+
+export const BOOKING_CHANNEL_LABELS: Record<PreferredBookingChannel, string> = {
+  whatsapp: "WhatsApp",
+  pagina_reservas: "Página de reservas",
+  presencial: "Presencial",
+};
+
+/**
+ * The derived "Canal preferido": the channel they book through most, or their first-contact channel
+ * (labelled "(primer contacto)") when they have no bookings yet. NULL → the shared dash. This is a
+ * BOOKING channel, distinct from channelLabel's reach channel.
+ */
+export function bookingChannelLabel(channel: PreferredBookingChannel | null, isFirstContact = false): string {
+  if (!channel) return EMPTY;
+  const base = BOOKING_CHANNEL_LABELS[channel] ?? channel;
+  return isFirstContact ? `${base} (primer contacto)` : base;
 }
 
 // ── Consent ────────────────────────────────────────────────────────────────────
