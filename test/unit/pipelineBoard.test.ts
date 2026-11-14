@@ -406,12 +406,18 @@ test('JP-9 Lead preview is the CUSTOMER message only; business-last → "Esperan
   assert.ok(PANEL.includes('Te escribió'), 'customer-waiting shows the attention line');
 });
 
-test('JP-9 one meaning per colour: urgent border, neutral "Cobro pendiente", neutral paid amount, attention tab', () => {
+test('§7 one meaning per colour: warn = attention (urgent only), success = money (collected only)', () => {
   assert.ok(PANEL.includes('border-[var(--warn-rule)]'), 'only urgent cards get the attention border');
+  assert.ok(PANEL.includes('tone === "attention" ? "text-warn"'), 'only the attention state uses the warn colour');
+  // §7 supersedes JP-9's "neutral money" mockup: the money/success colour now marks COLLECTED pesos —
+  // the Pagó column total and the amount on a paid card — and nothing projected or pending.
+  assert.ok(PANEL.includes('col.key === "paid" ? "font-medium text-success"'), 'the Pagó column total wears the money colour');
+  assert.ok(/card\.paidAmount \? <p className="[^"]*text-success"/.test(PANEL), 'the collected amount on a paid card wears the money colour');
+  // The Asistió card is money NOT YET collected — a muted "Cobro pendiente" clock line and a neutral
+  // (never success) pending amount, so the money colour never leaks onto what is only owed.
   const attended = PANEL.slice(PANEL.indexOf('card.stage === "attended"'), PANEL.indexOf('// paid'));
   assert.ok(attended.includes('Cobro pendiente') && attended.includes('icon="clock"'), '"Cobro pendiente" is a muted clock line');
-  assert.ok(!PANEL.includes('text-[var(--success)]'), 'paid amounts are neutral, not green (per the mockup)');
-  assert.ok(PANEL.includes('tone === "attention" ? "text-warn"'), 'only the attention state uses the warn colour');
+  assert.ok(PANEL.includes('card.apptListAmount ? <span className="u-tnum text-xs font-medium text-foreground">'), 'the Asistió pending amount is neutral, not the money colour');
 });
 
 test('JP-9 clicking a card opens the drawer (board / list / Perdidos), keyed fresh', () => {

@@ -313,7 +313,11 @@ export function PipelinePanel({
                           <h2 className="text-sm font-semibold text-foreground">{col.label}</h2>
                           <span className="u-tnum text-xs text-faint">{colCards.length}</span>
                         </div>
-                        {columnMoney[col.key] !== undefined ? <span className="u-tnum shrink-0 text-xs text-muted">{priceLabelCOP(columnMoney[col.key]!)}</span> : null}
+                        {/* §7: the money colour means COLLECTED. Only the Pagó total (real pesos in the
+                            till) wears it; Reservó/Asistió totals are projected/pending, so they stay muted. */}
+                        {columnMoney[col.key] !== undefined ? (
+                          <span className={`u-tnum shrink-0 text-xs ${col.key === "paid" ? "font-medium text-success" : "text-muted"}`}>{priceLabelCOP(columnMoney[col.key]!)}</span>
+                        ) : null}
                       </header>
                       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-0.5 pb-2">
                         {colCards.length === 0 ? (
@@ -752,8 +756,9 @@ function CardAction({ card, pending, urgency, onResponder, onCalificar, onAgenda
       </div>
     );
   }
-  // paid — amount right-aligned, no button
-  return card.paidAmount ? <p className="u-tnum text-right text-xs font-medium text-foreground">{priceLabelCOP(card.paidAmount)}</p> : null;
+  // paid — the collected amount, right-aligned, no button. §7: this is real money in the till, so it
+  // wears the success/money colour (the Asistió "pending" amount above does NOT — it isn't collected).
+  return card.paidAmount ? <p className="u-tnum text-right text-xs font-medium text-success">{priceLabelCOP(card.paidAmount)}</p> : null;
 }
 
 function urgencyReason(u: NonNullable<ReturnType<typeof cardUrgency>>): string {
