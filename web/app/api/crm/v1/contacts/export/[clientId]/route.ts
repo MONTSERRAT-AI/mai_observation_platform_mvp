@@ -4,8 +4,8 @@ import {
   type ContactStage,
 } from "@worker/db/repositories/contacts.js";
 import { bookingChannelLabel, customerTypeLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
-import { reachableContact } from "@/lib/contactName";
 import { isOriginGroupKey, kindsForGroup, originGroupLabel, originGroupOf } from "@/lib/originDisplay";
+import { STAGE_LABEL } from "@/lib/pipelineBoard";
 import { isUuid } from "@/lib/clientModuleValidation";
 
 /**
@@ -108,26 +108,25 @@ export async function GET(
     limit: EXPORT_LIMIT,
   });
 
+  // §8: the CSV columns MIRROR the §6 contacts view — who they are, how to reach them, where they came
+  // from, and the at-a-glance customer profile — so the spreadsheet reads like the screen. No raw
+  // internal fields (ctwa_clid, tokens, channel ids), and no operational extras the view dropped
+  // (no-shows, total appts, next appt, última interacción, creado).
   const header = [
     "Nombre",
-    "Email",
     "Teléfono",
-    "WhatsApp",
-    "Contacto",
+    "Correo",
+    "Usuario de WhatsApp",
     "Origen",
     "Campaña",
     "Anuncio",
     "Tipo de cliente",
-    "Canal preferido",
-    "Autorización de datos",
-    "Visitas",
-    "No-shows",
-    "Citas totales",
+    "Visitas atendidas",
     "Última visita",
-    "Última interacción",
-    "Próxima cita",
+    "Canal preferido",
     "Barbero habitual",
-    "Creado",
+    "Autorización de datos",
+    "Etapa de la venta abierta",
   ];
 
   const lines = [csvRow(header)];
@@ -135,25 +134,20 @@ export async function GET(
     lines.push(
       csvRow([
         c.name ?? "",
-        c.email ?? "",
         c.phone_e164 ?? "",
+        c.email ?? "",
         c.whatsapp_username ? `@${c.whatsapp_username}` : "",
-        // §3: always at least one reachable identifier (never a blank row); never the raw channel id.
-        reachableContact({ phoneE164: c.phone_e164, email: c.email, whatsappUsername: c.whatsapp_username, channelUserId: c.channel_user_id }),
         originGroupLabel(originGroupOf(c.origin_kind)),
         c.origin_campaign_name ?? "",
         c.origin_ad_is_test ? "Anuncio de prueba" : c.origin_ad_name ?? c.origin_ad_headline ?? "",
         customerTypeLabel(c.customer_type),
-        c.preferred_booking_channel ? bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact) : "",
-        dataAuthorizationLabel(c),
-        c.visit_count,
-        c.no_show_count,
-        c.appointment_count,
+        c.visit_count, // §2: COMPLETED visits ("Visitas atendidas"), the same count the list shows
         iso(c.last_visit_at),
-        iso(c.last_contact_at),
-        iso(c.next_appointment_at),
+        c.preferred_booking_channel ? bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact) : "",
         c.usual_staff_name ?? "",
-        iso(c.created_at),
+        dataAuthorizationLabel(c),
+        // §6/§8: the ONE pipeline signal — the stage of the OPEN sale, or "Sin venta abierta" (matches the screen).
+        c.pipeline_status === "open" && c.pipeline_stage ? STAGE_LABEL[c.pipeline_stage] : "Sin venta abierta",
       ]),
     );
   }
