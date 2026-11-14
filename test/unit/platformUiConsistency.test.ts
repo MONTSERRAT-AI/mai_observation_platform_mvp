@@ -86,8 +86,8 @@ test('ModuleHeader: the two-row phone layout is opt-in; other modules keep their
 test('tablet: the table fits the ~723px a 768px screen leaves; desktop keeps the design', () => {
   assert.ok(templateMinWidth(TABLET_TEMPLATE) <= 723, `tablet needs ${templateMinWidth(TABLET_TEMPLATE)}px`);
   assert.ok(templateMinWidth(CORE_TEMPLATE) <= 860, 'the desktop floor stays the designed 860px');
-  assert.equal(CORE_TEMPLATE.split(' ').length, 6, 'six desktop columns (§5 retired Dueño)');
-  assert.equal(TABLET_TEMPLATE.split(' ').length, 5, 'tablet also drops Visitas');
+  assert.equal(CORE_TEMPLATE.split(' ').length, 5, 'five desktop columns (§5 retired Dueño, §6 demoted Última interacción to an optional)');
+  assert.equal(TABLET_TEMPLATE.split(' ').length, 4, 'tablet also drops Visitas atendidas');
   assert.ok(TABLET_TEMPLATE.endsWith(' 44px'), 'and its record link is a 44px target');
   // Optional columns splice in before the record link on both.
   assert.equal(withOptionalTracks('a b c', 2), 'a b minmax(110px,1fr) minmax(110px,1fr) c');

@@ -14,6 +14,7 @@ import {
 } from "@worker/db/repositories/pipeline.js";
 import { listAdsWithStats, listCampaignsWithStats } from "@worker/db/repositories/attribution.js";
 import { isOriginGroupKey, kindsForGroup } from "@/lib/originDisplay";
+import { isUuid } from "@/lib/clientModuleValidation";
 import { displayContactName } from "@/lib/contactName";
 import { can } from "@/lib/access";
 import { cohortFunnelSteps, cohortTopLoss, stageTotals, toBoardCard } from "@/lib/pipelineBoard";
@@ -110,11 +111,15 @@ export default async function PipelinePage({
   // Server-gated money totals: computed only for a revenue viewer, so a Setter's payload has none.
   const moneyTotals = canViewRevenue ? stageTotals(cards) : null;
 
+  // §6: a contact's pipeline signal deep-links here with ?opp=<id> — the panel opens that sale's drawer.
+  const openOppId = sp.opp && isUuid(sp.opp) ? sp.opp : undefined;
+
   return (
     <PipelinePanel
       clientId={client.id}
       cards={cards}
       lostCards={lostCardsVm}
+      initialOpenOppId={openOppId}
       moneyTotals={moneyTotals}
       period={period}
       periodMonths={periodMonths}

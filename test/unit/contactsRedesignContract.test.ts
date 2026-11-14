@@ -577,8 +577,13 @@ test('contacts: Columns is presentational — it writes ?cols= and touches nothi
   );
   const page = read(CONTACTS_PAGE);
   // `cols` must never be forwarded into a query — it is parsed for rendering only.
-  // JP-7: absent ?cols defaults to the Pipeline column (still parsed, never a filter).
-  assert.ok(page.includes('parseColumns(cols)') && page.includes('parseColumns("pipeline")'), 'cols is parsed for rendering, with Pipeline as the default');
+  // §6: absent ?cols defaults to the customer-profile set (Tipo de cliente · Canal preferido ·
+  // Barbero habitual · Autorización · the single Pipeline signal) — still parsed, never a filter.
+  assert.ok(
+    page.includes('parseColumns(cols)') &&
+      page.includes('parseColumns("stage,preferredChannel,barbero,autorizacion,pipeline")'),
+    'cols is parsed for rendering, with the §6 profile set as the default',
+  );
   assert.ok(!/filters\s*=\s*{[^}]*cols/s.test(page), 'cols never enters the filter set');
 });
 

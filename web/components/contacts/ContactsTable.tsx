@@ -3,9 +3,9 @@ import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { ContactAvatar } from "@/components/contacts/ContactAvatar";
 import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
-import { channelLabel, sourceLabel } from "@/lib/contactLabels";
+import { bookingChannelLabel, channelLabel, dataAuthorizationLabel, sourceLabel } from "@/lib/contactLabels";
 import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
-import { STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
+import { STAGE_LABEL } from "@/lib/pipelineBoard";
 import type { ContactColumnKey } from "@/lib/contactColumns";
 import { formatDayMonthEs, formatStampFull, formatStampShort, relativeAgeShort } from "@/lib/format";
 import { CORE_TEMPLATE, TABLET_TEMPLATE, mobileRowLines, withOptionalTracks } from "@/lib/contactListLayout";
@@ -47,10 +47,13 @@ import { displayContactName, isMeaningfulName } from "@/lib/contactName";
 const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   channel: "Canal",
   stage: "Tipo de cliente", // §7 (G-01): the DERIVED type (column key kept as "stage" to avoid a config migration)
+  preferredChannel: "Canal preferido", // §3: the DERIVED booking channel
   pipeline: "Pipeline",
   nextAppt: "Próxima cita",
   visits: "Visitas totales",
   barbero: "Barbero habitual",
+  autorizacion: "Autorización de datos", // §4 (B-02)
+  lastInteraction: "Última interacción",
   consent: "Consentimiento",
   created: "Creado",
 };
@@ -198,7 +201,6 @@ export function ContactsTable({
             {sort === "visits" ? <span aria-hidden>↓</span> : null}
           </Link>
         </span>
-        <span role="columnheader">Última interacción</span>
         {optionalColumns.map((k) => (
           <span key={k} role="columnheader" className="truncate">
             {OPTIONAL_HEAD[k]}
@@ -321,29 +323,11 @@ export function ContactsTable({
               />
             </span>
 
-            {/* ── Última interacción: the channel we'd reach them on, over how long ago
-                   we last heard from them. Two facts that are only useful together. ── */}
-            <span role="cell" className="min-w-0">
-              <StackedCell
-                primary={
-                  c.last_channel ? (
-                    channelLabel(c.last_channel as PreferredChannel)
-                  ) : (
-                    <span className="text-faint">—</span>
-                  )
-                }
-                secondary={
-                  <span title={formatStampFull(c.last_contact_at)}>
-                    {relativeAgeShort(c.last_contact_at, now)}
-                  </span>
-                }
-              />
-            </span>
-
-            {/* ── The opt-in extras ── */}
+            {/* ── The opt-in extras (§6: Tipo de cliente · Canal preferido · Barbero · Autorización ·
+                   Pipeline are the default set; Última interacción is now one of these). ── */}
             {optionalColumns.map((k) => (
               <span key={k} role="cell" className="min-w-0 truncate text-[0.8125rem] text-muted">
-                <OptionalCell column={k} contact={c} now={now} />
+                <OptionalCell column={k} contact={c} clientId={clientId} now={now} />
               </span>
             ))}
 
@@ -376,10 +360,13 @@ export function ContactsTable({
 function OptionalCell({
   column,
   contact: c,
+  clientId,
   now,
 }: {
   column: ContactColumnKey;
   contact: ContactListItem;
+  /** The validated client — the pipeline deep-link stays inside it. */
+  clientId: string;
   now: Date;
 }) {
   switch (column) {
@@ -388,15 +375,38 @@ function OptionalCell({
     case "stage":
       // §7 (G-01): the derived "Tipo de cliente"; archived (an action, not a type) keeps its own badge.
       return c.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={c.customer_type} />;
-    case "pipeline":
-      return c.pipeline_stage ? (
-        <span className="inline-flex w-fit items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground">
-          {STAGE_LABEL[c.pipeline_stage]}
-          {/* §8: only "Perdida" annotates the stage — a won sale needs no "Ganada" (the stage says it). */}
-          {c.pipeline_status === "lost" ? <span className="font-normal text-faint">· {STATUS_LABEL[c.pipeline_status]}</span> : null}
-        </span>
+    case "preferredChannel":
+      // §3: the DERIVED booking channel (most-booked over the last 10, ties → most recent); when the
+      // contact has no bookings it falls back to the first-contact channel, flagged "(primer contacto)".
+      return c.preferred_booking_channel ? (
+        <>{bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact)}</>
       ) : (
         <span className="text-faint">—</span>
+      );
+    case "autorizacion":
+      // §4 (B-02): data-authorization status (date + source, "(reconstruida)" when inferred) or "No aplica".
+      return <>{dataAuthorizationLabel(c)}</>;
+    case "pipeline":
+      // §6: the ONE pipeline signal — the stage of their OPEN sale, a link to that sale's drawer; a
+      // contact with no open opportunity reads "Sin venta abierta" (a closed sale is not an open one).
+      return c.pipeline_status === "open" && c.pipeline_opportunity_id && c.pipeline_stage ? (
+        <Link
+          href={`/clients/${clientId}/pipeline?opp=${c.pipeline_opportunity_id}`}
+          title="Ver la venta en el pipeline"
+          className="relative z-10 inline-flex w-fit items-center rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground no-underline hover:bg-subtle"
+        >
+          {STAGE_LABEL[c.pipeline_stage]}
+        </Link>
+      ) : (
+        <span className="text-faint">Sin venta abierta</span>
+      );
+    case "lastInteraction":
+      // §6: demoted from the spine — the channel we'd reach them on, over how long ago we last heard.
+      return (
+        <StackedCell
+          primary={c.last_channel ? channelLabel(c.last_channel as PreferredChannel) : <span className="text-faint">—</span>}
+          secondary={<span title={formatStampFull(c.last_contact_at)}>{relativeAgeShort(c.last_contact_at, now)}</span>}
+        />
       );
     case "nextAppt":
       return c.next_appointment_at ? (

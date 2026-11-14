@@ -121,6 +121,7 @@ export function PipelinePanel({
   clientId,
   cards,
   lostCards,
+  initialOpenOppId,
   moneyTotals,
   period,
   periodMonths,
@@ -135,6 +136,8 @@ export function PipelinePanel({
   clientId: string;
   cards: BoardCard[];
   lostCards: BoardCard[];
+  /** §6: a sale id to open on mount (deep-link from a contact's pipeline signal, ?opp=). */
+  initialOpenOppId?: string | null;
   moneyTotals: StageTotals | null;
   /** §8: how many days after a loss a sale can still be reopened (pipeline_settings). The drawer
    *  only offers "Reabrir" inside this window, and says exactly what it will do. */
@@ -159,7 +162,11 @@ export function PipelinePanel({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [modal, setModal] = useState<null | { kind: "qualify" | "lost"; card: BoardCard }>(null);
-  const [selected, setSelected] = useState<BoardCard | null>(null);
+  // §6: open the deep-linked sale's drawer on first mount (lazy init, not an effect — a ?opp= link is
+  // a fresh navigation, so the initializer runs exactly when it should and avoids a set-state-in-effect).
+  const [selected, setSelected] = useState<BoardCard | null>(
+    () => (initialOpenOppId ? [...cards, ...lostCards].find((c) => c.id === initialOpenOppId) ?? null : null),
+  );
   const [lossFilter, setLossFilter] = useState<LostReason | null>(null);
   const [searchDraft, setSearchDraft] = useState(filters.q);
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server) as View;

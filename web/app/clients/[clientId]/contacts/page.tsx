@@ -171,9 +171,11 @@ export default async function ClientContactsPage({
   const firstShown = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const lastShown = (page - 1) * PAGE_SIZE + contacts.length;
 
-  // JP-7: the "Pipeline" column is visible BY DEFAULT. Absent ?cols ⇒ show pipeline; the toolbar
-  // writes the "none" sentinel when the user clears every optional column, so it stays hidden.
-  const visibleColumns = cols == null ? parseColumns("pipeline") : parseColumns(cols);
+  // §6: the DEFAULT view is the customer-profile set — Tipo de cliente · Canal preferido · Barbero
+  // habitual · Autorización de datos · the single Pipeline signal — so a shop reads a contact at a
+  // glance without touching the Columnas menu. Absent ?cols ⇒ this set; the toolbar writes the "none"
+  // sentinel when the user clears every optional column, so an emptied list stays empty (not re-defaulted).
+  const visibleColumns = cols == null ? parseColumns("stage,preferredChannel,barbero,autorizacion,pipeline") : parseColumns(cols);
   const base = `/clients/${client.id}/contacts`;
   const fromQS = from ? `?from=${encodeURIComponent(from)}` : "";
   const filtered = Boolean(search || stageFilter || originGroup || campaignFilter);

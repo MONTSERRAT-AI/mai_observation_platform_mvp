@@ -156,7 +156,7 @@ export function ContactRecord(props: ContactRecordProps) {
             campaigns={props.originCampaigns}
           />
         ) : null}
-        <ContactOpportunityCard pipeline={props.pipeline} />
+        <ContactOpportunityCard clientId={props.clientId} pipeline={props.pipeline} />
         <ContactAssociations
           clientId={props.clientId}
           contactId={props.contactId}

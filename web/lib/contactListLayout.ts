@@ -12,14 +12,17 @@
  */
 import { displayContactName, isMeaningfulName } from "./contactName";
 
-/** The core columns, in order (desktop, lg+): Nombre · Teléfono · Origen · Visitas atendidas ·
- *  Última interacción · record-link. (§5 removed the Dueño disc track.) */
+/** The core columns, in order (desktop, lg+): Nombre · Teléfono (reach) · Origen · Visitas atendidas ·
+ *  record-link. (§5 removed the Dueño disc track; §6 demoted Última interacción to an optional, since
+ *  the reach it echoed is already in the Nombre/Teléfono columns.) The §6 identity columns — Tipo de
+ *  cliente, Canal preferido, Barbero habitual, Autorización, Pipeline — ride in as default OPTIONAL
+ *  tracks (spliced before the record link). */
 export const CORE_TEMPLATE =
-  "minmax(200px,1.7fr) minmax(128px,1fr) minmax(92px,0.72fr) minmax(108px,0.86fr) minmax(140px,1fr) 28px";
+  "minmax(200px,1.7fr) minmax(128px,1fr) minmax(92px,0.72fr) minmax(108px,0.86fr) 28px";
 
 /** Tablet (md – lg): no Visitas track, and the record link's track is a 44px target. */
 export const TABLET_TEMPLATE =
-  "minmax(180px,1.7fr) minmax(124px,1fr) minmax(84px,0.72fr) minmax(120px,1fr) 44px";
+  "minmax(180px,1.7fr) minmax(124px,1fr) minmax(84px,0.72fr) 44px";
 
 /** Each opt-in column, appended before the record link. */
 export const OPTIONAL_TRACK = "minmax(110px,1fr)";
