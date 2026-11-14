@@ -763,7 +763,11 @@ export async function getContactValueProfile(
        SELECT SUM(price_snapshot) AS lifetime_value,
               COUNT(*)::int       AS completed_count,
               AVG(price_snapshot) AS average_ticket,
-              mode() WITHIN GROUP (ORDER BY staff_id)              AS usual_staff_id,
+              -- §4 "Barbero habitual": most-completed staff, ties → MOST RECENT visit (plain mode()
+              -- breaks ties by the lowest staff_id). Same rule as the contacts list, so the record and
+              -- the list name the same barber.
+              (SELECT staff_id FROM mine WHERE staff_id IS NOT NULL
+                GROUP BY staff_id ORDER BY COUNT(*) DESC, MAX(start_at) DESC, staff_id LIMIT 1) AS usual_staff_id,
               mode() WITHIN GROUP (ORDER BY service_name_snapshot) AS usual_service_name,
               -- Mean gap between consecutive visits: the span from first to last divided
               -- by the number of GAPS (n-1), which is what "cada N días" means. Dividing

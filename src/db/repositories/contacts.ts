@@ -329,8 +329,8 @@ export interface ContactListItem extends ContactRow {
    *  operational sense, distinct from last_contact_at (a message counts as contact,
    *  not as a visit). */
   last_visit_at: Date | null;
-  /** The staff member this contact has completed the most appointments with — their
-   *  "usual barber". Ties resolve arbitrarily but stably (Postgres `mode()`). */
+  /** §4 "Barbero habitual": the staff with the MOST COMPLETED appointments, ties broken by the
+   *  MOST RECENT visit. null when the contact has no completed visit (shown as "—"). */
   usual_staff_name: string | null;
   /** Open (not completed/cancelled) tasks on this contact. */
   open_task_count: number;
@@ -633,17 +633,25 @@ export async function listContacts(
                 (COUNT(*) FILTER (WHERE status = 'completed'))::int AS completed_count,
                 (COUNT(*) FILTER (WHERE status = 'no_show'))::int AS no_show_count,
                 MIN(start_at) FILTER (WHERE status IN ('scheduled','confirmed') AND start_at >= now()) AS next_appointment_at,
-                MAX(start_at) FILTER (WHERE status = 'completed' AND start_at <= now()) AS last_visit_at,
-                -- mode() ignores NULLs, so the CASE restricts the vote to completed
-                -- appointments without needing a FILTER on an ordered-set aggregate.
-                mode() WITHIN GROUP (
-                  ORDER BY CASE WHEN status = 'completed' THEN staff_id END
-                ) AS usual_staff_id
+                MAX(start_at) FILTER (WHERE status = 'completed' AND start_at <= now()) AS last_visit_at
            FROM appointments
           WHERE tenant_id = $1 AND contact_id IS NOT NULL
           GROUP BY contact_id, client_id
        ) a ON a.contact_id = c.id AND a.client_id = c.client_id
-       LEFT JOIN staff us ON us.id = a.usual_staff_id AND us.tenant_id = $1
+       -- §4 "Barbero habitual": the staff with the MOST COMPLETED visits, ties broken by the MOST
+       -- RECENT visit (plain mode() breaks ties by the lowest staff_id — arbitrary). One grouped
+       -- window pass over completed appointments per contact+staff, ranked; no per-row lookup.
+       LEFT JOIN (
+         SELECT contact_id, client_id, staff_id FROM (
+           SELECT contact_id, client_id, staff_id,
+                  ROW_NUMBER() OVER (PARTITION BY contact_id, client_id
+                                     ORDER BY COUNT(*) DESC, MAX(start_at) DESC, staff_id) AS rk
+             FROM appointments
+            WHERE tenant_id = $1 AND contact_id IS NOT NULL AND status = 'completed' AND staff_id IS NOT NULL
+            GROUP BY contact_id, client_id, staff_id
+         ) z WHERE z.rk = 1
+       ) ub ON ub.contact_id = c.id AND ub.client_id = c.client_id
+       LEFT JOIN staff us ON us.id = ub.staff_id AND us.tenant_id = $1
        -- OPEN TASKS (the list column + the Tasks filter). ONE grouped aggregate,
        -- never a per-row lookup, and client-scoped on both sides of the join so a
        -- mislinked cross-client task can never be counted onto a contact.

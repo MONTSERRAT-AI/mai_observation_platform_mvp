@@ -51,6 +51,7 @@ const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   owner: "Dueño asignado",
   nextAppt: "Próxima cita",
   visits: "Visitas totales",
+  barbero: "Barbero habitual",
   consent: "Consentimiento",
   created: "Creado",
   openTasks: "Tareas",
@@ -439,6 +440,9 @@ function OptionalCell({
       );
     case "visits":
       return <span className="u-mono">{c.appointment_count}</span>;
+    case "barbero":
+      // §4: the usual barber — most completed visits, ties → most recent; "—" when no visits.
+      return c.usual_staff_name ? <>{c.usual_staff_name}</> : <span className="text-faint">—</span>;
     case "consent":
       return <>{c.messaging_consent.replace("_", " ")}</>;
     case "created":

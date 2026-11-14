@@ -21,6 +21,7 @@ export const OPTIONAL_COLUMNS = [
   { key: "owner", label: "Dueño" },
   { key: "nextAppt", label: "Próxima cita" },
   { key: "visits", label: "Visitas" },
+  { key: "barbero", label: "Barbero habitual" },
   { key: "consent", label: "Consentimiento" },
   { key: "created", label: "Creado" },
   { key: "openTasks", label: "Tareas abiertas" },
