@@ -55,15 +55,19 @@ export type ServiceResult<T> = { ok: true; value: T } | { ok: false; status: 400
 const fail = (status: 400 | 404 | 409 | 422 | 429, error: string): { ok: false; status: typeof status; error: string } => ({ ok: false, status, error });
 const NOT_FOUND = 'No encontrado.';
 
-/** Network seam (tests only): DNS + HTTP for URL validation, test sends and nothing else. */
-let network: Pick<DispatchDeps, 'lookup' | 'transport'> | null = null;
-export function setOutboundNetworkForTests(deps: Pick<DispatchDeps, 'lookup' | 'transport'> | null): void {
+/** Network seam (tests only): DNS + HTTP for URL validation and test sends. Process-global (not
+ *  module state) because the web app reaches this module through the `@worker/*` alias, which can be
+ *  a different module instance than a test's relative import. Inert outside NODE_ENV=test. */
+type NetworkSeam = Pick<DispatchDeps, 'lookup' | 'transport'>;
+const SEAM = Symbol.for('mai.outbound.networkSeam');
+export function setOutboundNetworkForTests(seam: NetworkSeam | null): void {
   if (process.env.NODE_ENV !== 'test') throw new Error('setOutboundNetworkForTests is test-only');
-  network = deps;
+  (globalThis as Record<symbol, unknown>)[SEAM] = seam;
 }
 function deps(): DispatchDeps {
   const d = defaultDispatchDeps();
-  return network ? { ...d, ...network } : d;
+  const seam = process.env.NODE_ENV === 'test' ? ((globalThis as Record<symbol, unknown>)[SEAM] as NetworkSeam | null | undefined) : null;
+  return seam ? { ...d, ...seam } : d;
 }
 
 // ── views (what the API returns) ──────────────────────────────────────────────

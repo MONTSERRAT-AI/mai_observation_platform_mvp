@@ -86,12 +86,16 @@ export interface DeliveryRow {
   payload: Record<string, unknown> | null;
   created_at: Date;
   updated_at: Date;
+  /** created_at at full (microsecond) precision, for the keyset cursor — a JS Date would truncate
+   *  to ms and skip rows that share a timestamp (one fan-out transaction). */
+  cursor_ts: string;
 }
 
 const DELIVERY_COLS = `d.id, d.tenant_id, d.client_id, d.trigger_id, d.destination_id, d.event_id,
   COALESCE(e.type, d.payload->>'type') AS event_type, d.status, d.attempt_count, d.next_attempt_at, d.deadline_at,
   d.last_status_code, d.last_latency_ms, d.last_error, d.last_response_excerpt, d.external_id, d.is_test,
-  d.resent_from_delivery_id, d.created_by, d.payload, d.created_at, d.updated_at`;
+  d.resent_from_delivery_id, d.created_by, d.payload, d.created_at, d.updated_at,
+  to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts`;
 
 export interface AttemptRow {
   attempt_number: number;
@@ -392,8 +396,8 @@ export interface DeliveryListFilters {
   from?: Date;
   to?: Date;
   includeTests?: boolean;
-  /** Keyset cursor: the (created_at, id) of the last row of the previous page. */
-  before?: { createdAt: Date; id: string };
+  /** Keyset cursor: the (cursor_ts, id) of the last row of the previous page. */
+  before?: { createdAt: string; id: string };
   limit?: number;
 }
 
@@ -412,7 +416,7 @@ export async function listDeliveries(tenantId: string, clientId: string, f: Deli
   if (!f.includeTests) where.push('d.is_test = false');
   if (f.before) {
     params.push(f.before.createdAt, f.before.id);
-    where.push(`(d.created_at, d.id) < ($${params.length - 1}, $${params.length})`);
+    where.push(`(d.created_at, d.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`);
   }
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
   params.push(limit);

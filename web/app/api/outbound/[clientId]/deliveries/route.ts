@@ -12,13 +12,14 @@ export const dynamic = "force-dynamic";
 
 const STATUSES: readonly DeliveryStatus[] = ["pending", "sending", "succeeded", "failed", "expired", "cancelled"];
 
-function parseCursor(raw: string | null): { createdAt: Date; id: string } | null | "bad" {
+const CURSOR_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+function parseCursor(raw: string | null): { createdAt: string; id: string } | null | "bad" {
   if (!raw) return null;
   try {
     const [ts, id] = Buffer.from(raw, "base64url").toString("utf8").split("|");
-    const d = new Date(ts);
     const uuid = parsePublicId("dlv", id ?? "");
-    return Number.isNaN(d.getTime()) || !uuid ? "bad" : { createdAt: d, id: uuid };
+    return !CURSOR_TS.test(ts ?? "") || !uuid ? "bad" : { createdAt: ts, id: uuid };
   } catch {
     return "bad";
   }
@@ -48,7 +49,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ clientId
       limit,
     });
     const last = rows[rows.length - 1];
-    const next = rows.length === limit && last ? Buffer.from(`${new Date(last.created_at).toISOString()}|${last.id}`, "utf8").toString("base64url") : null;
+    const next = rows.length === limit && last ? Buffer.from(`${last.cursor_ts}|${last.id}`, "utf8").toString("base64url") : null;
     return json({ deliveries: rows.map(deliveryView), next_cursor: next });
   });
 }
