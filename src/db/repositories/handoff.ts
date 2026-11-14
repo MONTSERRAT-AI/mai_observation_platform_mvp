@@ -2,6 +2,7 @@ import { pool, query, firstRowOrThrow } from '../client.js';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
+import { emitConversationEscalated } from '../../outbound/emit.js';
 
 /**
  * H-1a repository for the stateful handoff entities: conversations, their message
@@ -531,6 +532,18 @@ export async function transitionMode(
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [tenantId, conversationId, from, toMode, opts.source, agentUserId, opts.reasonCode ?? null, opts.detail ?? null],
     );
+    // HOOKS-1: an ESCALATION (bot → pending, the only edge that asks a person to step in) emits
+    // conversation.escalated in THIS transaction. A re-queue (human → pending, e.g. agent removed)
+    // is not an escalation. No client (unassigned workflow) → no event.
+    if (from === 'bot' && toMode === 'pending') {
+      await emitConversationEscalated(client, {
+        tenantId,
+        conversationId,
+        source: opts.source === 'workflow' ? 'bot' : 'system',
+        reasonCode: opts.reasonCode ?? null,
+        detail: opts.detail ?? null,
+      });
+    }
     await client.query('COMMIT');
     return { changed: true, conversation: firstRowOrThrow(updated, 'transitionMode update') };
   } catch (err) {

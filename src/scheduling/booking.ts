@@ -35,6 +35,7 @@ import { checkPastInterval, type PastProblem } from './pastAttendance.js';
 import { isSchedulingBookable, isSchedulingEnabledForUpdate } from '../db/repositories/clientModules.js';
 import { pipelineOnAppointmentStatusChanged, pipelineOnBookingCreated } from '../pipeline/hooks.js';
 import { occupancyOnAppointmentMoved, occupancyOnAppointmentWritten, type OccupancyApptRef } from '../occupancy/hooks.js';
+import { cancelledByFor, emitAppointmentEvent, sourceForActor, sourceForOrigin } from '../outbound/emit.js';
 
 /** The pre-move (staff, day) of an appointment, for occupancy dirty-marking. A move keeps the same
  *  site, so the old ref borrows tenant/client/site from the moved row and the old staff + start. */
@@ -583,6 +584,8 @@ export async function createAppointment(
         },
         client,
       );
+      // HOOKS-1: the outbound event, in THIS transaction (outbox) — committed with the booking or not at all.
+      await emitAppointmentEvent(client, { tenantId: input.tenantId, appointmentId: appt.id, type: 'appointment.created', source: sourceForOrigin(input.origin) });
       // PAST WALK-IN: completed in the SAME transaction — created and completed, or neither.
       // The same status write and audit event as the «Completar» transition; no payment.
       if (input.pastWalkIn) {
@@ -598,6 +601,7 @@ export async function createAppointment(
           },
           client,
         );
+        await emitAppointmentEvent(client, { tenantId: input.tenantId, appointmentId: appt.id, type: 'appointment.completed', source: sourceForOrigin(input.origin) });
         return { kind: 'ok' as const, appt: done };
       }
       return { kind: 'ok' as const, appt };
@@ -788,6 +792,14 @@ const EVENT_FOR: Record<Exclude<AppointmentStatus, 'scheduled'>, 'appointment_co
   no_show: 'appointment_no_show',
 };
 
+/** Status → outbound event type (src/outbound/registry.ts). `confirmed` has none. */
+const OUTBOUND_FOR: Record<Exclude<AppointmentStatus, 'scheduled'>, 'appointment.completed' | 'appointment.cancelled' | 'appointment.no_show' | null> = {
+  confirmed: null,
+  completed: 'appointment.completed',
+  cancelled: 'appointment.cancelled',
+  no_show: 'appointment.no_show',
+};
+
 export interface TransitionInput {
   tenantId: string;
   appointmentId: string;
@@ -849,6 +861,17 @@ export async function transitionStatus(
         },
         client,
       );
+      // HOOKS-1: outbound event in THIS transaction. `confirmed` is not in the outbound catalog.
+      const outboundType = OUTBOUND_FOR[target];
+      if (outboundType) {
+        await emitAppointmentEvent(client, {
+          tenantId: input.tenantId,
+          appointmentId: input.appointmentId,
+          type: outboundType,
+          source: sourceForActor(input.actorType),
+          extras: target === 'cancelled' ? { cancelledBy: cancelledByFor(input.actorType), cancellationReason: input.reason ?? null } : undefined,
+        });
+      }
       // PY-1: atomic side-work (e.g. the payment). A throw here rolls back the status change.
       if (input.within) await input.within(client, updated);
       return { kind: 'ok' as const, updated };
@@ -980,6 +1003,14 @@ export async function rescheduleAppointment(input: RescheduleInput): Promise<Boo
         },
         client,
       );
+      // HOOKS-1: outbound event in THIS transaction, carrying where it was before.
+      await emitAppointmentEvent(client, {
+        tenantId: input.tenantId,
+        appointmentId: input.appointmentId,
+        type: 'appointment.rescheduled',
+        source: sourceForActor(input.actorType),
+        extras: { previousStartAt: current.start_at },
+      });
       return { kind: 'ok' as const, moved, before: { staffId: current.staff_id, startAt: current.start_at } };
     });
 
