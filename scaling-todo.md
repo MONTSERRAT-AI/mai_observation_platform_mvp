@@ -103,11 +103,55 @@ it here; don't duplicate per-surface.
   All outbound delivery goes through the single `sendToWebhook()` function in
   `web/lib/sendToWebhook.ts` — add the egress allow/deny check there (resolve the host,
   reject private targets, pin the resolved IP for the connection) when this platform is
-  exposed to untrusted tenants.
+  exposed to untrusted tenants. HOOKS-1 built exactly that for outbound webhooks
+  (`src/outbound/urlPolicy.ts` + `src/outbound/transport.ts`, exhaustively tested) — reuse
+  both here instead of writing a second policy.
 - **Delivery is synchronous** inside the send server action (POST within the request,
   10s timeout, no queue). Fine at v1 volume; a durable outbound queue/worker with
   backoff-free manual retry semantics would decouple the agent's click from channel
   latency as send volume grows.
+
+## Outbound webhooks (hooks-1 → hooks-2/3)
+
+Engine in `src/outbound/` (registry, emit, fanout, dispatch, urlPolicy, transport, retention),
+API in `web/app/api/outbound/[clientId]/`, contract in `docs/outbound-webhooks-v1.md`.
+
+- **Scheduled triggers (hooks-3).** `outbound_triggers.kind = 'scheduled'` + `schedule` jsonb
+  (anchor field, offset, direction) are in the schema and CHECKed; nothing creates or evaluates
+  them yet. A scheduled delivery sets `occurrence_key` (add its own UNIQUE (trigger_id,
+  occurrence_key) index then), sets `deadline_at` (e.g. the appointment start) and builds its
+  payload at SEND time (seam marked in `dispatch.ts` / `payload.ts`).
+- **Quiet hours and stop conditions (hooks-3)** — e.g. don't send a reminder at 2 a.m., stop if
+  the appointment was cancelled. Part of the `schedule` jsonb.
+- **Ready-made templates (hooks-3)** — `outbound_triggers.template_key` is reserved.
+- **Email alert on auto-pause.** Today an auto-pause is recorded (status, reason, audit row,
+  `warn` log) and shown only via the API. Email the Dueño/agency (stub-and-record in tests).
+- **Public documentation page** for receivers (today: `docs/outbound-webhooks-v1.md`).
+- **Pull / polling endpoints — REJECTED by the operator** (push only; n8n bills per execution).
+  Recorded so nobody builds one.
+- **Delivery / read tracking from WhatsApp** (the receiver's `external_id` is stored; nothing
+  reads WhatsApp statuses back).
+- **Ports other than 443.** The URL policy accepts only the default https port; self-hosted
+  receivers on another port (e.g. n8n on :5678 behind no proxy) are refused. Allowing a port list
+  is a policy change in `urlPolicy.ts` only.
+- **More events:** `contact.created`, `opportunity.stage_changed` — add to `registry.ts` and emit
+  at their chokepoint with `emitOutboundEvent(client, …)` inside the domain transaction.
+- **Appointment importer.** No importer exists (Fresha is a dry-run planner). When one is built it
+  must book with `origin = 'import'` (widen the `appointments.origin` CHECK); `sourceForOrigin`
+  already maps it to `source = 'import'`, which the fan-out never delivers.
+- **Time corrections / service changes are not events.** `correctAppointmentTime` and
+  `changeAppointmentService` (JP-4) emit nothing — a correction "sends no customer notification".
+  If clients need `appointment.updated`, add it as a NEW type rather than overloading `rescheduled`.
+- **Currency per client.** Payments carry no currency; the payload says `COP`
+  (`DEFAULT_CURRENCY`). A second currency needs a column on the client or the payment.
+- **Fixed egress IP.** Receivers that allowlist source IPs need a stable egress (a proxy or a
+  Railway static IP); today calls leave from the worker's (or, for test sends, the web's) address.
+- **Test sends run in the web process** (synchronously, so the screen shows the result) and are
+  not counted in the 5-in-flight-per-destination cap; they are rate-limited to one per destination
+  per 10 s instead.
+- **Event/snapshot growth.** Every chokepoint write inserts an outbox row whether or not the client
+  has triggers; retention empties snapshots at 30 days and deletes rows at 90. At high volume,
+  partition `outbound_events` by month or skip emission for clients with no triggers at all.
 
 ## Client roles (Setter)
 
