@@ -1,0 +1,206 @@
+/**
+ * hooks-2 — every owner-facing word for the outbound feature, in one pure module (no React, no
+ * server imports) so components never invent copy and tests can pin it. Spanish (Colombia), plain,
+ * written for a business owner. Stable internal keys → Spanish labels.
+ */
+import type { DeliveryStatus, DeliveryView, DestinationStatus, OutboundEntity, OutboundFilterKey } from "./types";
+
+/** The nav item + page title. «Automatizaciones» is already the SECTION that holds Flujos (n8n),
+ *  Costos de IA and Reuniones, so this page gets its own plain name inside it. */
+export const PAGE_LABEL = "Envíos a otras apps";
+export const PAGE_SUMMARY = "Cuando algo pase en MAI, avisamos a tu automatización (n8n, Make, Zapier…).";
+
+export const TAB_LABEL = { triggers: "Disparadores", destinations: "Destinos", deliveries: "Entregas" } as const;
+export type OutboundTab = keyof typeof TAB_LABEL;
+export const TAB_PARAM: Record<OutboundTab, string> = { triggers: "disparadores", destinations: "destinos", deliveries: "entregas" };
+
+/** Event groups in the stepper, in display order. */
+export const ENTITY_GROUP_LABEL: Record<OutboundEntity, string> = {
+  appointment: "Citas",
+  payment: "Pagos",
+  conversation: "Conversaciones",
+};
+export const ENTITY_ORDER: readonly OutboundEntity[] = ["appointment", "payment", "conversation"];
+export const SCHEDULED_GROUP_LABEL = "Programados — próximamente";
+/** Shown disabled, so the shape of the product is visible without promising a date. */
+export const SCHEDULED_PLACEHOLDERS: readonly { label: string; description: string }[] = [
+  { label: "Recordatorio antes de una cita", description: "Un aviso horas o días antes de cada cita." },
+  { label: "Seguimiento después de una cita", description: "Un aviso un tiempo después de que el cliente vino." },
+];
+
+/** Booking-channel keys come from the registry (BOOKING_CHANNELS); these are their names. */
+export const BOOKING_CHANNEL_LABEL: Record<string, string> = {
+  whatsapp: "WhatsApp",
+  booking_page: "Página de reservas",
+  agenda: "Agenda",
+  walk_in: "Sin cita",
+  api: "Otra app (API)",
+};
+export const bookingChannelLabel = (key: string) => BOOKING_CHANNEL_LABEL[key] ?? key;
+
+export const FILTER_LABEL: Record<OutboundFilterKey, string> = {
+  booking_channel: "Canal de reserva",
+  service_id: "Servicio",
+  staff_id: "Profesional",
+  site_id: "Sede",
+};
+
+/** "Cuando …" — the trigger's moment in plain words (row sentence). */
+export const EVENT_WHEN: Record<string, string> = {
+  "appointment.created": "Cuando se crea una cita",
+  "appointment.cancelled": "Cuando se cancela una cita",
+  "appointment.rescheduled": "Cuando se reprograma una cita",
+  "appointment.completed": "Cuando se completa una cita",
+  "appointment.no_show": "Cuando un cliente no asiste",
+  "payment.recorded": "Cuando se registra un cobro",
+  "payment.voided": "Cuando se anula un cobro",
+  "conversation.escalated": "Cuando el bot pasa una conversación a una persona",
+};
+
+/** The plural noun phrase for the stepper's live summary ("Citas creadas por WhatsApp…"). */
+export const EVENT_NOUN: Record<string, string> = {
+  "appointment.created": "Citas creadas",
+  "appointment.cancelled": "Citas canceladas",
+  "appointment.rescheduled": "Citas reprogramadas",
+  "appointment.completed": "Citas completadas",
+  "appointment.no_show": "Citas a las que el cliente no asistió",
+  "payment.recorded": "Cobros registrados",
+  "payment.voided": "Cobros anulados",
+  "conversation.escalated": "Conversaciones que el bot pasó a una persona",
+};
+
+/** Short name for the default trigger name ("Cita creada → n8n"). */
+export const EVENT_SHORT: Record<string, string> = {
+  "appointment.created": "Cita creada",
+  "appointment.cancelled": "Cita cancelada",
+  "appointment.rescheduled": "Cita reprogramada",
+  "appointment.completed": "Cita completada",
+  "appointment.no_show": "No asistió",
+  "payment.recorded": "Cobro registrado",
+  "payment.voided": "Cobro anulado",
+  "conversation.escalated": "Conversación escalada",
+};
+
+export const eventShort = (type: string | null | undefined, registryLabel?: string) =>
+  (type && EVENT_SHORT[type]) || registryLabel || type || "Evento";
+
+// ── destination status ────────────────────────────────────────────────────────
+
+export type ChipToneKey = "success" | "warn" | "error" | "muted" | "neutral";
+
+export const DESTINATION_STATUS: Record<DestinationStatus, { label: string; tone: ChipToneKey }> = {
+  active: { label: "Activo", tone: "success" },
+  paused: { label: "Pausado", tone: "muted" },
+  auto_paused: { label: "Pausado automáticamente", tone: "error" },
+};
+
+// ── delivery status ──────────────────────────────────────────────────────────
+
+/** What the owner sees for a delivery. `pending` splits three ways: first try queued, waiting for a
+ *  retry, or parked because its destination is paused (never sent until resumed, then expires). */
+export type DeliveryDisplay = "succeeded" | "failed" | "expired" | "cancelled" | "queued" | "retrying" | "sending" | "on_hold";
+
+export const DELIVERY_DISPLAY: Record<DeliveryDisplay, { label: string; tone: ChipToneKey }> = {
+  succeeded: { label: "Exitosa", tone: "success" },
+  failed: { label: "Fallida", tone: "error" },
+  expired: { label: "Vencida", tone: "error" },
+  cancelled: { label: "Cancelada", tone: "muted" },
+  queued: { label: "En cola", tone: "neutral" },
+  retrying: { label: "Reintentando", tone: "warn" },
+  sending: { label: "Enviando", tone: "neutral" },
+  on_hold: { label: "En espera", tone: "muted" },
+};
+
+export function deliveryDisplay(
+  d: Pick<DeliveryView, "status" | "attempt_count">,
+  destinationStatus?: DestinationStatus | null,
+): DeliveryDisplay {
+  switch (d.status) {
+    case "succeeded":
+    case "failed":
+    case "expired":
+    case "cancelled":
+      return d.status;
+    case "sending":
+      return "sending";
+    case "pending":
+      if (destinationStatus && destinationStatus !== "active") return "on_hold";
+      return d.attempt_count > 0 ? "retrying" : "queued";
+  }
+}
+
+/** The Entregas «Estado» filter: label → API query. `test` = only test deliveries. */
+export const DELIVERY_FILTERS = [
+  { value: "succeeded", label: "Exitosa" },
+  { value: "failed", label: "Fallida" },
+  { value: "retrying", label: "Reintentando" },
+  { value: "expired", label: "Vencida" },
+  { value: "cancelled", label: "Cancelada" },
+  { value: "test", label: "Prueba" },
+] as const;
+export type DeliveryFilterValue = (typeof DELIVERY_FILTERS)[number]["value"];
+
+export const TEST_BADGE = "Prueba";
+
+/** Short "last delivery" outcome next to a relative time: "hace 12 min · OK". */
+export function lastStatusWord(s: DeliveryStatus | null): string | null {
+  if (!s) return null;
+  if (s === "succeeded") return "OK";
+  if (s === "failed") return "Falló";
+  if (s === "expired") return "Venció";
+  if (s === "cancelled") return "Cancelada";
+  return "En curso";
+}
+
+/** "93 %" or "—" when nothing real was sent in 7 days. */
+export function successRateLabel(rate: number | null | undefined): string {
+  if (rate === null || rate === undefined) return "—";
+  return `${Math.round(rate * 100)} %`;
+}
+
+// ── fixed copy (one place, so each action keeps its name through the flow) ──
+
+export const COPY = {
+  emptyTriggersTitle: "Aún no hay automatizaciones",
+  emptyTriggersBody: "Cuando algo pase en MAI, avisamos a tu automatización.",
+  newTrigger: "Nueva automatización",
+  emptyDestinationsTitle: "Aún no hay destinos",
+  emptyDestinationsBody: "Un destino es la dirección de tu automatización (n8n, Make, Zapier…) a la que enviamos los datos.",
+  newDestination: "Nuevo destino",
+  emptyDeliveriesTitle: "Aún no hay entregas",
+  emptyDeliveriesBody: "Aquí verás cada envío a tus destinos, con su resultado.",
+  noDeliveryResults: "Ninguna entrega coincide con estos filtros.",
+  secretTitle: "Clave para firmar",
+  secretWarning: "Guárdala ahora. No la volveremos a mostrar.",
+  secretSaved: "Ya la guardé",
+  editNote: "Los cambios aplican a lo que pase desde ahora.",
+  previewCaption: "Así se verá cada envío.",
+  previewNote: "Ejemplo con tu registro más reciente. No se envía nada.",
+  testSend: "Enviar prueba",
+  activate: "Activar",
+  activateUntested: "Activar sin probar",
+  saveChanges: "Guardar cambios",
+  resend: "Reenviar",
+  resendTitle: "¿Reenviar esta entrega?",
+  resendBody: (destination: string) =>
+    `Esto envía de nuevo los mismos datos a ${destination}. Si tu automatización envía mensajes, el cliente puede recibirlo otra vez.`,
+  rotateTitle: "¿Rotar la clave?",
+  rotateBody:
+    "Creamos una clave nueva. Durante 24 horas firmamos con las dos, para que alcances a cambiarla en tu automatización. Después, la anterior deja de funcionar.",
+  rotate: "Rotar clave",
+  resume: "Reanudar",
+  pause: "Pausar",
+  deleteDestination: "Eliminar",
+  deleteDestinationTitle: "¿Eliminar este destino?",
+  deleteDestinationBody: "Dejamos de enviarle datos. Las entregas anteriores siguen en el registro.",
+  deleteTriggerTitle: "¿Eliminar esta automatización?",
+  deleteTriggerBody: "Dejamos de enviar estos avisos. Las entregas anteriores siguen en el registro.",
+  pausedNoBackfill: "Mientras esté pausado no se envía nada, y lo que pase en ese tiempo no se enviará después.",
+  networkError: "No hay conexión. Revisa tu internet e inténtalo de nuevo.",
+  genericError: "Algo salió mal. Inténtalo de nuevo.",
+  loadError: "No se pudo cargar",
+  retry: "Reintentar",
+} as const;
+
+export const deleteBlockedReason = (n: number) =>
+  `No se puede eliminar: lo usa${n === 1 ? "" : "n"} ${n} automatizaci${n === 1 ? "ón activa" : "ones activas"}. Desactívala${n === 1 ? "" : "s"} o cámbiala${n === 1 ? "" : "s"} de destino primero.`;
