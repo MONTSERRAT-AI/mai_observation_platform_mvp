@@ -1,4 +1,5 @@
 import { isUniqueViolation, query, withTransaction } from '../db/client.js';
+import { emitPaymentEvent } from '../outbound/emit.js';
 import { getAppointmentById } from '../db/repositories/scheduling/appointments.js';
 import { transitionStatus, type BookingResult } from './booking.js';
 import type { AppointmentRow } from '../db/repositories/scheduling/appointments.js';
@@ -268,6 +269,8 @@ export async function completeWithPayment(input: {
           recordedBy: actor.userId,
           lines: resolved.resolved.lines,
         });
+        // HOOKS-1: outbound event in the completion's transaction (after appointment.completed).
+        await emitPaymentEvent(client, { tenantId, clientId, paymentId: payment.id, type: 'payment.recorded', source: 'agenda' });
       },
     });
   } catch (err) {
@@ -305,8 +308,8 @@ export async function recordPaymentForCompleted(input: { tenantId: string; clien
 
   let payment: PaymentRow;
   try {
-    payment = await withTransaction((client) =>
-      insertPayment(client, {
+    payment = await withTransaction(async (client) => {
+      const p = await insertPayment(client, {
         tenantId,
         clientId,
         appointmentId,
@@ -317,8 +320,11 @@ export async function recordPaymentForCompleted(input: { tenantId: string; clien
         note: draft.note?.trim() || null,
         recordedBy: actor.userId,
         lines: resolved.resolved.lines,
-      }),
-    );
+      });
+      // HOOKS-1: outbound event in the same transaction as the payment.
+      await emitPaymentEvent(client, { tenantId, clientId, paymentId: p.id, type: 'payment.recorded', source: 'agenda' });
+      return p;
+    });
   } catch (err) {
     if (isUniqueViolation(err)) return fail('payment_exists', 'This appointment already has a recorded payment.');
     throw err;
@@ -338,7 +344,12 @@ export async function voidPayment(input: { tenantId: string; clientId: string; p
   if (!payment) return fail('not_found', 'Payment not found.');
   if (payment.status !== 'recorded') return fail('invalid_status', 'This payment is already voided.');
 
-  const voided = await withTransaction((client) => setPaymentVoided(client, tenantId, clientId, paymentId, actor.userId, reason));
+  const voided = await withTransaction(async (client) => {
+    const v = await setPaymentVoided(client, tenantId, clientId, paymentId, actor.userId, reason);
+    // HOOKS-1: outbound event in the same transaction — only when this call actually voided it.
+    if (v) await emitPaymentEvent(client, { tenantId, clientId, paymentId, type: 'payment.voided', source: 'agenda' });
+    return v;
+  });
   if (!voided) return fail('invalid_status', 'This payment is already voided.'); // concurrent void
   const appt = await getAppointmentById(tenantId, voided.appointment_id);
   if (appt) {

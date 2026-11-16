@@ -50,7 +50,7 @@ const catalog = await import('../../web/lib/catalogActions.js');
 const platform = await import('../../web/lib/platformReviewActions.js');
 const access = await import('../../web/lib/access.js');
 const exportRoute = await import('../../web/app/api/crm/v1/contacts/export/[clientId]/route.js');
-const { SYSTEM_ROLE_PERMISSIONS } = await import('../../web/lib/permissions/catalog.js');
+const { SYSTEM_ROLE_PERMISSIONS, systemRoleEffectivePermissions } = await import('../../web/lib/permissions/catalog.js');
 
 const tenants: string[] = [];
 after(async () => {
@@ -127,7 +127,8 @@ test('compatibility: existing system-role logins keep exactly their previous per
     const row = await memberRow(w.s.tenantId, uid);
     assert.equal(row?.client_role, key, 'client_role untouched by the migration');
     assert.equal(row?.access_role_id, null);
-    assert.deepEqual(await permsOf(uid), [...SYSTEM_ROLE_PERMISSIONS[key]].sort(), `${key} = its system set`);
+    // HOOKS-1: the Dueño tier also holds the owner-only keys (automations.outbound.manage); the others are unchanged.
+    assert.deepEqual(await permsOf(uid), [...systemRoleEffectivePermissions(key, SYSTEM_ROLE_PERMISSIONS[key])].sort(), `${key} = its system set`);
   }
   // The DB keeps the invariants: a custom member needs a role; a role must be of the same business.
   await assert.rejects(

@@ -7,6 +7,7 @@ import { startCoverReconcile, stopCoverReconcile } from './attribution/coverReco
 import { startAutoLost, stopAutoLost } from './pipeline/autoLost.js';
 import { startAutoReturn, stopAutoReturn } from './handoff/autoReturn.js';
 import { startOccupancyNightly, startOccupancyRollup, stopOccupancyNightly, stopOccupancyRollup } from './occupancy/rollup.js';
+import { startOutbound, stopOutbound } from './outbound/worker.js';
 
 /**
  * Mask the password embedded in a PostgreSQL connection string while keeping
@@ -61,6 +62,10 @@ startAutoReturn();
 // thrown) and only ever rebuild a DERIVED cache, so they never affect a booking or a payment.
 startOccupancyRollup();
 startOccupancyNightly();
+// HOOKS-1: outbound webhooks share THIS worker too — fan-out (outbox → deliveries, every 5 s, a local
+// query), dispatch (due deliveries → signed POSTs, every 5 s; nothing is sent unless a delivery is due)
+// and a daily retention purge. Multi-instance safe (SKIP LOCKED; per-destination cap under its row lock).
+startOutbound();
 // El barrido de eliminaciones de Reuniones NO va aquí: tiene su propio
 // entrypoint (`src/maintenanceMain.ts`) y su propio servicio. Este proceso es
 // el de la ingesta de n8n, y mezclarlos haría que reiniciar uno reiniciara el
@@ -82,6 +87,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     stopAutoReturn();
     stopOccupancyRollup();
     stopOccupancyNightly();
+    await stopOutbound();
     await closePool();
   } catch (err) {
     logger.error({ err }, 'error during shutdown');

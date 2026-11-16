@@ -23,6 +23,9 @@ import { cleanupTenant, closeDb, seedContact, seedMember, seedScenario, type Sce
  *      no availability rule, duration preserved, status untouched. Refused on an overlap and on an
  *      artist change of a PAID appointment (D5); a time-only correction of a paid appointment is
  *      allowed (D2, the Setter too). A Staff login stays on its own column.
+ *  C — HOOKS-1: a not-yet-attended appointment moved to a FUTURE start is delegated to the
+ *      reschedule (availability rules, `appointment_rescheduled`, one `appointment.rescheduled`
+ *      outbound event). A past start, or a completed appointment, stays a correction (no event).
  */
 
 let CURRENT: { id: string } | null = null;
@@ -43,6 +46,7 @@ mock.module(urlOf('next/headers'), {
 mock.module(urlOf('next/cache'), { namedExports: { revalidatePath: () => {}, revalidateTag: () => {} } });
 
 const { changeAppointmentServiceAction, correctAppointmentTimeAction } = await import('../../web/lib/schedulingActions.js');
+const { correctAppointmentTime } = await import('../../src/scheduling/booking.js');
 
 const tenants: string[] = [];
 const users: string[] = [];
@@ -86,9 +90,9 @@ async function staffLogin(s: Scenario, staffId: string): Promise<string> {
 // Monday 2 Nov 2026 in Bogotá (UTC-5): 10:00 = 15:00Z.
 const at = (hhmm: string) => new Date(`2026-11-02T${String(Number(hhmm.slice(0, 2)) + 5).padStart(2, '0')}:${hhmm.slice(3)}:00.000Z`);
 
-async function appointment(s: Scenario, opts: { staffId?: string; serviceId?: string; start: string; durationMin: number; status?: string; price?: string | null }) {
+async function appointment(s: Scenario, opts: { staffId?: string; serviceId?: string; start: string; startAt?: Date; durationMin: number; status?: string; price?: string | null }) {
   const contactId = await seedContact(s.tenantId, s.clientId, { name: 'Cliente Sintético' });
-  const start = at(opts.start);
+  const start = opts.startAt ?? at(opts.start);
   const end = new Date(start.getTime() + opts.durationMin * 60_000);
   const a = await withTransaction((c) =>
     insertAppointment(c, {
@@ -363,4 +367,87 @@ test('permissions: a Staff login stays on its own column; other clients and tena
   as(null);
   assert.ok(await refused(() => correctAppointmentTimeAction(s.clientId, anas, at('12:00').toISOString(), null, null)), 'anonymous');
   assert.equal((await row(anas)).start_at.toISOString(), at('11:00').toISOString(), 'only the allowed correction happened');
+});
+
+// ───────────── C — HOOKS-1: a correction to a future time on a live appointment = reschedule ─────────────
+
+const outboundEvents = (id: string) =>
+  query<{ type: string; source: string }>(`SELECT type, source FROM outbound_events WHERE entity_type = 'appointment' AND entity_id = $1 ORDER BY occurred_at`, [id]).then((r) => r.rows);
+// "Now" for the engine-level cases: Monday 2 Nov 2026, 12:00 in Bogotá.
+const NOON = at('12:00');
+const engineCorrect = (s: Scenario, id: string, startAt: Date, actorUserId: string) =>
+  correctAppointmentTime({ tenantId: s.tenantId, appointmentId: id, startAt, staffId: null, scopeClientId: s.clientId, actorType: 'agent', actorUserId, reason: 'llegó tarde', now: NOON });
+
+test('HOOKS-1: a past, not-yet-attended appointment moved to LATER TODAY is a reschedule — availability applies, rescheduled event emitted', async () => {
+  const s = await scenario();
+  const o = await owner(s);
+  const id = await appointment(s, { start: '10:00', durationMin: 60 }); // scheduled, started 2 h "ago"
+
+  // Validation is the reschedule's: after closing (18:00) is refused — a correction would have allowed it.
+  const late = await engineCorrect(s, id, at('19:00'), o);
+  assert.equal(late.ok, false);
+  assert.equal(late.ok ? '' : late.error, 'unavailable');
+  assert.equal(late.rescheduled, true);
+  assert.equal((await row(id)).start_at.toISOString(), at('10:00').toISOString(), 'nothing written');
+  assert.equal((await outboundEvents(id)).length, 0);
+
+  const r = await engineCorrect(s, id, at('15:00'), o);
+  assert.equal(r.ok, true);
+  assert.equal(r.rescheduled, true);
+  const after = await row(id);
+  assert.equal(after.start_at.toISOString(), at('15:00').toISOString());
+  assert.equal(after.status, 'scheduled');
+  assert.equal((await apptEvents(id, 'appointment_rescheduled')).length, 1, 'history says reschedule');
+  assert.equal((await apptEvents(id, 'appointment_time_corrected')).length, 0, 'not a correction');
+  assert.deepEqual((await outboundEvents(id)).map((e) => e.type), ['appointment.rescheduled'], 'exactly one outbound event, from the reschedule chokepoint');
+});
+
+test('HOOKS-1: a past, not-yet-attended appointment moved to an EARLIER past time stays a correction — no event', async () => {
+  const s = await scenario();
+  const o = await owner(s);
+  const id = await appointment(s, { start: '10:00', durationMin: 60 });
+  const r = await engineCorrect(s, id, at('08:00'), o); // before opening: corrections apply no hours rule
+  assert.equal(r.ok, true);
+  assert.equal(r.rescheduled, undefined);
+  assert.equal((await row(id)).start_at.toISOString(), at('08:00').toISOString());
+  assert.equal((await apptEvents(id, 'appointment_time_corrected')).length, 1);
+  assert.equal((await apptEvents(id, 'appointment_rescheduled')).length, 0);
+  assert.equal((await outboundEvents(id)).length, 0);
+});
+
+test('HOOKS-1: a COMPLETED appointment moved to any time (past or future) stays a correction — no event', async () => {
+  const s = await scenario();
+  const o = await owner(s);
+  const id = await appointment(s, { start: '10:00', durationMin: 60, status: 'completed' });
+  for (const t of [at('09:00'), at('19:00')]) {
+    const r = await engineCorrect(s, id, t, o);
+    assert.equal(r.ok, true, t.toISOString());
+    assert.equal(r.rescheduled, undefined);
+    assert.equal((await row(id)).start_at.toISOString(), t.toISOString());
+  }
+  assert.equal((await row(id)).status, 'completed');
+  assert.equal((await apptEvents(id, 'appointment_time_corrected')).length, 2);
+  assert.equal((await apptEvents(id, 'appointment_rescheduled')).length, 0);
+  assert.equal((await outboundEvents(id)).length, 0);
+});
+
+test('HOOKS-1: a future time that conflicts with another appointment is refused with the RESCHEDULE error (agenda action)', async () => {
+  const s = await scenario();
+  as(await owner(s));
+  // A Monday at least a week ahead of the real clock, 10:00 Bogotá (= 15:00Z): inside opening hours.
+  const future = new Date(Date.now() + 7 * 24 * 3600_000);
+  while (future.getUTCDay() !== 1) future.setUTCDate(future.getUTCDate() + 1);
+  future.setUTCHours(15, 0, 0, 0);
+  const id = await appointment(s, { start: '10:00', durationMin: 60 }); // 2 Nov — past, still scheduled
+  await appointment(s, { start: '', startAt: future, durationMin: 60 }); // staffA busy at the target
+  const r = await correctAppointmentTimeAction(s.clientId, id, future.toISOString(), null, null);
+  assert.equal(r.ok, false);
+  assert.equal(r.ok ? '' : r.error, 'Ese horario ya no está disponible. Elige otro.', 'the reschedule wording, not the correction overlap one');
+  assert.equal((await row(id)).start_at.toISOString(), at('10:00').toISOString(), 'unchanged');
+  assert.equal((await outboundEvents(id)).length, 0);
+
+  // The same future time once free → rescheduled through the action too.
+  const free = new Date(future.getTime() + 3 * 3600_000); // 13:00 Bogotá
+  assert.deepEqual(await correctAppointmentTimeAction(s.clientId, id, free.toISOString(), null, null), { ok: true });
+  assert.deepEqual((await outboundEvents(id)).map((e) => e.type), ['appointment.rescheduled']);
 });
