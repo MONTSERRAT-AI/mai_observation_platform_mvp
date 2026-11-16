@@ -23,6 +23,8 @@ export const HOW_TO_CONNECT_COPY = {
   n8nTitle: "Si usas n8n",
   n8nBody:
     "Usa la URL de producción («Production URL») del nodo Webhook, con el flujo activo. La URL de prueba solo funciona mientras el editor está escuchando.",
+  n8nRawBody:
+    "En el nodo Webhook, abre Options y activa «Raw Body». Es obligatorio para comprobar la firma: la firma se calcula sobre los datos exactos que enviamos, y sin esa opción n8n solo te entrega el JSON ya leído.",
   sendsTitle: "Qué enviamos",
   sendsBody: "Un POST con los datos en JSON cada vez que pasa lo que elegiste en la automatización.",
   verifyTitle: "Cómo comprobar que viene de MAI",
@@ -36,7 +38,7 @@ export const HOW_TO_CONNECT_COPY = {
   ],
   n8nCodeLabel: "n8n — nodo Code (JavaScript)",
   n8nCodeNote:
-    "En el nodo Webhook activa «Raw Body» (Options). Si tienes n8n en tu propio servidor, permite crypto con NODE_FUNCTION_ALLOW_BUILTIN=crypto.",
+    "Antes, activa «Raw Body» en las opciones del nodo Webhook (sin eso la firma nunca coincide). Si tienes n8n en tu propio servidor, permite crypto con NODE_FUNCTION_ALLOW_BUILTIN=crypto.",
   nodeCodeLabel: "Node.js",
   answerTitle: "Qué debe responder",
   answerBody: "Cualquier respuesta 2xx en menos de 10 segundos. Si tarda más o falla, reintentamos durante 24 horas.",
@@ -74,6 +76,7 @@ export function HowToConnect({ defaultOpen = false }: { defaultOpen?: boolean })
       <div className="flex flex-col gap-5 border-t border-line px-3.5 pb-4 pt-3.5">
         <Part title={c.n8nTitle}>
           <p className={P}>{c.n8nBody}</p>
+          <p className={P}>{c.n8nRawBody}</p>
         </Part>
 
         <Part title={c.sendsTitle}>

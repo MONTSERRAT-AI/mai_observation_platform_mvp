@@ -8,7 +8,7 @@
  *
  * Desktop: aligned ListTable. Phones (< md): the MobileList cards — same data, nothing squeezed.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import { InfoDialog } from "@/components/ui/module/ConfirmLayer";
 import { ListTable, ListGroup, ListRow, MobileList, MobileGroup, MobileRow, type ListColumn } from "@/components/ui/module/ListTable";
@@ -86,18 +86,29 @@ export function DestinationsTab({ onOpenDeliveries }: { onOpenDeliveries: (f: { 
 
   /** After a delete the removed row can't take focus back: move it to the next row (or the
    *  previous one when it was last), else «Nuevo destino» (header or the empty state). */
+  // Where focus goes after a delete. Applied in an EFFECT, i.e. after the commit that removed the row
+  // and closed the drawer (and after the drawer trap's own focus restore). A setTimeout could fire
+  // before React committed, find focus still inside the drawer, and give up.
+  const [pendingFocus, setPendingFocus] = useState<{ deletedId: string; nextId: string | null } | null>(null);
   function focusAfterDelete(id: string) {
     const list = destinations.state === "ready" ? destinations.data : [];
     const i = list.findIndex((x) => x.id === id);
     const next = i < 0 ? undefined : (list[i + 1] ?? list[i - 1]);
-    window.setTimeout(() => {
-      const active = document.activeElement;
-      if (active && active !== document.body && active.isConnected) return; // the user moved on
-      const visible = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).find((x) => x.isConnected && x.getClientRects().length > 0) ?? document.querySelector<HTMLElement>(sel);
-      const target = (next ? visible(`[data-open-key="${CSS.escape(`dest-${next.id}`)}"]`) : null) ?? visible("[data-new-destination]");
-      target?.focus({ preventScroll: true });
-    }, 0);
+    setPendingFocus({ deletedId: id, nextId: next?.id ?? null });
   }
+  const deletedGone = pendingFocus !== null && destinations.state === "ready" && !destinations.data.some((x) => x.id === pendingFocus.deletedId);
+  useEffect(() => {
+    if (!pendingFocus || !deletedGone || openId !== null) return;
+    const active = document.activeElement;
+    const userMovedOn = active && active !== document.body && active.isConnected && !active.closest('[role="dialog"], [role="alertdialog"]');
+    if (!userMovedOn) {
+      const visible = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).find((x) => x.isConnected && x.getClientRects().length > 0) ?? document.querySelector<HTMLElement>(sel);
+      const target = (pendingFocus.nextId ? visible(`[data-open-key="${CSS.escape(`dest-${pendingFocus.nextId}`)}"]`) : null) ?? visible("[data-new-destination]");
+      target?.focus({ preventScroll: true });
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot request, consumed once applied
+    setPendingFocus(null);
+  }, [pendingFocus, deletedGone, openId]);
 
   const newButton = (
     <Button variant="primary" size="sm" data-new-destination="" onClick={() => setCreating(true)}>
