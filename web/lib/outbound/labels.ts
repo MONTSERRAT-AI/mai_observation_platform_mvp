@@ -21,12 +21,79 @@ export const ENTITY_GROUP_LABEL: Record<OutboundEntity, string> = {
   conversation: "Conversaciones",
 };
 export const ENTITY_ORDER: readonly OutboundEntity[] = ["appointment", "payment", "conversation"];
-export const SCHEDULED_GROUP_LABEL = "Programados — próximamente";
-/** Shown disabled, so the shape of the product is visible without promising a date. */
-export const SCHEDULED_PLACEHOLDERS: readonly { label: string; description: string }[] = [
-  { label: "Recordatorio antes de una cita", description: "Un aviso horas o días antes de cada cita." },
-  { label: "Seguimiento después de una cita", description: "Un aviso un tiempo después de que el cliente vino." },
-];
+/** hooks-3: scheduled triggers («N minutos antes / después de …»). */
+export const SCHEDULED_GROUP_LABEL = "Programados";
+export const SCHEDULED_CARD = {
+  label: "Un tiempo antes o después de una cita",
+  description: "Recordatorios antes de la cita o seguimientos después de que se completa.",
+} as const;
+
+export const SCHEDULE_COPY = {
+  howLong: "¿Cuánto tiempo?",
+  amountLabel: "Cantidad",
+  unitLabel: "Unidad",
+  momentLabel: "Momento",
+  moreOptions: "Más opciones",
+  skipLate: "No enviar si la cita se reservó después de ese momento",
+  skipLateHint: "Así, quien reserva 20 minutos antes no recibe «tu cita es en una hora».",
+  quiet: "No enviar de noche (horario de silencio)",
+  quietFrom: "Desde",
+  quietTo: "Hasta",
+  quietMode: "Si cae en ese horario",
+  quietDefer: "Enviarlo cuando termine",
+  quietSkip: "No enviarlo",
+  quietHint: "En la zona horaria de tu sede.",
+  nextSend: "próximo envío",
+  noUpcoming: "sin envíos próximos",
+} as const;
+
+/** "60 min antes" / "2 h después" — the list row's short timing. */
+export function shortOffset(offsetMinutes: number): string {
+  const abs = Math.abs(offsetMinutes);
+  const amount = abs % 1440 === 0 ? `${abs / 1440} ${abs === 1440 ? "día" : "días"}` : abs % 60 === 0 && abs >= 120 ? `${abs / 60} h` : `${abs} min`;
+  return `${amount} ${offsetMinutes < 0 ? "antes" : "después"}`;
+}
+
+export const PRESETS_COPY = {
+  entry: "Usar una plantilla",
+  title: "Plantillas listas",
+  summary: "Empieza con una automatización ya configurada. Solo eliges el destino y pegas tu plantilla de WhatsApp aprobada.",
+  use: "Usar esta plantilla",
+  back: "Volver",
+  loadError: "No se pudieron cargar las plantillas.",
+} as const;
+
+export const WHATSAPP_COPY = {
+  intro: "Pega el texto tal como lo aprobó Meta. MAI llena las variables y tu automatización lo envía.",
+  add: "Agregar mensaje de WhatsApp",
+  addHint: "Tu automatización recibe el mensaje listo para enviar a WhatsApp, sin calcular nada.",
+  remove: "Quitar mensaje",
+  name: "Nombre de la plantilla",
+  nameHint: "Exactamente como aparece en Meta (minúsculas y guiones bajos).",
+  language: "Idioma",
+  header: "Encabezado",
+  headerHint: "Solo para la vista previa; no se envía.",
+  body: "Texto aprobado",
+  bodyHint: "Las variables se escriben {{1}}, {{2}}…",
+  variables: "Variables",
+  noVariables: "El texto no tiene variables.",
+  field: "Dato",
+  fallback: "Si está vacío",
+  fallbackPlaceholder: "No enviar",
+  fallbackHint: "Sin valor por defecto, el mensaje no se envía cuando el dato falta.",
+  pickField: "Elige un dato",
+  buttons: "Respuestas rápidas",
+  buttonsHint: "Una por botón, en el orden de la plantilla. Puedes usar {appointment.id} y {contact.id}.",
+  addButton: "Agregar botón",
+  removeButton: "Quitar",
+  buttonLabel: (n: number) => `Botón ${n}`,
+  preview: "Vista previa",
+  previewEmpty: "Pega el texto para ver cómo queda.",
+  previewSample: "Con datos reales del próximo envío. No se envía nada.",
+  previewNotSent: "Para este cliente no se enviaría:",
+  testPhone: "Tu número de WhatsApp",
+  testPhoneHint: "La prueba llega a este número con datos de ejemplo. Nunca uses el de un cliente.",
+} as const;
 
 /** Booking-channel keys come from the registry (BOOKING_CHANNELS); these are their names. */
 export const BOOKING_CHANNEL_LABEL: Record<string, string> = {
@@ -55,6 +122,8 @@ export const EVENT_WHEN: Record<string, string> = {
   "payment.recorded": "Cuando se registra un cobro",
   "payment.voided": "Cuando se anula un cobro",
   "conversation.escalated": "Cuando el bot pasa una conversación a una persona",
+  "appointment.reminder": "Antes de que empiece una cita",
+  "appointment.after_completed": "Después de que una cita se completa",
 };
 
 /** The plural noun phrase for the stepper's live summary ("Citas creadas por WhatsApp…"). */
@@ -67,6 +136,8 @@ export const EVENT_NOUN: Record<string, string> = {
   "payment.recorded": "Cobros registrados",
   "payment.voided": "Cobros anulados",
   "conversation.escalated": "Conversaciones que el bot pasó a una persona",
+  "appointment.reminder": "Citas próximas",
+  "appointment.after_completed": "Citas completadas",
 };
 
 /** Short name for the default trigger name ("Cita creada → n8n"). */
@@ -79,6 +150,8 @@ export const EVENT_SHORT: Record<string, string> = {
   "payment.recorded": "Cobro registrado",
   "payment.voided": "Cobro anulado",
   "conversation.escalated": "Conversación escalada",
+  "appointment.reminder": "Recordatorio de cita",
+  "appointment.after_completed": "Después de la cita",
 };
 
 export const eventShort = (type: string | null | undefined, registryLabel?: string) =>

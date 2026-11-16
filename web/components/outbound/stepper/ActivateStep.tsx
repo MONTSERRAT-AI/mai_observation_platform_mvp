@@ -9,8 +9,9 @@ import type { ReactNode } from "react";
 import { Button, Field, INPUT, Spinner } from "@/components/ui/controls";
 import { COPY } from "@/lib/outbound/labels";
 import { whenSentence } from "@/lib/outbound/sentence";
+import { WHATSAPP_COPY } from "@/lib/outbound/labels";
 import { splitUrl } from "@/lib/outbound/format";
-import { NAME_MAX, testPassed, testStale, type StepId, type StepperState } from "@/lib/outbound/stepper";
+import { NAME_MAX, WA_STEP, activeTemplate, offersWhatsapp, scheduleSummary, testPassed, testStale, type StepId, type StepperState } from "@/lib/outbound/stepper";
 import type { DestinationView, OutboundCatalog } from "@/lib/outbound/types";
 import { InlineError } from "../kit";
 import { TestResult } from "../TestResult";
@@ -39,6 +40,9 @@ export function ActivateStep({
   nameError,
   testing,
   testError,
+  anchorLabel = null,
+  testPhone = "",
+  onTestPhone,
   onName,
   onTest,
   onGo,
@@ -49,12 +53,22 @@ export function ActivateStep({
   nameError?: string | null;
   testing: boolean;
   testError: string | null;
+  /** hooks-3: completes the scheduled sentence ("60 minutos antes de que empiece la cita"). */
+  anchorLabel?: string | null;
+  /** hooks-3: the tester's own WhatsApp number (required when a template is set; never prefilled). */
+  testPhone?: string;
+  onTestPhone?: (v: string) => void;
   onName: (v: string) => void;
   onTest: () => void;
   onGo: (s: StepId) => void;
 }) {
   const passed = testPassed(state);
   const stale = testStale(state);
+  const template = activeTemplate(state);
+  const when =
+    state.kind === "scheduled" && state.schedule
+      ? [scheduleSummary(state.schedule, anchorLabel), whenSentence(null, state.filters, catalog).split(" · ").slice(1).join(" · ")].filter(Boolean).join(" · ")
+      : whenSentence(state.eventType, state.filters, catalog);
   return (
     <div className="flex flex-col gap-6">
       <Field label="Nombre" hint="Para reconocerla en la lista." error={nameError ?? undefined}>
@@ -63,7 +77,7 @@ export function ActivateStep({
 
       <dl className="divide-y divide-line-soft rounded-sch-card border border-line px-3.5">
         <Recap label="Cuándo" step={2} onGo={onGo}>
-          {whenSentence(state.eventType, state.filters, catalog)}
+          {when}
         </Recap>
         <Recap label="A dónde" step={3} onGo={onGo}>
           {destination ? (
@@ -77,9 +91,27 @@ export function ActivateStep({
         <Recap label="Datos" step={4} onGo={onGo}>
           {state.fields.length === 1 ? "1 dato" : `${state.fields.length} datos`}
         </Recap>
+        {offersWhatsapp(state.eventType) ? (
+          <Recap label="WhatsApp" step={WA_STEP} onGo={onGo}>
+            {template ? <span className="u-mono">{template.name || "—"}</span> : "Sin mensaje"}
+          </Recap>
+        ) : null}
       </dl>
 
       <section aria-label="Prueba" className="flex flex-col gap-3">
+        {template ? (
+          <Field label={WHATSAPP_COPY.testPhone} hint={WHATSAPP_COPY.testPhoneHint}>
+            <input
+              className={INPUT}
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              value={testPhone}
+              placeholder="+57 300 123 4567"
+              onChange={(e) => onTestPhone?.(e.target.value)}
+            />
+          </Field>
+        ) : null}
         <div className="flex flex-wrap items-center gap-3">
           {/* aria-disabled, not disabled, while sending: a disabled button drops focus to <body>
               for up to ~15 s. The early return keeps it inert. */}

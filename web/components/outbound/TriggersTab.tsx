@@ -18,7 +18,7 @@ import { Menu, MenuButton, MenuSeparator } from "@/components/scheduling/ui/Menu
 import { useOutbound } from "@/components/outbound/OutboundData";
 import { InlineError, InlineSwitch, RelTime, StatusChip, useToast } from "@/components/outbound/kit";
 import { COPY, lastStatusWord, successRateLabel } from "@/lib/outbound/labels";
-import { asFilters, whenSentence } from "@/lib/outbound/sentence";
+import { asFilters, scheduledSentence, whenSentence } from "@/lib/outbound/sentence";
 import type { DestinationView, SummaryRow, TriggerView } from "@/lib/outbound/types";
 
 // ── copy owned by this tab ───────────────────────────────────────────────────
@@ -196,7 +196,7 @@ export function TriggersTab({
       busy: t.id in pendingSwitch,
       destination,
       summary: o.triggerSummary(t.id),
-      sentence: whenSentence(t.event_type, asFilters(t.filters), o.catalog),
+      sentence: t.kind === "scheduled" ? scheduledSentence(t, o.catalog, o.timeZone) : whenSentence(t.event_type, asFilters(t.filters), o.catalog),
     };
   });
 

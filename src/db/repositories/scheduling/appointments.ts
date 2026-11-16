@@ -58,6 +58,8 @@ export interface AppointmentRow {
   version: number;
   created_at: Date;
   updated_at: Date;
+  /** HOOKS-3 (migration 1844): when it became `completed` (null otherwise). */
+  completed_at?: Date | null;
   /** Walk-in details typed WITHOUT saving a contact (migration 1819). Display only — never
    *  an identity: they are not matched, merged nor used to message anyone. */
   guest_name: string | null;
@@ -239,7 +241,10 @@ export async function setStatus(
   status: AppointmentStatus,
 ): Promise<AppointmentRow> {
   const r = await client.query<AppointmentRow>(
-    `UPDATE appointments SET status = $3, version = version + 1, updated_at = now()
+    // HOOKS-3: completed_at is the anchor of "after the appointment is completed" reminders.
+    // `completed` is terminal, so it is stamped once and never moves.
+    `UPDATE appointments SET status = $3, version = version + 1, updated_at = now(),
+            completed_at = CASE WHEN $3 = 'completed' THEN COALESCE(completed_at, now()) ELSE completed_at END
       WHERE id = $1 AND tenant_id = $2 RETURNING *`,
     [id, tenantId, status],
   );

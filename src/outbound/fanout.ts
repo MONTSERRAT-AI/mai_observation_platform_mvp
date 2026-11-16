@@ -4,6 +4,7 @@ import { FANOUT_BATCH } from './constants.js';
 import { matchesFilters } from './filters.js';
 import { buildEnvelope, selectData } from './payload.js';
 import type { Snapshot } from './snapshot.js';
+import { decorateWithWhatsapp } from './whatsapp.js';
 
 /**
  * FAN-OUT — turn outbox events into deliveries. A LOCAL query loop (it costs nothing on any
@@ -38,6 +39,10 @@ interface EventRow {
 interface CandidateTrigger {
   id: string;
   name: string;
+  kind: string;
+  event_type: string | null;
+  schedule: unknown;
+  whatsapp_template: Record<string, unknown> | null;
   filters: Record<string, unknown>;
   fields: string[];
   destination_id: string;
@@ -71,7 +76,7 @@ export async function runFanoutOnce(opts: { batch?: number; tenantId?: string } 
         continue;
       }
       const triggers = await client.query<CandidateTrigger>(
-        `SELECT t.id, t.name, t.filters, t.fields, t.destination_id
+        `SELECT t.id, t.name, t.kind, t.event_type, t.schedule, t.whatsapp_template, t.filters, t.fields, t.destination_id
            FROM outbound_triggers t
            JOIN outbound_destinations d
              ON d.id = t.destination_id AND d.tenant_id = t.tenant_id AND d.client_id = t.client_id
@@ -83,6 +88,20 @@ export async function runFanoutOnce(opts: { batch?: number; tenantId?: string } 
       for (const t of triggers.rows) {
         if (!matchesFilters(t.filters, e.snapshot)) continue;
         const deliveryId = randomUUID();
+        // hooks-3: a trigger with a WhatsApp template adds data.whatsapp; a contact it can't be
+        // built for (no WhatsApp, a required param empty) is recorded as cancelled with the reason.
+        const wa = decorateWithWhatsapp(t, e.snapshot, selectData(e.snapshot, t.fields));
+        if (!wa.ok) {
+          const ins = await client.query(
+            `INSERT INTO outbound_deliveries (id, tenant_id, client_id, trigger_id, destination_id, event_id, status, last_error)
+             VALUES ($1, $2, $3, $4, $5, $6, 'cancelled', $7)
+             ON CONFLICT (trigger_id, event_id) WHERE is_test = false AND resent_from_delivery_id IS NULL AND occurrence_key IS NULL
+             DO NOTHING`,
+            [deliveryId, e.tenant_id, e.client_id, t.id, t.destination_id, e.id, wa.reason],
+          );
+          skipped += ins.rowCount ?? 0;
+          continue;
+        }
         const payload = buildEnvelope({
           eventId: e.id,
           deliveryId,
@@ -91,7 +110,7 @@ export async function runFanoutOnce(opts: { batch?: number; tenantId?: string } 
           test: false,
           client: { id: e.client_id, name: e.client_name },
           trigger: { id: t.id, name: t.name },
-          data: selectData(e.snapshot, t.fields),
+          data: wa.data,
         });
         const ins = await client.query(
           `INSERT INTO outbound_deliveries (id, tenant_id, client_id, trigger_id, destination_id, event_id, payload)

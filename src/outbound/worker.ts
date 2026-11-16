@@ -7,6 +7,8 @@ import {
 import { defaultDispatchDeps, runDispatchOnce, waitForInFlight } from './dispatch.js';
 import { runFanoutOnce } from './fanout.js';
 import { runRetentionOnce } from './retention.js';
+import { DEFAULT_SCHEDULER_INTERVAL_SECONDS } from './schedule.js';
+import { runSchedulerOnce } from './scheduler.js';
 
 /**
  * HOOKS-1 worker loops — they share the existing Railway worker process (src/index.ts), like the
@@ -19,11 +21,12 @@ import { runRetentionOnce } from './retention.js';
  * no empty batches (n8n bills per execution).
  *
  * Env (optional): OUTBOUND_FANOUT_INTERVAL_SECONDS (5), OUTBOUND_DISPATCH_INTERVAL_SECONDS (5),
- * OUTBOUND_RETENTION_INTERVAL_SECONDS (86400; also runs once at boot).
+ * OUTBOUND_RETENTION_INTERVAL_SECONDS (86400; also runs once at boot),
+ * OUTBOUND_SCHEDULER_INTERVAL_SECONDS (60 — hooks-3 scheduled triggers; a local query, see scheduler.ts).
  */
 
 const handles: NodeJS.Timeout[] = [];
-const running = { fanout: false, dispatch: false, retention: false };
+const running = { fanout: false, dispatch: false, retention: false, scheduler: false };
 
 function loop(name: keyof typeof running, fn: () => Promise<unknown>): () => void {
   return () => {
@@ -42,6 +45,7 @@ export function startOutbound(env: NodeJS.ProcessEnv = process.env): void {
   const fanoutSecs = Number(env.OUTBOUND_FANOUT_INTERVAL_SECONDS) || DEFAULT_FANOUT_INTERVAL_SECONDS;
   const dispatchSecs = Number(env.OUTBOUND_DISPATCH_INTERVAL_SECONDS) || DEFAULT_DISPATCH_INTERVAL_SECONDS;
   const retentionSecs = Number(env.OUTBOUND_RETENTION_INTERVAL_SECONDS) || DEFAULT_RETENTION_INTERVAL_SECONDS;
+  const schedulerSecs = Number(env.OUTBOUND_SCHEDULER_INTERVAL_SECONDS) || DEFAULT_SCHEDULER_INTERVAL_SECONDS;
   const deps = defaultDispatchDeps();
 
   const fanout = loop('fanout', async () => {
@@ -56,10 +60,20 @@ export function startOutbound(env: NodeJS.ProcessEnv = process.env): void {
     logger.info(r, 'outbound retention: done');
   });
 
-  handles.push(setInterval(fanout, fanoutSecs * 1000), setInterval(dispatch, dispatchSecs * 1000), setInterval(retention, retentionSecs * 1000));
+  const scheduler = loop('scheduler', async () => {
+    const r = await runSchedulerOnce();
+    if (r.scheduled + r.cancelled + r.expired > 0) logger.info(r, 'outbound scheduler: occurrences recorded');
+  });
+
+  handles.push(
+    setInterval(fanout, fanoutSecs * 1000),
+    setInterval(dispatch, dispatchSecs * 1000),
+    setInterval(retention, retentionSecs * 1000),
+    setInterval(scheduler, schedulerSecs * 1000),
+  );
   for (const h of handles) h.unref();
   retention();
-  logger.info({ fanoutSecs, dispatchSecs, retentionSecs }, 'outbound webhook loops started');
+  logger.info({ fanoutSecs, dispatchSecs, retentionSecs, schedulerSecs }, 'outbound webhook loops started');
 }
 
 export async function stopOutbound(): Promise<void> {

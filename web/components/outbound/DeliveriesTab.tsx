@@ -239,6 +239,8 @@ export function DeliveriesTab({
       chip: <StatusChip tone={DELIVERY_DISPLAY[display].tone}>{DELIVERY_DISPLAY[display].label}</StatusChip>,
       testBadge: d.is_test ? <StatusChip tone="muted">{TEST_BADGE}</StatusChip> : null,
       code: d.last_status_code === null ? "—" : String(d.last_status_code),
+      // hooks-3: why it was not sent («La cita se canceló.», «Caía en el horario de silencio…»).
+      reason: (d.status === "cancelled" || d.status === "expired") && d.last_error ? d.last_error : null,
     };
   };
 
@@ -322,6 +324,11 @@ export function DeliveriesTab({
                       <span key="s" className="flex flex-wrap items-center gap-1 whitespace-normal py-1" data-testid="delivery-status">
                         {v.chip}
                         {v.testBadge}
+                        {v.reason ? (
+                          <span className="block w-full text-xs leading-snug text-muted" data-testid="delivery-reason">
+                            {v.reason}
+                          </span>
+                        ) : null}
                       </span>,
                       <span key="c" className="tabular-nums">{v.code}</span>,
                       <span key="l" className="tabular-nums text-muted">{latencyLabel(d.last_latency_ms)}</span>,
@@ -354,6 +361,7 @@ export function DeliveriesTab({
                       <>
                         <TapTime iso={d.created_at} timeZone={timeZone} />
                         {` · ${v.destination} · ${v.code}`}
+                        {v.reason ? <span className="block text-xs text-muted">{v.reason}</span> : null}
                       </>
                     }
                   />

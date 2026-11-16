@@ -1,4 +1,4 @@
-# Outbound webhooks v1 (hooks-1)
+# Outbound webhooks v1 (hooks-1, hooks-3)
 
 A business configures *"when X happens in MAI, send the data to this URL"*. MAI **pushes**; there is
 no polling endpoint. n8n, Make, Zapier or any HTTPS receiver can consume it. Only the agency and the
@@ -185,11 +185,155 @@ destination.
 
 Limits per business: 20 destinations, 50 triggers (`src/outbound/constants.ts`).
 
+## Scheduled triggers (hooks-3)
+
+A **scheduled trigger** fires *"N minutes/hours/days before or after a moment in the data"* instead of
+on an event. Same destinations, signing, retries, auto-pause, delivery log and permission. Migration
+`1844000000000_outbound-scheduled`; code `src/outbound/schedule.ts` (anchor registry + rules),
+`scheduler.ts` (worker loop), `scheduled.ts` (send-time payload), `whatsapp.ts`, `presets.ts`.
+
+### Anchors (v1)
+
+| `schedule.anchor` | Direction | Envelope `type` | Still valid when | Deadline |
+|---|---|---|---|---|
+| `appointment.starts_at` | before only | `appointment.reminder` | status `scheduled` or `confirmed` | the appointment start — a reminder never goes out after it began |
+| `appointment.completed_at` | after only | `appointment.after_completed` | status `completed` | fire time + 24 h |
+
+`appointments.completed_at` is stamped when the appointment becomes `completed` (terminal — it never
+moves). Fields, filters and WhatsApp params use the appointment catalog (same keys as
+`appointment.created`).
+
+```json
+"schedule": {
+  "anchor": "appointment.starts_at",
+  "offset_minutes": -60,
+  "skip_if_created_after_fire": true,
+  "quiet_hours": null | { "start": "21:00", "end": "08:00", "mode": "defer" | "skip" }
+}
+```
+
+Offsets: 5 minutes to 7 days, negative = before, positive = after. Quiet hours are in the site's
+timezone: `skip` drops the send, `defer` moves it to the end of the window if that is still before the
+deadline (otherwise it is dropped). `skip_if_created_after_fire` (default on for reminders): an
+appointment booked after the reminder moment gets no "your appointment is in one hour" message.
+
+### Envelope additions (additive, still `api_version 2026-11-01`)
+
+- `type` is the anchor's type (`appointment.reminder`, `appointment.after_completed`).
+- `trigger.schedule = { "anchor", "offset_minutes" }` — tells a 60-minute reminder from a 24-hour one.
+- `id` (`evt_…`) is stable per occurrence (the same on retries and on a manual resend).
+- `occurred_at` is the occurrence's fire time (anchor + offset), even when it was sent later.
+- `data` is built **when the occurrence is sent, from current data** (not a snapshot), and rebuilt
+  before every retry.
+
+### Occurrences — the exact guarantee
+
+An **occurrence** is (trigger, appointment, anchor value). The key is stored on the delivery
+(`occurrence_key = "appointment:<id>:<anchor in UTC, µs>"`, plus `entity_id`, `anchor_at`, `fire_at`)
+and `UNIQUE (trigger_id, occurrence_key)` on automatic deliveries makes a second delivery for the same
+occurrence impossible. So:
+
+- moved **before** the reminder → the old time never fires; the new time is a new occurrence;
+- moved **after** the reminder went out → the customer gets a reminder for the new time too;
+- cancelled / no-show / completed before the reminder → nothing is sent;
+- before **every** attempt (retries included) MAI re-checks that the appointment still exists, is
+  still valid and still has the same anchor value; if not, the delivery is **cancelled** with the
+  reason (`La cita se canceló.`, `La cita cambió de hora.`) and nothing is sent.
+
+The scheduler (worker, every 60 s, safe with several instances) never fires an occurrence due before
+the trigger was enabled (**no backfill**; editing the schedule restarts that clock), catches up after
+downtime until the deadline, includes **imported** appointments and excludes **test data**. Every
+occurrence it decides not to send is in the delivery log as `cancelled` / `expired` with a
+plain-Spanish reason ("La cita se reservó después del momento del aviso.", "Caía en el horario de
+silencio (21:00–08:00).", "La cita ya empezó; el aviso no alcanzó a salir a tiempo.", …). While a
+destination is paused nothing is scheduled; on resume, occurrences still before their deadline are
+sent late, older ones are logged as expired.
+
+## WhatsApp template mapping (hooks-3)
+
+A trigger on an appointment (scheduled or event) may carry `whatsapp_template`:
+
+```json
+{
+  "name": "recordatorio_cita",
+  "language": "es_CO",
+  "body_text": "Hola {{1}}, te recordamos tu cita de {{2}} a las {{3}} con {{4}} en Gallery, Calle 77a #13-19. ¿Nos confirmas tu asistencia?",
+  "header_text": "Recordatorio de tu cita",
+  "body_params": [
+    { "index": 1, "field": "contact.first_name", "fallback": "cliente" },
+    { "index": 2, "field": "service.name", "fallback": "tu servicio" },
+    { "index": 3, "field": "appointment.starts_at_local_time", "fallback": null },
+    { "index": 4, "field": "staff.name", "fallback": "nuestro equipo" }
+  ],
+  "quick_reply_payloads": ["confirm:{appointment.id}", "change:{appointment.id}"]
+}
+```
+
+`body_text` / `header_text` are pasted exactly as Meta approved them and are used **only for the
+preview** — never sent. One mapping per `{{n}}`, in order, no gaps. A param without `fallback` means
+"if this field is empty, do not send". Quick replies: one per button in button order, at most 3, tokens
+`{appointment.id}` and `{contact.id}` only, ≤ 256 characters. MAI never holds Meta tokens or
+phone-number ids.
+
+When set, every delivery carries `data.whatsapp`:
+
+```json
+"whatsapp": {
+  "to": "573001234567",
+  "recipient_field": "to",
+  "message": {
+    "messaging_product": "whatsapp",
+    "recipient_type": "individual",
+    "to": "573001234567",
+    "type": "template",
+    "template": {
+      "name": "recordatorio_cita",
+      "language": { "code": "es_CO" },
+      "components": [
+        { "type": "body", "parameters": [ { "type": "text", "text": "Juan" }, { "type": "text", "text": "Corte" }, { "type": "text", "text": "3:30 p. m." }, { "type": "text", "text": "Federico" } ] },
+        { "type": "button", "sub_type": "quick_reply", "index": "0", "parameters": [ { "type": "payload", "payload": "confirm:7c1e…" } ] },
+        { "type": "button", "sub_type": "quick_reply", "index": "1", "parameters": [ { "type": "payload", "payload": "change:7c1e…" } ] }
+      ]
+    }
+  }
+}
+```
+
+**n8n:** one HTTP Request node, `POST https://graph.facebook.com/<version>/<phone-number-id>/messages`,
+your Meta token, body = `{{ $json.body.data.whatsapp.message }}`. Deduplicate on `delivery_id`
+before sending (see *Duplicates*). Return the WhatsApp message id as `external_id`.
+
+**Who receives it.** The contact's phone (E.164) → `to` = its digits. Without a phone, the contact's
+WhatsApp user id: a numeric wa_id → `to`; a business-scoped user id (BSUID, `CO.1234…`, a person who
+only shares a username) → `recipient_field: "recipient"` and the message carries `"recipient": "<BSUID>"`
+with **no** `to` (Meta's rule for BSUIDs). The WhatsApp username is never an address.
+
+**Never half-built.** Params are cleaned the way Meta requires (no empty strings, newlines, tabs or runs
+of spaces; trimmed; ≤ 200 characters), the fallback applies to an empty field, and if a required
+param is empty or the contact has no sendable WhatsApp identity the delivery is **cancelled** with the
+reason (`Sin hora de cita.`, `El contacto no tiene WhatsApp.`) — nothing is sent.
+
+**Test sends** with a template need `whatsapp_to` (the tester's own phone, typed in the dialog): it is
+the message's `to`, so the real template arrives on their phone with fabricated data.
+
+### API additions
+
+| Method + path | |
+|---|---|
+| `GET registry` | + `anchors` (label, `type`, direction, min/max/default offset, defaults, catalog) and `whatsapp` (languages, quick-reply limits/tokens) |
+| `GET presets` | «Plantillas listas»: `appointment_reminder` (−60 min, skip if booked later, WhatsApp mappings + confirm/change buttons) and `review_request` (+120 min after completion, quiet hours 21:00–08:00 defer) |
+| `POST triggers` | + `{kind:"scheduled", schedule, whatsapp_template?, template_key?}` (no `event_type`) |
+| `PATCH triggers/{id}` | + `schedule` (same anchor), `whatsapp_template` (`null` removes it) |
+| `GET triggers`, `GET triggers/{id}` | + `schedule`, `payload_type`, `whatsapp_template`, `enabled_at`, and for scheduled triggers `next_occurrence` `{fire_at, send_at, first_name, label}` |
+| `POST triggers/preview`, `POST triggers/{id}/preview` | + `upcoming` (next 5 sends, `"Juan · vie 20 nov, 2:30 p. m."`) and `whatsapp` (`{text, header_text, buttons, to, reason}` rendered for the first one, or `{error}`) |
+| `POST destinations/{id}/test` | + `kind`, `schedule`, `whatsapp_template`, `whatsapp_to` |
+| deliveries | + `occurrence` `{entity_type, entity_id, anchor_at, fire_at}` on scheduled deliveries |
+
 ## Operations
 
-- Worker loops (in the existing worker): fan-out every 5 s, dispatch every 5 s, retention daily
-  (`OUTBOUND_FANOUT_INTERVAL_SECONDS`, `OUTBOUND_DISPATCH_INTERVAL_SECONDS`,
-  `OUTBOUND_RETENTION_INTERVAL_SECONDS`, all optional). Safe with several worker instances.
+- Worker loops (in the existing worker): fan-out every 5 s, dispatch every 5 s, scheduler every 60 s
+  (hooks-3), retention daily (`OUTBOUND_FANOUT_INTERVAL_SECONDS`, `OUTBOUND_DISPATCH_INTERVAL_SECONDS`,
+  `OUTBOUND_SCHEDULER_INTERVAL_SECONDS`, `OUTBOUND_RETENTION_INTERVAL_SECONDS`, all optional). Safe with several worker instances.
   When idle they are local queries only — no receiver is called unless a delivery is due.
 - Secrets are encrypted with the existing `ENCRYPTION_KEY` (AES-256-GCM, `src/crypto.ts`).
 - Retention: payloads, response excerpts and event snapshots are emptied after 30 days; rows are

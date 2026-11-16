@@ -1,4 +1,4 @@
-import { BOOKING_CHANNELS, outboundEventDef, type OutboundFilterKey } from './registry.js';
+import { BOOKING_CHANNELS, payloadTypeDef, type OutboundFilterKey } from './registry.js';
 import type { Snapshot } from './snapshot.js';
 
 /**
@@ -46,7 +46,7 @@ export interface ParsedFilters {
 /** Shape-validate a trigger's filters for its event type. Ownership of the ids is checked by the
  *  caller against the database (they must belong to the trigger's client). */
 export function parseFilters(eventType: string, raw: unknown): { ok: true; value: ParsedFilters } | { ok: false; error: string } {
-  const def = outboundEventDef(eventType);
+  const def = payloadTypeDef(eventType);
   if (!def) return { ok: false, error: 'Tipo de evento desconocido.' };
   const value: ParsedFilters = { filters: {}, idsToCheck: { services: [], staff: [], sites: [] } };
   if (raw == null) return { ok: true, value };

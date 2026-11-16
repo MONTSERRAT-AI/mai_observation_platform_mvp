@@ -56,3 +56,12 @@ export function localText(date: Date, timeZone: string): string {
   const p = utcToZonedParts(date, timeZone);
   return `${localDate(date, timeZone)} ${hour12(p.hour) === 1 ? 'a la' : 'a las'} ${localTime(date, timeZone)}`;
 }
+
+const WEEKDAY_SHORT_ES: Record<string, string> = { sun: 'dom', mon: 'lun', tue: 'mar', wed: 'mié', thu: 'jue', fri: 'vie', sat: 'sáb' };
+const MONTH_SHORT_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/** Compact "vie 20 nov, 2:30 p. m." (hooks-3 upcoming-send labels). */
+export function localShortDateTime(date: Date, timeZone: string): string {
+  const p = utcToZonedParts(date, timeZone);
+  return `${WEEKDAY_SHORT_ES[p.weekday]} ${p.day} ${MONTH_SHORT_ES[p.month - 1]}, ${localTime(date, timeZone)}`;
+}

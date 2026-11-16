@@ -25,7 +25,15 @@ export async function POST(req: Request, { params }: Ctx): Promise<Response> {
     if (action === "test") {
       const body = await readJsonObject(req);
       if (!body) return BAD_BODY();
-      return fromResult(await sendTest(ctx, id, { trigger_id: body.trigger_id, event_type: body.event_type, fields: body.fields }));
+      return fromResult(await sendTest(ctx, id, {
+          trigger_id: body.trigger_id,
+          kind: body.kind,
+          event_type: body.event_type,
+          schedule: body.schedule,
+          fields: body.fields,
+          whatsapp_template: body.whatsapp_template,
+          whatsapp_to: body.whatsapp_to,
+        }));
     }
     return json({ error: "No encontrado." }, 404);
   });

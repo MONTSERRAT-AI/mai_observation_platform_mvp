@@ -12,6 +12,8 @@ import {
   USER_AGENT,
 } from './constants.js';
 import { serializeEnvelope } from './payload.js';
+import { buildScheduledPayload, type DataDecorator } from './scheduled.js';
+import { decorateWithWhatsapp } from './whatsapp.js';
 import { backoffMs, classifyAttempt, type AttemptOutcome } from './retry.js';
 import { signatureHeader } from './signing.js';
 import { pinnedTransport, type Transport } from './transport.js';
@@ -36,8 +38,11 @@ import { URL_POLICY_MESSAGE, resolveOutboundUrl, systemLookup, type Lookup } fro
  *     and connect to the pinned IP; sign; POST; record the attempt + the outcome + the
  *     destination's failure streak (auto-pause) in one short transaction.
  *
- * Payload: the EXACT body is the stored envelope (built at fan-out). SEAM for hooks-3: a scheduled
- * delivery will have its payload built here, at send time, before step 5 signs it.
+ * Payload: an EVENT delivery's exact body is the stored envelope (built at fan-out). A SCHEDULED
+ * delivery (occurrence_key set, hooks-3) is rebuilt from live data right before EVERY attempt
+ * (scheduled.ts): if the occurrence is no longer valid (cancelled, moved, gone) it is cancelled with
+ * its reason and nothing is sent; otherwise the fresh envelope is stored (the log shows the exact
+ * bytes) and signed.
  */
 
 export interface DispatchDeps {
@@ -45,6 +50,8 @@ export interface DispatchDeps {
   lookup: Lookup;
   now: () => Date;
   random: () => number;
+  /** hooks-3: extra `data` for a scheduled payload (the WhatsApp message). */
+  decorate?: DataDecorator;
 }
 
 export const defaultDispatchDeps = (): DispatchDeps => ({
@@ -52,6 +59,7 @@ export const defaultDispatchDeps = (): DispatchDeps => ({
   lookup: systemLookup,
   now: () => new Date(),
   random: Math.random,
+  decorate: ({ trigger, snapshot, data }) => decorateWithWhatsapp(trigger, snapshot, data),
 });
 
 export interface ClaimedDelivery {
@@ -64,9 +72,15 @@ export interface ClaimedDelivery {
   attempt_count: number;
   payload: Record<string, unknown> | null;
   sending_started_at: Date;
+  /** hooks-3: set on scheduled deliveries (payload rebuilt at send time). */
+  occurrence_key: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  fire_at: Date | null;
 }
 
-const CLAIM_COLS = `id, tenant_id, client_id, destination_id, trigger_id, is_test, attempt_count, payload, sending_started_at`;
+export const CLAIM_COLS = `id, tenant_id, client_id, destination_id, trigger_id, is_test, attempt_count, payload, sending_started_at,
+  occurrence_key, entity_type, entity_id, fire_at`;
 const LOOKUP_TIMEOUT_MS = 5_000;
 
 export interface DispatchResult {
@@ -219,8 +233,24 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
     return { outcome: { kind: 'fail', statusCode: null, error: 'El destino se eliminó.', excerpt: null }, latencyMs: null };
   }
 
+  if (d.occurrence_key && !d.is_test) {
+    const built = await buildScheduledPayload(d, deps.decorate);
+    if (!built.ok) {
+      // Not an attempt: nothing was sent. The claim's attempt_count bump is undone.
+      await query(
+        `UPDATE outbound_deliveries
+            SET status = 'cancelled', sending_started_at = NULL, attempt_count = GREATEST(attempt_count - 1, 0),
+                last_error = $2, updated_at = now()
+          WHERE id = $1 AND status = 'sending'`,
+        [d.id, built.reason],
+      );
+      return { outcome: { kind: 'fail', statusCode: null, error: built.reason, excerpt: null }, latencyMs: null };
+    }
+    d = { ...d, payload: built.payload as unknown as Record<string, unknown> };
+    await query(`UPDATE outbound_deliveries SET payload = $2, updated_at = now() WHERE id = $1 AND status = 'sending'`, [d.id, JSON.stringify(built.payload)]);
+  }
+
   if (!d.payload) {
-    // hooks-3 seam: a scheduled delivery builds its payload here. Event deliveries always carry one.
     outcome = { kind: 'fail', statusCode: null, error: 'La entrega no tiene contenido para enviar.', excerpt: null };
   } else {
     const resolved = await resolveOutboundUrl(row.url, (h) => withTimeout(deps.lookup(h), LOOKUP_TIMEOUT_MS)).catch(

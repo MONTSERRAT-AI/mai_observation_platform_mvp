@@ -55,13 +55,17 @@ export interface TriggerRow {
   fields: string[];
   destination_id: string;
   template_key: string | null;
+  /** HOOKS-3: optional WhatsApp Cloud API template mapping (src/outbound/whatsapp.ts). */
+  whatsapp_template: Record<string, unknown> | null;
+  /** HOOKS-3: last time it was enabled; a scheduled trigger never fires an occurrence due before it. */
+  enabled_at: Date | null;
   created_by: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const TRIGGER_COLS = `id, tenant_id, client_id, name, enabled, kind, event_type, schedule, filters, fields, destination_id,
-  template_key, created_by, created_at, updated_at`;
+  template_key, whatsapp_template, enabled_at, created_by, created_at, updated_at`;
 
 export interface DeliveryRow {
   id: string;
@@ -83,6 +87,14 @@ export interface DeliveryRow {
   is_test: boolean;
   resent_from_delivery_id: string | null;
   created_by: string | null;
+  /** HOOKS-3: the occurrence a scheduled delivery is about (all null for event deliveries). */
+  occurrence_key: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  anchor_at: Date | null;
+  fire_at: Date | null;
+  /** The trigger's schedule anchor (names the payload type of a scheduled row that never got a payload). */
+  schedule_anchor: string | null;
   payload: Record<string, unknown> | null;
   /** The trigger's / destination's name, deleted ones included (the log outlives them). */
   trigger_name: string | null;
@@ -101,7 +113,8 @@ export type DeliveryListRow = Omit<DeliveryRow, 'payload'>;
 const DELIVERY_LIST_COLS = `d.id, d.tenant_id, d.client_id, d.trigger_id, d.destination_id, d.event_id,
   COALESCE(e.type, d.payload->>'type') AS event_type, d.status, d.attempt_count, d.next_attempt_at, d.deadline_at,
   d.last_status_code, d.last_latency_ms, d.last_error, d.last_response_excerpt, d.external_id, d.is_test,
-  d.resent_from_delivery_id, d.created_by, t.name AS trigger_name, ds.name AS destination_name, d.created_at, d.updated_at,
+  d.resent_from_delivery_id, d.created_by, d.occurrence_key, d.entity_type, d.entity_id, d.anchor_at, d.fire_at,
+  t.schedule->>'anchor' AS schedule_anchor, t.name AS trigger_name, ds.name AS destination_name, d.created_at, d.updated_at,
   to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts`;
 
 /** Detail projection: the list's columns + the payload. */
@@ -282,7 +295,12 @@ export async function insertTrigger(
     clientId: string;
     name: string;
     enabled: boolean;
-    eventType: string;
+    /** 'event' (event_type set, schedule null) or 'scheduled' (schedule set, event_type null). */
+    kind?: 'event' | 'scheduled';
+    eventType: string | null;
+    schedule?: Record<string, unknown> | null;
+    whatsappTemplate?: Record<string, unknown> | null;
+    templateKey?: string | null;
     filters: Record<string, unknown>;
     fields: string[];
     destinationId: string;
@@ -290,9 +308,24 @@ export async function insertTrigger(
   },
 ): Promise<TriggerRow> {
   const r = await c.query<TriggerRow>(
-    `INSERT INTO outbound_triggers (tenant_id, client_id, name, enabled, kind, event_type, filters, fields, destination_id, created_by)
-     VALUES ($1, $2, $3, $4, 'event', $5, $6, $7, $8, $9) RETURNING ${TRIGGER_COLS}`,
-    [input.tenantId, input.clientId, input.name, input.enabled, input.eventType, JSON.stringify(input.filters), input.fields, input.destinationId, input.createdBy],
+    `INSERT INTO outbound_triggers (tenant_id, client_id, name, enabled, enabled_at, kind, event_type, schedule, whatsapp_template, template_key,
+                                    filters, fields, destination_id, created_by)
+     VALUES ($1, $2, $3, $4, CASE WHEN $4 THEN now() END, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${TRIGGER_COLS}`,
+    [
+      input.tenantId,
+      input.clientId,
+      input.name,
+      input.enabled,
+      input.kind ?? 'event',
+      input.eventType,
+      input.schedule ? JSON.stringify(input.schedule) : null,
+      input.whatsappTemplate ? JSON.stringify(input.whatsappTemplate) : null,
+      input.templateKey ?? null,
+      JSON.stringify(input.filters),
+      input.fields,
+      input.destinationId,
+      input.createdBy,
+    ],
   );
   return r.rows[0];
 }
@@ -302,7 +335,16 @@ export async function updateTriggerFields(
   tenantId: string,
   clientId: string,
   id: string,
-  patch: { name?: string; filters?: Record<string, unknown>; fields?: string[]; destinationId?: string; enabled?: boolean },
+  patch: {
+    name?: string;
+    filters?: Record<string, unknown>;
+    fields?: string[];
+    destinationId?: string;
+    enabled?: boolean;
+    schedule?: Record<string, unknown>;
+    /** undefined = unchanged; null = remove the template. */
+    whatsappTemplate?: Record<string, unknown> | null;
+  },
 ): Promise<TriggerRow | null> {
   const r = await c.query<TriggerRow>(
     `UPDATE outbound_triggers
@@ -310,7 +352,15 @@ export async function updateTriggerFields(
             filters = COALESCE($5::jsonb, filters),
             fields = COALESCE($6::text[], fields),
             destination_id = COALESCE($7, destination_id),
+            -- Enabling stamps enabled_at (no backfill of what was due while it was off).
+            -- A schedule change on an enabled trigger restarts it too (a longer offset must not make
+            -- occurrences already past their new fire time go out late).
+            enabled_at = CASE WHEN $8::boolean IS TRUE AND NOT enabled THEN now()
+                              WHEN $9::jsonb IS NOT NULL AND enabled AND $9::jsonb IS DISTINCT FROM schedule THEN now()
+                              ELSE enabled_at END,
             enabled = COALESCE($8, enabled),
+            schedule = COALESCE($9::jsonb, schedule),
+            whatsapp_template = CASE WHEN $10::boolean THEN $11::jsonb ELSE whatsapp_template END,
             updated_at = now()
       WHERE tenant_id = $1 AND client_id = $2 AND id = $3 AND deleted_at IS NULL
       RETURNING ${TRIGGER_COLS}`,
@@ -323,6 +373,9 @@ export async function updateTriggerFields(
       patch.fields ?? null,
       patch.destinationId ?? null,
       patch.enabled ?? null,
+      patch.schedule ? JSON.stringify(patch.schedule) : null,
+      patch.whatsappTemplate !== undefined,
+      patch.whatsappTemplate ? JSON.stringify(patch.whatsappTemplate) : null,
     ],
   );
   return r.rows[0] ?? null;
