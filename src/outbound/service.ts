@@ -20,6 +20,7 @@ import {
   softDeleteTrigger,
   updateDestinationFields,
   updateTriggerFields,
+  type DeliveryListRow,
   type DeliveryRow,
   type DestinationRow,
   type TriggerRow,
@@ -28,7 +29,7 @@ import { MAX_DESTINATIONS_PER_CLIENT, MAX_TRIGGERS_PER_CLIENT, RESEND_RATE_WINDO
 import { defaultDispatchDeps, deliverClaimed, type ClaimedDelivery, type DispatchDeps } from './dispatch.js';
 import { parseFilters } from './filters.js';
 import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
-import { buildEnvelope, selectData, withDeliveryId, type Envelope } from './payload.js';
+import { buildEnvelope, selectData, serializeEnvelope, withDeliveryId, type Envelope } from './payload.js';
 import { isOutboundEventType, outboundEventDef, validateFields, type OutboundEventType } from './registry.js';
 import { generateSecret } from './signing.js';
 import { buildAppointmentSnapshot, buildConversationSnapshot, buildPaymentSnapshot, conversationUrl, type Snapshot } from './snapshot.js';
@@ -54,6 +55,7 @@ export type ServiceResult<T> = { ok: true; value: T } | { ok: false; status: 400
 
 const fail = (status: 400 | 404 | 409 | 422 | 429, error: string): { ok: false; status: typeof status; error: string } => ({ ok: false, status, error });
 const NOT_FOUND = 'No encontrado.';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Network seam (tests only): DNS + HTTP for URL validation and test sends. Process-global (not
  *  module state) because the web app reaches this module through the `@worker/*` alias, which can be
@@ -140,7 +142,11 @@ export interface DeliveryView {
   event_id: string | null;
   event_type: string | null;
   trigger_id: string | null;
+  /** Name of the trigger / destination, kept after they are deleted. null for a test without a
+   *  trigger (its payload says "Prueba"). */
+  trigger_name: string | null;
   destination_id: string;
+  destination_name: string | null;
   status: DeliveryRow['status'];
   attempt_count: number;
   next_attempt_at: string | null;
@@ -156,13 +162,15 @@ export interface DeliveryView {
   updated_at: string;
 }
 
-export function deliveryView(r: DeliveryRow): DeliveryView {
+export function deliveryView(r: DeliveryListRow): DeliveryView {
   return {
     id: publicId('dlv', r.id),
     event_id: r.event_id ? publicId('evt', r.event_id) : null,
     event_type: r.event_type,
     trigger_id: r.trigger_id,
+    trigger_name: r.trigger_name,
     destination_id: r.destination_id,
+    destination_name: r.destination_name,
     status: r.status,
     attempt_count: r.attempt_count,
     next_attempt_at: r.status === 'pending' ? iso(r.next_attempt_at) : null,
@@ -567,13 +575,13 @@ export function fabricatedSnapshot(eventType: OutboundEventType, clientId: strin
 export async function sendTest(
   ctx: OutboundCtx,
   destinationId: string,
-  input: { trigger_id?: unknown; event_type?: unknown },
+  input: { trigger_id?: unknown; event_type?: unknown; fields?: unknown },
 ): Promise<ServiceResult<DeliveryView>> {
   let eventType: OutboundEventType;
   let fields: string[];
   let trigger: { id: string | null; name: string | null } = { id: null, name: 'Prueba' };
   if (input.trigger_id !== undefined) {
-    if (typeof input.trigger_id !== 'string') return fail(422, 'Disparador no válido.');
+    if (typeof input.trigger_id !== 'string' || !UUID_RE.test(input.trigger_id)) return fail(422, 'Disparador no válido.');
     const t = await getTrigger(ctx.tenantId, ctx.clientId, input.trigger_id);
     if (!t || !isOutboundEventType(t.event_type)) return fail(404, NOT_FOUND);
     eventType = t.event_type;
@@ -583,7 +591,10 @@ export async function sendTest(
     const type = input.event_type ?? 'appointment.created';
     if (!isOutboundEventType(type)) return fail(422, 'Elige un evento de la lista.');
     eventType = type;
-    fields = [...outboundEventDef(eventType)!.defaultFields];
+    // An unsaved trigger (the stepper) sends its selected fields so the test matches the preview.
+    const f = validateFields(eventType, input.fields === undefined ? [...outboundEventDef(eventType)!.defaultFields] : input.fields);
+    if (!f.ok) return fail(422, f.error);
+    fields = f.fields;
   }
   const deliveryId = randomUUID();
   const payload = buildEnvelope({
@@ -621,11 +632,16 @@ export async function sendTest(
 
 // ── deliveries ────────────────────────────────────────────────────────────────
 
-export async function getDeliveryDetail(ctx: OutboundCtx, id: string): Promise<ServiceResult<DeliveryView & { payload: Record<string, unknown> | null; attempts: Awaited<ReturnType<typeof listAttempts>> }>> {
+/** The delivery + its payload, `body` (the exact bytes sent and signed; null once the payload is
+ *  purged) and every attempt. */
+export async function getDeliveryDetail(
+  ctx: OutboundCtx,
+  id: string,
+): Promise<ServiceResult<DeliveryView & { payload: Record<string, unknown> | null; body: string | null; attempts: Awaited<ReturnType<typeof listAttempts>> }>> {
   const row = await getDelivery(ctx.tenantId, ctx.clientId, id);
   if (!row) return fail(404, NOT_FOUND);
   const attempts = await listAttempts(ctx.tenantId, ctx.clientId, id);
-  return { ok: true, value: { ...deliveryView(row), payload: row.payload, attempts } };
+  return { ok: true, value: { ...deliveryView(row), payload: row.payload, body: row.payload ? serializeEnvelope(row.payload) : null, attempts } };
 }
 
 /**

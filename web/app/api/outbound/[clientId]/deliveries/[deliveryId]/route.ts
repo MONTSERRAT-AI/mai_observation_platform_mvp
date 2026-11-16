@@ -2,7 +2,7 @@ import { getDeliveryDetail } from "@worker/outbound/service.js";
 import { parsePublicId } from "@worker/outbound/constants.js";
 import { fromResult, json, withOutboundAccess } from "@/lib/outboundApi";
 
-/** GET /api/outbound/{clientId}/deliveries/{dlv_…} — the delivery, its exact payload and every attempt. */
+/** GET /api/outbound/{clientId}/deliveries/{dlv_…} — the delivery, its payload, `body` (the exact bytes sent; null once purged) and every attempt. */
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ clientId: string; deliveryId: string }> }): Promise<Response> {
