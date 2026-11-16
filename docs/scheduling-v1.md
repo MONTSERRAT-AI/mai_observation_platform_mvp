@@ -269,6 +269,30 @@ curl -X POST "${H[@]}" -H "content-type: application/json" -d '{"start_at":"2026
 **n8n must never write to Postgres directly** — always go through this API, which
 revalidates availability and enforces the anti-double-book guarantee.
 
+### Confirm an appointment (the reminder's «Confirmo» button) — rem-2
+
+`POST /api/scheduling/v1/appointments/{id}/confirm` — same machine auth as every route
+here (`Authorization: Bearer …` with `scheduling.write` + `X-Workflow-Ref`). The `{id}` is
+the one MAI puts in the reminder's button payload (`confirm:<id>`). The appointment must
+belong to the client the workflow resolves to; any other id is a 404.
+
+Optional body `{"source":"reminder"}`: the appointment's history then reads «Cita
+confirmada · Motivo: Confirmada por el cliente desde el recordatorio». Without a body it is
+a plain confirmation (no reason). Any other body → 400 `invalid_request`.
+
+| Situation | Response | What the bot should do |
+|---|---|---|
+| `scheduled` → confirmed | `200 { appointment, already_confirmed: false }` | Thank them: «¡Gracias, {appointment.contact.name}! Te esperamos a las {appointment.start_label}.» |
+| already `confirmed` | `200 { appointment, already_confirmed: true }` — nothing written | Same thank-you (a double tap is harmless). |
+| `cancelled` | `409 appointment_cancelled` | Say the appointment was cancelled; offer to book again. |
+| `completed` | `409 appointment_completed` | Say it is already marked as done. |
+| `no_show` | `409 appointment_no_show` | Say it is no longer active; offer to book again. |
+| already started / passed | `409 appointment_in_past` | Say the time already passed; offer a new one. |
+| not this client's / no such id | `404 appointment_not_found` | Say you could not find it; look it up with `GET /appointments?active=true`. |
+
+`appointment` is the same projection as every lifecycle route (`start_label`, `date_label`,
+`day`, `contact.name`, `service_name`…). Confirming creates no outbound webhook event.
+
 ---
 
 ## 7. Public booking page
