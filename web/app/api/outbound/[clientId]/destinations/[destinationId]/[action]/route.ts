@@ -6,8 +6,9 @@ import { BAD_BODY, fromResult, json, readJsonObject, uuidParam, withOutboundAcce
  * POST /api/outbound/{clientId}/destinations/{id}/resume — also clears an auto-pause (manual only).
  * POST /api/outbound/{clientId}/destinations/{id}/rotate-secret — the NEW secret, once; the previous
  *      one keeps signing (a second v1) for 24 h.
- * POST /api/outbound/{clientId}/destinations/{id}/test {trigger_id? | event_type?} — sends a synthetic
- *      `"test": true` event with FABRICATED data right now and returns the delivery (no retries).
+ * POST /api/outbound/{clientId}/destinations/{id}/test {trigger_id? | event_type?, fields?} — sends a
+ *      synthetic `"test": true` event with FABRICATED data right now and returns the delivery (no
+ *      retries). `fields` (with event_type) = the unsaved trigger's selection; default = the event's.
  */
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export async function POST(req: Request, { params }: Ctx): Promise<Response> {
     if (action === "test") {
       const body = await readJsonObject(req);
       if (!body) return BAD_BODY();
-      return fromResult(await sendTest(ctx, id, { trigger_id: body.trigger_id, event_type: body.event_type }));
+      return fromResult(await sendTest(ctx, id, { trigger_id: body.trigger_id, event_type: body.event_type, fields: body.fields }));
     }
     return json({ error: "No encontrado." }, 404);
   });

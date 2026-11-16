@@ -57,6 +57,8 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   { pattern: /^\/clients\/([^/]+)\/scheduling\/ventas(?:\/|$)/, label: "Qué se vende" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/payment-methods(?:\/|$)/, label: "Métodos de pago" },
   { pattern: /^\/clients\/([^/]+)\/costos-ia(?:\/|$)/, label: "Costos de IA" },
+  // Outbound webhooks (hooks-2), incl. …/webhooks/nueva and …/webhooks/editar/<id>. Same name as the rail.
+  { pattern: /^\/clients\/([^/]+)\/webhooks(?:\/|$)/, label: "Envíos a otras apps" },
 ];
 
 export interface ClientSurface {

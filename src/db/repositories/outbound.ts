@@ -84,6 +84,9 @@ export interface DeliveryRow {
   resent_from_delivery_id: string | null;
   created_by: string | null;
   payload: Record<string, unknown> | null;
+  /** The trigger's / destination's name, deleted ones included (the log outlives them). */
+  trigger_name: string | null;
+  destination_name: string | null;
   created_at: Date;
   updated_at: Date;
   /** created_at at full (microsecond) precision, for the keyset cursor — a JS Date would truncate
@@ -91,11 +94,25 @@ export interface DeliveryRow {
   cursor_ts: string;
 }
 
-const DELIVERY_COLS = `d.id, d.tenant_id, d.client_id, d.trigger_id, d.destination_id, d.event_id,
+/** A delivery-list row: the list projection never reads the jsonb payload. */
+export type DeliveryListRow = Omit<DeliveryRow, 'payload'>;
+
+/** List projection: everything but the jsonb payload (up to 200 rows a page; the view drops it). */
+const DELIVERY_LIST_COLS = `d.id, d.tenant_id, d.client_id, d.trigger_id, d.destination_id, d.event_id,
   COALESCE(e.type, d.payload->>'type') AS event_type, d.status, d.attempt_count, d.next_attempt_at, d.deadline_at,
   d.last_status_code, d.last_latency_ms, d.last_error, d.last_response_excerpt, d.external_id, d.is_test,
-  d.resent_from_delivery_id, d.created_by, d.payload, d.created_at, d.updated_at,
+  d.resent_from_delivery_id, d.created_by, t.name AS trigger_name, ds.name AS destination_name, d.created_at, d.updated_at,
   to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts`;
+
+/** Detail projection: the list's columns + the payload. */
+const DELIVERY_COLS = `${DELIVERY_LIST_COLS}, d.payload`;
+
+/** FROM + the name joins. The trigger/destination joins deliberately do NOT filter deleted_at: a log
+ *  row keeps the name of a trigger or destination deleted after it was sent. Tenant + client scoped. */
+const DELIVERY_FROM = `outbound_deliveries d
+       LEFT JOIN outbound_events e ON e.id = d.event_id AND e.tenant_id = d.tenant_id AND e.client_id = d.client_id
+       LEFT JOIN outbound_triggers t ON t.id = d.trigger_id AND t.tenant_id = d.tenant_id AND t.client_id = d.client_id
+       LEFT JOIN outbound_destinations ds ON ds.id = d.destination_id AND ds.tenant_id = d.tenant_id AND ds.client_id = d.client_id`;
 
 export interface AttemptRow {
   attempt_number: number;
@@ -396,12 +413,25 @@ export interface DeliveryListFilters {
   from?: Date;
   to?: Date;
   includeTests?: boolean;
+  /** Tests ONLY (is_test = true); wins over includeTests. */
+  onlyTests?: boolean;
+  /** Virtual "retrying" status (see RETRYING_SQL): waiting for, or in flight on, a 2nd+ attempt. Ignored when `status` is set. */
+  retrying?: boolean;
   /** Keyset cursor: the (cursor_ts, id) of the last row of the previous page. */
   before?: { createdAt: string; id: string };
   limit?: number;
 }
 
-export async function listDeliveries(tenantId: string, clientId: string, f: DeliveryListFilters = {}): Promise<DeliveryRow[]> {
+/**
+ * The ONE "retrying" predicate (alias `d` = outbound_deliveries), shared by the `status=retrying`
+ * list filter and the summary's `failed_24h` so they cannot drift. A delivery is retrying when it
+ * is waiting for a retry (pending after >= 1 attempt) or a retry is in flight (sending on its 2nd+
+ * attempt). The dispatcher's claim sets 'sending' AND increments attempt_count in one UPDATE (and a
+ * test send is inserted as sending/1), so sending/1 is a FIRST attempt in flight — not a retry.
+ */
+export const RETRYING_SQL = `((d.status = 'pending' AND d.attempt_count > 0) OR (d.status = 'sending' AND d.attempt_count > 1))`;
+
+export async function listDeliveries(tenantId: string, clientId: string, f: DeliveryListFilters = {}): Promise<DeliveryListRow[]> {
   const params: unknown[] = [tenantId, clientId];
   const where = ['d.tenant_id = $1', 'd.client_id = $2'];
   const add = (sql: string, v: unknown) => {
@@ -409,21 +439,22 @@ export async function listDeliveries(tenantId: string, clientId: string, f: Deli
     where.push(sql.replace('?', `$${params.length}`));
   };
   if (f.status) add('d.status = ?', f.status);
+  else if (f.retrying) where.push(RETRYING_SQL);
   if (f.triggerId) add('d.trigger_id = ?', f.triggerId);
   if (f.destinationId) add('d.destination_id = ?', f.destinationId);
   if (f.from) add('d.created_at >= ?', f.from);
   if (f.to) add('d.created_at < ?', f.to);
-  if (!f.includeTests) where.push('d.is_test = false');
+  if (f.onlyTests) where.push('d.is_test = true');
+  else if (!f.includeTests) where.push('d.is_test = false');
   if (f.before) {
     params.push(f.before.createdAt, f.before.id);
     where.push(`(d.created_at, d.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`);
   }
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
   params.push(limit);
-  const r = await query<DeliveryRow>(
-    `SELECT ${DELIVERY_COLS}
-       FROM outbound_deliveries d
-       LEFT JOIN outbound_events e ON e.id = d.event_id AND e.tenant_id = d.tenant_id AND e.client_id = d.client_id
+  const r = await query<DeliveryListRow>(
+    `SELECT ${DELIVERY_LIST_COLS}
+       FROM ${DELIVERY_FROM}
       WHERE ${where.join(' AND ')}
       ORDER BY d.created_at DESC, d.id DESC
       LIMIT $${params.length}`,
@@ -436,8 +467,7 @@ export async function getDelivery(tenantId: string, clientId: string, id: string
   const r = await run<DeliveryRow>(
     c,
     `SELECT ${DELIVERY_COLS}
-       FROM outbound_deliveries d
-       LEFT JOIN outbound_events e ON e.id = d.event_id AND e.tenant_id = d.tenant_id AND e.client_id = d.client_id
+       FROM ${DELIVERY_FROM}
       WHERE d.tenant_id = $1 AND d.client_id = $2 AND d.id = $3`,
     [tenantId, clientId, id],
   );
@@ -462,9 +492,11 @@ export interface SummaryRow {
   total_7d: number;
   succeeded_7d: number;
   failed_7d: number;
+  /** Real deliveries created in the last 24 h that failed/expired or are waiting for a retry. */
+  failed_24h: number;
 }
 
-/** Per trigger or per destination: last delivery + 7-day counts. REAL deliveries only (no tests). */
+/** Per trigger or per destination: last delivery + 7-day counts + 24-h failures. REAL deliveries only (no tests). */
 export async function summarize(tenantId: string, clientId: string, by: 'trigger' | 'destination'): Promise<SummaryRow[]> {
   const col = by === 'trigger' ? 'trigger_id' : 'destination_id';
   const r = await query<SummaryRow>(
@@ -473,7 +505,9 @@ export async function summarize(tenantId: string, clientId: string, by: 'trigger
             (array_agg(d.status ORDER BY d.created_at DESC))[1] AS last_status,
             count(*) FILTER (WHERE d.created_at >= now() - interval '7 days')::int AS total_7d,
             count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status = 'succeeded')::int AS succeeded_7d,
-            count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status IN ('failed', 'expired'))::int AS failed_7d
+            count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status IN ('failed', 'expired'))::int AS failed_7d,
+            count(*) FILTER (WHERE d.created_at >= now() - interval '24 hours'
+                               AND (d.status IN ('failed', 'expired') OR ${RETRYING_SQL}))::int AS failed_24h
        FROM outbound_deliveries d
       WHERE d.tenant_id = $1 AND d.client_id = $2 AND d.is_test = false AND d.${col} IS NOT NULL
       GROUP BY d.${col}`,

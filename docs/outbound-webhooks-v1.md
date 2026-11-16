@@ -169,15 +169,19 @@ Refusals: `401` no session; `404 {"error":"forbidden"}` for anything outside the
 | `GET/POST destinations` | list / create `{name,url}` → `{destination, secret}` (secret shown once) |
 | `GET/PATCH/DELETE destinations/{id}` | read / `{name?,url?}` / delete (409 while an enabled trigger uses it) |
 | `POST destinations/{id}/pause\|resume\|rotate-secret` | rotate → `{destination, secret}` once |
-| `POST destinations/{id}/test` | `{trigger_id?}` or `{event_type?}` → the test delivery (sent now) |
+| `POST destinations/{id}/test` | `{trigger_id?}` or `{event_type?, fields?}` → the test delivery (sent now). `fields` = an unsaved trigger's selection (validated like a trigger's; default = the event's defaults), so the test matches the preview. Omit `trigger_id` rather than sending `null`; a non-uuid `trigger_id` → `422 "Disparador no válido."` |
 | `GET/POST triggers` | list / create `{name,event_type,destination_id,fields?,filters?,enabled?}` |
 | `POST triggers/preview` | `{event_type,fields?}` → `{payload}` from the latest real record (nothing sent) |
 | `GET/PATCH/DELETE triggers/{id}` | read / `{name?,fields?,filters?,destination_id?}` / delete |
 | `POST triggers/{id}/enable\|disable\|preview` | |
-| `GET deliveries` | `?status&trigger_id&destination_id&from&to&include_tests=1&limit&cursor` → `{deliveries,next_cursor}` |
-| `GET deliveries/{dlv_…}` | detail + `payload` + `attempts` |
+| `GET deliveries` | `?status&trigger_id&destination_id&from&to&include_tests=1\|only&limit&cursor` → `{deliveries,next_cursor}`. Tests are excluded unless `include_tests=1` (real + tests) or `include_tests=only` (tests only). `status` = a stored status or the virtual `retrying` (pending after ≥ 1 attempt, or sending on its 2nd+ attempt — a first attempt in flight is sending/1 and is not a retry); anything else `400`. Rows never carry the payload |
+| `GET deliveries/{dlv_…}` | detail + `payload` + `body` (the exact bytes sent and signed; `null` once the payload is purged) + `attempts` |
 | `POST deliveries/{dlv_…}/resend` | new delivery, same payload (1 per delivery per minute) |
-| `GET summary` | per trigger / destination: last delivery, 7-day totals and success rate (real deliveries) |
+| `GET summary` | per trigger / destination: last delivery, 7-day totals and success rate, `failed_24h` (created in the last 24 h and failed/expired or `retrying` — same predicate as the list filter) — real deliveries only; an id with no row has no real delivery in retention |
+
+Every delivery (list, detail, test, resend) carries `trigger_name` and `destination_name`, kept after
+the trigger or destination is deleted; `trigger_name` is `null` for a test sent straight from a
+destination.
 
 Limits per business: 20 destinations, 50 triggers (`src/outbound/constants.ts`).
 

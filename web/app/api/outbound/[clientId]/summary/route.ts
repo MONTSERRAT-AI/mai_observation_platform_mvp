@@ -3,7 +3,8 @@ import { json, withOutboundAccess } from "@/lib/outboundApi";
 
 /**
  * GET /api/outbound/{clientId}/summary — per trigger and per destination: the last delivery (time +
- * status) and the 7-day count / success rate. REAL deliveries only (tests excluded).
+ * status), the 7-day count / success rate and `failed_24h` (failed/expired or waiting for a retry,
+ * created in the last 24 h). REAL deliveries only (tests excluded).
  */
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ clientId
         total_7d: r.total_7d,
         succeeded_7d: r.succeeded_7d,
         failed_7d: r.failed_7d,
+        failed_24h: r.failed_24h,
         success_rate_7d: r.succeeded_7d + r.failed_7d > 0 ? Math.round((r.succeeded_7d / (r.succeeded_7d + r.failed_7d)) * 1000) / 1000 : null,
       }));
     const [triggers, destinations] = await Promise.all([summarize(ctx.tenantId, ctx.clientId, "trigger"), summarize(ctx.tenantId, ctx.clientId, "destination")]);

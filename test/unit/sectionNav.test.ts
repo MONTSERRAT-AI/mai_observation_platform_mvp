@@ -8,7 +8,7 @@ import {
   schedulingHref,
 } from '../../web/lib/schedulingNav.js';
 import { memberLandingPath } from '../../web/lib/landing.js';
-import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, type SystemRoleKey } from '../../web/lib/permissions/catalog.js';
+import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, systemRoleEffectivePermissions, type SystemRoleKey } from '../../web/lib/permissions/catalog.js';
 
 /**
  * The client navigation model behind the sidebar (proposal "Mismo sidebar, tres bloques")
@@ -28,8 +28,10 @@ const ALL = ['inbox', 'crm', 'scheduling', 'catalog', 'campaigns', 'meetings'];
 const agency = (modules: string[], over: Partial<NavContext> = {}): NavContext => ({
   clientId: A, modules, isAgency: true, permissions: [...AGENCY_PERMISSIONS], staffBound: false, memberClientId: null, defaultClientId: DEF, ...over,
 });
+// The EFFECTIVE set, as the real scope resolves it (buildScope): the Dueño also holds the owner-only
+// keys (automations.outbound.manage), which SYSTEM_ROLE_PERMISSIONS.owner alone does not list.
 const member = (clientRole: SystemRoleKey, modules: string[], over: Partial<NavContext> = {}): NavContext => ({
-  clientId: A, modules, isAgency: false, permissions: [...SYSTEM_ROLE_PERMISSIONS[clientRole]], staffBound: clientRole === 'staff', memberClientId: A, defaultClientId: null, ...over,
+  clientId: A, modules, isAgency: false, permissions: [...systemRoleEffectivePermissions(clientRole, SYSTEM_ROLE_PERMISSIONS[clientRole])], staffBound: clientRole === 'staff', memberClientId: A, defaultClientId: null, ...over,
 });
 
 /** section id → page ids, the compact shape the assertions compare. */
@@ -45,12 +47,12 @@ test('agency on a client with every module: the three blocks of the proposal + M
     presence: ['booking-page', 'reviews', 'campaigns'],
     results: ['value'],
     settings: ['sites', 'rules', 'payment-methods', 'fields', 'users'],
-    automations: ['workflows', 'ai-costs', 'meetings'],
+    automations: ['workflows', 'ai-costs', 'meetings', 'webhooks'],
     agency: ['modules'],
   });
   const labels = Object.fromEntries(buildSections(agency(ALL)).map((x) => [x.id, x.pages.map((p) => p.label)]));
   assert.deepEqual(labels.agenda, ['Calendario', 'Ocupación', 'Qué se vende', 'Equipo', 'Horarios y ausencias']);
-  assert.deepEqual(labels.automations, ['Flujos', 'Costos de IA', 'Reuniones']);
+  assert.deepEqual(labels.automations, ['Flujos', 'Costos de IA', 'Reuniones', 'Envíos a otras apps']);
   assert.deepEqual(rail(agency(ALL)), [
     'Inbox', 'Contactos', 'Agenda', 'Catálogo', 'Presencia y marketing', 'Dashboard de valor', 'Configuración', 'Automatizaciones', 'Módulos',
   ]);
@@ -79,7 +81,7 @@ test('owner of their own client: everything but Módulos (agency-only)', () => {
   const s = shape(member('owner', ALL));
   assert.equal(s.agency, undefined, 'Módulos is never shown to a business');
   assert.deepEqual(s.settings, ['sites', 'rules', 'payment-methods', 'fields', 'users']);
-  assert.deepEqual(s.automations, ['workflows', 'ai-costs', 'meetings']);
+  assert.deepEqual(s.automations, ['workflows', 'ai-costs', 'meetings', 'webhooks']);
   assert.deepEqual(s.results, ['value']);
 });
 
@@ -156,7 +158,7 @@ test("an owner looking at ANOTHER client's path gets no manage/insights pages", 
 test('the default ("Unassigned") client: no scheduling settings and no Módulos, even for the agency', () => {
   const s = shape(agency(ALL, { clientId: DEF }));
   assert.equal(s.agency, undefined);
-  for (const p of ['team', 'hours', 'services', 'promotions', 'booking-page', 'reviews', 'sites', 'rules']) {
+  for (const p of ['team', 'hours', 'services', 'promotions', 'booking-page', 'reviews', 'sites', 'rules', 'webhooks']) {
     assert.ok(!JSON.stringify(s).includes(`"${p}"`), `${p} hidden on the default client`);
   }
 });
@@ -193,6 +195,9 @@ test('locate marks section + page on a direct link, including the legacy routes'
   assert.deepEqual(at('/workflows/w1/inbox'), { section: 'automations', page: 'workflows' });
   assert.deepEqual(at('/analytics'), { section: 'results', page: 'value' });
   assert.deepEqual(at('/costos-ia'), { section: 'automations', page: 'ai-costs' });
+  assert.deepEqual(at('/webhooks'), { section: 'automations', page: 'webhooks' });
+  assert.deepEqual(at('/webhooks/nueva'), { section: 'automations', page: 'webhooks' });
+  assert.deepEqual(at('/webhooks/editar/123'), { section: 'automations', page: 'webhooks' });
   assert.equal(locate(A, `/clients/${OTHER}/inbox`), null, 'another client path is not this client');
 });
 
