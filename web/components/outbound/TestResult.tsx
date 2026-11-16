@@ -19,11 +19,11 @@ export function testProblem(d: Pick<DeliveryView, "last_error" | "last_status_co
 export function TestResult({ delivery }: { delivery: DeliveryView }) {
   const ok = delivery.status === "succeeded";
   return (
+    // No role here: callers wrap it in an always-mounted live region (see ActivateStep).
     <div
-      role="status"
       className={`rounded-lg border px-3 py-2.5 text-[0.8125rem] ${ok ? "border-success/35 bg-success/10" : "border-danger/35 bg-danger/10"}`}
     >
-      <p className={`font-medium ${ok ? "text-success" : "text-danger"}`}>
+      <p className={`font-medium ${ok ? "text-[var(--status-confirmed-fg)]" : "text-[var(--status-no_show-fg)]"}`}>
         {ok ? "Llegó bien. Tu automatización respondió OK." : testProblem(delivery)}
       </p>
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted">

@@ -10,7 +10,7 @@ import { dom } from './support/dom.js';
  */
 const d = await dom();
 const { OutboundDataProvider } = await import('../../web/components/outbound/OutboundData.js');
-const { DeliveriesTab } = await import('../../web/components/outbound/DeliveriesTab.js');
+const { DeliveriesTab, matchesDeliveryFilters } = await import('../../web/components/outbound/DeliveriesTab.js');
 after(() => d.cleanup());
 afterEach(() => d.cleanup());
 
@@ -244,4 +244,132 @@ test('resend 429 message appears inline, verbatim', async () => {
   await d.click(d.getButton('Reenviar', document.querySelector('[role="alertdialog"]')!));
   await d.flush();
   assert.match(d.textOf(document.querySelector('[role="dialog"]')), /Ya reenviaste esta entrega hace menos de un minuto\./);
+});
+
+// ── review fixes: filters → parent, resend vs filters, resend after close, phone time, status wrap ──
+
+test('every filter change inside the tab reaches the parent (so the URL can follow)', async () => {
+  d.stubFetch(base, listRoute);
+  const seen: unknown[] = [];
+  const host = await mount({ initialFilters: { trigger_id: TRG }, onFiltersChange: (f: unknown) => void seen.push(f) });
+  // Removing the jump's «Disparador» chip is reported, not just applied locally.
+  await d.click(d.getButton('Disparador: Cita creada → n8n', host));
+  assert.deepEqual(seen.at(-1), { status: '', trigger_id: '', destination_id: '', day: '' });
+  await choose(d.getField('Estado', host) as unknown as HTMLSelectElement, 'failed');
+  assert.deepEqual(seen.at(-1), { status: 'failed', trigger_id: '', destination_id: '', day: '' });
+  await d.click(d.getButton('Quitar filtros', host));
+  assert.deepEqual(seen.at(-1), { status: '', trigger_id: '', destination_id: '', day: '' });
+  assert.equal(seen.length, 3);
+});
+
+test('matchesDeliveryFilters mirrors the API: test = tests only, retrying ≠ fresh pending, day contains created_at', () => {
+  const TZ = 'America/Bogota';
+  const none = { status: '' as const, trigger_id: '', destination_id: '', day: '' };
+  const fresh = delivery({ status: 'pending', attempt_count: 0, created_at: '2026-11-16T15:00:00.000Z' }) as never;
+  assert.equal(matchesDeliveryFilters(fresh, none, TZ), true);
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, status: 'failed' }, TZ), false, 'a new pending row is not «Fallida»');
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, status: 'test' }, TZ), false, 'a real resend is not a test');
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, status: 'retrying' }, TZ), false, '0 attempts = En cola, not retrying');
+  assert.equal(matchesDeliveryFilters(delivery({ status: 'pending', attempt_count: 1 }) as never, { ...none, status: 'retrying' }, TZ), true);
+  assert.equal(matchesDeliveryFilters(delivery({ status: 'sending', attempt_count: 1 }) as never, { ...none, status: 'retrying' }, TZ), false);
+  assert.equal(matchesDeliveryFilters(delivery({ status: 'sending', attempt_count: 2 }) as never, { ...none, status: 'retrying' }, TZ), true);
+  assert.equal(matchesDeliveryFilters(delivery({ is_test: true, status: 'succeeded' }) as never, { ...none, status: 'test' }, TZ), true);
+  assert.equal(matchesDeliveryFilters(delivery({ is_test: true, status: 'succeeded' }) as never, { ...none, status: 'succeeded' }, TZ), true, 'raw status includes tests');
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, trigger_id: '99999999-9999-4999-8999-999999999999' }, TZ), false);
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, destination_id: DST, trigger_id: TRG }, TZ), true);
+  // 15:00Z = 10:00 in Bogotá on the 16th; 03:00Z on the 17th = 22:00 on the 16th there.
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, day: '2026-11-16' }, TZ), true);
+  assert.equal(matchesDeliveryFilters(fresh, { ...none, day: '2026-11-15' }, TZ), false, 'a past day does not contain today');
+  assert.equal(matchesDeliveryFilters(delivery({ created_at: '2026-11-17T03:00:00.000Z' }) as never, { ...none, day: '2026-11-16' }, TZ), true);
+  assert.equal(matchesDeliveryFilters(delivery({ created_at: '2026-11-17T05:00:00.000Z' }) as never, { ...none, day: '2026-11-16' }, TZ), false);
+});
+
+const created = delivery({ id: 'dlv_new', status: 'pending', attempt_count: 0, resent_from_delivery_id: 'dlv_aaa', last_status_code: null, last_error: null, last_latency_ms: null, last_response_excerpt: null });
+const newDetail = { ...created, payload: detail.payload, body: BODY, attempts: [] };
+
+test('a resend under «Fallida» opens the new delivery but does NOT add an «En cola» row to the filtered list', async () => {
+  const opened: (string | null)[] = [];
+  d.stubFetch(
+    base,
+    (c) => (c.method === 'GET' && c.url.includes('/deliveries?') ? { body: { deliveries: [delivery()], next_cursor: null } } : undefined),
+    (c) => (c.method === 'GET' && c.url.endsWith('/deliveries/dlv_aaa') ? { body: detail } : undefined),
+    (c) => (c.method === 'GET' && c.url.endsWith('/deliveries/dlv_new') ? { body: newDetail } : undefined),
+    (c) => (c.method === 'POST' && c.url.endsWith('/deliveries/dlv_aaa/resend') ? { status: 201, body: created } : undefined),
+  );
+  await mount({ initialFilters: { status: 'failed' }, initialDeliveryId: 'dlv_aaa', onDeliveryOpenChange: (id: string | null) => void opened.push(id) });
+  await d.flush();
+  await d.click(d.getButton('Reenviar', document.querySelector('[role="dialog"]')!));
+  await d.click(d.getButton('Reenviar', document.querySelector('[role="alertdialog"]')!));
+  await d.flush();
+  assert.match(d.textOf(document.querySelector('[data-testid="delivery-id"]')), /dlv_new/, 'drawer switches to the new delivery');
+  assert.deepEqual(opened, ['dlv_new']);
+  assert.match(d.textOf(document.body), /Reenvío en cola/);
+  const rows = d.all('tbody tr', document.querySelector('table')!);
+  assert.equal(rows.length, 1, 'no row prepended');
+  assert.doesNotMatch(d.textOf(rows[0]), /En cola/);
+});
+
+test('a resend reply that lands after the drawer was closed does not reopen it (row + toast still)', async () => {
+  const opened: (string | null)[] = [];
+  d.stubFetch(
+    base,
+    listRoute,
+    (c) => (c.method === 'GET' && c.url.endsWith('/deliveries/dlv_aaa') ? { body: detail } : undefined),
+    (c) => (c.method === 'GET' && c.url.endsWith('/deliveries/dlv_new') ? { body: newDetail } : undefined),
+    (c) => (c.method === 'POST' && c.url.endsWith('/deliveries/dlv_aaa/resend') ? { status: 201, body: created } : undefined),
+  );
+  // Hold the POST until the test releases it.
+  const stubbed = globalThis.fetch;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((init?.method ?? 'GET').toUpperCase() === 'POST') await gate;
+    return stubbed(input, init);
+  }) as typeof fetch;
+
+  await mount({ initialDeliveryId: 'dlv_aaa', onDeliveryOpenChange: (id: string | null) => void opened.push(id) });
+  await d.flush();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  await d.click(d.getButton('Reenviar', dialog));
+  await d.click(d.getButton('Reenviar', document.querySelector('[role="alertdialog"]')!));
+  // The owner closes the drawer while the resend is in flight.
+  await d.click(d.getButton('Cerrar', dialog.querySelector('header')!));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.deepEqual(opened, [null]);
+
+  release();
+  await d.flush();
+  assert.equal(document.querySelector('[role="dialog"]'), null, 'drawer stays closed');
+  assert.deepEqual(opened, [null], 'no reopen / URL change');
+  assert.match(d.textOf(document.body), /Reenvío en cola/, 'toast still confirms');
+  assert.match(d.textOf(d.all('tbody tr', document.querySelector('table')!)[0]), /En cola/, 'row still prepended (no filters)');
+});
+
+test('phone row: tapping the time shows the exact time in place; tapping elsewhere opens the drawer', async () => {
+  const opened: (string | null)[] = [];
+  d.stubFetch(base, listRoute, (c) => (c.method === 'GET' && c.url.endsWith('/deliveries/dlv_aaa') ? { body: detail } : undefined));
+  const host = await mount({ onDeliveryOpenChange: (id: string | null) => void opened.push(id) });
+  const card = host.querySelector('li [data-open-key="dlv_aaa"]')!;
+  assert.ok(card, 'mobile row');
+  const time = card.querySelector<HTMLElement>('[data-testid="row-time"]')!;
+  assert.equal(time.closest('button'), card, 'time sits inside the row button');
+  assert.equal(time.querySelector('button'), null, 'no nested button');
+  const relative = d.textOf(time);
+  await d.click(time);
+  assert.notEqual(d.textOf(time), relative, 'exact time shown');
+  assert.equal(d.textOf(time), time.getAttribute('title'));
+  assert.deepEqual(opened, [], 'tapping the time does not open the drawer');
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  await d.click(card);
+  assert.deepEqual(opened, ['dlv_aaa']);
+  assert.ok(document.querySelector('[role="dialog"]'));
+});
+
+test('Estado cell wraps chip + «Prueba» instead of clipping at md widths', async () => {
+  d.stubFetch(base, listRoute);
+  const host = await mount();
+  const cell = d.all('tbody tr', host.querySelector('table')!)[1].querySelector('[data-testid="delivery-status"]')!;
+  assert.match(cell.className, /flex-wrap/);
+  assert.match(cell.className, /whitespace-normal/);
+  assert.match(d.textOf(cell), /Exitosa\s*Prueba/);
 });

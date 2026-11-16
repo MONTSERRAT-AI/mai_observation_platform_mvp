@@ -21,6 +21,7 @@ import {
   initialState,
   stepForServerError,
   stepperReducer,
+  testKey,
   testPassed,
   toCreateInput,
   toUpdateInput,
@@ -164,10 +165,12 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
     if (!state.destinationId || !state.eventType || testing) return;
     setTesting(true);
     setTestError(null);
+    // Key the result to what is SENT: the owner may change destination / fields while it runs.
+    const key = testKey(state);
     const r = await api.testDestination(state.destinationId, { event_type: state.eventType, fields: state.fields });
     if (!mounted.current) return;
     setTesting(false);
-    if (r.ok) dispatch({ type: "testDone", delivery: r.data });
+    if (r.ok) dispatch({ type: "testDone", delivery: r.data, key });
     else setTestError(r.error);
   }
 

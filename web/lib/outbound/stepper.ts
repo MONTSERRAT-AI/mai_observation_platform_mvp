@@ -71,7 +71,8 @@ export type StepperAction =
   | { type: "goTo"; step: StepId }
   | { type: "next" }
   | { type: "back" }
-  | { type: "testDone"; delivery: DeliveryView }
+  /** `key` = testKey() of what was SENT (captured before the await), not of the state on reply. */
+  | { type: "testDone"; delivery: DeliveryView; key: string }
   | { type: "loadTrigger"; trigger: TriggerView; destinationName?: string | null };
 
 export function initialState(mode: "create" | "edit" = "create", trigger?: TriggerView | null, destinationName?: string | null): StepperState {
@@ -142,7 +143,7 @@ export function stepperReducer(s: StepperState, a: StepperAction): StepperState 
     case "back":
       return { ...s, step: clampStep(s.step - 1) };
     case "testDone":
-      return { ...s, lastTest: { delivery: a.delivery, key: testKey(s) } };
+      return { ...s, lastTest: { delivery: a.delivery, key: a.key } };
     case "loadTrigger": {
       const t = a.trigger;
       return {

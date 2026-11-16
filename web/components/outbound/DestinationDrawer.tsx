@@ -8,7 +8,8 @@
  *
  * Every write goes through useOutbound().api and patches the shared list (upsert/remove). While a
  * confirm or the one-time secret panel is open the drawer's own focus trap is paused, so Escape and
- * Tab belong to that layer.
+ * Tab belong to that layer; when that layer closes, focus goes back to the button that opened it
+ * (not the drawer's first control).
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/controls";
@@ -50,6 +51,8 @@ export const DESTINATION_DRAWER_COPY = {
   lastDelivery: "Último envío",
   successRate: "Entregas exitosas",
   noActivity: "Sin envíos en los últimos 7 días.",
+  activityLoading: "Cargando…",
+  activityError: "No se pudo cargar el historial de entregas.",
   pausedBody: "No enviamos nada mientras esté pausado.",
   editUrlNote: "Cambiar la dirección no cambia la clave.",
 } as const;
@@ -68,6 +71,7 @@ export function DestinationDrawer({
   onClose,
   onOpenDeliveries,
   onNotice,
+  onDeleted,
   initialMode = "view",
 }: {
   destination: DestinationView;
@@ -75,9 +79,11 @@ export function DestinationDrawer({
   onOpenDeliveries: (f: { trigger_id?: string; destination_id?: string }) => void;
   /** A short confirmation for the page toast («Destino pausado»). */
   onNotice?: (msg: string) => void;
+  /** Called after a successful delete, before onClose — the list moves focus off the removed row. */
+  onDeleted?: (id: string) => void;
   initialMode?: "view" | "edit";
 }) {
-  const { api, timeZone, triggers, upsertDestination, removeDestination, destinationSummary } = useOutbound();
+  const { api, timeZone, triggers, summary: summaryState, reloadSummary, upsertDestination, removeDestination, destinationSummary } = useOutbound();
   const [mode, setMode] = useState<"view" | "edit">(initialMode);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [pending, setPending] = useState(false);
@@ -92,7 +98,18 @@ export function DestinationDrawer({
     closeRef.current = onClose;
   }, [onClose]);
   const close = useCallback(() => closeRef.current(), []);
-  const panelRef = useTrappedPanel({ active: confirm === null && secret === null, onClose: close });
+  const layerOpen = confirm !== null || secret !== null;
+  const panelRef = useTrappedPanel({ active: !layerOpen, onClose: close });
+  // The button that opened the confirm / secret layer. Declared AFTER the trap so this effect runs
+  // after the trap re-engages (which focuses the drawer's first control) and wins.
+  const returnToRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (layerOpen) return;
+    const el = returnToRef.current;
+    returnToRef.current = null;
+    // Gone (e.g. «Pausar» once paused): the trap's own first-control focus stands.
+    if (el && el.isConnected && !(el as HTMLButtonElement).disabled) el.focus({ preventScroll: true });
+  }, [layerOpen]);
 
   const status = DESTINATION_STATUS[d.status];
   const allTriggers = triggers.state === "ready" ? triggers.data : null;
@@ -104,6 +121,8 @@ export function DestinationDrawer({
   const rotating = d.previous_secret_expires_at && Date.parse(d.previous_secret_expires_at) > openedAt ? d.previous_secret_expires_at : null;
 
   function openConfirm(c: Confirm) {
+    const active = document.activeElement;
+    returnToRef.current = active instanceof HTMLElement && panelRef.current?.contains(active) ? active : null;
     setConfirmError(null);
     setConfirm(c);
   }
@@ -155,6 +174,7 @@ export function DestinationDrawer({
       // A 409 means an automatización was switched on meanwhile: show the server's words.
       if (!r.ok) return setConfirmError(r.error);
       setConfirm(null);
+      onDeleted?.(d.id);
       removeDestination(d.id);
       onNotice?.(D.deletedToast);
       close();
@@ -213,7 +233,7 @@ export function DestinationDrawer({
                         {status.label}
                         {d.auto_paused_reason ? `: ${d.auto_paused_reason}` : "."}
                       </p>
-                      <p className="mt-0.5 text-danger/90">{D.pausedBody}</p>
+                      <p className="mt-0.5 text-[var(--status-no_show-fg)]">{D.pausedBody}</p>
                     </div>
                   ) : (
                     <Notice>{D.pausedBody}</Notice>
@@ -235,7 +255,11 @@ export function DestinationDrawer({
               </Section>
 
               <Section title={D.sectionActivity}>
-                {summary && summary.total_7d > 0 ? (
+                {summaryState.state === "loading" ? (
+                  <p className="text-[0.8125rem] text-muted">{D.activityLoading}</p>
+                ) : summaryState.state === "error" ? (
+                  <InlineError onRetry={() => void reloadSummary()}>{D.activityError}</InlineError>
+                ) : summary && summary.total_7d > 0 ? (
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
                     <dt className="text-muted">{D.lastDelivery}</dt>
                     <dd className="flex flex-wrap items-center gap-1.5 text-foreground">
@@ -269,7 +293,10 @@ export function DestinationDrawer({
                 <Button size="sm" variant="secondary" loading={testing} loadingLabel={D.testing} onClick={runTest}>
                   {COPY.testSend}
                 </Button>
-                {test ? <div className="mt-2">{test.ok ? <TestResult delivery={test.delivery} /> : <InlineError>{test.error}</InlineError>}</div> : null}
+                {/* Persistent live region: the result is announced whatever TestResult renders. */}
+                <div role="status" aria-live="polite">
+                  {test ? <div className="mt-2">{test.ok ? <TestResult delivery={test.delivery} /> : <InlineError>{test.error}</InlineError>}</div> : null}
+                </div>
               </Section>
 
               <Section title={D.sectionKey}>

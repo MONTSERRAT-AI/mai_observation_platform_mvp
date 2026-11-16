@@ -9,7 +9,7 @@
  * No navigation here (testable in happy-dom): opening the editor, the stepper or the Entregas log
  * goes through the callbacks the screen passes in.
  */
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/controls";
 import { ConfirmLayer } from "@/components/ui/module/ConfirmLayer";
 import { ListGroup, ListRow, ListTable, type ListColumn } from "@/components/ui/module/ListTable";
@@ -54,6 +54,21 @@ export const TRIGGERS_COPY = {
 
 type OpenDeliveries = (f: { trigger_id?: string; destination_id?: string }) => void;
 
+/** The ⋯ trigger of a row's menu ("t:<id>" desktop table, "m:<id>" phone list). */
+function menuTrigger(key: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-trigger-menu="${CSS.escape(key)}"] button[aria-haspopup="menu"]`);
+}
+
+/** Focus what `find` returns once React has committed (the list re-renders after a delete),
+ *  unless the user already moved focus somewhere real. */
+function focusSoon(find: () => HTMLElement | null) {
+  window.setTimeout(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    find()?.focus({ preventScroll: true });
+  }, 0);
+}
+
 export function TriggersTab({
   onNewTrigger,
   onEditTrigger,
@@ -70,6 +85,8 @@ export function TriggersTab({
   const [resuming, setResuming] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<TriggerView | null>(null);
+  /** The menu key ("t:<id>" / "m:<id>") the delete was started from — where focus goes back. */
+  const deleteFrom = useRef<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,13 +137,21 @@ export function TriggersTab({
     const r = await api.deleteTrigger(deleting.id);
     setDeletePending(false);
     if (r.ok) {
+      // The row (and its ⋯ button) is about to go: land on the next row's ⋯ (or the previous
+      // one), in the same list the user was in; with no rows left, on «Nueva automatización».
+      const list = o.triggers.state === "ready" ? o.triggers.data : [];
+      const i = list.findIndex((x) => x.id === deleting.id);
+      const neighbour = list[i + 1] ?? list[i - 1] ?? null;
+      const at = deleteFrom.current?.split(":")[0] ?? "t";
       removeTrigger(deleting.id);
       setDeleting(null);
+      deleteFrom.current = null;
+      focusSoon(() => (neighbour ? menuTrigger(`${at}:${neighbour.id}`) : document.querySelector<HTMLElement>("[data-triggers-empty-cta]")));
       show(TRIGGERS_COPY.deleted);
     } else {
       setDeleteError(r.error);
     }
-  }, [api, deleting, removeTrigger, show]);
+  }, [api, deleting, removeTrigger, show, o.triggers]);
 
   // ── states ────────────────────────────────────────────────────────────────
 
@@ -153,7 +178,7 @@ export function TriggersTab({
     return (
       <>
         <EmptyState title={COPY.emptyTriggersTitle} body={COPY.emptyTriggersBody}>
-          <Button variant="primary" onClick={onNewTrigger}>
+          <Button variant="primary" onClick={onNewTrigger} data-triggers-empty-cta="">
             {COPY.newTrigger}
           </Button>
         </EmptyState>
@@ -183,41 +208,48 @@ export function TriggersTab({
     onResume: (id) => void resume(id),
     onOpenDeliveries,
     menuFor: (t, at) => (
-      <Menu
-        floating
-        label={TRIGGERS_COPY.menuLabel(t.name)}
-        open={menu === `${at}:${t.id}`}
-        onToggle={() => setMenu(menu === `${at}:${t.id}` ? null : `${at}:${t.id}`)}
-        onClose={() => setMenu(null)}
-      >
-        <MenuButton
-          onClick={() => {
-            setMenu(null);
-            onEditTrigger(t.id);
-          }}
+      <div data-trigger-menu={`${at}:${t.id}`}>
+        <Menu
+          floating
+          label={TRIGGERS_COPY.menuLabel(t.name)}
+          open={menu === `${at}:${t.id}`}
+          onToggle={() => setMenu(menu === `${at}:${t.id}` ? null : `${at}:${t.id}`)}
+          onClose={() => setMenu(null)}
         >
-          {TRIGGERS_COPY.edit}
-        </MenuButton>
-        <MenuButton
-          onClick={() => {
-            setMenu(null);
-            onOpenDeliveries({ trigger_id: t.id });
-          }}
-        >
-          {TRIGGERS_COPY.viewDeliveries}
-        </MenuButton>
-        <MenuSeparator />
-        <MenuButton
-          danger
-          onClick={() => {
-            setMenu(null);
-            setDeleteError(null);
-            setDeleting(t);
-          }}
-        >
-          {TRIGGERS_COPY.delete}
-        </MenuButton>
-      </Menu>
+          <MenuButton
+            onClick={() => {
+              setMenu(null);
+              onEditTrigger(t.id);
+            }}
+          >
+            {TRIGGERS_COPY.edit}
+          </MenuButton>
+          <MenuButton
+            onClick={() => {
+              setMenu(null);
+              onOpenDeliveries({ trigger_id: t.id });
+            }}
+          >
+            {TRIGGERS_COPY.viewDeliveries}
+          </MenuButton>
+          <MenuSeparator />
+          <MenuButton
+            danger
+            onClick={() => {
+              // Hand focus back to the row's ⋯ BEFORE the portaled item unmounts: the confirm
+              // records the focused element as where to return on «Volver» / Escape.
+              const key = `${at}:${t.id}`;
+              menuTrigger(key)?.focus({ preventScroll: true });
+              deleteFrom.current = key;
+              setMenu(null);
+              setDeleteError(null);
+              setDeleting(t);
+            }}
+          >
+            {TRIGGERS_COPY.delete}
+          </MenuButton>
+        </Menu>
+      </div>
     ),
   };
 
@@ -245,7 +277,11 @@ export function TriggersTab({
           tone="destructive"
           pending={deletePending}
           onCancel={() => {
-            if (!deletePending) setDeleting(null);
+            if (deletePending) return;
+            setDeleting(null);
+            const key = deleteFrom.current;
+            deleteFrom.current = null;
+            if (key) focusSoon(() => menuTrigger(key));
           }}
           onConfirm={() => void confirmDelete()}
         >
@@ -342,10 +378,12 @@ function Rate({ row, a }: { row: RowModel; a: RowActions }) {
 
 function Switch({ row, a }: { row: RowModel; a: RowActions }) {
   return (
-    <span className="inline-flex items-center gap-2">
+    // A <label>, so clicking the «Activa»/«Apagada» word toggles the switch (and the row's
+    // click-to-edit ignores it) instead of opening the editor.
+    <label className="inline-flex cursor-pointer items-center gap-2">
       <InlineSwitch checked={row.checked} busy={row.busy} label={TRIGGERS_COPY.switchLabel(row.t.name)} onChange={(next) => a.onToggle(row.t, next)} />
       <span className="text-[0.75rem] text-muted">{row.checked ? TRIGGERS_COPY.on : TRIGGERS_COPY.off}</span>
-    </span>
+    </label>
   );
 }
 

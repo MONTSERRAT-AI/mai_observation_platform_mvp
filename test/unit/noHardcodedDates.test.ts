@@ -164,7 +164,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/meetingsValidation.test.ts': { max: 4, why: 'startedAt validated for ISO-8601-with-offset shape only' },
   'unit/mobileAgenda.test.ts': { max: 10, why: 'now injected as buildDay last arg; now-line/next computed against it' },
   'unit/occupancyCompute.test.ts': { max: 4, why: 'explicitly no DB/clock; a fixed day feeds pure span math' },
-  'unit/outboundDeliveries.test.ts': { max: 1, why: 'the registry api_version string ("2026-11-01"), not a date compared to now' },
+  'unit/outboundDeliveries.test.ts': { max: 6, why: 'api_version string + matchesDeliveryFilters fed an explicit created_at and day (pure tz day-boundary math, no real now)' },
   'unit/outboundDestinations.test.ts': { max: 1, why: 'the registry api_version string ("2026-11-01"), not a date compared to now' },
   'unit/outboundNav.test.ts': { max: 2, why: 'a ?dia= URL param parsed and echoed back; pure parse, never compared to now' },
   'unit/outboundStepper.test.ts': { max: 5, why: 'api_version string + created_at/updated_at fixture fields never compared to now' },

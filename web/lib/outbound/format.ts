@@ -4,8 +4,9 @@
  */
 
 /** "ahora", "hace 3 min", "hace 2 h", "hace 4 d", "hace 3 sem", or a date past ~60 days.
- *  Future instants (next retry) read "en 30 s", "en 10 min", "en 3 h". */
-export function relativeTime(iso: string | Date, now: Date = new Date()): string {
+ *  Future instants (next retry) read "en 30 s", "en 10 min", "en 3 h". The >60-day date is
+ *  formatted in `timeZone` (pass the business's site timezone); omitted → the viewer's own. */
+export function relativeTime(iso: string | Date, now: Date = new Date(), timeZone?: string): string {
   const t = typeof iso === "string" ? new Date(iso) : iso;
   const ms = t.getTime();
   if (Number.isNaN(ms)) return "—";
@@ -21,7 +22,7 @@ export function relativeTime(iso: string | Date, now: Date = new Date()): string
   const d = Math.round(h / 24);
   if (d < 14) return wrap(`${d} d`);
   if (d < 60) return wrap(`${Math.round(d / 7)} sem`);
-  return exactTime(t, undefined, { withYear: true });
+  return exactTime(t, timeZone, { withYear: true });
 }
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();

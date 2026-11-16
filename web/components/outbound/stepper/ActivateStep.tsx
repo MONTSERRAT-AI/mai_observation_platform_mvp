@@ -6,7 +6,7 @@
  * inline. The activate / save button lives in the stepper footer.
  */
 import type { ReactNode } from "react";
-import { Button, Field, INPUT } from "@/components/ui/controls";
+import { Button, Field, INPUT, Spinner } from "@/components/ui/controls";
 import { COPY } from "@/lib/outbound/labels";
 import { whenSentence } from "@/lib/outbound/sentence";
 import { splitUrl } from "@/lib/outbound/format";
@@ -81,18 +81,41 @@ export function ActivateStep({
 
       <section aria-label="Prueba" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant={passed ? "secondary" : "primary"} loading={testing} loadingLabel={TEST_SENDING} onClick={onTest} disabled={!state.destinationId}>
-            {COPY.testSend}
+          {/* aria-disabled, not disabled, while sending: a disabled button drops focus to <body>
+              for up to ~15 s. The early return keeps it inert. */}
+          <Button
+            variant={passed ? "secondary" : "primary"}
+            onClick={() => {
+              if (testing) return;
+              onTest();
+            }}
+            disabled={!state.destinationId}
+            aria-disabled={testing || undefined}
+            aria-busy={testing || undefined}
+            className="aria-disabled:cursor-progress"
+          >
+            {testing ? (
+              <>
+                <Spinner />
+                {TEST_SENDING}
+              </>
+            ) : (
+              COPY.testSend
+            )}
           </Button>
           <p className="min-w-0 flex-1 text-xs text-muted">{TEST_HINT}</p>
         </div>
         {testError ? <InlineError>{testError}</InlineError> : null}
-        {state.lastTest && !testing ? (
-          <div className={stale ? "opacity-70" : ""}>
-            <TestResult delivery={state.lastTest.delivery} />
-            {stale ? <p className="mt-1.5 text-xs text-muted">{TEST_STALE}</p> : null}
-          </div>
-        ) : null}
+        {/* Always mounted, only its contents change: a live region inserted together with its
+            text is often not announced. TestResult itself carries no role. */}
+        <div role="status" aria-live="polite" data-testid="test-result-live">
+          {state.lastTest && !testing ? (
+            <div className={stale ? "opacity-70" : ""}>
+              <TestResult delivery={state.lastTest.delivery} />
+              {stale ? <p className="mt-1.5 text-xs text-muted">{TEST_STALE}</p> : null}
+            </div>
+          ) : null}
+        </div>
       </section>
     </div>
   );

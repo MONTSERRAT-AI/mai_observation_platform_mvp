@@ -31,6 +31,7 @@ export const DESTINATIONS_TAB_COPY = {
   open: "Ver destino",
   resumedToast: "Destino reanudado",
   createdToast: "Destino creado",
+  summaryError: "No se pudo cargar el historial de entregas.",
 } as const;
 
 const T = DESTINATIONS_TAB_COPY;
@@ -64,7 +65,7 @@ function StatusCell({ d }: { d: DestinationView }) {
 }
 
 export function DestinationsTab({ onOpenDeliveries }: { onOpenDeliveries: (f: { trigger_id?: string; destination_id?: string }) => void }) {
-  const { api, destinations, reloadDestinations, upsertDestination, destinationSummary, timeZone } = useOutbound();
+  const { api, destinations, reloadDestinations, upsertDestination, destinationSummary, summary, reloadSummary, timeZone } = useOutbound();
   const { toast, show } = useToast();
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -83,8 +84,23 @@ export function DestinationsTab({ onOpenDeliveries }: { onOpenDeliveries: (f: { 
     show(T.resumedToast);
   }
 
+  /** After a delete the removed row can't take focus back: move it to the next row (or the
+   *  previous one when it was last), else «Nuevo destino» (header or the empty state). */
+  function focusAfterDelete(id: string) {
+    const list = destinations.state === "ready" ? destinations.data : [];
+    const i = list.findIndex((x) => x.id === id);
+    const next = i < 0 ? undefined : (list[i + 1] ?? list[i - 1]);
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return; // the user moved on
+      const visible = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).find((x) => x.isConnected && x.getClientRects().length > 0) ?? document.querySelector<HTMLElement>(sel);
+      const target = (next ? visible(`[data-open-key="${CSS.escape(`dest-${next.id}`)}"]`) : null) ?? visible("[data-new-destination]");
+      target?.focus({ preventScroll: true });
+    }, 0);
+  }
+
   const newButton = (
-    <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+    <Button variant="primary" size="sm" data-new-destination="" onClick={() => setCreating(true)}>
       {COPY.newDestination}
     </Button>
   );
@@ -122,6 +138,7 @@ export function DestinationsTab({ onOpenDeliveries }: { onOpenDeliveries: (f: { 
       );
     const lastCell = (d: DestinationView) => {
       const s = destinationSummary(d.id);
+      if (summary.state === "loading") return <span className="text-faint">…</span>;
       if (!s || !s.last_delivery_at) return <span className="text-faint">—</span>;
       const word = lastStatusWord(s.last_status);
       return (
@@ -192,15 +209,18 @@ export function DestinationsTab({ onOpenDeliveries }: { onOpenDeliveries: (f: { 
         <p className="min-w-0 flex-1 text-[0.8125rem] text-muted">{T.intro}</p>
         {destinations.state === "ready" && destinations.data.length > 0 ? newButton : null}
       </div>
-      {rowError ? (
-        <div className="px-4 pt-3 sm:px-6">
-          <InlineError>{rowError}</InlineError>
+      {rowError || (summary.state === "error" && destinations.state === "ready" && destinations.data.length > 0) ? (
+        <div className="flex flex-col gap-2 px-4 pt-3 sm:px-6">
+          {rowError ? <InlineError>{rowError}</InlineError> : null}
+          {summary.state === "error" && destinations.state === "ready" && destinations.data.length > 0 ? (
+            <InlineError onRetry={() => void reloadSummary()}>{T.summaryError}</InlineError>
+          ) : null}
         </div>
       ) : null}
       {body}
 
       {open ? (
-        <DestinationDrawer key={open.id} destination={open} onClose={() => setOpenId(null)} onOpenDeliveries={onOpenDeliveries} onNotice={show} />
+        <DestinationDrawer key={open.id} destination={open} onClose={() => setOpenId(null)} onOpenDeliveries={onOpenDeliveries} onNotice={show} onDeleted={focusAfterDelete} />
       ) : null}
 
       {creating && !created ? (

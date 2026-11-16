@@ -215,3 +215,143 @@ test('new destination: a server 422 renders under the URL field; success shows t
   assert.equal(document.querySelector('[aria-labelledby="secret-title"]'), null);
   assert.match(d.textOf(host), /hooks\.example\.com/);
 });
+
+/** baseRoutes, but GET /summary answered by `summary` (first match wins, so it goes first). */
+function routesWithSummary(dests: unknown[], triggers: unknown[], summary: FetchRoute): FetchRoute[] {
+  return [(call) => (call.method === 'GET' && call.url === `${base}/summary` ? summary(call) : undefined), ...baseRoutes(dests, triggers)];
+}
+const SUMMARY_D1 = { id: 'd1', last_delivery_at: now, last_status: 'succeeded', total_7d: 12, succeeded_7d: 12, failed_7d: 0, failed_24h: 0, success_rate_7d: 1 };
+const historyErrors = (root: ParentNode) => d.all('[role="alert"]', root).filter((e) => /No se pudo cargar el historial de entregas\./.test(d.textOf(e)));
+
+test('summary failed: list shows ONE «Reintentar» error above the rows; the drawer says it failed (not «Sin envíos»); retry loads it', async () => {
+  let attempt = 0;
+  d.stubFetch(
+    ...routesWithSummary([ACTIVE, PAUSED], [], () => {
+      attempt++;
+      return attempt <= 2 ? { status: 500, body: { error: 'boom' } } : { body: { triggers: [], destinations: [SUMMARY_D1] } };
+    }),
+  );
+  const host = await mount();
+  const errs = historyErrors(host);
+  assert.equal(errs.length, 1, 'one error for the whole list');
+  assert.ok(d.findButton('Reintentar', errs[0]), 'with a retry');
+
+  await d.click(d.getButton('Ver destino: n8n ventas', host));
+  const drawer = document.querySelector('[role="dialog"]')!;
+  assert.equal(historyErrors(drawer).length, 1);
+  assert.doesNotMatch(d.textOf(drawer), /Sin envíos en los últimos 7 días/);
+  await d.click(d.getButton('Reintentar', historyErrors(drawer)[0])); // attempt 2 still fails
+  await d.flush();
+  assert.equal(historyErrors(drawer).length, 1);
+  await d.click(d.getButton('Reintentar', historyErrors(drawer)[0]));
+  await d.flush();
+  assert.equal(historyErrors(drawer).length, 0);
+  assert.match(d.textOf(drawer), /de 12/);
+  assert.equal(historyErrors(host).length, 0, 'list error gone too');
+});
+
+test('summary loading: list «Último envío» shows «…» and the drawer «Cargando…», never «Sin envíos»', async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  d.stubFetch(...baseRoutes([ACTIVE], []));
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (typeof input === 'string' && input === `${base}/summary`) {
+      await gate;
+      return new Response(JSON.stringify({ triggers: [], destinations: [SUMMARY_D1] }), { status: 200 });
+    }
+    return real(input, init);
+  }) as typeof fetch;
+  const host = await mount();
+  const row = d.getButton('Ver destino: n8n ventas', host).closest('tr')!;
+  assert.match(d.textOf(row), /…/);
+  assert.doesNotMatch(d.textOf(row), /—/);
+  await d.click(d.getButton('Ver destino: n8n ventas', host));
+  const drawer = document.querySelector('[role="dialog"]')!;
+  const activity = d.all('section', drawer).find((s) => /Últimos 7 días/.test(d.textOf(s)))!;
+  assert.match(d.textOf(activity), /Cargando…/);
+  assert.doesNotMatch(d.textOf(activity), /Sin envíos/);
+  release();
+  await d.flush();
+  assert.match(d.textOf(activity), /de 12/);
+  assert.doesNotMatch(d.textOf(row), /…/);
+});
+
+test('drawer: the test-send result lands inside a persistent polite live region', async () => {
+  d.stubFetch(
+    ({ method, url }) =>
+      method === 'POST' && url === `${base}/destinations/d1/test`
+        ? { body: { id: 'dlv_1', status: 'succeeded', last_status_code: 200, last_latency_ms: 120, last_error: null, last_response_excerpt: 'ok', attempt_count: 1 } }
+        : undefined,
+    ...baseRoutes([ACTIVE], []),
+  );
+  const host = await mount();
+  await d.click(d.getButton('Ver destino: n8n ventas', host));
+  const drawer = document.querySelector('[role="dialog"]')!;
+  const testSection = d.all('section', drawer).find((s) => /Enviar prueba/.test(d.textOf(s)))!;
+  const live = testSection.querySelector('[role="status"][aria-live="polite"]')!;
+  assert.ok(live, 'live region present before any result');
+  assert.equal(d.textOf(live), '');
+  await d.click(d.getButton('Enviar prueba', drawer));
+  await d.flush();
+  assert.match(d.textOf(live), /Llegó bien/);
+});
+
+test('drawer focus: cancelling a confirm returns focus to the button that opened it; so does closing the secret panel', async () => {
+  const later = new Date(Date.now() + 24 * 3600_000).toISOString();
+  d.stubFetch(
+    ({ method, url }) =>
+      method === 'POST' && url === `${base}/destinations/d1/rotate-secret` ? { body: { destination: { ...ACTIVE, previous_secret_expires_at: later }, secret: 'whsec_X' } } : undefined,
+    ...baseRoutes([ACTIVE], []),
+  );
+  const host = await mount();
+  await d.click(d.getButton('Ver destino: n8n ventas', host));
+  const drawer = document.querySelector('[role="dialog"]')!;
+
+  const pause = d.getButton('Pausar', drawer);
+  pause.focus();
+  await d.click(pause);
+  await d.click(d.getButton('Cancelar', document.querySelector('[role="alertdialog"]')!));
+  await d.flush();
+  assert.equal(document.querySelector('[role="alertdialog"]'), null);
+  assert.equal(document.activeElement, pause, 'focus back on «Pausar»');
+
+  const rotate = d.getButton('Rotar clave', drawer);
+  rotate.focus();
+  await d.click(rotate);
+  await d.click(d.getButton('Rotar clave', document.querySelector('[role="alertdialog"]')!));
+  await d.flush();
+  await d.click(d.getButton('Ya la guardé', document.querySelector('[aria-labelledby="secret-title"]')!));
+  await d.flush();
+  assert.equal(document.activeElement, rotate, 'focus back on «Rotar clave» after the secret panel');
+});
+
+test('drawer focus: after a successful delete focus lands on the next row, or «Nuevo destino» when the list empties', async () => {
+  const OTHER = dest({ id: 'd4', name: 'Otro', url: 'https://example.com/hook' });
+  const removed = new Set<string>();
+  d.stubFetch(
+    ({ method, url }) => {
+      const m = method === 'DELETE' ? url.match(/\/destinations\/(d\d)$/) : null;
+      if (!m) return undefined;
+      removed.add(m[1]);
+      return { body: { ok: true } };
+    },
+    ...baseRoutes([ACTIVE, OTHER], []),
+  );
+  const host = await mount();
+  async function del(name: string) {
+    await d.click(d.getButton(`Ver destino: ${name}`, host));
+    const drawer = document.querySelector('[role="dialog"]')!;
+    await d.click(d.getButton('Eliminar', drawer));
+    await d.click(d.getButton('Eliminar', document.querySelector('[role="alertdialog"]')!));
+    await d.flush();
+  }
+  await del('n8n ventas');
+  assert.ok(removed.has('d1'));
+  assert.equal(document.querySelector('[role="dialog"]'), null, 'drawer closed');
+  assert.equal(document.activeElement?.getAttribute('data-open-key'), 'dest-d4', 'next row has focus');
+
+  await del('Otro');
+  assert.match(d.textOf(host), /Aún no hay destinos/);
+  assert.equal(document.activeElement?.hasAttribute('data-new-destination'), true, '«Nuevo destino» has focus');
+});

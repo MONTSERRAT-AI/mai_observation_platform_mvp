@@ -19,6 +19,7 @@ import {
   filtersKey,
   screenHref,
   tabAttention,
+  toFiltersParam,
   webhooksBase,
   type AttentionTone,
   type DeliveryFiltersParam,
@@ -44,8 +45,10 @@ export function OutboundScreen({
   const base = webhooksBase(clientId);
 
   const [tab, setTab] = useState<OutboundTab>(initialTab);
-  // The Entregas filters the tab MOUNTS with; `mount` remounts it when they really change.
-  const [deliveries, setDeliveries] = useState({ filters: initialDeliveryFilters, mount: 0 });
+  // Entregas filters: `mountFilters` are the ones the tab MOUNTS with (a remount — `mount` bump —
+  // only when they change from OUTSIDE: a jump, a hand-picked tab, back/forward); `filters` are the
+  // CURRENT ones, also updated by the tab itself (no remount) and written to the URL.
+  const [deliveries, setDeliveries] = useState({ mountFilters: initialDeliveryFilters, filters: initialDeliveryFilters, mount: 0 });
   const [deliveryId, setDeliveryId] = useState<string | null>(initialDeliveryId);
 
   // Follow the URL when it changes under us (back/forward, a pasted link): the server page hands
@@ -58,7 +61,9 @@ export function OutboundScreen({
     if (seen.tab !== initialTab) setTab(initialTab);
     if (seen.id !== initialDeliveryId) setDeliveryId(initialDeliveryId);
     if (seen.key !== incomingKey) {
-      setDeliveries((cur) => (filtersKey(cur.filters) === incomingKey ? cur : { filters: initialDeliveryFilters, mount: cur.mount + 1 }));
+      setDeliveries((cur) =>
+        filtersKey(cur.filters) === incomingKey ? cur : { mountFilters: initialDeliveryFilters, filters: initialDeliveryFilters, mount: cur.mount + 1 },
+      );
     }
   }
 
@@ -74,7 +79,7 @@ export function OutboundScreen({
     const filters: DeliveryFiltersParam = {};
     setTab(t);
     setDeliveryId(null);
-    setDeliveries((cur) => (filtersKey(cur.filters) === filtersKey(filters) ? cur : { filters, mount: cur.mount + 1 }));
+    setDeliveries((cur) => (filtersKey(cur.filters) === filtersKey(filters) ? cur : { mountFilters: filters, filters, mount: cur.mount + 1 }));
     replace({ tab: t, deliveryId: null, deliveryFilters: filters });
   };
 
@@ -85,7 +90,7 @@ export function OutboundScreen({
       if (f.destination_id) filters.destination_id = f.destination_id;
       setTab("deliveries");
       setDeliveryId(null);
-      setDeliveries((cur) => ({ filters, mount: cur.mount + 1 }));
+      setDeliveries((cur) => ({ mountFilters: filters, filters, mount: cur.mount + 1 }));
       replace({ tab: "deliveries", deliveryId: null, deliveryFilters: filters });
     },
     [replace],
@@ -97,6 +102,17 @@ export function OutboundScreen({
       replace({ tab: "deliveries", deliveryId: id, deliveryFilters: deliveries.filters });
     },
     [replace, deliveries.filters],
+  );
+
+  // A filter changed inside Entregas: keep it as the current set (no remount — the tab already
+  // shows it) and write it to the URL, keeping the open delivery, if any.
+  const onDeliveryFiltersChange = useCallback(
+    (f: DeliveryFiltersParam) => {
+      const filters = toFiltersParam(f);
+      setDeliveries((cur) => ({ ...cur, filters }));
+      replace({ tab: "deliveries", deliveryId, deliveryFilters: filters });
+    },
+    [replace, deliveryId],
   );
 
   const onNewTrigger = useCallback(() => router.push(`${base}/nueva`), [router, base]);
@@ -141,9 +157,10 @@ export function OutboundScreen({
         ) : (
           <DeliveriesTab
             key={deliveries.mount}
-            initialFilters={deliveries.filters}
+            initialFilters={deliveries.mountFilters}
             initialDeliveryId={deliveryId}
             onDeliveryOpenChange={onDeliveryOpenChange}
+            onFiltersChange={onDeliveryFiltersChange}
           />
         )}
       </div>

@@ -14,6 +14,8 @@ after(() => d.cleanup());
 afterEach(() => d.cleanup());
 
 const BASE = '/api/outbound/c1';
+/** "Red" = the danger text token, or an error StatusChip (which uses the darker AA ink). */
+const RED = '.text-danger, [data-tone="error"]';
 const catalog = { services: [], staff: [], sites: [] };
 const now = Date.now();
 const minsAgo = (m: number) => new Date(now - m * 60_000).toISOString();
@@ -98,7 +100,7 @@ test('rows: name, plain sentence, destination, «hace … · OK» and the 7-day 
   assert.match(text, /hace 12 min · OK/);
   assert.match(text, /93 %/);
   assert.doesNotMatch(d.textOf(host), /fallos? en 24 h|pausado automáticamente/);
-  assert.equal(host.querySelector('.text-danger'), null, 'nothing red when all is fine');
+  assert.equal(host.querySelector(RED), null, 'nothing red when all is fine');
 });
 
 test('red flag for an auto-paused destination (with Reanudar) and for failures in 24 h', async () => {
@@ -118,7 +120,7 @@ test('red flag for an auto-paused destination (with Reanudar) and for failures i
   assert.match(text, /3 fallos en 24 h/);
   assert.match(text, /Destino eliminado/);
   assert.match(text, /hace 12 min · Falló/);
-  const reds = d.all('.text-danger', table).map((el) => d.textOf(el));
+  const reds = d.all(RED, table).map((el) => d.textOf(el));
   assert.ok(reds.some((t) => /pausado automáticamente/.test(t)));
   assert.ok(reds.some((t) => /3 fallos en 24 h/.test(t)));
 
@@ -141,7 +143,7 @@ test('a disabled trigger reads muted, not red; a merely paused destination is a 
   );
   const host = await mount();
   const table = host.querySelector('table')!;
-  assert.equal(d.all('.text-danger', table).length, 0);
+  assert.equal(d.all(RED, table).length, 0);
   assert.match(d.textOf(table), /Destino pausado/);
   assert.match(d.textOf(table), /Sin entregas aún/);
 });
@@ -213,6 +215,95 @@ test('row menu: Editar, Ver entregas and Eliminar (confirm → DELETE → row go
   await d.flush();
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === `${BASE}/triggers/t1`));
   assert.match(d.textOf(host), /Aún no hay automatizaciones/);
+});
+
+test('Eliminar from ⋯: «Volver» returns focus to the row’s ⋯ (not <body>); after delete, the next row’s ⋯', async () => {
+  d.stubFetch(
+    ({ method, url }) => (method === 'DELETE' && url === `${BASE}/triggers/t1` ? { body: { id: 't1' } } : undefined),
+    data([trig('t1', 'Uno', 'd1'), trig('t2', 'Dos', 'd1')], [dest('d1', 'n8n')], [sum('t1'), sum('t2')]),
+  );
+  const host = await mount();
+  const table = host.querySelector('table')!;
+  const menuBtn = (name: string) => d.getButton(`Acciones de ${name}`, table);
+  const item = (label: string) => d.all<HTMLButtonElement>('[role="menuitem"]').find((b) => d.textOf(b) === label)!;
+
+  await d.click(menuBtn('Uno'));
+  await d.click(item('Eliminar'));
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+  assert.ok(dialog());
+  await d.click(d.getButton('Volver', dialog()!));
+  await d.flush();
+  assert.equal(dialog(), null);
+  assert.equal(document.activeElement, menuBtn('Uno'), 'focus back on the row’s ⋯');
+
+  await d.click(menuBtn('Uno'));
+  await d.click(item('Eliminar'));
+  await d.click(d.getButton('Eliminar', dialog()!));
+  await d.flush();
+  assert.doesNotMatch(d.textOf(host.querySelector('table')), /Uno/);
+  assert.equal(document.activeElement, menuBtn('Dos'), 'focus on the neighbouring row’s ⋯');
+});
+
+test('deleting the last automation lands focus on «Nueva automatización»', async () => {
+  d.stubFetch(
+    ({ method, url }) => (method === 'DELETE' && url === `${BASE}/triggers/t1` ? { body: { id: 't1' } } : undefined),
+    data([trig('t1', 'Uno', 'd1')], [dest('d1', 'n8n')], [sum('t1')]),
+  );
+  const host = await mount();
+  await d.click(d.getButton('Acciones de Uno', host.querySelector('table')!));
+  await d.click(d.all<HTMLButtonElement>('[role="menuitem"]').find((b) => d.textOf(b) === 'Eliminar')!);
+  await d.click(d.getButton('Eliminar', document.querySelector('[role="alertdialog"]')!));
+  await d.flush();
+  assert.equal(document.activeElement, d.getButton('Nueva automatización', host));
+});
+
+test('clicking the «Activa» word toggles the switch, it does not open the editor', async () => {
+  const edited: string[] = [];
+  const calls = d.stubFetch(
+    ({ method, url }) => (method === 'POST' && url === `${BASE}/triggers/t1/disable` ? { body: trig('t1', 'Uno', 'd1', { enabled: false }) } : undefined),
+    data([trig('t1', 'Uno', 'd1')], [dest('d1', 'n8n')], [sum('t1')]),
+  );
+  const host = await mount({ onEditTrigger: (id) => void edited.push(id) });
+  const table = host.querySelector('table')!;
+  const word = d.all('label span', table).find((s) => d.textOf(s) === 'Activa')!;
+  assert.ok(word, 'the state word sits inside the switch’s <label>');
+  await d.click(word);
+  await d.flush();
+  assert.deepEqual(edited, [], 'the editor did not open');
+  assert.ok(calls.some((c) => c.method === 'POST' && c.url === `${BASE}/triggers/t1/disable`));
+  assert.equal(table.querySelector<HTMLInputElement>('input[role="switch"]')!.checked, false);
+});
+
+test('the switch stays focusable while its request is in flight (aria-busy, not disabled)', async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  d.stubFetch(
+    ({ method, url }) => (method === 'POST' && url === `${BASE}/triggers/t1/disable` ? { body: trig('t1', 'Uno', 'd1', { enabled: false }) } : undefined),
+    data([trig('t1', 'Uno', 'd1')], [dest('d1', 'n8n')], [sum('t1')]),
+  );
+  const stubbed = globalThis.fetch;
+  const posts: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if ((init?.method ?? 'GET').toUpperCase() === 'POST') {
+      posts.push(String(input));
+      await gate;
+    }
+    return stubbed(input, init);
+  }) as typeof fetch;
+  const host = await mount();
+  const sw = () => host.querySelector<HTMLInputElement>('table input[role="switch"]')!;
+  sw().focus();
+  await d.click(sw());
+  assert.equal(sw().getAttribute('aria-busy'), 'true');
+  assert.equal(sw().disabled, false);
+  assert.equal(document.activeElement, sw(), 'focus did not fall to <body>');
+  await d.click(sw()); // ignored while busy
+  assert.equal(posts.length, 1, 'no second request while busy');
+  release();
+  await d.flush();
+  assert.equal(sw().getAttribute('aria-busy'), null);
+  assert.equal(sw().checked, false);
+  assert.equal(document.activeElement, sw());
 });
 
 test('load error shows Reintentar that reloads the triggers', async () => {

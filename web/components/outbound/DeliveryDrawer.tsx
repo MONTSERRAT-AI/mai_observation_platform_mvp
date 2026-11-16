@@ -15,7 +15,7 @@ import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { Button } from "@/components/ui/controls";
 import { ConfirmLayer } from "@/components/ui/module/ConfirmLayer";
 import { useOutbound, type Loadable } from "@/components/outbound/OutboundData";
-import { CodeBlock, CopyButton, InlineError, RelTime, StatusChip } from "@/components/outbound/kit";
+import { CodeBlock, CopyButton, InlineError, NextAttempt, RelTime, StatusChip } from "@/components/outbound/kit";
 import { testProblem } from "@/components/outbound/TestResult";
 import { COPY, DELIVERY_DISPLAY, TEST_BADGE, deliveryDisplay, eventShort, type DeliveryDisplay } from "@/lib/outbound/labels";
 import { latencyLabel, prettyJson } from "@/lib/outbound/format";
@@ -79,8 +79,9 @@ export function DeliveryDrawer({
   onClose: () => void;
   /** Open another delivery in the drawer (the original of a resend). */
   onOpenDelivery: (id: string) => void;
-  /** A resend succeeded: the parent shows the NEW delivery (list + drawer + toast). */
-  onResent: (created: DeliveryView) => void;
+  /** A resend succeeded: the parent shows the NEW delivery (list + toast, and the drawer when
+   *  `drawerOpen` — false when the owner closed this drawer before the reply arrived). */
+  onResent: (created: DeliveryView, drawerOpen: boolean) => void;
 }) {
   const { api, timeZone, eventDef, destinationById, destinations } = useOutbound();
   const [detail, setDetail] = useState<Loadable<DeliveryDetail>>({ state: "loading" });
@@ -95,6 +96,14 @@ export function DeliveryDrawer({
   }, [onClose]);
   const close = useCallback(() => closeRef.current(), []);
   const panelRef = useTrappedPanel({ active: !confirming, onClose: close });
+  // A resend reply can land after the owner closed the drawer: it must not reopen it.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -125,9 +134,13 @@ export function DeliveryDrawer({
     setResending(true);
     setResendError(null);
     const r = await api.resend(d.id);
+    if (!mounted.current) {
+      if (r.ok) onResent(r.data, false);
+      return;
+    }
     setResending(false);
     setConfirming(false);
-    if (r.ok) onResent(r.data);
+    if (r.ok) onResent(r.data, true);
     else setResendError(r.error);
   }
 
@@ -191,7 +204,7 @@ export function DeliveryDrawer({
                   </p>
                   {display === "retrying" && d.next_attempt_at ? (
                     <p className="mt-1 text-xs text-muted">
-                      Próximo intento <RelTime iso={d.next_attempt_at} timeZone={timeZone} />
+                      <NextAttempt iso={d.next_attempt_at} timeZone={timeZone} />
                     </p>
                   ) : null}
                 </Section>
@@ -286,7 +299,7 @@ export function DeliveryDrawer({
                         <li className="flex items-start gap-2.5">
                           <span className="mt-1 size-2 shrink-0 rounded-full border border-line-strong" />
                           <span className="text-xs text-muted">
-                            Próximo intento <RelTime iso={d.next_attempt_at} timeZone={timeZone} />
+                            <NextAttempt iso={d.next_attempt_at} timeZone={timeZone} />
                           </span>
                         </li>
                       ) : null}

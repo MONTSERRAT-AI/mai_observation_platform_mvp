@@ -75,6 +75,9 @@ test('delivery display: pending splits into queued / retrying / on hold', () => 
   assert.equal(deliveryDisplay({ status: 'pending', attempt_count: 2 }), 'retrying');
   assert.equal(deliveryDisplay({ status: 'pending', attempt_count: 2 }, 'auto_paused'), 'on_hold');
   assert.equal(deliveryDisplay({ status: 'succeeded', attempt_count: 1 }, 'paused'), 'succeeded');
+  // sending/1 = first try in flight; sending/2+ = a retry in flight (the API's status=retrying rule).
+  assert.equal(deliveryDisplay({ status: 'sending', attempt_count: 1 }), 'sending');
+  assert.equal(deliveryDisplay({ status: 'sending', attempt_count: 2 }), 'retrying');
   assert.equal(DELIVERY_DISPLAY.retrying.label, 'Reintentando');
   assert.equal(DELIVERY_DISPLAY.failed.tone, 'error');
   assert.equal(DELIVERY_DISPLAY.cancelled.tone, 'muted', 'red only for what needs action');
@@ -98,8 +101,10 @@ test('fixed copy the spec pins word for word', () => {
   assert.match(deleteBlockedReason(2), /2 automatizaciones activas/);
 });
 
+const NOW = new Date('2026-11-16T15:00:00Z');
+
 test('relative + exact time in the site timezone', () => {
-  const now = new Date('2026-11-16T15:00:00Z');
+  const now = NOW;
   assert.equal(relativeTime('2026-11-16T14:59:40Z', now), 'ahora');
   assert.equal(relativeTime('2026-11-16T14:48:00Z', now), 'hace 12 min');
   assert.equal(relativeTime('2026-11-16T12:00:00Z', now), 'hace 3 h');
@@ -108,6 +113,17 @@ test('relative + exact time in the site timezone', () => {
   // 15:00Z is 10:00 in Bogotá (UTC-5, no DST).
   assert.match(exactTime('2026-11-16T15:00:00Z', 'America/Bogota'), /16 nov 2026, 10:00/);
   assert.match(exactTime('2026-11-16T15:00:00Z', 'America/Bogota', { withSeconds: true }), /10:00:00/);
+});
+
+test('relativeTime past 60 days falls back to a date in the SITE timezone, not the viewer’s', () => {
+  const now = NOW;
+  // 70 days earlier at 02:10Z: still 7 sept in Madrid, already 6 sept 21:10 in Bogotá.
+  const old = new Date(now.getTime() - 70 * 86_400_000 - (12 * 60 + 50) * 60_000);
+  assert.equal(relativeTime(old, now, 'America/Bogota'), exactTime(old, 'America/Bogota', { withYear: true }));
+  assert.match(relativeTime(old, now, 'America/Bogota'), /^6 sept? 2026, 21:10$/);
+  assert.match(relativeTime(old, now, 'Europe/Madrid'), /^7 sept? 2026, 04:10$/);
+  // Under 60 days the timezone does not matter.
+  assert.equal(relativeTime(new Date(now.getTime() - 12 * 60_000), now, 'Europe/Madrid'), 'hace 12 min');
 });
 
 test('day boundaries in the site timezone → API instants', () => {

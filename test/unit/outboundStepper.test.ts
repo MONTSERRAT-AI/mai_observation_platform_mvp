@@ -201,6 +201,75 @@ test('happy path: event → WhatsApp → destination → preview → test → «
   assert.equal((done[0] as { id: string }).id, 't-new');
 });
 
+test('step 4 preview: a short sr-only live message, the JSON outside any live region', async () => {
+  d.stubFetch(...baseRoutes());
+  await mount({});
+  await d.click(d.getField('Cita creada'));
+  await d.click(d.getButton('Siguiente'));
+  await d.click(d.getButton('Siguiente'));
+  await d.click(d.getField('n8n'));
+  await d.click(d.getButton('Siguiente'));
+  await wait(350);
+  await d.flush();
+  const live = document.querySelector('[data-testid="preview-live"]')!;
+  assert.equal(d.textOf(live), 'Vista previa actualizada: 2 datos');
+  assert.match(text(), /"appointment\.starts_at"/);
+  const liveRegions = Array.from(document.querySelectorAll('[aria-live], [role="status"]'));
+  assert.ok(liveRegions.every((r) => !/appointment\.starts_at/.test(r.textContent ?? '')), 'no live region holds the JSON');
+  await d.click(d.getField('Nombre del contacto'));
+  await wait(350);
+  await d.flush();
+  assert.equal(document.querySelector('[data-testid="preview-live"]'), live, 'the live message stays mounted');
+  assert.equal(d.textOf(live), 'Vista previa actualizada: 3 datos');
+});
+
+test('a destination changed while the test is in flight: the result does not count and is marked stale', async () => {
+  const OTHER = { ...DEST, id: '44444444-4444-4444-4444-444444444444', name: 'Make', url: 'https://hook.make.com/y' };
+  d.stubFetch(...baseRoutes([DEST, OTHER]), (c) => (is(c, 'POST', `/destinations/${DEST.id}/test`) ? { body: okTest } : undefined));
+  // Hold the test send until released, to act while it is pending.
+  const stubbed = globalThis.fetch;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith('/test')) await gate;
+    return stubbed(input, init);
+  }) as typeof fetch;
+
+  await mount({});
+  await d.click(d.getField('Cita creada'));
+  await d.click(d.getButton('Siguiente'));
+  await d.click(d.getButton('Siguiente'));
+  await d.click(d.getField('n8n'));
+  await d.click(d.getButton('Siguiente'));
+  await d.click(d.getButton('Siguiente'));
+  assert.match(currentStep(), /Probar y activar/);
+  const live = document.querySelector('[data-testid="test-result-live"]')!;
+  assert.equal(live.getAttribute('role'), 'status');
+
+  const testBtn = d.getButton('Enviar prueba');
+  testBtn.focus();
+  await d.click(testBtn);
+  // While sending: still focusable (aria-disabled, not disabled) and focus stays on it.
+  const sending = d.getButton('Enviando prueba…');
+  assert.equal(sending, testBtn, 'same button element');
+  assert.equal(sending.disabled, false);
+  assert.equal(sending.getAttribute('aria-disabled'), 'true');
+  assert.equal(document.activeElement, sending);
+
+  // The owner switches to «Make» during the send, then the reply for n8n lands.
+  await d.click(d.getButton('Cambiar: A dónde'));
+  await d.click(d.getField('Make'));
+  await d.click(d.getButton('Paso 5: Probar y activar'));
+  release();
+  await d.flush();
+
+  assert.match(text(), /Llegó bien/);
+  assert.match(text(), /Cambiaste algo después de la prueba\. Envía otra para confirmar\./);
+  assert.ok(d.findButton('Activar sin probar'), 'Make was never tested');
+  assert.equal(document.querySelector('[data-testid="test-result-live"]')?.getAttribute('role'), 'status');
+});
+
 test('a server 422 on activate is shown verbatim with a way back to its step; 429 on test is shown', async () => {
   d.stubFetch(
     ...baseRoutes(),

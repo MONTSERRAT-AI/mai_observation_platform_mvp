@@ -122,7 +122,9 @@ export function deliveryDisplay(
     case "cancelled":
       return d.status;
     case "sending":
-      return "sending";
+      // The claim bumps attempt_count, so sending/1 is the first try; sending/2+ is a retry in flight
+      // (same rule as the API's status=retrying).
+      return d.attempt_count > 1 ? "retrying" : "sending";
     case "pending":
       if (destinationStatus && destinationStatus !== "active") return "on_hold";
       return d.attempt_count > 0 ? "retrying" : "queued";

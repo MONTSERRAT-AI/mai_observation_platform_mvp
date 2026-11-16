@@ -18,8 +18,9 @@ export const PERSONAL_CHIP = "Datos personales";
 export const RESET_FIELDS = "Volver a los recomendados";
 export const PREVIEW_LABEL = "Vista previa";
 export const PREVIEW_DEBOUNCE_MS = 300;
+export const PREVIEW_UPDATED = "Vista previa actualizada";
 
-type PreviewState = { state: "loading" } | { state: "error"; error: string } | { state: "ready"; data: PreviewResult };
+export type PreviewState = { state: "loading" } | { state: "error"; error: string } | { state: "ready"; data: PreviewResult };
 
 function usePreview(eventType: string, fields: readonly string[]) {
   const { api } = useOutbound();
@@ -41,6 +42,18 @@ function usePreview(eventType: string, fields: readonly string[]) {
   }, [api, reqKey]);
   const preview: PreviewState = res && res.reqKey === reqKey ? res.value : { state: "loading" };
   return { preview, retry: () => setNonce((n) => n + 1) };
+}
+
+const EMPTY_FIELDS = "Marca al menos un dato para ver cómo se verá.";
+const NO_RECORDS = "Aún no hay registros de este tipo para previsualizar.";
+
+/** The short screen-reader message for the preview. Empty while loading (no chatter per toggle) and
+ *  on error (InlineError is already role=alert; saying it twice would double the announcement). */
+export function previewAnnouncement(count: number, preview: PreviewState): string {
+  if (count === 0) return EMPTY_FIELDS;
+  if (preview.state !== "ready") return "";
+  if (!preview.data.payload) return preview.data.message ?? NO_RECORDS;
+  return `${PREVIEW_UPDATED}: ${count === 1 ? "1 dato" : `${count} datos`}`;
 }
 
 export function FieldsStep({
@@ -99,11 +112,16 @@ export function FieldsStep({
 
       <section aria-label={PREVIEW_LABEL} className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-4 lg:self-start">
         <h3 className="text-[0.8125rem] font-medium text-foreground">{PREVIEW_LABEL}</h3>
-        <div aria-live="polite" aria-busy={preview.state === "loading" || undefined}>
+        {/* The JSON itself is NOT in a live region (it would be read out whole on every toggle);
+            a short always-mounted sr-only message says what changed instead. */}
+        <p role="status" aria-live="polite" className="sr-only" data-testid="preview-live">
+          {previewAnnouncement(fields.length, preview)}
+        </p>
+        <div aria-busy={preview.state === "loading" || undefined}>
           {fields.length === 0 ? (
-            <p className="rounded-lg border border-line bg-subtle px-3 py-6 text-center text-sm text-muted">Marca al menos un dato para ver cómo se verá.</p>
+            <p className="rounded-lg border border-line bg-subtle px-3 py-6 text-center text-sm text-muted">{EMPTY_FIELDS}</p>
           ) : preview.state === "loading" ? (
-            <div role="status" className="flex h-40 flex-col gap-2 rounded-lg border border-line bg-subtle p-3">
+            <div className="flex h-40 flex-col gap-2 rounded-lg border border-line bg-subtle p-3">
               <span className="sr-only">Cargando vista previa…</span>
               {[60, 40, 75, 50, 30].map((w, i) => (
                 <span key={i} aria-hidden className="h-3 rounded bg-chip motion-safe:animate-pulse" style={{ width: `${w}%` }} />
@@ -115,7 +133,7 @@ export function FieldsStep({
             <CodeBlock label="JSON" code={prettyJson(null, preview.data.payload)} copyText={JSON.stringify(preview.data.payload)} maxHeight="28rem" />
           ) : (
             <p className="rounded-lg border border-line bg-subtle px-3 py-6 text-center text-sm text-muted">
-              {preview.data.message ?? "Aún no hay registros de este tipo para previsualizar."}
+              {preview.data.message ?? NO_RECORDS}
             </p>
           )}
         </div>

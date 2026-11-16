@@ -7,6 +7,7 @@ import {
   initialState,
   stepForServerError,
   stepperReducer,
+  testKey,
   testPassed,
   testStale,
   toCreateInput,
@@ -103,15 +104,28 @@ test('a typed name is never overwritten by the default', () => {
 test('a successful test counts only while destination/event/fields are unchanged', () => {
   let s = run(initialState(), { type: 'selectEvent', event: CREATED }, { type: 'selectDestination', id: 'd1', name: 'n8n' });
   assert.equal(testPassed(s), false);
-  s = run(s, { type: 'testDone', delivery: delivery('failed') });
+  s = run(s, { type: 'testDone', delivery: delivery('failed'), key: testKey(s) });
   assert.equal(testPassed(s), false);
-  s = run(s, { type: 'testDone', delivery: delivery('succeeded') });
+  s = run(s, { type: 'testDone', delivery: delivery('succeeded'), key: testKey(s) });
   assert.equal(testPassed(s), true);
   assert.equal(testPassed(run(s, { type: 'setName', name: 'otro' })), true, 'name does not matter');
   const changed = run(s, { type: 'toggleField', key: 'contact.name' });
   assert.equal(testPassed(changed), false);
   assert.equal(testStale(changed), true);
   assert.equal(testPassed(run(s, { type: 'selectDestination', id: 'd2', name: 'Make' })), false);
+});
+
+test('a test result is keyed to what was SENT, not to the state when the reply lands', () => {
+  const sent = run(initialState(), { type: 'selectEvent', event: CREATED }, { type: 'selectDestination', id: 'd1', name: 'n8n' });
+  const key = testKey(sent);
+  // The owner switches destination while the test of d1 is in flight; the success arrives after.
+  const moved = run(sent, { type: 'selectDestination', id: 'd2', name: 'Make' });
+  const s = run(moved, { type: 'testDone', delivery: delivery('succeeded'), key });
+  assert.equal(s.lastTest?.key, key);
+  assert.equal(testPassed(s), false, 'd2 was never tested');
+  assert.equal(testStale(s), true);
+  // Going back to d1 makes the result count again.
+  assert.equal(testPassed(run(s, { type: 'selectDestination', id: 'd1', name: 'n8n' })), true);
 });
 
 test('create body: trimmed name, clean filters, enabled true', () => {

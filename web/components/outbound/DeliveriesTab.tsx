@@ -5,8 +5,10 @@
  * plain status of each one. Filters (Estado · Disparador · Destino · Fecha) sit in a pipeline-style
  * header that wraps on phones, each active filter shows as a removable chip, and «Cargar más» walks
  * the API's keyset cursor. A row opens the detail drawer (deep-linkable through `initialDeliveryId`;
- * the parent hears every open/close through `onDeliveryOpenChange`). A resend from the drawer is
- * prepended to the list and the drawer switches to it.
+ * the parent hears every open/close through `onDeliveryOpenChange`, and every filter change through
+ * `onFiltersChange`, so it can keep the URL in step). A resend from the drawer is prepended to the
+ * list only when it matches the active filters, and the drawer switches to it (unless the owner
+ * closed the drawer while the resend was in flight).
  *
  * No navigation imports: the parent owns the URL.
  */
@@ -54,6 +56,36 @@ export function deliveryQuery(f: DeliveryFilters, timeZone: string, cursor: stri
   return q;
 }
 
+/**
+ * Does a delivery belong in the list the API would return for these filters? The client-side twin of
+ * the deliveries query: `test` = tests only; `retrying` = waiting for / in flight on a 2nd+ attempt
+ * (RETRYING_SQL — a fresh pending row with 0 attempts is «En cola», not retrying); any other status
+ * is the raw status (tests included); the day is [00:00, next 00:00) in the site timezone.
+ */
+export function matchesDeliveryFilters(
+  d: Pick<DeliveryView, "status" | "attempt_count" | "is_test" | "trigger_id" | "destination_id" | "created_at">,
+  f: DeliveryFilters,
+  timeZone: string,
+): boolean {
+  if (f.status === "test") {
+    if (!d.is_test) return false;
+  } else if (f.status === "retrying") {
+    const retrying = (d.status === "pending" && d.attempt_count > 0) || (d.status === "sending" && d.attempt_count > 1);
+    if (!retrying) return false;
+  } else if (f.status && d.status !== f.status) return false;
+  if (f.trigger_id && d.trigger_id !== f.trigger_id) return false;
+  if (f.destination_id && d.destination_id !== f.destination_id) return false;
+  if (f.day) {
+    const t = Date.parse(d.created_at);
+    const from = dayStartIso(f.day, timeZone);
+    const to = dayStartIso(nextDay(f.day), timeZone);
+    if (Number.isNaN(t)) return false;
+    if (from && t < Date.parse(from)) return false;
+    if (to && t >= Date.parse(to)) return false;
+  }
+  return true;
+}
+
 const hasFilters = (f: DeliveryFilters) => Boolean(f.status || f.trigger_id || f.destination_id || f.day);
 
 type ListState =
@@ -81,10 +113,13 @@ export function DeliveriesTab({
   initialFilters,
   initialDeliveryId = null,
   onDeliveryOpenChange,
+  onFiltersChange,
 }: {
   initialFilters?: { status?: string; trigger_id?: string; destination_id?: string; day?: string };
   initialDeliveryId?: string | null;
   onDeliveryOpenChange?: (id: string | null) => void;
+  /** Every filter change made inside the tab (the parent writes it to the URL). */
+  onFiltersChange?: (filters: DeliveryFilters) => void;
 }) {
   const { api, timeZone, triggers, destinations, eventDef, destinationById } = useOutbound();
   const { toast, show } = useToast();
@@ -141,8 +176,10 @@ export function DeliveriesTab({
   };
 
   const apply = (patch: Partial<DeliveryFilters>) => {
+    const next = { ...filters, ...patch };
     setList({ state: "loading" });
-    setFilters((f) => ({ ...f, ...patch }));
+    setFilters(next);
+    onFiltersChange?.(next);
   };
 
   async function loadMore() {
@@ -167,9 +204,14 @@ export function DeliveriesTab({
     onDeliveryOpenChange?.(id);
   };
 
-  const onResent = (created: DeliveryView) => {
-    setList((cur) => (cur.state === "ready" ? { ...cur, rows: [created as NamedDelivery, ...cur.rows.filter((x) => x.id !== created.id)] } : cur));
-    open(created.id);
+  /** A resend succeeded. The new row joins the list only if the active filters would return it
+   *  (a fresh «En cola» row never belongs under «Fallida» or an earlier day); the drawer switches to
+   *  it only if the owner has not closed the drawer meanwhile. The toast always confirms. */
+  const onResent = (created: DeliveryView, drawerOpen: boolean) => {
+    if (matchesDeliveryFilters(created, filters, timeZone)) {
+      setList((cur) => (cur.state === "ready" ? { ...cur, rows: [created as NamedDelivery, ...cur.rows.filter((x) => x.id !== created.id)] } : cur));
+    }
+    if (drawerOpen) open(created.id);
     show(DELIVERY_COPY.resendQueued);
   };
 
@@ -276,7 +318,8 @@ export function DeliveriesTab({
                       <RelTime key="t" iso={d.created_at} timeZone={timeZone} className="text-muted" />,
                       v.trigger,
                       v.destination,
-                      <span key="s" className="flex items-center gap-1.5">
+                      // Wraps instead of clipping: at md widths chip + «Prueba» don't fit on one line.
+                      <span key="s" className="flex flex-wrap items-center gap-1 whitespace-normal py-1" data-testid="delivery-status">
                         {v.chip}
                         {v.testBadge}
                       </span>,
@@ -309,9 +352,7 @@ export function DeliveriesTab({
                     }
                     subtitle={
                       <>
-                        <time dateTime={d.created_at} title={exactTime(d.created_at, timeZone, { withSeconds: true })} suppressHydrationWarning>
-                          {relativeTime(d.created_at)}
-                        </time>
+                        <TapTime iso={d.created_at} timeZone={timeZone} />
                         {` · ${v.destination} · ${v.code}`}
                       </>
                     }
@@ -341,6 +382,32 @@ export function DeliveriesTab({
       ) : null}
       {toast}
     </div>
+  );
+}
+
+/**
+ * The phone row's time: relative, and a TAP shows the exact time in place (phones have no hover) —
+ * the same behaviour as kit's RelTime. Not a <button>: the whole MobileRow is already one, and a
+ * button can't nest in a button. The tap stops propagation, so tapping anywhere else on the row
+ * still opens the drawer. Screen readers get the row's own label; the drawer states the exact time.
+ */
+function TapTime({ iso, timeZone }: { iso: string; timeZone: string }) {
+  const [exact, setExact] = useState(false);
+  const full = exactTime(iso, timeZone, { withSeconds: true });
+  return (
+    <span
+      data-testid="row-time"
+      title={full}
+      onClick={(e) => {
+        e.stopPropagation();
+        setExact((v) => !v);
+      }}
+      className="relative z-[1] tabular-nums"
+    >
+      <time dateTime={iso} suppressHydrationWarning>
+        {exact ? full : relativeTime(iso, undefined, timeZone)}
+      </time>
+    </span>
   );
 }
 

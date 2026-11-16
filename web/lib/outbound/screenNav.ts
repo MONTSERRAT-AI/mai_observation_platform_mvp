@@ -26,6 +26,7 @@ export interface ScreenState {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DELIVERY_ID = /^dlv_[0-9a-f]{32}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES = new Set<string>(DELIVERY_FILTERS.map((f) => f.value).filter(Boolean));
 
@@ -43,7 +44,9 @@ export function parseTab(v: string | null | undefined): OutboundTab | null {
 /** The search params → a validated screen state. Anything malformed is dropped (never an error). */
 export function parseScreenParams(sp: Raw): ScreenState {
   const uuid = (v: string | undefined) => (v && UUID.test(v) ? v : undefined);
-  const deliveryId = uuid(first(sp.entrega)) ?? null;
+  // Delivery ids are public `dlv_<32 hex>` (the API also accepts a bare uuid).
+  const rawDelivery = first(sp.entrega);
+  const deliveryId = rawDelivery && (DELIVERY_ID.test(rawDelivery) || UUID.test(rawDelivery)) ? rawDelivery.toLowerCase() : null;
   const status = first(sp.estado);
   const day = first(sp.dia);
   const deliveryFilters: DeliveryFiltersParam = {};
@@ -73,6 +76,16 @@ export function screenHref(clientId: string, s: ScreenState): string {
   }
   const qs = q.toString();
   return qs ? `${webhooksBase(clientId)}?${qs}` : webhooksBase(clientId);
+}
+
+/** The tab's filter values (empty strings for "any") → the URL param shape (empties dropped). */
+export function toFiltersParam(f: { status?: string; trigger_id?: string; destination_id?: string; day?: string }): DeliveryFiltersParam {
+  const out: DeliveryFiltersParam = {};
+  if (f.status) out.status = f.status;
+  if (f.trigger_id) out.trigger_id = f.trigger_id;
+  if (f.destination_id) out.destination_id = f.destination_id;
+  if (f.day) out.day = f.day;
+  return out;
 }
 
 /** A stable identity for a filter set (to tell a real change from a re-render). */

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { buildSections, locate, type NavContext } from '../../web/lib/sectionNav.js';
 import { parseClientSurface } from '../../web/lib/clientSurface.js';
 import { PAGE_LABEL } from '../../web/lib/outbound/labels.js';
-import { filtersKey, parseScreenParams, screenHref, tabAttention } from '../../web/lib/outbound/screenNav.js';
+import { filtersKey, parseScreenParams, screenHref, tabAttention, toFiltersParam } from '../../web/lib/outbound/screenNav.js';
 import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, systemRoleEffectivePermissions, type SystemRoleKey } from '../../web/lib/permissions/catalog.js';
 import type { DestinationView, Summary, TriggerView } from '../../web/lib/outbound/types.js';
 
@@ -75,6 +75,13 @@ test('screen URL: parse validates, href round-trips, default tab stays clean', (
   const s = parseScreenParams({ tab: 'entregas', disparador: U1, destino: U2, estado: 'failed', dia: '2026-11-16', entrega: U2 });
   assert.deepEqual(s.deliveryFilters, { trigger_id: U1, destination_id: U2, status: 'failed', day: '2026-11-16' });
   assert.deepEqual(parseScreenParams(Object.fromEntries(new URL(`http://x${screenHref(A, s)}`).searchParams)), s);
+  // The real delivery id shape (`dlv_<32 hex>`, what the API returns) is accepted and round-trips.
+  const DLV = 'dlv_ee59e31367534e60a40de00d0df5d7ed';
+  assert.equal(parseScreenParams({ tab: 'entregas', entrega: DLV }).deliveryId, DLV);
+  assert.equal(parseScreenParams({ entrega: DLV.toUpperCase().replace('DLV_', 'dlv_') }).deliveryId, DLV);
+  const sd = parseScreenParams({ tab: 'entregas', entrega: DLV });
+  assert.deepEqual(parseScreenParams(Object.fromEntries(new URL(`http://x${screenHref(A, sd)}`).searchParams)), sd);
+  assert.equal(parseScreenParams({ entrega: 'dlv_123' }).deliveryId, null);
   // Malformed values are dropped, never errors.
   assert.deepEqual(parseScreenParams({ tab: 'entregas', disparador: 'x', estado: 'bogus', dia: '16/11', entrega: "'; drop" }), { tab: 'deliveries', deliveryId: null, deliveryFilters: {} });
   // Delivery params mean nothing on another tab.
@@ -83,6 +90,22 @@ test('screen URL: parse validates, href round-trips, default tab stays clean', (
   assert.equal(screenHref(A, { tab: 'destinations', deliveryId: null, deliveryFilters: {} }), `/clients/${A}/webhooks?tab=destinos`);
   assert.equal(filtersKey({ trigger_id: U1 }), filtersKey({ trigger_id: U1 }));
   assert.notEqual(filtersKey({ trigger_id: U1 }), filtersKey({ destination_id: U1 }));
+});
+
+test('filters set INSIDE Entregas reach the URL: empties dropped, round-trip, same key as the parsed URL', () => {
+  // The tab's shape ("" = any) → the URL param shape.
+  const tab = { status: 'failed', trigger_id: '', destination_id: U2, day: '' };
+  const param = toFiltersParam(tab);
+  assert.deepEqual(param, { status: 'failed', destination_id: U2 });
+  const href = screenHref(A, { tab: 'deliveries', deliveryId: null, deliveryFilters: param });
+  assert.equal(href, `/clients/${A}/webhooks?tab=entregas&destino=${U2}&estado=failed`);
+  // What the server page parses back has the SAME key → OutboundScreen does not remount the tab.
+  const back = parseScreenParams(Object.fromEntries(new URL(`http://x${href}`).searchParams));
+  assert.equal(filtersKey(back.deliveryFilters), filtersKey(param));
+  // Removing a jump's «Disparador» chip clears it from the URL (the stale-filter bug).
+  const cleared = toFiltersParam({ status: '', trigger_id: '', destination_id: '', day: '' });
+  assert.deepEqual(cleared, {});
+  assert.equal(screenHref(A, { tab: 'deliveries', deliveryId: 'dlv_ee59e31367534e60a40de00d0df5d7ed', deliveryFilters: cleared }), `/clients/${A}/webhooks?tab=entregas&entrega=dlv_ee59e31367534e60a40de00d0df5d7ed`);
 });
 
 test('tab attention: auto-paused destination → danger on both; recent failures → warn on Disparadores', () => {

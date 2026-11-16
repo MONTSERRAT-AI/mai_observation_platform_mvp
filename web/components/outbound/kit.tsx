@@ -14,11 +14,15 @@ import { exactTime, relativeTime } from "@/lib/outbound/format";
 
 // ── status chip ─────────────────────────────────────────────────────────────
 
+// The success/error TEXT uses the existing darker state inks (--status-confirmed-fg /
+// --status-no_show-fg), not --success/--danger: at 11px on their 10% tint the raw tokens are
+// 4.38:1 / 4.13:1 in light mode (below AA). The inks give 6.28:1 / 6.36:1 on white (5.56 / 5.63 on
+// the canvas) and 9.68:1 / 8.35:1 in dark mode. Tint + border keep the semantic tokens.
 const TONE: Record<ChipToneKey, string> = {
-  success: "border-success/35 bg-success/10 text-success",
+  success: "border-success/35 bg-success/10 text-[var(--status-confirmed-fg)]",
   warn: "border-warn/35 bg-warn-soft text-warn",
   // Red = needs action. The `danger` token (not the brand-red Chip tone, which means selection).
-  error: "border-danger/35 bg-danger/10 text-danger",
+  error: "border-danger/35 bg-danger/10 text-[var(--status-no_show-fg)]",
   muted: "border-line-strong bg-transparent text-muted",
   neutral: "border-line-strong bg-chip text-foreground",
 };
@@ -28,6 +32,7 @@ export function StatusChip({ tone, children, title }: { tone: ChipToneKey; child
   return (
     <span
       title={title}
+      data-tone={tone}
       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-[0.1rem] text-[0.6875rem] font-medium leading-4 ${TONE[tone]}`}
     >
       {children}
@@ -55,13 +60,29 @@ export function RelTime({ iso, timeZone, className = "" }: { iso: string | null;
         setExact((v) => !v);
       }}
       title={full}
-      aria-label={`${relativeTime(iso)} (${full})`}
+      aria-label={`${relativeTime(iso, undefined, timeZone)} (${full})`}
       className={`u-focus relative z-[1] whitespace-nowrap rounded-sm text-left tabular-nums ${className}`}
     >
       <time dateTime={iso} suppressHydrationWarning>
-        {exact ? full : relativeTime(iso)}
+        {exact ? full : relativeTime(iso, undefined, timeZone)}
       </time>
     </button>
+  );
+}
+
+/** "Próximo intento en 10 min". A retry whose time has passed (the worker picks it up within a few
+ *  seconds) reads «en un momento», never «hace 3 min». */
+export function NextAttempt({ iso, timeZone }: { iso: string; timeZone: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const due = new Date(iso).getTime() <= now;
+  return (
+    <span data-testid="next-attempt">
+      Próximo intento {due ? <span title={exactTime(iso, timeZone, { withSeconds: true })}>en un momento</span> : <RelTime iso={iso} timeZone={timeZone} />}
+    </span>
   );
 }
 
@@ -138,7 +159,11 @@ export function CodeBlock({
 
 // ── switch ───────────────────────────────────────────────────────────────────
 
-/** A bare on/off switch for a table row (the label is for screen readers). */
+/**
+ * A bare on/off switch for a table row (the label is for screen readers). While its request is in
+ * flight it is NOT `disabled` — disabling the focused input drops keyboard focus to <body>. It
+ * stays focusable, says it is busy (aria-busy + aria-disabled) and ignores further toggles.
+ */
 export function InlineSwitch({
   checked,
   onChange,
@@ -158,10 +183,18 @@ export function InlineSwitch({
       role="switch"
       aria-label={label}
       aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
       checked={checked}
-      disabled={disabled || busy}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => onChange(e.target.checked)}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        // A click while busy would flip the native checkbox before React re-renders it.
+        if (busy) e.preventDefault();
+      }}
+      onChange={(e) => {
+        if (busy) return;
+        onChange(e.target.checked);
+      }}
       className={`${SWITCH} relative z-[1] ${busy ? "opacity-60" : ""}`}
     />
   );
@@ -265,7 +298,7 @@ export function SecretPanel({
 
 export function InlineError({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-[var(--status-no_show-fg)]">
       <span className="min-w-0 flex-1">{children}</span>
       {onRetry ? (
         <button type="button" onClick={onRetry} className="u-focus rounded-md px-2 py-1 text-xs font-medium underline underline-offset-2">
