@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { generateSecret, signatureHeader } from '../../src/outbound/signing.js';
+import { OUTBOUND_API_VERSION } from '../../src/outbound/registry.js';
 // @ts-expect-error — a plain .mjs build script (no types); imported to prove the JSON matches it.
 import { buildReminderWorkflow, nodeCode, render, OUTPUT, PHONE_NUMBER_ID, GRAPH_VERSION } from '../../n8n/build-reminder-workflow.mjs';
 
@@ -90,7 +91,7 @@ const MESSAGE = {
 let n = 0;
 function envelope(o: { deliveryId?: string; test?: boolean; whatsapp?: boolean } = {}) {
   return JSON.stringify({
-    id: 'evt_1', delivery_id: o.deliveryId ?? `dlv_${++n}`, type: 'appointment.reminder', api_version: '2026-11-01',
+    id: 'evt_1', delivery_id: o.deliveryId ?? `dlv_${++n}`, type: 'appointment.reminder', api_version: OUTBOUND_API_VERSION,
     occurred_at: new Date().toISOString(), test: o.test ?? false, client: { id: 'c', name: 'Gallery' }, trigger: { id: 't', name: 'Recordatorio' },
     data: o.whatsapp === false ? { appointment: { id: 'a' } } : { appointment: { id: 'a' }, whatsapp: { to: '573001234567', recipient_field: 'to', message: MESSAGE } },
   });

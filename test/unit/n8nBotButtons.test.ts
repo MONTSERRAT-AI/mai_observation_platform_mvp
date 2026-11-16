@@ -70,7 +70,7 @@ test('routing: only a template quick-reply tap with confirm:/change: leaves the 
   assert.equal(route({ messaging_product: 'whatsapp' }), 'normal', 'an update without messages');
 });
 
-const APPT = { id: 'a-1', status: 'scheduled', day: '2026-11-17', time: '15:00', date_label: 'martes, 17 de noviembre', start_label: '3:00 p. m.' };
+const APPT = { id: 'a-1', status: 'scheduled', day: '2020-11-17', time: '15:00', date_label: 'martes, 17 de noviembre', start_label: '3:00 p. m.' };
 
 test('«Necesito cambiarla» → the agent gets the appointment\'s date and time (for reprogramar_cita); the Inbox shows the tap', async () => {
   const out = await runCode('Contexto del botón', {
@@ -78,7 +78,7 @@ test('«Necesito cambiarla» → the agent gets the appointment\'s date and time
     'Cita del recordatorio': { appointments: [{ ...APPT, id: 'other' }, APPT] },
   });
   assert.equal(out.texto_inbox, 'Necesito cambiarla');
-  assert.equal(out.texto_agente, 'El cliente tocó "Necesito cambiarla" en el recordatorio de su cita a-1 del martes, 17 de noviembre a las 3:00 p. m. (dia_actual 2026-11-17, hora_actual 15:00). Ayúdalo a reprogramarla.');
+  assert.equal(out.texto_agente, 'El cliente tocó "Necesito cambiarla" en el recordatorio de su cita a-1 del martes, 17 de noviembre a las 3:00 p. m. (dia_actual 2020-11-17, hora_actual 15:00). Ayúdalo a reprogramarla.');
   assert.equal(out.contacts[0].wa_id, '573001234567', 'the trigger item passes through for «Switch: número entrante»');
 
   const gone = await runCode('Contexto del botón', { 'WhatsApp Trigger': event({ payload: 'change:a-1' }), 'Cita del recordatorio': { appointments: [] } });

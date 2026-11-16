@@ -78,14 +78,14 @@ test('the Inbox reads the author only from an automated BOT message', () => {
 });
 
 test('transcript: the reminder is its own group labelled «Recordatorio automático», the bot reply after it says «Bot»', async () => {
-  const at = (m: number) => new Date(Date.UTC(2026, 10, 16, 15, m)).toISOString();
+  const at = (m: number) => new Date(Date.UTC(2020, 10, 16, 15, m)).toISOString();
   const msg = (id: string, sender: 'user' | 'bot', text: string, m: number, authorLabel: string | null = null) => ({
     id, sender, text, authorLabel, agentName: null, contentType: 'text', status: sender === 'bot' ? 'sent' : 'received',
     failureCode: null, failureDetail: null, occurredAt: at(m), payload: null,
   });
   const host = await d.render(
     MessageTranscript({
-      now: new Date(Date.UTC(2026, 10, 16, 16, 0)),
+      now: new Date(Date.UTC(2020, 10, 16, 16, 0)),
       messages: [
         msg('m1', 'bot', 'Hola María, te recordamos tu cita de Corte hoy a las 3:00 p. m.', 0, 'Recordatorio automático'),
         msg('m2', 'bot', '¡Gracias, María! Te esperamos a las 3:00 p. m.', 1),
