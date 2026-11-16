@@ -52,7 +52,7 @@
     "backfill:token-capabilities": "tsx src/scripts/backfillTokenCapabilities.ts",
     "backfill:conversation-contacts": "tsx src/scripts/backfillConversationContacts.ts",
     "typecheck": "tsc --noEmit",
-    "n8n:reminder": "node n8n/build-reminder-workflow.mjs",
+    "n8n:build": "node n8n/build-reminder-workflow.mjs && node n8n/build-bot-buttons.mjs",
     "w3:seed": "tsx src/scripts/meetingsStagingSeed.ts",
     "w3:verify": "tsx src/scripts/meetingsStagingVerify.ts",
     "w3:cleanup": "tsx src/scripts/meetingsStagingCleanup.ts",
