@@ -1,0 +1,172 @@
+import { query } from '../db/client.js';
+import { getOrCreateConversation, insertMessage } from '../db/repositories/handoff.js';
+import { isClientModuleEnabled } from '../db/repositories/clientModules.js';
+import { linkConversationToContactIfUnlinked } from '../db/repositories/contacts.js';
+import { isQuarantinedRef, isSentinelIdentifier } from '../identity/sentinel.js';
+import { logger } from '../logger.js';
+import { publicId } from './constants.js';
+import { renderBody } from './whatsapp.js';
+
+/**
+ * rem-2 — A SENT WHATSAPP TEMPLATE BECOMES PART OF THE CONVERSATION.
+ *
+ * When a delivery whose trigger carries a `whatsapp_template` succeeds AND the receiver answered
+ * with an `external_id` (the WhatsApp message id, "wamid…"), MAI writes what the customer received —
+ * the approved body with its {{n}} filled in exactly as sent — as an outbound message in that
+ * contact's WhatsApp conversation. So the Inbox shows it, and the bot (whose history is MAI's
+ * /api/handoff/v1/context) knows about it when the customer answers.
+ *
+ *   sender   'bot' + status 'sent' — the only outbound kinds the bot's history accepts (its n8n
+ *            validator throws on any other sender). The Inbox shows the author from metadata.
+ *   author   «Recordatorio automático» (metadata.author_label, kind 'automated_message').
+ *   key      external_message_id = the wamid → (conversation, wamid) is UNIQUE, so a retry, a
+ *            receiver answering "duplicate", or the same wamid ingested later never writes twice.
+ *   never    a test send; a delivery without a wamid; a contact without an Inbox conversation and no
+ *            workflow to open one under; a client without the Inbox module.
+ *
+ * WHICH CONVERSATION (conversations are keyed by workflow + conversation_ref = the customer's wa_id,
+ * or their BSUID when there is no phone — exactly the `to`/`recipient` MAI addressed):
+ *   1. a conversation of this client keyed on that address (or already linked to the contact) —
+ *      the one keyed on the address first, then the contact's, then the most recent;
+ *   2. none → open it under the client's most active workflow (the live bot) on that address, and
+ *      link it to the contact if it is unlinked. No workflow with conversations → not recorded.
+ *
+ * FAIL-SAFE: called after the delivery's outcome is committed; any error is logged and swallowed —
+ * recording the message must never change a delivery's status or trigger a resend.
+ */
+
+export const AUTOMATED_AUTHOR_LABEL = 'Recordatorio automático';
+
+/** What the customer received, as text: header (if any) + the body with the sent params. PURE. */
+export function renderSentTemplate(template: unknown, message: unknown): string | null {
+  if (!template || typeof template !== 'object' || !message || typeof message !== 'object') return null;
+  const t = template as Record<string, unknown>;
+  if (typeof t.body_text !== 'string' || t.body_text.trim() === '') return null;
+  const tpl = (message as Record<string, unknown>).template as Record<string, unknown> | undefined;
+  const components = Array.isArray(tpl?.components) ? (tpl!.components as Record<string, unknown>[]) : [];
+  const body = components.find((c) => c && c.type === 'body');
+  const texts = Array.isArray(body?.parameters)
+    ? (body!.parameters as Record<string, unknown>[]).map((p) => (p && typeof p.text === 'string' ? p.text : ''))
+    : [];
+  const rendered = renderBody(t.body_text, texts).trim();
+  const header = typeof t.header_text === 'string' ? t.header_text.trim() : '';
+  return header ? `${header}\n${rendered}` : rendered;
+}
+
+/** The address the Cloud API message went to (`to` digits or `recipient` BSUID), or null. PURE. */
+export function sentAddress(message: unknown): string | null {
+  if (!message || typeof message !== 'object') return null;
+  const m = message as Record<string, unknown>;
+  const v = typeof m.to === 'string' && m.to.trim() ? m.to : typeof m.recipient === 'string' ? m.recipient : '';
+  const s = v.trim();
+  return s && !isSentinelIdentifier(s) && !isQuarantinedRef(s) ? s : null;
+}
+
+export interface SentDelivery {
+  id: string;
+  tenant_id: string;
+  client_id: string;
+  trigger_id: string | null;
+  is_test: boolean;
+  payload: Record<string, unknown> | null;
+  entity_type: string | null;
+  entity_id: string | null;
+}
+
+export type RecordResult =
+  | { recorded: true; messageId: string; deduped: boolean; conversationId: string }
+  | { recorded: false; reason: string };
+
+/** Record a succeeded WhatsApp-template delivery in the contact's conversation. Never throws. */
+export async function recordSentWhatsapp(d: SentDelivery, externalId: string | null): Promise<RecordResult> {
+  try {
+    return await record(d, externalId);
+  } catch (err) {
+    logger.warn({ err: String(err), deliveryId: d.id, clientId: d.client_id }, 'rem-2: recording the sent WhatsApp message failed; delivery unaffected');
+    return { recorded: false, reason: 'error' };
+  }
+}
+
+async function record(d: SentDelivery, externalId: string | null): Promise<RecordResult> {
+  if (d.is_test) return { recorded: false, reason: 'test' };
+  const wamid = (externalId ?? '').trim();
+  if (!wamid) return { recorded: false, reason: 'no_external_id' };
+  if (!d.trigger_id || !d.payload) return { recorded: false, reason: 'no_payload' };
+  const data = d.payload.data as Record<string, unknown> | undefined;
+  const whatsapp = data?.whatsapp as Record<string, unknown> | undefined;
+  if (!whatsapp?.message) return { recorded: false, reason: 'no_whatsapp' };
+
+  // Deleted triggers included: the message WAS sent, so it belongs in the conversation.
+  const trig = await query<{ whatsapp_template: unknown }>(
+    `SELECT whatsapp_template FROM outbound_triggers WHERE tenant_id = $1 AND client_id = $2 AND id = $3`,
+    [d.tenant_id, d.client_id, d.trigger_id],
+  );
+  const text = renderSentTemplate(trig.rows[0]?.whatsapp_template, whatsapp.message);
+  if (!text) return { recorded: false, reason: 'no_template' };
+  const address = sentAddress(whatsapp.message);
+  if (!address) return { recorded: false, reason: 'no_address' };
+
+  if (!(await isClientModuleEnabled(d.tenant_id, d.client_id, 'inbox'))) return { recorded: false, reason: 'inbox_off' };
+
+  // The appointment (scheduled deliveries carry it; event deliveries via their event) → its contact.
+  const appt = await query<{ contact_id: string | null }>(
+    `SELECT a.contact_id
+       FROM appointments a
+      WHERE a.tenant_id = $1 AND a.client_id = $2
+        AND a.id = COALESCE(
+              CASE WHEN $3::text = 'appointment' THEN $4::uuid END,
+              (SELECT e.entity_id::uuid FROM outbound_deliveries dd
+                 JOIN outbound_events e ON e.id = dd.event_id AND e.tenant_id = dd.tenant_id
+                WHERE dd.id = $5 AND e.entity_type = 'appointment'))`,
+    [d.tenant_id, d.client_id, d.entity_type, d.entity_type === 'appointment' ? d.entity_id : null, d.id],
+  );
+  const contactId = appt.rows[0]?.contact_id ?? null;
+  if (!contactId) return { recorded: false, reason: 'no_contact' };
+
+  const existing = await query<{ id: string; contact_id: string | null }>(
+    `SELECT c.id, c.contact_id
+       FROM conversations c
+       JOIN workflows w ON w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id AND w.client_id = $2
+      WHERE c.tenant_id = $1 AND (c.conversation_ref = $3 OR c.contact_id = $4)
+      ORDER BY (c.conversation_ref = $3 AND (c.contact_id IS NULL OR c.contact_id = $4)) DESC,
+               (c.contact_id = $4) DESC, c.last_message_at DESC NULLS LAST, c.created_at DESC
+      LIMIT 1`,
+    [d.tenant_id, d.client_id, address, contactId],
+  );
+  let conversationId = existing.rows[0]?.id ?? null;
+  if (!conversationId) {
+    const wf = await query<{ n8n_workflow_id: string }>(
+      `SELECT w.n8n_workflow_id
+         FROM workflows w
+         JOIN conversations c ON c.tenant_id = w.tenant_id AND c.n8n_workflow_id = w.n8n_workflow_id
+        WHERE w.tenant_id = $1 AND w.client_id = $2
+        GROUP BY w.n8n_workflow_id
+        ORDER BY max(c.last_message_at) DESC NULLS LAST, count(*) DESC
+        LIMIT 1`,
+      [d.tenant_id, d.client_id],
+    );
+    const workflowRef = wf.rows[0]?.n8n_workflow_id;
+    if (!workflowRef) return { recorded: false, reason: 'no_workflow' };
+    const conv = await getOrCreateConversation(d.tenant_id, workflowRef, address);
+    await linkConversationToContactIfUnlinked(d.tenant_id, conv.id, contactId);
+    conversationId = conv.id;
+  }
+
+  const { message, deduped } = await insertMessage({
+    tenantId: d.tenant_id,
+    conversationId,
+    sender: 'bot',
+    text,
+    contentType: 'text',
+    externalMessageId: wamid,
+    status: 'sent',
+    occurredAt: new Date(),
+    metadata: {
+      kind: 'automated_message',
+      author_label: AUTOMATED_AUTHOR_LABEL,
+      delivery_id: publicId('dlv', d.id),
+      trigger_id: publicId('trg', d.trigger_id),
+    },
+  });
+  return { recorded: true, messageId: message.id, deduped, conversationId };
+}

@@ -105,6 +105,7 @@ export function MessageTranscript({
     const sameRun =
       run !== null &&
       run.sender === m.sender &&
+      (prev?.authorLabel ?? null) === (m.authorLabel ?? null) &&
       (m.sender !== "human_agent" || (prev?.agentUserId ?? prev?.agentName) === (m.agentUserId ?? m.agentName)) &&
       prev !== undefined &&
       d.getTime() - new Date(prev.occurredAt).getTime() <= GROUP_GAP_MS;
@@ -279,7 +280,7 @@ function MessageRun({
   const agentFirst = isAgent ? firstName(run.items.find((m) => m.agentName)?.agentName ?? null) : null;
   const mine = isAgent && viewerUserId !== null && first.agentUserId === viewerUserId;
   // The author label of the business side — "Equipo · azul claro + autor".
-  const author = isUser ? null : isAgent ? (mine ? `Tú${agentFirst ? ` (${agentFirst})` : ""}` : agentFirst ?? "Equipo") : "Bot";
+  const author = isUser ? null : isAgent ? (mine ? `Tú${agentFirst ? ` (${agentFirst})` : ""}` : agentFirst ?? "Equipo") : first.authorLabel ?? "Bot";
   const bubbles = (
     <div className={`flex min-w-0 flex-col gap-1 ${isUser ? "items-start" : "items-end"}`}>
       {author ? <span className="px-0.5 text-[0.6875rem] text-faint">{author}</span> : null}

@@ -115,9 +115,25 @@ export function parseMessagePayload(metadata: unknown): MessagePayload | null {
   };
 }
 
+/**
+ * rem-2 — the AUTHOR of an automated business message (a WhatsApp reminder MAI sent through an
+ * automation): `metadata = { kind: "automated_message", author_label: "Recordatorio automático" }`
+ * on a 'bot' row. The thread shows that label instead of "Bot". Total, like parseMessagePayload:
+ * anything else → null (the bubble keeps its normal author).
+ */
+export function parseAutomatedAuthor(sender: string, metadata: unknown): string | null {
+  if (sender !== "bot" || !metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const m = metadata as Record<string, unknown>;
+  if (m.kind !== "automated_message" || typeof m.author_label !== "string") return null;
+  const label = m.author_label.trim().slice(0, 60);
+  return label || null;
+}
+
 export interface InboxMessageView {
   id: string;
   sender: InboxSender;
+  /** rem-2: an automated message's author («Recordatorio automático»); null/absent = the default. */
+  authorLabel?: string | null;
   agentName: string | null;
   /** The operator who sent a human_agent message — so "Tú (Laura)" is read from an id,
    *  never guessed from a name. Optional: older payload builders omit it. */

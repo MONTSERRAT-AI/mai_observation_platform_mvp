@@ -25,7 +25,7 @@ test('the palette is dark-only and scoped to the Inbox root', () => {
 
 test('who wrote stays in words when bot and team share the light bubble', () => {
   const t = r('web/components/MessageTranscript.tsx');
-  assert.ok(t.includes(': isAgent ? (mine ? `Tú${agentFirst ? ` (${agentFirst})` : ""}` : agentFirst ?? "Equipo") : "Bot";'), 'author label above the business side');
+  assert.ok(t.includes(': isAgent ? (mine ? `Tú${agentFirst ? ` (${agentFirst})` : ""}` : agentFirst ?? "Equipo") : first.authorLabel ?? "Bot";'), 'author label above the business side (rem-2: an automated message names itself, e.g. «Recordatorio automático»)');
   assert.ok(t.includes('data-sender={msg.sender}') && t.includes('data-ib-time=""'), 'the light bubbles get a readable time');
 });
 

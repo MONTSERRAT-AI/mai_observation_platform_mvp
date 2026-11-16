@@ -316,6 +316,17 @@ reason (`Sin hora de cita.`, `El contacto no tiene WhatsApp.`) — nothing is se
 **Test sends** with a template need `whatsapp_to` (the tester's own phone, typed in the dialog): it is
 the message's `to`, so the real template arrives on their phone with fabricated data.
 
+**The sent message joins the conversation (rem-2).** When a delivery whose trigger has a template
+succeeds **and** the receiver returns `external_id` (the wamid), MAI writes what the customer got — the
+approved text with the params as sent — into the contact's Inbox conversation as an outbound message
+by «Recordatorio automático» (`sender: bot`, `status: sent`, `external_message_id` = the wamid, so it
+is never written twice). The conversation is the one keyed on the address the message went to (or
+linked to the contact); if there is none, MAI opens it under the client's most active workflow (the
+live bot) on that wa_id/BSUID. The bot's `/api/handoff/v1/context` history then includes it. Never
+for a test send, a failure, a `2xx` without `external_id`, or a client without the Inbox module.
+Answering a duplicate with `{"status":"duplicate","external_id":"<the first wamid>"}` keeps this
+exact. A ready-made n8n receiver for Gallery lives in `n8n/gallery-reminder.workflow.json`.
+
 ### API additions
 
 | Method + path | |

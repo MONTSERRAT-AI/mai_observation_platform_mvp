@@ -1,0 +1,550 @@
+{
+  "name": "MAI · Recordatorio de cita (Gallery)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mai-reminder",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "d949816f-959c-490d-af1a-c89e43ae758e",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "e5857e1f-45f0-49b6-adf7-ba07f7e7a55a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ══ PEGA AQUÍ LA CLAVE QUE MAI TE MOSTRÓ UNA SOLA VEZ (empieza por whsec_) ══\nconst MAI_SECRET = 'PEGA_AQUI_LA_CLAVE_whsec_...';\n// ═════════════════════════════════════════════════════════════════════════════\n\n// «Verify signature» — la misma verificación de «Cómo conectarlo» en MAI:\n// HMAC-SHA256(clave completa \"whsec_…\", \"<t>.<cuerpo crudo>\") contra CADA v1, en tiempo\n// constante, y la firma vale 300 s. Necesita «Raw Body» activado en el nodo Webhook.\n// Sale un solo ítem: { valid: true, envelope } o { valid: false } (→ 401).\nconst crypto = require('crypto');\nconst TOLERANCE_SECONDS = 300;\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst header = String(headers['mai-signature'] || '');\n\nlet valid = false;\nlet raw = null;\nif (MAI_SECRET.startsWith('whsec_') && item.binary && item.binary.data) {\n  raw = await this.helpers.getBinaryDataBuffer(0, 'data');\n  let t = null;\n  const signatures = [];\n  for (const part of header.split(',')) {\n    const i = part.indexOf('=');\n    if (i <= 0) continue;\n    const key = part.slice(0, i).trim();\n    const value = part.slice(i + 1).trim();\n    if (key === 't' && /^\\d+$/.test(value)) t = Number(value);\n    else if (key === 'v1') signatures.push(value);\n  }\n  const now = Math.floor(Date.now() / 1000);\n  if (t !== null && signatures.length > 0 && Math.abs(now - t) <= TOLERANCE_SECONDS) {\n    const expected = Buffer.from(\n      crypto.createHmac('sha256', MAI_SECRET).update(t + '.', 'utf8').update(raw).digest('hex'),\n      'utf8',\n    );\n    valid = signatures.some((sig) => {\n      const got = Buffer.from(sig, 'utf8');\n      return got.length === expected.length && crypto.timingSafeEqual(got, expected);\n    });\n  }\n}\n\nif (!valid) return [{ json: { valid: false } }];\nlet envelope = null;\ntry {\n  envelope = JSON.parse(raw.toString('utf8'));\n} catch (e) {\n  return [{ json: { valid: false } }];\n}\nreturn [{ json: { valid: true, envelope } }];\n"
+      },
+      "id": "34129f7a-773d-4106-a996-e5e46a11357f",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5629e19c-34fd-4ec5-a126-c055d19a704a",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e275d380-ddb9-4a54-afbc-03dacf32df4b",
+      "name": "¿Firma válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"invalid_signature\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "c446895b-be52-4fdd-a2e2-927d94c9e89d",
+      "name": "Responder 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Envíos ya hechos (compartido por «Dedupe» y «Registrar envío») ──────────────\n// Guardado en los datos estáticos del flujo: { [delivery_id]: { at: <ms>, external_id: \"wamid…\" } }.\n// Se conservan 72 h (MAI deja de reintentar mucho antes). Una entrada antigua de solo número\n// (un timestamp) también se entiende.\nconst SENT_TTL_MS = 72 * 60 * 60 * 1000;\n\nfunction sentStore() {\n  const data = $getWorkflowStaticData('global');\n  if (!data.maiSent || typeof data.maiSent !== 'object') data.maiSent = {};\n  return data.maiSent;\n}\n\nfunction pruneSent(store, nowMs) {\n  for (const id of Object.keys(store)) {\n    const v = store[id];\n    const at = typeof v === 'number' ? v : v && typeof v.at === 'number' ? v.at : 0;\n    if (!(nowMs - at < SENT_TTL_MS)) delete store[id];\n  }\n  return store;\n}\n\n// «Dedupe» — ¿este envío (delivery_id) ya salió? Aquí NO se registra nada: el id se guarda\n// solo después de un envío exitoso («Registrar envío»), así un envío fallido lo reintenta MAI.\n// Sale un ítem con action:\n//   'send'      → { delivery_id, message, test }            → «Send WhatsApp»\n//   'duplicate' → { delivery_id, external_id }              → 200 {\"status\":\"duplicate\", …}\n//   'invalid'   → { error_code, error_message }             → 422 (MAI no reintenta)\nconst envelope = $input.first().json.envelope || {};\nconst deliveryId = typeof envelope.delivery_id === 'string' ? envelope.delivery_id : '';\nconst whatsapp = envelope.data && envelope.data.whatsapp;\nconst message = whatsapp && whatsapp.message;\n\nif (!deliveryId || !message || typeof message !== 'object') {\n  return [{ json: { action: 'invalid', error_code: 'no_whatsapp_message', error_message: 'El aviso no trae data.whatsapp.message: el disparador necesita una plantilla de WhatsApp.' } }];\n}\n\nconst store = pruneSent(sentStore(), Date.now());\nconst seen = store[deliveryId];\nif (seen) {\n  const externalId = seen && typeof seen === 'object' && typeof seen.external_id === 'string' ? seen.external_id : null;\n  return [{ json: { action: 'duplicate', delivery_id: deliveryId, external_id: externalId } }];\n}\nreturn [{ json: { action: 'send', delivery_id: deliveryId, message, test: envelope.test === true } }];\n"
+      },
+      "id": "4a5c0130-fc59-435a-aad2-ed4d1f138c8e",
+      "name": "Dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e57b1830-f95d-488b-ae57-5d2e23b24ff5",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "send",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "send"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e0d48188-cd28-4529-a3ab-63f3a7e3a91e",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "duplicate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7393bfd7-9432-454c-a10f-f964a8eced79",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "invalid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "invalid"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9a4abb5e-7dd9-4c44-aee3-5d58eabfde70",
+      "name": "¿Enviar?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.external_id ? { status: \"duplicate\", external_id: $json.external_id } : { status: \"duplicate\" }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "8153abb9-dd2a-4552-ae50-c4f5b5e526b2",
+      "name": "Responder duplicado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v23.0/1329841990217604/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.message) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 8000
+        }
+      },
+      "id": "aa24a48f-88e9-4ecc-a5a2-7180a3ba2fec",
+      "name": "Send WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "FxdAzVzJOibUd0pT",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// «Map result» — qué significa la respuesta de Meta para MAI:\n//   2xx con messages[0].id                            → success   → 200 {\"external_id\": \"<wamid>\"}\n//   HTTP 5xx, sin respuesta (timeout / red), o código\n//   130429, 131000, 131016, 131048                    → transient → 503 (MAI reintenta)\n//   cualquier otra cosa (131026 no entregable,\n//   132000 parámetros, 132001 plantilla inexistente…) → permanent → 422 (MAI lo muestra, sin reintento)\nconst TRANSIENT_CODES = [130429, 131000, 131016, 131048];\n\nconst res = $input.first().json || {};\nconst deliveryId = $('Dedupe').first().json.delivery_id;\n\nlet body = res.body;\nif (typeof body === 'string') {\n  try {\n    body = JSON.parse(body);\n  } catch (e) {\n    // texto plano (p. ej. una página de error): se queda como texto\n  }\n}\nconst status = typeof res.statusCode === 'number' ? res.statusCode : Number(res.statusCode) || null;\nconst err = body && typeof body === 'object' && body.error && typeof body.error === 'object' ? body.error : null;\nconst code = err && err.code !== undefined && err.code !== null ? Number(err.code) : null;\nconst detail = err && err.error_data && typeof err.error_data.details === 'string' ? err.error_data.details : '';\nconst message = String((err && (err.message || err.error_user_msg)) || detail || (typeof body === 'string' ? body : '') || (res.error && (res.error.message || res.error)) || 'Sin respuesta de Meta').slice(0, 500);\nconst wamid =\n  body && typeof body === 'object' && Array.isArray(body.messages) && body.messages[0] && typeof body.messages[0].id === 'string'\n    ? body.messages[0].id\n    : null;\n\nlet outcome;\nif (status !== null && status >= 200 && status < 300 && wamid) outcome = 'success';\nelse if (status === null || status >= 500 || (code !== null && TRANSIENT_CODES.includes(code))) outcome = 'transient';\nelse outcome = 'permanent';\n\nif (outcome === 'success') return [{ json: { outcome, delivery_id: deliveryId, external_id: wamid } }];\nconst okWithoutId = status !== null && status >= 200 && status < 300;\nreturn [{\n  json: {\n    outcome,\n    delivery_id: deliveryId,\n    http_status: status,\n    error_code: code !== null ? code : okWithoutId ? 'no_message_id' : status,\n    error_message: okWithoutId && !err ? 'Meta respondió sin id de mensaje.' : message,\n  },\n}];\n"
+      },
+      "id": "2d1fc3b3-015a-45eb-a5c8-6d1a3bcd4595",
+      "name": "Map result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "6b3661c9-1c9f-4578-a6f7-5b4421e6d494",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "success",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "success"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d78f6c2d-7a88-45d7-a210-9ddade813329",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "transient",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "transient"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "77ea44ca-cddd-4bb5-a969-d453513eff29",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "permanent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "permanent"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f2c6c46b-c014-4c6a-a5ea-c6770d115f61",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1540,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Envíos ya hechos (compartido por «Dedupe» y «Registrar envío») ──────────────\n// Guardado en los datos estáticos del flujo: { [delivery_id]: { at: <ms>, external_id: \"wamid…\" } }.\n// Se conservan 72 h (MAI deja de reintentar mucho antes). Una entrada antigua de solo número\n// (un timestamp) también se entiende.\nconst SENT_TTL_MS = 72 * 60 * 60 * 1000;\n\nfunction sentStore() {\n  const data = $getWorkflowStaticData('global');\n  if (!data.maiSent || typeof data.maiSent !== 'object') data.maiSent = {};\n  return data.maiSent;\n}\n\nfunction pruneSent(store, nowMs) {\n  for (const id of Object.keys(store)) {\n    const v = store[id];\n    const at = typeof v === 'number' ? v : v && typeof v.at === 'number' ? v.at : 0;\n    if (!(nowMs - at < SENT_TTL_MS)) delete store[id];\n  }\n  return store;\n}\n\n// «Registrar envío» — solo tras un envío exitoso: guarda delivery_id → { hora, wamid } para que\n// un reintento de MAI del mismo envío no le escriba dos veces al cliente (y reciba el mismo wamid).\nconst r = $input.first().json;\nconst now = Date.now();\nconst store = pruneSent(sentStore(), now);\nstore[r.delivery_id] = { at: now, external_id: r.external_id };\nreturn [{ json: { external_id: r.external_id } }];\n"
+      },
+      "id": "00e6515a-2118-4b41-a58c-527578e6a8b3",
+      "name": "Registrar envío",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ external_id: $json.external_id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "66d7b790-ff55-4ab0-adc0-f6e72f79cf66",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: { code: $json.error_code, message: $json.error_message } }) }}",
+        "options": {
+          "responseCode": 503
+        }
+      },
+      "id": "fd5056f9-aa48-4efe-ac71-7bbfce3844a0",
+      "name": "Responder 503",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: { code: $json.error_code, message: $json.error_message } }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "55c1bdda-184e-4e86-a579-a050b3c902fa",
+      "name": "Responder 422",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "¿Firma válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Firma válida?": {
+      "main": [
+        [
+          {
+            "node": "Dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe": {
+      "main": [
+        [
+          {
+            "node": "¿Enviar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Enviar?": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder duplicado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 422",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Map result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map result": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado": {
+      "main": [
+        [
+          {
+            "node": "Registrar envío",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 503",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 422",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar envío": {
+      "main": [
+        [
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

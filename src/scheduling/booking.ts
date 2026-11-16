@@ -70,6 +70,7 @@ export type BookingError =
   | 'not_past' // a walk-in registered as ALREADY DONE whose service has not ended yet (agenda UI only)
   | 'past_overlap' // that past walk-in overlaps another appointment of the professional (agenda UI only)
   | 'not_started' // "completed" asked before the appointment starts (agenda UI only)
+  | 'already_started' // confirm asked once the appointment has started (bot reminder confirm, rem-2)
   // JP-4 — editing an existing appointment:
   | 'service_not_performed' // the appointment's staff doesn't perform the requested new service
   | 'payment_recorded'; // a recorded payment blocks this edit — void it first (service/artist change)
@@ -84,6 +85,8 @@ export type BookingResult<T> =
       price?: string | null;
       /** PAST WALK-IN only: each schedule rule the interval ran into (hours, break, block…). */
       problems?: PastProblem[];
+      /** invalid_transition from a status change: the status the appointment is in. */
+      from?: AppointmentStatus;
     };
 
 export interface CreateAppointmentInput {
@@ -816,7 +819,18 @@ export interface TransitionInput {
    * API's existing `POST …/complete` contract is not changed silently.
    */
   requireStartedToComplete?: boolean;
-  /** The clock for that check (tests); defaults to now. */
+  /**
+   * rem-2 (the bot's «Confirmo» button): asking for the status the appointment ALREADY has is a
+   * success with `deduped: true` — no write, no new history entry — instead of invalid_transition.
+   * Opt-in, so every other caller keeps the strict state machine.
+   */
+  idempotentRepeat?: boolean;
+  /**
+   * rem-2: refuse (`already_started`) when the appointment has already started (start_at ≤ now).
+   * Checked under the row lock, after the status rules. Opt-in (the agenda may confirm late).
+   */
+  refuseIfStarted?: boolean;
+  /** The clock for those checks (tests); defaults to now. */
   now?: Date;
   /** PY-1: extra work to run INSIDE the transition's transaction, AFTER the status + event are
    *  written and BEFORE commit — e.g. recording the payment atomically with completion. Throwing
@@ -843,11 +857,17 @@ export async function transitionStatus(
       if (!(await isSchedulingEnabledForUpdate(client, input.tenantId, current.client_id))) {
         return { kind: 'module_disabled' as const };
       }
+      if (input.idempotentRepeat && current.status === target) {
+        return { kind: 'already' as const, current };
+      }
       if (!LEGAL_STATUS[current.status].includes(target)) {
         return { kind: 'invalid' as const, from: current.status };
       }
       if (target === 'completed' && input.requireStartedToComplete && current.start_at.getTime() > (input.now ?? new Date()).getTime()) {
         return { kind: 'not_started' as const };
+      }
+      if (input.refuseIfStarted && current.start_at.getTime() <= (input.now ?? new Date()).getTime()) {
+        return { kind: 'started' as const };
       }
       const updated = await setStatus(client, input.tenantId, input.appointmentId, target);
       await recordAppointmentEvent(
@@ -881,11 +901,15 @@ export async function transitionStatus(
     if (result.kind === 'module_disabled') {
       return { ok: false, error: 'module_disabled', message: 'Scheduling is disabled for this client.' };
     }
+    if (result.kind === 'already') return { ok: true, value: result.current, deduped: true };
     if (result.kind === 'invalid') {
-      return { ok: false, error: 'invalid_transition', message: `Cannot move a ${result.from} appointment to ${target}.` };
+      return { ok: false, error: 'invalid_transition', message: `Cannot move a ${result.from} appointment to ${target}.`, from: result.from };
     }
     if (result.kind === 'not_started') {
       return { ok: false, error: 'not_started', message: 'An appointment can only be completed once it has started.' };
+    }
+    if (result.kind === 'started') {
+      return { ok: false, error: 'already_started', message: 'The appointment has already started.' };
     }
     await recordSchedulingEvent({
       tenantId: result.updated.tenant_id,

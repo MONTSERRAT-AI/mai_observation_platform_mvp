@@ -54,3 +54,8 @@ Thumbs.db
 **/bloques.json
 **/out-cpu/
 **/w3-diag/
+
+# ── Exports de flujos n8n de clientes: NUNCA en Git ─────────────────────────
+# El operador deja aquí la exportación del bot (contiene IDs, prompts y datos del
+# cliente). Se lee localmente para auditar; jamás se versiona.
+n8n/exports/
