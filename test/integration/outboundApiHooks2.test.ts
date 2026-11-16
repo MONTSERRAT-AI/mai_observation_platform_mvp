@@ -152,7 +152,7 @@ test('include_tests: absent = real only, 1 = real + tests, only = tests only; a 
   assert.equal(only.body.deliveries[0].id, tst.body.id);
 });
 
-test('status=retrying = pending/sending after ≥ 1 attempt; other unknown statuses still 400', async () => {
+test('status=retrying = pending after ≥ 1 attempt or sending on a 2nd+ attempt; other unknown statuses still 400', async () => {
   const w = await world();
   await w.emit(5);
   const ids = (await query<{ id: string }>(`SELECT id FROM outbound_deliveries WHERE client_id = $1 ORDER BY id`, [w.t.clientId])).rows.map((r) => r.id);
@@ -161,9 +161,9 @@ test('status=retrying = pending/sending after ≥ 1 attempt; other unknown statu
     query(`UPDATE outbound_deliveries SET status = $2, attempt_count = $3, next_attempt_at = now() + interval '1 hour' WHERE id = $1`, [id, status, attempts]);
   await set(ids[0], 'pending', 0); // first attempt not made yet: not retrying
   await set(ids[1], 'pending', 2); // waiting for a retry
-  await set(ids[2], 'sending', 1); // retrying right now
+  await set(ids[2], 'sending', 2); // a retry in flight: retrying
   await set(ids[3], 'failed', 3);
-  await set(ids[4], 'sending', 0); // first attempt in flight: not retrying
+  await set(ids[4], 'sending', 1); // first attempt in flight (the claim sets sending + attempt 1): not retrying
 
   const r = await list(w.t.clientId, 'status=retrying');
   assert.equal(r.status, 200);
@@ -181,8 +181,9 @@ test('status=retrying = pending/sending after ≥ 1 attempt; other unknown statu
 
 test('summary failed_24h: real failed/expired or waiting-for-retry, last 24 h only; tests excluded', async () => {
   const w = await world();
-  await w.emit(7);
+  await w.emit(9);
   const ids = (await query<{ id: string }>(`SELECT id FROM outbound_deliveries WHERE client_id = $1 ORDER BY id`, [w.t.clientId])).rows.map((r) => r.id);
+  assert.equal(ids.length, 9);
   const set = (id: string, status: string, attempts: number, ageHours = 0) =>
     query(`UPDATE outbound_deliveries SET status = $2, attempt_count = $3, next_attempt_at = now() + interval '1 hour', created_at = now() - ($4::int * interval '1 hour') WHERE id = $1`, [id, status, attempts, ageHours]);
   await set(ids[0], 'failed', 6); // counts
@@ -192,6 +193,8 @@ test('summary failed_24h: real failed/expired or waiting-for-retry, last 24 h on
   await set(ids[4], 'succeeded', 1); // no
   await set(ids[5], 'failed', 6, 30); // older than 24 h: no
   await set(ids[6], 'cancelled', 0); // no
+  await set(ids[7], 'sending', 1); // first attempt in flight: no
+  await set(ids[8], 'sending', 2); // a retry in flight: counts
   // A failing test does not count.
   await query(
     `INSERT INTO outbound_deliveries (tenant_id, client_id, trigger_id, destination_id, status, attempt_count, is_test) VALUES ($1, $2, $3, $4, 'failed', 1, true)`,
@@ -201,8 +204,8 @@ test('summary failed_24h: real failed/expired or waiting-for-retry, last 24 h on
   assert.equal(sum.status, 200);
   const ts = sum.body.triggers.find((x: { id: string }) => x.id === w.trigId);
   const ds = sum.body.destinations.find((x: { id: string }) => x.id === w.destId);
-  assert.equal(ts.failed_24h, 3);
-  assert.equal(ds.failed_24h, 3);
+  assert.equal(ts.failed_24h, 4);
+  assert.equal(ds.failed_24h, 4);
   assert.equal(ts.failed_7d, 3, 'unchanged: failed/expired in 7 days, real only');
 });
 

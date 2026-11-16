@@ -415,12 +415,21 @@ export interface DeliveryListFilters {
   includeTests?: boolean;
   /** Tests ONLY (is_test = true); wins over includeTests. */
   onlyTests?: boolean;
-  /** Virtual "retrying" status: pending/sending after at least one attempt. Ignored when `status` is set. */
+  /** Virtual "retrying" status (see RETRYING_SQL): waiting for, or in flight on, a 2nd+ attempt. Ignored when `status` is set. */
   retrying?: boolean;
   /** Keyset cursor: the (cursor_ts, id) of the last row of the previous page. */
   before?: { createdAt: string; id: string };
   limit?: number;
 }
+
+/**
+ * The ONE "retrying" predicate (alias `d` = outbound_deliveries), shared by the `status=retrying`
+ * list filter and the summary's `failed_24h` so they cannot drift. A delivery is retrying when it
+ * is waiting for a retry (pending after >= 1 attempt) or a retry is in flight (sending on its 2nd+
+ * attempt). The dispatcher's claim sets 'sending' AND increments attempt_count in one UPDATE (and a
+ * test send is inserted as sending/1), so sending/1 is a FIRST attempt in flight — not a retry.
+ */
+export const RETRYING_SQL = `((d.status = 'pending' AND d.attempt_count > 0) OR (d.status = 'sending' AND d.attempt_count > 1))`;
 
 export async function listDeliveries(tenantId: string, clientId: string, f: DeliveryListFilters = {}): Promise<DeliveryListRow[]> {
   const params: unknown[] = [tenantId, clientId];
@@ -430,7 +439,7 @@ export async function listDeliveries(tenantId: string, clientId: string, f: Deli
     where.push(sql.replace('?', `$${params.length}`));
   };
   if (f.status) add('d.status = ?', f.status);
-  else if (f.retrying) where.push(`d.status IN ('pending', 'sending') AND d.attempt_count > 0`);
+  else if (f.retrying) where.push(RETRYING_SQL);
   if (f.triggerId) add('d.trigger_id = ?', f.triggerId);
   if (f.destinationId) add('d.destination_id = ?', f.destinationId);
   if (f.from) add('d.created_at >= ?', f.from);
@@ -498,7 +507,7 @@ export async function summarize(tenantId: string, clientId: string, by: 'trigger
             count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status = 'succeeded')::int AS succeeded_7d,
             count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status IN ('failed', 'expired'))::int AS failed_7d,
             count(*) FILTER (WHERE d.created_at >= now() - interval '24 hours'
-                               AND (d.status IN ('failed', 'expired') OR (d.status IN ('pending', 'sending') AND d.attempt_count > 0)))::int AS failed_24h
+                               AND (d.status IN ('failed', 'expired') OR ${RETRYING_SQL}))::int AS failed_24h
        FROM outbound_deliveries d
       WHERE d.tenant_id = $1 AND d.client_id = $2 AND d.is_test = false AND d.${col} IS NOT NULL
       GROUP BY d.${col}`,
