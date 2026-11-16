@@ -8,8 +8,8 @@
  *                 Presencia y marketing (Página de reservas, Reseñas, Campañas)
  *                 Dashboard de valor
  *   Herramientas  Configuración (Sedes, Reglas de reserva, Campos personalizados,
- *                 Usuarios y accesos) · Automatizaciones (Workflows, Costos de IA,
- *                 Reuniones)
+ *                 Usuarios y accesos) · Automatizaciones (Flujos, Costos de IA,
+ *                 Reuniones, Envíos a otras apps)
  *   Agencia       Módulos — apart, agency only.
  *
  * A section with ONE visible page is a direct link (recepción sees «Productos», never a
@@ -51,6 +51,7 @@ export type PageId =
   | "workflows"
   | "ai-costs"
   | "meetings"
+  | "webhooks"
   | "modules";
 
 export interface NavContext {
@@ -193,6 +194,10 @@ export function buildSections(ctx: NavContext): NavSection[] {
       // What this business's bots spend in AI (same gate as the value dashboard).
       p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") },
       p("meetings.view") && has("meetings") && { id: "meetings", label: "Reuniones", href: c("/reuniones") },
+      // Outbound webhooks (hooks-2): mirrors resolveOutboundAccess (web/lib/outboundApi.ts) exactly —
+      // the owner-only key, never the default client, no module. The label is PAGE_LABEL
+      // (web/lib/outbound/labels.ts), inlined to keep this module dependency-free; a test pins it.
+      p("automations.outbound.manage") && !isDefault && { id: "webhooks", label: "Envíos a otras apps", href: c("/webhooks") },
     ],
     agency: [isAgency && !isDefault && { id: "modules", label: "Módulos", href: c("/modules") }],
   };
@@ -245,6 +250,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/workflows(?:\/|$)/, section: "automations", page: "workflows" },
   { re: /^\/reuniones(?:\/|$)/, section: "automations", page: "meetings" },
   { re: /^\/costos-ia(?:\/|$)/, section: "automations", page: "ai-costs" },
+  { re: /^\/webhooks(?:\/|$)/, section: "automations", page: "webhooks" },
   { re: /^\/modules(?:\/|$)/, section: "agency", page: "modules" },
 ];
 

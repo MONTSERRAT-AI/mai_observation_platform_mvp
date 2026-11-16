@@ -9,7 +9,7 @@ import { query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario } from './fixtures.js';
 import { buildSections, type NavContext, type PageId } from '../../web/lib/sectionNav.js';
-import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS } from '../../web/lib/permissions/catalog.js';
+import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, systemRoleEffectivePermissions } from '../../web/lib/permissions/catalog.js';
 
 /**
  * NAVIGATION ↔ SERVER GATES, against a real local test database. Every page the sidebar
@@ -90,6 +90,8 @@ const PAGES: Array<{ file: string; page: PageId | null; legacyOf?: PageId; withC
   { file: `${C}/workflows/all/analytics/page.tsx`, page: 'tech-analytics' },
   { file: `${C}/reuniones/page.tsx`, page: 'meetings' },
   { file: `${C}/modules/page.tsx`, page: 'modules' },
+  // hooks-2: the gate (resolveOutboundAccess) lives in the layout, for the list, /nueva and /editar alike.
+  { file: `${C}/webhooks/layout.tsx`, page: 'webhooks', withChildren: true },
   // Legacy routes: same gate as the page that now owns the function, then a redirect.
   { file: `${C}/scheduling/admin/page.tsx`, page: null, legacyOf: 'sites' },
   { file: `${C}/scheduling/availability/page.tsx`, page: null, legacyOf: 'hours' },
@@ -159,6 +161,10 @@ const COMBOS: Record<string, string[]> = {
  * "conserva exactamente las capacidades actuales"). Each was already true before this
  * change; the navigation simply does not advertise it.
  */
+/** The Dueño's EFFECTIVE permission set, as the real scope resolves it (buildScope): the system set
+ *  plus the owner-only keys (automations.outbound.manage) that SYSTEM_ROLE_PERMISSIONS.owner lacks. */
+const OWNER_EFFECTIVE = systemRoleEffectivePermissions('owner', SYSTEM_ROLE_PERMISSIONS.owner);
+
 const KNOWN_WIDER: Array<{ who: string; page: PageId; why: string }> = [
   // (empty) — recepción → Reuniones used to be the one wider rule; since 2026-10-20 the
   // server refuses it too (canAccessMeetings), so shown ⇔ opens holds with no exception.
@@ -171,9 +177,9 @@ test('every role × module combination: shown ⇔ the server gate opens, and leg
     const users: Array<{ who: string; id: string; nav: Omit<NavContext, 'clientId' | 'modules' | 'defaultClientId'> }> = [
       { who: 'agency', id: await seedMember(s.tenantId, { role: 'owner' }), nav: { isAgency: true, permissions: [...AGENCY_PERMISSIONS], staffBound: false, memberClientId: null } },
       { who: 'admin', id: await seedMember(s.tenantId, { role: 'admin' }), nav: { isAgency: true, permissions: [...AGENCY_PERMISSIONS], staffBound: false, memberClientId: null } },
-      { who: 'owner', id: await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'owner' }), nav: { isAgency: false, permissions: [...SYSTEM_ROLE_PERMISSIONS.owner], staffBound: false, memberClientId: s.clientId } },
+      { who: 'owner', id: await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'owner' }), nav: { isAgency: false, permissions: [...OWNER_EFFECTIVE], staffBound: false, memberClientId: s.clientId } },
       { who: 'setter', id: await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'setter' }), nav: { isAgency: false, permissions: [...SYSTEM_ROLE_PERMISSIONS.setter], staffBound: false, memberClientId: s.clientId } },
-      { who: 'owner of B', id: await seedMember(s.tenantId, { role: 'member', clientId: s.otherClientId, clientRole: 'owner' }), nav: { isAgency: false, permissions: [...SYSTEM_ROLE_PERMISSIONS.owner], staffBound: false, memberClientId: s.otherClientId } },
+      { who: 'owner of B', id: await seedMember(s.tenantId, { role: 'member', clientId: s.otherClientId, clientRole: 'owner' }), nav: { isAgency: false, permissions: [...OWNER_EFFECTIVE], staffBound: false, memberClientId: s.otherClientId } },
     ];
     // A CUSTOM role (roles v1): «Marketing y agenda» — the rail must match the server gates
     // for it too, page by page, in every module combination.
