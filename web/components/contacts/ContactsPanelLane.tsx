@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { ContactCreateForm } from "@/components/contacts/form/ContactCreateForm";
 import type { FieldDefView } from "@/components/contacts/ContactProperties";
-import type { OwnerOption } from "@/components/contacts/form/formPrimitives";
 
 /**
  * THE CONTACTS PANEL LANE — the page's right-hand column, and the one place that decides
@@ -34,9 +33,7 @@ import type { OwnerOption } from "@/components/contacts/form/formPrimitives";
 
 export interface NewContactProps {
   clientId: string;
-  owners: OwnerOption[];
   fieldDefs: FieldDefView[];
-  defaultOwnerId?: string | null;
   canManageTagCatalog: boolean;
 }
 
@@ -53,7 +50,7 @@ export function ContactsPanelLane({
   ficha,
   children,
 }: {
-  /** Everything the create form needs, loaded with the page (owners, business fields). */
+  /** Everything the create form needs, loaded with the page (the business fields). */
   create: NewContactProps;
   /**
    * The selected contact's panel, server-rendered. A ReactNode rather than a flag,

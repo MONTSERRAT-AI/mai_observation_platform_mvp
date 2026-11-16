@@ -173,7 +173,6 @@ export interface MachineContact {
   id: string;
   name: string | null;
   stage: string;
-  owner_user_id: string | null;
   is_customer: boolean;
   visits: number;
   no_shows: number;
@@ -208,9 +207,9 @@ export interface MachineContact {
 const RECENT_NOTES = 5;
 
 /** E-4 compact contact for a conversational caller (`?compact=true`): drop the fields an
- *  agent never reads — owner_user_id, next_appointment.public_reference + its raw UTC pair,
- *  identity labels, and note created_at + created_at_local (keep the spoken label). The full
- *  shape stays the default. */
+ *  agent never reads — next_appointment.public_reference + its raw UTC pair, identity labels,
+ *  and note created_at + created_at_local (keep the spoken label). The full shape stays the
+ *  default. (§5 removed owner_user_id from the full shape too — Dueño was retired.) */
 export interface CompactContact {
   id: string;
   name: string | null;
@@ -338,7 +337,6 @@ export function projectContact(
     id: contact.id,
     name: contact.name,
     stage: contact.stage,
-    owner_user_id: contact.assigned_to,
     is_customer: summary.isCustomer,
     visits: summary.visitCount,
     no_shows: summary.noShowCount,

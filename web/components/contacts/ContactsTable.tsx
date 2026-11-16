@@ -2,12 +2,12 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { ContactAvatar } from "@/components/contacts/ContactAvatar";
-import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, OwnerDisc, StackedCell, StageChip, TABLE_HEADER_CLS, VisitsMeter } from "@/components/ui/primitives";
-import { channelLabel, sourceLabel } from "@/lib/contactLabels";
+import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
+import { bookingChannelLabel, channelLabel, dataAuthorizationLabel, sourceLabel } from "@/lib/contactLabels";
 import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
-import { STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
+import { STAGE_LABEL } from "@/lib/pipelineBoard";
 import type { ContactColumnKey } from "@/lib/contactColumns";
-import { formatStampFull, formatStampShort, relativeAgeShort } from "@/lib/format";
+import { formatDayMonthEs, formatStampFull, formatStampShort, relativeAgeShort } from "@/lib/format";
 import { CORE_TEMPLATE, TABLET_TEMPLATE, mobileRowLines, withOptionalTracks } from "@/lib/contactListLayout";
 import { displayContactName, isMeaningfulName } from "@/lib/contactName";
 
@@ -47,13 +47,15 @@ import { displayContactName, isMeaningfulName } from "@/lib/contactName";
 const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   channel: "Canal",
   stage: "Tipo de cliente", // §7 (G-01): the DERIVED type (column key kept as "stage" to avoid a config migration)
+  preferredChannel: "Canal preferido", // §3: the DERIVED booking channel
   pipeline: "Pipeline",
-  owner: "Dueño asignado",
   nextAppt: "Próxima cita",
   visits: "Visitas totales",
+  barbero: "Barbero habitual",
+  autorizacion: "Autorización de datos", // §4 (B-02)
+  lastInteraction: "Última interacción",
   consent: "Consentimiento",
   created: "Creado",
-  openTasks: "Tareas",
 };
 
 /**
@@ -87,7 +89,6 @@ export function ContactsTable({
   clientId,
   contacts,
   selectedId,
-  ownerName,
   optionalColumns,
   hrefWith,
   now,
@@ -99,8 +100,6 @@ export function ContactsTable({
   clientId: string;
   contacts: ContactListItem[];
   selectedId: string | null;
-  /** userId → display name. Built once by the page; never a per-row lookup. */
-  ownerName: Map<string, string>;
   optionalColumns: ContactColumnKey[];
   /** Builds a link that preserves the whole facet set — the page owns this. */
   hrefWith: (patch: Record<string, string | undefined>) => string;
@@ -110,8 +109,8 @@ export function ContactsTable({
   canSeeOrigin: boolean;
   /** contacts.edit — without it the «+ Agregar» prompts (which open the edit dialog) are not offered. */
   canEdit?: boolean;
-  /** Active sort, for the Origen column's aria-sort. */
-  sort: "recent" | "origin";
+  /** Active sort — drives the Origen and "Visitas atendidas" column aria-sort + the latter's toggle. */
+  sort: "recent" | "origin" | "visits";
 }) {
   // The record-link (→) column sits LAST in the core template, so the extras have to be spliced
   // in before it rather than appended — otherwise the row menu drifts into the middle
@@ -124,11 +123,6 @@ export function ContactsTable({
   } as CSSProperties;
   const GRID = "grid [grid-template-columns:var(--contacts-tpl-md)] lg:[grid-template-columns:var(--contacts-tpl)]";
 
-  // The meter is relative to THIS PAGE's busiest contact, so the column reads as
-  // "who comes in most, of the people I'm looking at". A fixed ceiling would make
-  // every bar a sliver for a shop whose regulars have 8 visits, not 80.
-  const maxVisits = contacts.reduce((m, c) => Math.max(m, c.visit_count), 0);
-
   return (
     <>
     {/* ── PHONE (< md): one compact row per contact. The table below is hidden here —
@@ -138,7 +132,6 @@ export function ContactsTable({
       {contacts.map((c) => {
         const selected = c.id === selectedId;
         const lines = mobileRowLines(c);
-        const overdue = c.overdue_task_count > 0;
         return (
           <li
             key={c.id}
@@ -160,11 +153,6 @@ export function ContactsTable({
                 {c.messaging_consent === "opted_out" ? (
                   <Chip tone="muted" title="Este contacto rechazó la mensajería">
                     no contactar
-                  </Chip>
-                ) : null}
-                {overdue ? (
-                  <Chip tone="warn" title={`${c.overdue_task_count} tarea(s) vencida(s) para este contacto`}>
-                    {c.overdue_task_count === 1 ? "1 vencida" : `${c.overdue_task_count} vencidas`}
                   </Chip>
                 ) : null}
               </span>
@@ -200,9 +188,19 @@ export function ContactsTable({
         <span role="columnheader">Nombre</span>
         <span role="columnheader">Teléfono</span>
         <span role="columnheader" aria-sort={sort === "origin" ? "ascending" : undefined}>Origen</span>
-        <span role="columnheader" className="max-lg:hidden">Visitas</span>
-        <span role="columnheader">Última interacción</span>
-        <span role="columnheader">Dueño</span>
+        {/* §2: "Visitas atendidas" — a sortable header. Clicking toggles sort=visits (most-attended
+            first); clicking again clears it back to recency. The figure itself carries no meter. */}
+        <span role="columnheader" className="max-lg:hidden" aria-sort={sort === "visits" ? "descending" : undefined}>
+          <Link
+            href={hrefWith({ sort: sort === "visits" ? undefined : "visits", page: undefined })}
+            scroll={false}
+            className="relative z-10 inline-flex items-center gap-1 text-inherit no-underline hover:text-foreground"
+            title={sort === "visits" ? "Quitar el orden por visitas" : "Ordenar por visitas atendidas"}
+          >
+            Visitas atendidas
+            {sort === "visits" ? <span aria-hidden>↓</span> : null}
+          </Link>
+        </span>
         {optionalColumns.map((k) => (
           <span key={k} role="columnheader" className="truncate">
             {OPTIONAL_HEAD[k]}
@@ -216,7 +214,6 @@ export function ContactsTable({
 
       {contacts.map((c) => {
         const selected = c.id === selectedId;
-        const overdue = c.overdue_task_count > 0;
         const named = isMeaningfulName(c.name);
         // The shared display name (real name → @username → masked phone → "Sin nombre"), same as the board.
         const display = displayContactName({ name: c.name, whatsappUsername: c.whatsapp_username, phoneE164: c.phone_e164, channelUserId: c.channel_user_id });
@@ -258,16 +255,6 @@ export function ContactsTable({
                   {c.messaging_consent === "opted_out" ? (
                     <Chip tone="muted" title="Este contacto rechazó la mensajería">
                       no contactar
-                    </Chip>
-                  ) : null}
-                  {/* LATE TASKS, as a chip rather than as a wash over the whole row. It
-                      carries its own TEXT and its own count, so it survives greyscale
-                      outright instead of depending on a colour plus a rule — and it sits
-                      on the name, where the other fact about this person that changes
-                      what you do next already lives. */}
-                  {overdue ? (
-                    <Chip tone="warn" title={`${c.overdue_task_count} tarea(s) vencida(s) para este contacto`}>
-                      {c.overdue_task_count === 1 ? "1 vencida" : `${c.overdue_task_count} vencidas`}
                     </Chip>
                   ) : null}
                 </span>
@@ -321,39 +308,26 @@ export function ContactsTable({
               <OriginCell c={c} canSeeOrigin={canSeeOrigin} />
             </span>
 
-            {/* ── Visitas (desktop only; the record keeps the figure) ── */}
+            {/* ── Visitas atendidas (desktop only; the record keeps the figure). The COMPLETED-visit
+                   count over the date of the last visit — no meter: a visit count is a magnitude a
+                   shop reads as a number, and the bar only ever said "busy relative to this page". ── */}
             <span role="cell" className="min-w-0 max-lg:hidden">
-              <VisitsMeter value={c.visit_count} max={maxVisits} />
-            </span>
-
-            {/* ── Última interacción: the channel we'd reach them on, over how long ago
-                   we last heard from them. Two facts that are only useful together. ── */}
-            <span role="cell" className="min-w-0">
               <StackedCell
-                primary={
-                  c.last_channel ? (
-                    channelLabel(c.last_channel as PreferredChannel)
-                  ) : (
-                    <span className="text-faint">—</span>
-                  )
-                }
+                mono
+                primary={c.visit_count}
                 secondary={
-                  <span title={formatStampFull(c.last_contact_at)}>
-                    {relativeAgeShort(c.last_contact_at, now)}
-                  </span>
+                  c.last_visit_at ? (
+                    <span title={formatStampFull(c.last_visit_at)}>última {formatDayMonthEs(c.last_visit_at)}</span>
+                  ) : undefined
                 }
               />
             </span>
 
-            {/* ── Dueño ── */}
-            <span role="cell">
-              <OwnerDisc name={c.assigned_to ? ownerName.get(c.assigned_to) ?? null : null} />
-            </span>
-
-            {/* ── The opt-in extras ── */}
+            {/* ── The opt-in extras (§6: Tipo de cliente · Canal preferido · Barbero · Autorización ·
+                   Pipeline are the default set; Última interacción is now one of these). ── */}
             {optionalColumns.map((k) => (
               <span key={k} role="cell" className="min-w-0 truncate text-[0.8125rem] text-muted">
-                <OptionalCell column={k} contact={c} ownerName={ownerName} now={now} />
+                <OptionalCell column={k} contact={c} clientId={clientId} now={now} />
               </span>
             ))}
 
@@ -386,12 +360,13 @@ export function ContactsTable({
 function OptionalCell({
   column,
   contact: c,
-  ownerName,
+  clientId,
   now,
 }: {
   column: ContactColumnKey;
   contact: ContactListItem;
-  ownerName: Map<string, string>;
+  /** The validated client — the pipeline deep-link stays inside it. */
+  clientId: string;
   now: Date;
 }) {
   switch (column) {
@@ -400,18 +375,39 @@ function OptionalCell({
     case "stage":
       // §7 (G-01): the derived "Tipo de cliente"; archived (an action, not a type) keeps its own badge.
       return c.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={c.customer_type} />;
-    case "pipeline":
-      return c.pipeline_stage ? (
-        <span className="inline-flex w-fit items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground">
-          {STAGE_LABEL[c.pipeline_stage]}
-          {/* §8: only "Perdida" annotates the stage — a won sale needs no "Ganada" (the stage says it). */}
-          {c.pipeline_status === "lost" ? <span className="font-normal text-faint">· {STATUS_LABEL[c.pipeline_status]}</span> : null}
-        </span>
+    case "preferredChannel":
+      // §3: the DERIVED booking channel (most-booked over the last 10, ties → most recent); when the
+      // contact has no bookings it falls back to the first-contact channel, flagged "(primer contacto)".
+      return c.preferred_booking_channel ? (
+        <>{bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact)}</>
       ) : (
         <span className="text-faint">—</span>
       );
-    case "owner":
-      return <>{c.assigned_to ? ownerName.get(c.assigned_to) ?? "—" : "—"}</>;
+    case "autorizacion":
+      // §4 (B-02): data-authorization status (date + source, "(reconstruida)" when inferred) or "No aplica".
+      return <>{dataAuthorizationLabel(c)}</>;
+    case "pipeline":
+      // §6: the ONE pipeline signal — the stage of their OPEN sale, a link to that sale's drawer; a
+      // contact with no open opportunity reads "Sin venta abierta" (a closed sale is not an open one).
+      return c.pipeline_status === "open" && c.pipeline_opportunity_id && c.pipeline_stage ? (
+        <Link
+          href={`/clients/${clientId}/pipeline?opp=${c.pipeline_opportunity_id}`}
+          title="Ver la venta en el pipeline"
+          className="relative z-10 inline-flex w-fit items-center rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground no-underline hover:bg-subtle"
+        >
+          {STAGE_LABEL[c.pipeline_stage]}
+        </Link>
+      ) : (
+        <span className="text-faint">Sin venta abierta</span>
+      );
+    case "lastInteraction":
+      // §6: demoted from the spine — the channel we'd reach them on, over how long ago we last heard.
+      return (
+        <StackedCell
+          primary={c.last_channel ? channelLabel(c.last_channel as PreferredChannel) : <span className="text-faint">—</span>}
+          secondary={<span title={formatStampFull(c.last_contact_at)}>{relativeAgeShort(c.last_contact_at, now)}</span>}
+        />
+      );
     case "nextAppt":
       return c.next_appointment_at ? (
         <span className="u-mono text-foreground" title={formatStampFull(c.next_appointment_at)}>
@@ -422,17 +418,14 @@ function OptionalCell({
       );
     case "visits":
       return <span className="u-mono">{c.appointment_count}</span>;
+    case "barbero":
+      // §4: the usual barber — most completed visits, ties → most recent; "—" when no visits.
+      return c.usual_staff_name ? <>{c.usual_staff_name}</> : <span className="text-faint">—</span>;
     case "consent":
       return <>{c.messaging_consent.replace("_", " ")}</>;
     case "created":
       return (
         <span title={formatStampFull(c.created_at)}>{relativeAgeShort(c.created_at, now)}</span>
-      );
-    case "openTasks":
-      return (
-        <span className={`u-mono ${c.open_task_count > 0 ? "text-foreground" : "text-faint"}`}>
-          {c.open_task_count}
-        </span>
       );
   }
 }

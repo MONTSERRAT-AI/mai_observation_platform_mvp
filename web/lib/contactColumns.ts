@@ -14,16 +14,20 @@
  * default seven columns.
  */
 
+// §6: the "who is this person" set is first, so the default view (stage · preferredChannel ·
+// barbero · autorizacion · pipeline) renders in that order after the name/reach/origen/visitas spine.
 export const OPTIONAL_COLUMNS = [
-  { key: "channel", label: "Canal" },
   { key: "stage", label: "Tipo de cliente" }, // §7 (G-01): derived type; the key stays `stage` to avoid a config migration
-  { key: "pipeline", label: "Pipeline" },
-  { key: "owner", label: "Dueño" },
+  { key: "preferredChannel", label: "Canal preferido" }, // §3: the derived booking channel
+  { key: "barbero", label: "Barbero habitual" }, // §4
+  { key: "autorizacion", label: "Autorización de datos" }, // §4 (B-02)
+  { key: "pipeline", label: "Pipeline" }, // §6: the ONE pipeline signal, links to the sale's drawer
+  { key: "channel", label: "Canal" },
   { key: "nextAppt", label: "Próxima cita" },
   { key: "visits", label: "Visitas" },
+  { key: "lastInteraction", label: "Última interacción" }, // §6: demoted from the spine (reach is already shown)
   { key: "consent", label: "Consentimiento" },
   { key: "created", label: "Creado" },
-  { key: "openTasks", label: "Tareas abiertas" },
 ] as const;
 
 export type ContactColumnKey = (typeof OPTIONAL_COLUMNS)[number]["key"];

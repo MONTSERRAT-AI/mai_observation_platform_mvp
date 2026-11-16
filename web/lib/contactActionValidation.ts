@@ -20,8 +20,6 @@ export const INVALID_EMAIL = "Ese email no parece válido.";
 export const CONTACT_STAGES = ["new", "active", "customer", "archived"] as const;
 export const BOT_HUMAN_MODES = ["bot", "human"] as const;
 export const MESSAGING_CONSENTS = ["unknown", "opted_in", "opted_out"] as const;
-/** Mirrors PREFERRED_CHANNELS in the repo and the migration's CHECK constraint. */
-export const PREFERRED_CHANNELS = ["whatsapp", "email", "phone", "sms"] as const;
 
 export const ContactPatchInput = z.strictObject({
   // Strings are optional (a PATCH sends only what changed); empty strings stay
@@ -31,17 +29,11 @@ export const ContactPatchInput = z.strictObject({
   email: z.string().max(256).optional(),
   stage: z.enum(CONTACT_STAGES).optional(),
   bot_human_mode: z.enum(BOT_HUMAN_MODES).optional(),
-  // C-2 additions. assigned_to is now settable but the ACTION validates the assignee
-  // has access to this client (server-side). custom_fields is validated against the
-  // client's field definitions in the ACTION (shape here is deliberately loose).
-  assigned_to: z.string().max(255).nullable().optional(),
+  // custom_fields is validated against the client's field definitions in the ACTION
+  // (shape here is deliberately loose).
   messaging_consent: z.enum(MESSAGING_CONSENTS).optional(),
   consent_source: z.string().max(256).nullable().optional(),
   custom_fields: z.unknown().optional(),
-  // Communication preferences. `null` on preferred_channel is a real intent ("no
-  // preference"), so it is nullable rather than merely optional.
-  preferred_channel: z.enum(PREFERRED_CHANNELS).nullable().optional(),
-  do_not_contact: z.boolean().optional(),
 });
 
 export type ContactPatch = z.infer<typeof ContactPatchInput>;
@@ -65,12 +57,9 @@ export function parseContactPatch(input: unknown): { ok: true; value: ContactPat
   if (v.email !== undefined) value.email = v.email;
   if (v.stage !== undefined) value.stage = v.stage;
   if (v.bot_human_mode !== undefined) value.bot_human_mode = v.bot_human_mode;
-  if (v.assigned_to !== undefined) value.assigned_to = v.assigned_to;
   if (v.messaging_consent !== undefined) value.messaging_consent = v.messaging_consent;
   if (v.consent_source !== undefined) value.consent_source = v.consent_source;
   if (v.custom_fields !== undefined) value.custom_fields = v.custom_fields;
-  if (v.preferred_channel !== undefined) value.preferred_channel = v.preferred_channel;
-  if (v.do_not_contact !== undefined) value.do_not_contact = v.do_not_contact;
   return { ok: true, value };
 }
 
@@ -85,19 +74,15 @@ export function parseContactPatch(input: unknown): { ok: true; value: ContactPat
  * this is not the browser's promise to keep.
  *
  * Still strict + whitelisted for the same anti-over-posting reason as the patch: the
- * repo write accepts assigned_to and custom_fields, so a browser payload is never
- * forwarded as-is.
+ * repo write accepts custom_fields, so a browser payload is never forwarded as-is.
  */
 export const ContactCreateInput = z.strictObject({
   name: z.string().max(256).optional(),
   phones: z.array(z.string().max(64)).max(10).optional(),
   emails: z.array(z.string().max(256)).max(10).optional(),
   stage: z.enum(CONTACT_STAGES).optional(),
-  assigned_to: z.string().max(255).nullable().optional(),
   messaging_consent: z.enum(MESSAGING_CONSENTS).optional(),
   consent_source: z.string().max(256).nullable().optional(),
-  preferred_channel: z.enum(PREFERRED_CHANNELS).nullable().optional(),
-  do_not_contact: z.boolean().optional(),
   custom_fields: z.unknown().optional(),
   /** Free-text tag names, created-on-the-fly by the action (not ids). */
   tags: z.array(z.string().max(64)).max(20).optional(),

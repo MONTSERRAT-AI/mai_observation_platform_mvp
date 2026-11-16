@@ -2,16 +2,15 @@
 
 import { Panel } from "@/components/ui/primitives";
 import { CRM_COPY } from "@/lib/contactLabels";
-import { IconCalendar, IconInternal, IconTask, SectionHeading } from "./form/formPrimitives";
-import type { AppointmentSummary, MemberOption, TagView, TaskView } from "@/lib/contactShared";
+import { IconCalendar, IconInternal, SectionHeading } from "./form/formPrimitives";
+import type { AppointmentSummary, TagView } from "@/lib/contactShared";
 import { AppointmentsSection } from "./shared/AppointmentsSection";
-import { TasksSection } from "./shared/TasksSection";
 import { TagsSection } from "./shared/TagsSection";
 
 /**
- * The record's RIGHT rail (C-4): next/upcoming/past appointments, open tasks and tags —
- * all assembled from the SHARED sections (so the inbox panel renders the same pieces).
- * Every action respects the module + access gates server-side.
+ * The record's RIGHT rail (C-4): next/upcoming/past appointments and tags — assembled from
+ * the SHARED sections (so the inbox panel renders the same pieces). Every action respects
+ * the module + access gates server-side. (§5 retired Tareas — the tasks section is gone.)
  *
  * The two PRIMARY actions that used to sit on top of this rail now live in the record's
  * compact header, so each appears exactly once per page. The rail is purely
@@ -21,12 +20,8 @@ export function ContactAssociations({
   clientId,
   contactId,
   appointments,
-  openTasks,
   tags,
   tagCatalogue,
-  assignableMembers,
-  viewerUserId,
-  viewerIsFullAccess,
   canManageTags,
   schedulingEnabled,
   onChanged,
@@ -34,12 +29,8 @@ export function ContactAssociations({
   clientId: string;
   contactId: string;
   appointments: AppointmentSummary;
-  openTasks: TaskView[];
   tags: TagView[];
   tagCatalogue: TagView[];
-  assignableMembers: MemberOption[];
-  viewerUserId: string;
-  viewerIsFullAccess: boolean;
   canManageTags: boolean;
   /** Accepted for the caller's convenience but no longer rendered here: the
    *  conversation shortcut moved to the record header (one per page). */
@@ -57,21 +48,6 @@ export function ContactAssociations({
           </div>
         </Panel>
       ) : null}
-
-      <Panel className="shadow-[var(--shadow-card)]">
-        <div className="flex flex-col gap-3 p-3">
-          <SectionHeading title={CRM_COPY.headings.openTasks} icon={<IconTask />} />
-          <TasksSection
-            clientId={clientId}
-            contactId={contactId}
-            tasks={openTasks}
-            assignableMembers={assignableMembers}
-            viewerUserId={viewerUserId}
-            viewerIsFullAccess={viewerIsFullAccess}
-            onChanged={onChanged}
-          />
-        </div>
-      </Panel>
 
       <Panel className="shadow-[var(--shadow-card)]">
         <div className="flex flex-col gap-3 p-3">

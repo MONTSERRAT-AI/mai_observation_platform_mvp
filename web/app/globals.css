@@ -637,6 +637,49 @@
   --sidebar-hover: var(--sidebar-hover-dark);
 }
 
+/*
+ * ── ORIGIN — the categorical palette (§1) ─────────────────────────────────────
+ * "Where did this contact come from" is a CATEGORY, not a state, so it gets its own
+ * ramp, DELIBERATELY disjoint from the semantic colours: an origin must never read as
+ * money (success/accent green), as an alert (brand/danger red) or as "needs attention"
+ * (warn amber). Five calm, AA-legible chips — and the LABEL always carries the meaning
+ * too, so colour is never the only signal (a chip survives grayscale + colour-blindness).
+ * Manual is an OUTLINE chip (a person set it) so it differs from Desconocido by shape,
+ * not only hue. The single consumer is web/lib/originDisplay.ts; nothing hardcodes these.
+ *   ad        violet  — Anuncio (paid reach)
+ *   whatsapp  teal    — WhatsApp orgánico
+ *   booking   blue    — Página de reservas (our own channel)
+ *   unknown   grey    — Desconocido (unattributed)
+ *   manual    outline — Asignado manualmente
+ * Contrast (text on its chip) is AA in both themes — asserted by the §9 colour-contrast test.
+ */
+:root {
+  --origin-ad-bg: #f1e9fe;
+  --origin-ad-fg: #6d28d9; /* 6.0:1 on its chip */
+  --origin-whatsapp-bg: #d9f3ef;
+  --origin-whatsapp-fg: #0f6e68; /* 5.2:1 */
+  --origin-booking-bg: #dde9fd;
+  --origin-booking-fg: #1d4ed8; /* 5.5:1 */
+  --origin-unknown-bg: var(--chip);
+  --origin-unknown-fg: #656769; /* 4.9:1 on the chip fill (muted would be 4.3) */
+  --origin-manual-bg: transparent;
+  --origin-manual-fg: #656769;
+  --origin-manual-border: var(--line-strong);
+}
+.dark {
+  --origin-ad-bg: rgba(167, 139, 250, 0.16);
+  --origin-ad-fg: #c4b5fd; /* 7.5:1 */
+  --origin-whatsapp-bg: rgba(45, 212, 191, 0.15);
+  --origin-whatsapp-fg: #5eead4; /* 9.1:1 */
+  --origin-booking-bg: rgba(96, 165, 250, 0.16);
+  --origin-booking-fg: #93c5fd; /* 7.6:1 */
+  --origin-unknown-bg: var(--chip);
+  --origin-unknown-fg: var(--muted); /* 6.5:1 on the dark chip */
+  --origin-manual-bg: transparent;
+  --origin-manual-fg: var(--muted);
+  --origin-manual-border: var(--line-strong);
+}
+
 @theme inline {
   --color-chip: var(--chip);
   --color-faintest: var(--faintest);
@@ -695,6 +738,18 @@
   --color-chip-open-fg: var(--chip-open-fg);
   --color-chip-closed-bg: var(--chip-closed-bg);
   --color-chip-closed-fg: var(--chip-closed-fg);
+  /* ORIGIN categorical palette (§1) — bg + fg per category; manual also has a border. */
+  --color-origin-ad-bg: var(--origin-ad-bg);
+  --color-origin-ad-fg: var(--origin-ad-fg);
+  --color-origin-whatsapp-bg: var(--origin-whatsapp-bg);
+  --color-origin-whatsapp-fg: var(--origin-whatsapp-fg);
+  --color-origin-booking-bg: var(--origin-booking-bg);
+  --color-origin-booking-fg: var(--origin-booking-fg);
+  --color-origin-unknown-bg: var(--origin-unknown-bg);
+  --color-origin-unknown-fg: var(--origin-unknown-fg);
+  --color-origin-manual-bg: var(--origin-manual-bg);
+  --color-origin-manual-fg: var(--origin-manual-fg);
+  --color-origin-manual-border: var(--origin-manual-border);
   --color-bubble-agent-border: var(--bubble-agent-border);
   --color-bubble-agent-fg: var(--bubble-agent-fg);
   --color-bubble-bot-inset: var(--bubble-bot-inset);

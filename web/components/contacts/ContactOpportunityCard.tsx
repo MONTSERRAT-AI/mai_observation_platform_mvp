@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { formatStampFull, relativeAgeShort } from "@/lib/format";
 import { LOST_REASON_LABEL, STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
 import type { LostReason, OpportunityStage, OpportunityStatus } from "@worker/db/repositories/pipeline.js";
@@ -65,7 +66,7 @@ function Stamp({ iso, label }: { iso: string | null; label: string }) {
   );
 }
 
-function OppBlock({ opp, current }: { opp: OppView; current: boolean }) {
+function OppBlock({ opp, current, clientId }: { opp: OppView; current: boolean; clientId: string }) {
   return (
     <div className={`flex flex-col gap-2 rounded-lg border p-2.5 ${current ? "border-line-strong" : "border-line bg-subtle/30"}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -73,6 +74,14 @@ function OppBlock({ opp, current }: { opp: OppView; current: boolean }) {
         {/* §8: a won sale shows no "Ganada" chip — the stage (Pagó / Asistió) says it. Open/lost keep theirs. */}
         {opp.status !== "won" ? <span className={`rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${statusTone(opp.status)}`}>{STATUS_LABEL[opp.status]}</span> : null}
         {opp.lostReason ? <span className="text-[0.625rem] text-warn">· {LOST_REASON_LABEL[opp.lostReason]}</span> : null}
+        {/* §6: every sale links to its own drawer on the board — the record reads the sale, the board moves it. */}
+        <Link
+          href={`/clients/${clientId}/pipeline?opp=${opp.id}`}
+          title="Abrir esta venta en el pipeline"
+          className="ml-auto shrink-0 text-[0.625rem] font-medium text-accent no-underline hover:underline"
+        >
+          Ver en el pipeline →
+        </Link>
       </div>
       <div className="flex flex-col gap-0.5">
         <Stamp iso={opp.leadAt} label="Lead" />
@@ -96,7 +105,7 @@ function OppBlock({ opp, current }: { opp: OppView; current: boolean }) {
   );
 }
 
-export function ContactOpportunityCard({ pipeline }: { pipeline: ContactPipelineView }) {
+export function ContactOpportunityCard({ clientId, pipeline }: { clientId: string; pipeline: ContactPipelineView }) {
   const { current, past, events, appointments } = pipeline;
   if (!current && past.length === 0) return null;
 
@@ -104,7 +113,7 @@ export function ContactOpportunityCard({ pipeline }: { pipeline: ContactPipeline
     <section aria-label="Oportunidad" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
       <h3 className="text-[0.6875rem] font-semibold uppercase tracking-wide text-faint">Oportunidad</h3>
 
-      {current ? <OppBlock opp={current} current /> : <p className="text-xs text-muted">Sin oportunidad abierta.</p>}
+      {current ? <OppBlock opp={current} current clientId={clientId} /> : <p className="text-xs text-muted">Sin oportunidad abierta.</p>}
 
       {current && appointments.length > 0 ? (
         <div className="flex flex-col gap-1">
@@ -150,7 +159,7 @@ export function ContactOpportunityCard({ pipeline }: { pipeline: ContactPipeline
         <div className="flex flex-col gap-1.5">
           <p className="text-[0.6875rem] font-medium text-foreground">Oportunidades anteriores ({past.length})</p>
           {past.map((o) => (
-            <OppBlock key={o.id} opp={o} current={false} />
+            <OppBlock key={o.id} opp={o} current={false} clientId={clientId} />
           ))}
         </div>
       ) : null}

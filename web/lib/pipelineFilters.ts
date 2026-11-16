@@ -6,13 +6,14 @@
  */
 
 /** Every filter the pipeline URL carries. `period`/`from`/`to` are the one period control; the rest
- *  are the facets (Origen, Campaña in the row; Anuncio, Dueño, Estado in "Más filtros"; the search box). */
-export const PIPELINE_PARAM_KEYS = ["period", "from", "to", "origin", "campaign", "ad", "owner", "status", "q"] as const;
+ *  are the facets (Origen, Campaña in the row; Anuncio drilling down under Origen, Estado in "Más
+ *  filtros"; the search box). §5 retired the Dueño facet. */
+export const PIPELINE_PARAM_KEYS = ["period", "from", "to", "origin", "campaign", "ad", "status", "q"] as const;
 export type PipelineParamKey = (typeof PIPELINE_PARAM_KEYS)[number];
 export type PipelineState = Record<PipelineParamKey, string>;
 
 export const EMPTY_PIPELINE_STATE: PipelineState = {
-  period: "", from: "", to: "", origin: "", campaign: "", ad: "", owner: "", status: "", q: "",
+  period: "", from: "", to: "", origin: "", campaign: "", ad: "", status: "", q: "",
 };
 
 /** State → query string params, dropping empties (an absent param IS the default). */
@@ -42,8 +43,8 @@ export interface PipelineChip {
 /**
  * The active-filter chips, in a stable order: the period first (when it isn't the "Todo" default),
  * then the facets, then the search. The caller resolves each facet's human label (campaign name, ad
- * label, owner name, origin group) and the period's chip text; this decides which chips exist and how
- * each one clears itself.
+ * label, origin group) and the period's chip text; this decides which chips exist and how each one
+ * clears itself.
  */
 export function buildPipelineChips(input: {
   /** The period chip text ("Entraron: 1–9 nov"), or null when the period is the "Todo" default. */
@@ -51,7 +52,6 @@ export function buildPipelineChips(input: {
   origin?: string | null;
   campaign?: string | null;
   ad?: string | null;
-  owner?: string | null;
   status?: string | null;
   search?: string | null;
 }): PipelineChip[] {
@@ -68,7 +68,6 @@ export function buildPipelineChips(input: {
     if (input.campaign) chips.push({ id: "campaign", label: `Campaña: ${input.campaign}`, patch: { campaign: "", ad: "" } });
     if (input.ad) chips.push({ id: "ad", label: `Anuncio: ${input.ad}`, patch: { ad: "" } });
   }
-  if (input.owner) chips.push({ id: "owner", label: `Dueño: ${input.owner}`, patch: { owner: "" } });
   if (input.status) chips.push({ id: "status", label: `Estado: ${input.status}`, patch: { status: "" } });
   const q = input.search?.trim();
   if (q) chips.push({ id: "q", label: `Buscar: ${q}`, patch: { q: "" } });

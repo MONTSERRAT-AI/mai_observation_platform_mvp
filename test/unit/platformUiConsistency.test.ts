@@ -86,13 +86,16 @@ test('ModuleHeader: the two-row phone layout is opt-in; other modules keep their
 test('tablet: the table fits the ~723px a 768px screen leaves; desktop keeps the design', () => {
   assert.ok(templateMinWidth(TABLET_TEMPLATE) <= 723, `tablet needs ${templateMinWidth(TABLET_TEMPLATE)}px`);
   assert.ok(templateMinWidth(CORE_TEMPLATE) <= 860, 'the desktop floor stays the designed 860px');
-  assert.equal(CORE_TEMPLATE.split(' ').length, 7, 'seven desktop columns');
-  assert.equal(TABLET_TEMPLATE.split(' ').length, 6, 'tablet drops only Visitas');
+  assert.equal(CORE_TEMPLATE.split(' ').length, 5, 'five desktop columns (§5 retired Dueño, §6 demoted Última interacción to an optional)');
+  assert.equal(TABLET_TEMPLATE.split(' ').length, 4, 'tablet also drops Visitas atendidas');
   assert.ok(TABLET_TEMPLATE.endsWith(' 44px'), 'and its record link is a 44px target');
   // Optional columns splice in before the record link on both.
   assert.equal(withOptionalTracks('a b c', 2), 'a b minmax(110px,1fr) minmax(110px,1fr) c');
   const t = read('components/contacts/ContactsTable.tsx');
-  assert.match(t, /<span role="columnheader" className="max-lg:hidden">Visitas<\/span>/);
+  // §2: the visits column is "Visitas atendidas", still desktop-only, and a sort toggle (sort=visits).
+  assert.match(t, /role="columnheader" className="max-lg:hidden" aria-sort=\{sort === "visits"/);
+  assert.ok(t.includes('Visitas atendidas'), 'the visits column header reads "Visitas atendidas"');
+  assert.match(t, /sort: sort === "visits" \? undefined : "visits"/);
   assert.match(t, /className="hidden md:block md:min-w-\[680px\] lg:min-w-\[860px\]"/);
 });
 
@@ -119,9 +122,6 @@ test('phone: one compact row — who, how to reach them, and a 44px way into the
 const BLANK: ContactFormValues = {
   name: '',
   stage: 'new',
-  assignedTo: 'u1',
-  preferredChannel: null,
-  doNotContact: false,
   consent: 'unknown',
   customFields: {},
   tags: [],
@@ -132,8 +132,8 @@ test('a draft is "dirty" only with REAL changes', () => {
   assert.equal(createDraftKey(BLANK, ['', '  '], [''], '   '), clean, 'empty rows and whitespace are nothing');
   assert.equal(createDraftKey({ ...BLANK, name: '  ' }, [''], [''], ''), clean);
   assert.notEqual(createDraftKey(BLANK, ['+57300'], [''], ''), clean, 'a typed phone is a draft');
-  assert.notEqual(createDraftKey({ ...BLANK, doNotContact: true }, [''], [''], ''), clean, 'a toggle is a draft');
-  assert.notEqual(createDraftKey({ ...BLANK, assignedTo: 'u2' }, [''], [''], ''), clean, 'a different owner is a draft');
+  assert.notEqual(createDraftKey({ ...BLANK, consent: 'opted_in' }, [''], [''], ''), clean, 'a consent toggle is a draft');
+  assert.notEqual(createDraftKey({ ...BLANK, stage: 'customer' }, [''], [''], ''), clean, 'a stage change is a draft');
   assert.equal(
     createDraftKey({ ...BLANK, tags: ['b', 'a'], customFields: { y: 1, x: 2 } }, [''], [''], ''),
     createDraftKey({ ...BLANK, tags: ['a', 'b'], customFields: { x: 2, y: 1 } }, [''], [''], ''),
@@ -184,14 +184,12 @@ test('dates read like Scheduling: Spanish, 24-hour, in the site timezone — nev
     'components/contacts/shared/AppointmentsSection.tsx',
     'components/contacts/ContactTimeline.tsx',
     'components/contacts/shared/NotesSection.tsx',
-    'components/contacts/shared/TasksSection.tsx',
   ]) {
     const src = read(rel);
     assert.doesNotMatch(src, /formatDateTime\(|formatChatTime\(|formatDayLabel\(/, `${rel}: no English 12-hour formatter`);
     assert.doesNotMatch(src, /America\/Bogota/, `${rel}: no hard-coded timezone`);
   }
   assert.match(read('components/contacts/shared/AppointmentsSection.tsx'), /formatLocalDateTime\(appt\.startAt, appt\.siteTimezone\)/);
-  assert.match(read('components/contacts/shared/TasksSection.tsx'), /vence el/);
 });
 
 test('Spanish labels on the touched surfaces; internal keys unchanged', () => {

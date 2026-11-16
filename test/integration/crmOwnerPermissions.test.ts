@@ -35,7 +35,7 @@ mock.module(urlOf('next/cache'), { namedExports: { revalidatePath: () => {}, rev
 const asUser = (userId: string) => { CURRENT = { id: userId, email: `${userId.slice(0, 8)}@test.local` }; };
 
 const {
-  addNoteAction, editNoteAction, createTaskAction, reassignTaskAction,
+  addNoteAction, editNoteAction,
   createTagAction, renameTagAction,
 } = await import('../../web/lib/crmActions.js');
 
@@ -61,19 +61,15 @@ test('item 5: a Client Owner has full CRM control inside their client', async ()
     const setter = await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'setter' });
     const contact = await seedContact(s.tenantId, s.clientId, { name: 'Lead' });
 
-    // The SETTER creates a note + a task (owned by the setter — "foreign" to the owner).
+    // The SETTER creates a note (owned by the setter — "foreign" to the owner). (§5 retired Tareas.)
     asUser(setter);
     const note = await addNoteAction(s.clientId, contact, 'nota del setter');
     assert.equal(note.ok && !!note.id, true);
-    const task = await createTaskAction(s.clientId, contact, { title: 'tarea del setter', assignedToUserId: setter });
-    assert.equal(task.ok && !!task.id, true);
     const noteId = note.ok ? note.id! : '';
-    const taskId = task.ok ? task.id! : '';
 
-    // The CLIENT OWNER manages both, though it authored neither.
+    // The CLIENT OWNER manages it, though it authored neither.
     asUser(clientOwner);
     assert.equal((await editNoteAction(s.clientId, noteId, 'editada por el dueño')).ok, true, 'edits any note');
-    assert.equal((await reassignTaskAction(s.clientId, taskId, clientOwner)).ok, true, 'manages/reassigns any task');
     // ... and manages the tag catalogue.
     const tag = await createTagAction(s.clientId, 'VIP', 'gray');
     assert.equal(tag.ok && !!tag.id, true, 'creates a tag');
@@ -95,14 +91,11 @@ test('item 5: Setter and Staff keep the narrow rules (unchanged)', async () => {
     asUser(owner);
     const note = await addNoteAction(s.clientId, contact, 'nota del dueño');
     const noteId = note.ok ? note.id! : '';
-    const task = await createTaskAction(s.clientId, contact, { title: 't', assignedToUserId: owner });
-    const taskId = task.ok ? task.id! : '';
 
     // SETTER: limited CRM access — refused on anything full-access, but may still create
     // their OWN note (any CRM user may).
     asUser(setter);
     assert.ok(refused(await editNoteAction(s.clientId, noteId, 'intento')), 'setter cannot edit a foreign note');
-    assert.ok(refused(await reassignTaskAction(s.clientId, taskId, setter)), 'setter cannot manage a foreign task');
     assert.ok(refused(await createTagAction(s.clientId, 'tag-setter', 'gray')), 'setter cannot manage the tag catalogue');
     assert.equal((await addNoteAction(s.clientId, contact, 'nota propia')).ok, true, 'setter may create own note');
 
@@ -125,7 +118,6 @@ test('item 5: a Client Owner of client A gets nothing in client B', async () => 
     asUser(ownerOfA);
     // Every action scoped to client B is refused at the client-access gate.
     assert.ok(refused(await addNoteAction(s.otherClientId, contactInB, 'hola')), 'no notes in B');
-    assert.ok(refused(await createTaskAction(s.otherClientId, contactInB, { title: 't' })), 'no tasks in B');
     assert.ok(refused(await createTagAction(s.otherClientId, 'X', 'gray')), 'no tag catalogue in B');
     // Nothing was written into client B.
     assert.equal((await query('SELECT count(*)::int n FROM contact_notes WHERE client_id=$1', [s.otherClientId])).rows[0].n, 0);

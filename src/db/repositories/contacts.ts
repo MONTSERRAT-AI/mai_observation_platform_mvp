@@ -82,10 +82,91 @@ export async function recomputeCustomerTypeSafe(tenantId: string, clientId: stri
   }
 }
 
-/** The channels the contact form offers. MUST stay in sync with the CHECK constraint in
- *  migrations/1783300000000_contact-communication.ts — a fifth entry is a migration. */
+/** The reach-channel vocabulary for channelLabel / the list's "Última interacción" column (the kind of
+ *  a contact's most recent identity). Formerly also the manual "Canal preferido" field; §3 retired that
+ *  field (now derived — see PreferredBookingChannel), so this is display-only now. */
 export const PREFERRED_CHANNELS = ['whatsapp', 'email', 'phone', 'sms'] as const;
 export type PreferredChannel = (typeof PREFERRED_CHANNELS)[number];
+
+/** §3: the DERIVED "Canal preferido" vocabulary — the channel a contact BOOKS through. */
+export type PreferredBookingChannel = 'whatsapp' | 'pagina_reservas' | 'presencial';
+
+/** appointments.origin → the booking channel. n8n = the bot (WhatsApp); public = the booking page;
+ *  internal / walk_in = created in the agenda (Presencial). The single source of the mapping. */
+export const BOOKING_CHANNEL_CASE =
+  `CASE a.origin WHEN 'n8n' THEN 'whatsapp' WHEN 'public' THEN 'pagina_reservas' ELSE 'presencial' END`;
+
+/**
+ * The SELECT that derives (id, ch, is_first) for every contact matched by `ctWhere` — the single source
+ * of the Canal preferido derivation, shared by recomputePreferredChannel() and the merge path.
+ *   ch       = the mode channel over the last ≤10 non-cancelled bookings (ties → most recent), else the
+ *              first-contact channel (whatsapp for an organic/ad origin, pagina_reservas for a
+ *              booking-page origin). NULL when neither is determinable.
+ *   is_first = the booking mode was empty and the first-contact fallback supplied the channel.
+ * The per-contact LATERALs keep a single-contact recompute an index scan, not a full table pass.
+ */
+export function preferredChannelSelect(ctWhere: string): string {
+  return `SELECT ct.id,
+                 COALESCE(b.ch, fc.ch) AS ch,
+                 (b.ch IS NULL AND fc.ch IS NOT NULL) AS is_first
+            FROM contacts ct
+            LEFT JOIN LATERAL (
+              SELECT ch
+                FROM (
+                  SELECT ${BOOKING_CHANNEL_CASE} AS ch, a.start_at
+                    FROM appointments a
+                   WHERE a.contact_id = ct.id AND a.tenant_id = ct.tenant_id AND a.status <> 'cancelled'
+                   ORDER BY a.start_at DESC
+                   LIMIT 10
+                ) last10
+               GROUP BY ch
+               ORDER BY count(*) DESC, max(start_at) DESC
+               LIMIT 1
+            ) b ON true
+            LEFT JOIN LATERAL (
+              SELECT CASE
+                WHEN ct.origin_kind = 'booking_page' THEN 'pagina_reservas'
+                WHEN ct.origin_kind IN ('organic_whatsapp','meta_ad','meta_post') THEN 'whatsapp'
+                ELSE NULL END AS ch
+            ) fc ON true
+           WHERE ${ctWhere}`;
+}
+
+/**
+ * Recompute the derived "Canal preferido" — for one contact (after a booking / cancellation / merge)
+ * or in bulk (the backfill + the periodic worker refresh). Set-based and idempotent: only rows whose
+ * value actually changed are written. Returns how many changed.
+ */
+export async function recomputePreferredChannel(scope: { tenantId?: string | null; clientId?: string | null; contactId?: string | null } = {}): Promise<number> {
+  const params: unknown[] = [];
+  const filt: string[] = [];
+  if (scope.tenantId) { params.push(scope.tenantId); filt.push(`ct.tenant_id = $${params.length}`); }
+  if (scope.clientId) { params.push(scope.clientId); filt.push(`ct.client_id = $${params.length}`); }
+  if (scope.contactId) { params.push(scope.contactId); filt.push(`ct.id = $${params.length}`); }
+  const ctWhere = filt.length ? filt.join(' AND ') : 'true'; // no scope → all tenants (the worker refresh)
+  const r = await query(
+    `UPDATE contacts c
+        SET preferred_booking_channel = v.ch,
+            preferred_booking_channel_is_first_contact = v.is_first,
+            updated_at = now()
+       FROM (${preferredChannelSelect(ctWhere)}) v
+      WHERE c.id = v.id
+        AND (c.preferred_booking_channel IS DISTINCT FROM v.ch
+             OR c.preferred_booking_channel_is_first_contact IS DISTINCT FROM v.is_first)`,
+    params,
+  );
+  return r.rowCount ?? 0;
+}
+
+/** Fail-safe one-contact recompute for the write-path hooks: a recompute error must never fail the
+ *  underlying booking/cancel/merge write. */
+export async function recomputePreferredChannelSafe(tenantId: string, clientId: string, contactId: string): Promise<void> {
+  try {
+    await recomputePreferredChannel({ tenantId, clientId, contactId });
+  } catch (err) {
+    logger.warn({ clientId, contactId, err: String(err) }, 'canal-preferido: recompute failed (swallowed)');
+  }
+}
 
 export interface ContactRow {
   id: string;
@@ -101,21 +182,21 @@ export interface ContactRow {
   stage: ContactStage;
   /** §7 (G-01): the DERIVED "Tipo de cliente" (maintained, never hand-edited). */
   customer_type: CustomerType;
-  assigned_to: string | null;
   /** Consent is STORE-ONLY (C-2): recorded, never gates service replies. */
   messaging_consent: MessagingConsent;
   consent_updated_at: Date | null;
   consent_source: string | null;
-  /** NULL = no preference on record, which is not the same as "WhatsApp". */
-  preferred_channel: PreferredChannel | null;
+  /** §3: the DERIVED "Canal preferido" — the channel the contact books through most (over their last
+   *  ≤10 non-cancelled bookings; ties → most recent), or their first-contact channel when they have
+   *  no bookings yet. Maintained, never hand-edited. NULL = not determinable. */
+  preferred_booking_channel: PreferredBookingChannel | null;
+  /** True when preferred_booking_channel came from the first-contact fallback (no bookings yet) —
+   *  the UI labels it "(primer contacto)". */
+  preferred_booking_channel_is_first_contact: boolean;
   /** JP-3: the customer's visible WhatsApp username (stored without "@"), or null. DISPLAY/contact-
    *  point ONLY — never a match key. `whatsapp_username_seen_at` is when it was last seen. */
   whatsapp_username: string | null;
   whatsapp_username_seen_at: Date | null;
-  /** The SHOP suppressing its own sends — a different statement from the customer's
-   *  consent, which is why it is a separate column. Stored this phase; the send paths
-   *  adopt it when they exist (same staging as consent). */
-  do_not_contact: boolean;
   custom_fields: Record<string, unknown>;
   first_contact_at: Date;
   last_contact_at: Date;
@@ -243,13 +324,9 @@ export interface ContactListItem extends ContactRow {
    *  operational sense, distinct from last_contact_at (a message counts as contact,
    *  not as a visit). */
   last_visit_at: Date | null;
-  /** The staff member this contact has completed the most appointments with — their
-   *  "usual barber". Ties resolve arbitrarily but stably (Postgres `mode()`). */
+  /** §4 "Barbero habitual": the staff with the MOST COMPLETED appointments, ties broken by the
+   *  MOST RECENT visit. null when the contact has no completed visit (shown as "—"). */
   usual_staff_name: string | null;
-  /** Open (not completed/cancelled) tasks on this contact. */
-  open_task_count: number;
-  /** Of those, the ones whose due_at is in the past. */
-  overdue_task_count: number;
   /**
    * Appointments this contact did not show up for. Distinct from `cancelled`: a
    * cancellation is a message, a no-show is a cost, and the redesign's client panel
@@ -277,19 +354,15 @@ export interface ContactListItem extends ContactRow {
   origin_ad_is_test: boolean | null;
   origin_campaign_name: string | null;
   /**
-   * PL-2: the contact's PIPELINE position — the stage + status of its open opportunity, or of its
-   * latest closed one. Batched (one LATERAL), never a per-row lookup. Null = no opportunity yet.
-   * Distinct from `stage` (the relationship lifecycle), which is untouched.
+   * PL-2: the contact's PIPELINE position — the id + stage + status of its open opportunity, or of its
+   * latest closed one. Batched (one LATERAL), never a per-row lookup. Null = no opportunity yet. The
+   * id lets §6's pipeline signal deep-link to that sale's drawer. Distinct from `stage` (the
+   * relationship lifecycle), which is untouched.
    */
+  pipeline_opportunity_id: string | null;
   pipeline_stage: import('./pipeline.js').OpportunityStage | null;
   pipeline_status: import('./pipeline.js').OpportunityStatus | null;
 }
-
-/** The Tasks facet on the contacts list. */
-export type ContactTaskFilter = 'open' | 'overdue';
-
-/** Sentinel owner value meaning "no owner assigned" (a real filter, not a user id). */
-export const UNASSIGNED_OWNER = 'unassigned';
 
 /**
  * Compact counters for the contacts list summary strip. ONE grouped query over
@@ -303,8 +376,6 @@ export interface ContactsSummary {
   cliente: number;
   recurrente: number;
   inactivo: number;
-  overdueTasks: number;
-  unassigned: number;
 }
 
 export interface ListContactsResult {
@@ -366,10 +437,6 @@ export async function listContacts(
   opts: {
     search?: string;
     stage?: ContactStage;
-    /** Owner filter: a user id, or 'unassigned' for contacts with no owner. */
-    owner?: string;
-    /** Task filter: contacts with ≥1 open task, or ≥1 OVERDUE open task. */
-    tasks?: ContactTaskFilter;
     limit?: number;
     clientId?: string | null;
     /** Opaque cursor from a previous result's nextCursor. Malformed → ignored. */
@@ -402,9 +469,10 @@ export async function listContacts(
      *  assigned to this campaign — i.e. the campaign's leads. */
     campaignId?: string;
     /** Sort order. 'recent' (default) = last_contact_at DESC; 'origin' = by origin group then
-     *  recency. 'origin' is OFFSET-only (the keyset cursor is built on recency), so a cursor is
-     *  ignored when it is set. */
-    sort?: 'recent' | 'origin';
+     *  recency; 'visits' (§2) = by Visitas atendidas (completed count) DESC then recency. Both
+     *  'origin' and 'visits' are OFFSET-only (the keyset cursor is built on recency), so a cursor
+     *  is ignored when either is set. */
+    sort?: 'recent' | 'origin' | 'visits';
   } = {},
 ): Promise<ListContactsResult> {
   const pageSize = Math.min(Math.max(opts.limit ?? 50, 1), 200);
@@ -417,21 +485,6 @@ export async function listContacts(
   if (opts.stage) {
     params.push(opts.stage);
     where.push(`c.stage = $${params.length}`);
-  }
-  // Owner: a concrete user, or the "nobody owns this" bucket. Both are plain
-  // predicates on the already client-scoped contacts row (no extra join).
-  if (opts.owner === UNASSIGNED_OWNER) {
-    where.push('c.assigned_to IS NULL');
-  } else if (opts.owner) {
-    params.push(opts.owner);
-    where.push(`c.assigned_to = $${params.length}`);
-  }
-  // Tasks: served by the `t` aggregate below (open counts per contact), which is
-  // index-backed by crm_tasks_contact_idx / crm_tasks_open_due_idx.
-  if (opts.tasks === 'open') {
-    where.push('COALESCE(t.open_count, 0) > 0');
-  } else if (opts.tasks === 'overdue') {
-    where.push('COALESCE(t.overdue_count, 0) > 0');
   }
   const search = opts.search?.trim();
   if (search) {
@@ -472,12 +525,18 @@ export async function listContacts(
                          WHERE att.id = c.first_touch_id AND ad.is_test IS TRUE))`,
     );
   }
-  // 'origin' sort is OFFSET-only (the keyset cursor orders by recency), so a cursor is ignored there.
+  // 'origin' and 'visits' sorts are OFFSET-only (the keyset cursor orders by recency), so a cursor
+  // is ignored for either.
   const sortByOrigin = opts.sort === 'origin';
-  const cursor = sortByOrigin ? null : decodeContactCursor(opts.cursor);
+  const sortByVisits = opts.sort === 'visits';
+  const offsetOnlySort = sortByOrigin || sortByVisits;
+  const cursor = offsetOnlySort ? null : decodeContactCursor(opts.cursor);
   // Group rank matching the 4 origin groups (anuncio/organico/manual/desconocido), so the sort
   // agrees with the Origen filter. Recency breaks ties and is the secondary order.
-  const orderBy = sortByOrigin
+  const orderBy = sortByVisits
+    ? // §2: most-attended first. COALESCE because a contact with no appointments has a NULL rollup.
+      `ORDER BY COALESCE(a.completed_count, 0) DESC, c.last_contact_at DESC, c.id DESC`
+    : sortByOrigin
     ? `ORDER BY (CASE
          WHEN c.origin_kind IN ('meta_ad','meta_post') THEN 0
          WHEN c.origin_kind IN ('organic_whatsapp','booking_page','booked_by_contact') THEN 1
@@ -514,20 +573,17 @@ export async function listContacts(
             a.last_visit_at,
             us.name AS usual_staff_name,
             a.next_appointment_at,
-            COALESCE(t.open_count, 0)::int AS open_task_count,
-            COALESCE(t.overdue_count, 0)::int AS overdue_task_count,
             COALESCE(a.no_show_count, 0)::int AS no_show_count,
-            -- The channel we'd REACH them on: their stated preference, else the kind of
-            -- their most recent identity. COALESCE and not a join order, so a contact
-            -- with a preference but no identities still resolves.
-            COALESCE(c.preferred_channel, ident.last_kind) AS last_channel,
+            -- The channel we'd REACH them on: the kind of their most recent identity. (§3 retired the
+            -- manual preferred_channel that used to take precedence here; it was empty in practice.)
+            ident.last_kind AS last_channel,
             conv.last_conversation_at,
             -- AT: the ORIGIN ad + campaign for the Origen column (origin_kind already comes via c.*).
             ad.name AS origin_ad_name,
             ad.headline AS origin_ad_headline,
             ad.is_test AS origin_ad_is_test,
             camp.name AS origin_campaign_name,
-            opp.stage AS pipeline_stage, opp.status AS pipeline_status,
+            opp.id AS pipeline_opportunity_id, opp.stage AS pipeline_stage, opp.status AS pipeline_status,
             -- Microsecond-precise cursor key (a JS Date would drop precision; see codec).
             to_char(c.last_contact_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts
        FROM contacts c
@@ -541,28 +597,25 @@ export async function listContacts(
                 (COUNT(*) FILTER (WHERE status = 'completed'))::int AS completed_count,
                 (COUNT(*) FILTER (WHERE status = 'no_show'))::int AS no_show_count,
                 MIN(start_at) FILTER (WHERE status IN ('scheduled','confirmed') AND start_at >= now()) AS next_appointment_at,
-                MAX(start_at) FILTER (WHERE status = 'completed' AND start_at <= now()) AS last_visit_at,
-                -- mode() ignores NULLs, so the CASE restricts the vote to completed
-                -- appointments without needing a FILTER on an ordered-set aggregate.
-                mode() WITHIN GROUP (
-                  ORDER BY CASE WHEN status = 'completed' THEN staff_id END
-                ) AS usual_staff_id
+                MAX(start_at) FILTER (WHERE status = 'completed' AND start_at <= now()) AS last_visit_at
            FROM appointments
           WHERE tenant_id = $1 AND contact_id IS NOT NULL
           GROUP BY contact_id, client_id
        ) a ON a.contact_id = c.id AND a.client_id = c.client_id
-       LEFT JOIN staff us ON us.id = a.usual_staff_id AND us.tenant_id = $1
-       -- OPEN TASKS (the list column + the Tasks filter). ONE grouped aggregate,
-       -- never a per-row lookup, and client-scoped on both sides of the join so a
-       -- mislinked cross-client task can never be counted onto a contact.
+       -- §4 "Barbero habitual": the staff with the MOST COMPLETED visits, ties broken by the MOST
+       -- RECENT visit (plain mode() breaks ties by the lowest staff_id — arbitrary). One grouped
+       -- window pass over completed appointments per contact+staff, ranked; no per-row lookup.
        LEFT JOIN (
-         SELECT contact_id, client_id,
-                COUNT(*)::int AS open_count,
-                (COUNT(*) FILTER (WHERE due_at IS NOT NULL AND due_at < now()))::int AS overdue_count
-           FROM crm_tasks
-          WHERE tenant_id = $1 AND status = 'open'
-          GROUP BY contact_id, client_id
-       ) t ON t.contact_id = c.id AND t.client_id = c.client_id
+         SELECT contact_id, client_id, staff_id FROM (
+           SELECT contact_id, client_id, staff_id,
+                  ROW_NUMBER() OVER (PARTITION BY contact_id, client_id
+                                     ORDER BY COUNT(*) DESC, MAX(start_at) DESC, staff_id) AS rk
+             FROM appointments
+            WHERE tenant_id = $1 AND contact_id IS NOT NULL AND status = 'completed' AND staff_id IS NOT NULL
+            GROUP BY contact_id, client_id, staff_id
+         ) z WHERE z.rk = 1
+       ) ub ON ub.contact_id = c.id AND ub.client_id = c.client_id
+       LEFT JOIN staff us ON us.id = ub.staff_id AND us.tenant_id = $1
        -- The most recently added identity's KIND, as one grouped pass over the spine.
        -- DISTINCT ON inside a grouped subquery rather than a LATERAL per row: this list
        -- pages 50 at a time and a correlated lookup here is the difference between one
@@ -595,7 +648,7 @@ export async function listContacts(
        LEFT JOIN campaigns camp ON camp.id = ad.campaign_id AND camp.tenant_id = c.tenant_id
        -- PL-2: the contact's pipeline position — its OPEN opportunity if any, else the latest closed.
        LEFT JOIN LATERAL (
-         SELECT op.stage, op.status FROM opportunities op
+         SELECT op.id, op.stage, op.status FROM opportunities op
           WHERE op.tenant_id = c.tenant_id AND op.client_id = c.client_id AND op.contact_id = c.id
           ORDER BY (op.status = 'open') DESC, op.created_at DESC, op.id DESC LIMIT 1
        ) opp ON true
@@ -607,32 +660,21 @@ export async function listContacts(
   const hasMore = r.rows.length > pageSize;
   const kept = hasMore ? r.rows.slice(0, pageSize) : r.rows;
   const last = kept[kept.length - 1];
-  // No keyset cursor under 'origin' sort — the cursor orders by recency and would mis-page here.
-  const nextCursor = !sortByOrigin && hasMore && last ? encodeContactCursor(last.cursor_ts, last.id) : null;
+  // No keyset cursor under an OFFSET-only sort — the cursor orders by recency and would mis-page.
+  const nextCursor = !offsetOnlySort && hasMore && last ? encodeContactCursor(last.cursor_ts, last.id) : null;
 
   // THE TOTAL, for numbered pagination. It re-derives the same WHERE from the same
   // params rather than counting a second, hand-written predicate set — two copies of
   // "which contacts match" is how a page count starts disagreeing with its own list.
-  //
-  // The `t` aggregate is joined because the Tasks facet filters ON it; the appointment,
-  // identity and conversation rollups are NOT, because nothing in `where` reads them,
-  // and joining them here would make the count several times more expensive than the
-  // question deserves. The cursor predicate is excluded for the same reason it must be:
-  // a total is about the whole filtered set, not the page's remainder.
+  // Nothing in `where` reads a joined rollup now, so the count is a plain scan over the
+  // client-scoped contacts. The cursor predicate is excluded: a total is about the whole
+  // filtered set, not the page's remainder.
   let total: number | undefined;
   if (opts.withTotal) {
     const countWhere = where.filter((w) => !w.startsWith('(c.last_contact_at, c.id) <'));
     const cr = await query<{ n: string }>(
       `SELECT COUNT(*)::text AS n
          FROM contacts c
-         LEFT JOIN (
-           SELECT contact_id, client_id,
-                  COUNT(*)::int AS open_count,
-                  (COUNT(*) FILTER (WHERE due_at IS NOT NULL AND due_at < now()))::int AS overdue_count
-             FROM crm_tasks
-            WHERE tenant_id = $1 AND status = 'open'
-            GROUP BY contact_id, client_id
-         ) t ON t.contact_id = c.id AND t.client_id = c.client_id
         WHERE ${countWhere.join(' AND ')}`,
       // Only the params the surviving predicates actually reference. The cursor pushes
       // its two values LAST before the limit/offset pair, so dropping the tail is safe
@@ -654,18 +696,14 @@ export async function listContacts(
  * strip can never disagree with the table, and adding it costs a single bounded
  * round-trip rather than one query per metric or an N+1 over the rows.
  *
- * NOTE the deliberate asymmetry: `total`/stage/owner counters describe the whole
- * FILTERED set (not just the current keyset page), which is what an operator
- * needs from a summary. `overdueTasks` counts CONTACTS carrying ≥1 overdue open
- * task, matching the row-level OVERDUE marker.
+ * The counters describe the whole FILTERED set (not just the current page), which is
+ * what an operator needs from a summary — the four derived customer_type buckets.
  */
 export async function summarizeContacts(
   tenantId: string,
   opts: {
     search?: string;
     stage?: ContactStage;
-    owner?: string;
-    tasks?: ContactTaskFilter;
     clientId?: string | null;
   } = {},
 ): Promise<ContactsSummary> {
@@ -678,17 +716,6 @@ export async function summarizeContacts(
   if (opts.stage) {
     params.push(opts.stage);
     where.push(`c.stage = $${params.length}`);
-  }
-  if (opts.owner === UNASSIGNED_OWNER) {
-    where.push('c.assigned_to IS NULL');
-  } else if (opts.owner) {
-    params.push(opts.owner);
-    where.push(`c.assigned_to = $${params.length}`);
-  }
-  if (opts.tasks === 'open') {
-    where.push('COALESCE(t.open_count, 0) > 0');
-  } else if (opts.tasks === 'overdue') {
-    where.push('COALESCE(t.overdue_count, 0) > 0');
   }
   const search = opts.search?.trim();
   if (search) {
@@ -707,26 +734,14 @@ export async function summarizeContacts(
     cliente_count: string;
     recurrente_count: string;
     inactivo_count: string;
-    overdue_tasks: string;
-    unassigned: string;
   }>(
     // §7 (G-01): counts by the DERIVED customer_type (the old manual stage never auto-advanced).
     `SELECT COUNT(*) AS total,
             COUNT(*) FILTER (WHERE c.customer_type = 'sin_visitas') AS sin_visitas_count,
             COUNT(*) FILTER (WHERE c.customer_type = 'cliente') AS cliente_count,
             COUNT(*) FILTER (WHERE c.customer_type = 'recurrente') AS recurrente_count,
-            COUNT(*) FILTER (WHERE c.customer_type = 'inactivo') AS inactivo_count,
-            COUNT(*) FILTER (WHERE COALESCE(t.overdue_count, 0) > 0) AS overdue_tasks,
-            COUNT(*) FILTER (WHERE c.assigned_to IS NULL) AS unassigned
+            COUNT(*) FILTER (WHERE c.customer_type = 'inactivo') AS inactivo_count
        FROM contacts c
-       LEFT JOIN (
-         SELECT contact_id, client_id,
-                COUNT(*)::int AS open_count,
-                (COUNT(*) FILTER (WHERE due_at IS NOT NULL AND due_at < now()))::int AS overdue_count
-           FROM crm_tasks
-          WHERE tenant_id = $1 AND status = 'open'
-          GROUP BY contact_id, client_id
-       ) t ON t.contact_id = c.id AND t.client_id = c.client_id
       WHERE ${where.join(' AND ')}`,
     params,
   );
@@ -737,8 +752,6 @@ export async function summarizeContacts(
     cliente: Number(row?.cliente_count ?? 0),
     recurrente: Number(row?.recurrente_count ?? 0),
     inactivo: Number(row?.inactivo_count ?? 0),
-    overdueTasks: Number(row?.overdue_tasks ?? 0),
-    unassigned: Number(row?.unassigned ?? 0),
   };
 }
 
@@ -818,12 +831,8 @@ export interface UpdateContactInput {
   email?: string | null;
   stage?: ContactStage;
   bot_human_mode?: BotHumanMode;
-  assigned_to?: string | null;
   messaging_consent?: MessagingConsent;
   consent_source?: string | null;
-  /** null clears the preference (back to "nobody chose"). */
-  preferred_channel?: PreferredChannel | null;
-  do_not_contact?: boolean;
   /** Custom-fields to SET, already validated against the client's field definitions (see
    * validateCustomFieldValues). PARTIAL: these keys are merged into the stored blob; every
    * key NOT named here is preserved. To remove a key, name it in `custom_fields_clear`. */
@@ -852,9 +861,6 @@ export async function updateContact(
   if (patch.email !== undefined) add('email', patch.email);
   if (patch.stage !== undefined) add('stage', patch.stage);
   if (patch.bot_human_mode !== undefined) add('bot_human_mode', patch.bot_human_mode);
-  if (patch.assigned_to !== undefined) add('assigned_to', patch.assigned_to);
-  if (patch.preferred_channel !== undefined) add('preferred_channel', patch.preferred_channel);
-  if (patch.do_not_contact !== undefined) add('do_not_contact', patch.do_not_contact);
   if (patch.messaging_consent !== undefined) {
     add('messaging_consent', patch.messaging_consent);
     sets.push('consent_updated_at = now()');
@@ -902,12 +908,6 @@ export async function updateContact(
         actorKind: actor.kind, actorUserId: actor.userId, detail: { from: before.stage, to: after.stage },
       });
     }
-    if (patch.assigned_to !== undefined && before.assigned_to !== after.assigned_to) {
-      await recordCrmActivity(client, {
-        tenantId, clientId: after.client_id, contactId: id, eventType: 'owner_changed',
-        actorKind: actor.kind, actorUserId: actor.userId, detail: { from: before.assigned_to, to: after.assigned_to },
-      });
-    }
     return after;
   });
 }
@@ -917,7 +917,7 @@ export async function updateContact(
  * foreign id writes nothing rather than 500-ing).
  *
  * A HARD delete, deliberately, and the schema is what makes that safe rather than
- * lossy: contact_identities / contact_notes / contact_tags / crm_tasks all carry
+ * lossy: contact_identities / contact_notes / contact_tags all carry
  * ON DELETE CASCADE, while conversations.contact_id and appointments.contact_id are
  * ON DELETE SET NULL — so the person's record goes and the shop's operational history
  * (the chat, the appointments that were actually served) survives, unlinked. Freeing

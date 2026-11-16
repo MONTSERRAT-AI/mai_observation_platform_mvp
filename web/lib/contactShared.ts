@@ -1,5 +1,5 @@
 import type { AppointmentStatus } from "@worker/db/repositories/scheduling/appointments.js";
-import type { ContactStage, CustomerType, MessagingConsent, PreferredChannel } from "@worker/db/repositories/contacts.js";
+import type { ContactStage, CustomerType, MessagingConsent, PreferredBookingChannel } from "@worker/db/repositories/contacts.js";
 import type { IdentityKind } from "@worker/db/repositories/contactIdentities.js";
 
 /**
@@ -27,15 +27,6 @@ export interface AppointmentView {
   /** The appointment's SITE timezone — so a machine caller can label start_at locally
    *  (an appointment happens at a physical place). */
   siteTimezone: string;
-}
-
-export interface TaskView {
-  id: string;
-  title: string;
-  dueAt: string | null; // ISO
-  assigneeName: string | null;
-  createdByUserId: string | null;
-  assignedToUserId: string | null;
 }
 
 export interface NoteView {
@@ -71,12 +62,12 @@ export interface ContactSummary {
   visitCount: number;
   noShowCount: number;
   /**
-   * The channel this person asked to be reached on, or null when nobody has recorded
-   * one. NULL is not "WhatsApp": the inbox panel prints the channel beside their number
-   * (§3.5.2) and a defaulted value there would state a preference the customer never
-   * gave.
+   * §3: the DERIVED "Canal preferido" — the channel they book through most, or their first-contact
+   * channel when they have no bookings yet. NULL when not determinable (shown as "—", never a
+   * default). `isFirstContact` labels the fallback case "(primer contacto)".
    */
-  preferredChannel: PreferredChannel | null;
+  preferredBookingChannel: PreferredBookingChannel | null;
+  preferredBookingChannelIsFirstContact: boolean;
 }
 
 /** Derived-status + appointment split computed once from a contact's appointments. */
@@ -105,11 +96,11 @@ export interface ContactEditInitial {
   /** DERIVED (≥1 completed appointment), never stored — the header's "cliente" chip.
    *  It rides on this payload so the drawer and the quick view show the same chips. */
   isCustomer: boolean;
-  assignedTo: string | null;
-  preferredChannel: PreferredChannel | null;
+  /** §3: the DERIVED "Canal preferido" (read-only in the record; no longer an edit control). */
+  preferredBookingChannel: PreferredBookingChannel | null;
+  preferredBookingChannelIsFirstContact: boolean;
   /** JP-3: the visible WhatsApp username (without "@"), or null. Display only. */
   whatsappUsername: string | null;
-  doNotContact: boolean;
   consent: string;
   consentUpdatedAt: string | null; // ISO
   consentSource: string | null;

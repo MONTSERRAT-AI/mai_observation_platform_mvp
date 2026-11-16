@@ -7,7 +7,7 @@ import { agendaDateKey } from "@/lib/contactShared";
 import { timelineCopy, TIMELINE_FILTERS } from "@/lib/timelineCopy";
 import { CRM_COPY } from "@/lib/contactLabels";
 import { KindIcon } from "./KindIcon";
-import { addNoteAction, createTaskAction, loadContactTimelineAction } from "@/lib/crmActions";
+import { addNoteAction, loadContactTimelineAction } from "@/lib/crmActions";
 import type { TimelineSource } from "@worker/db/repositories/contactTimeline.js";
 
 /**
@@ -140,9 +140,6 @@ export function ContactTimeline({
   const [loading, setLoading] = useState(false);
   const [composerErr, setComposerErr] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const [taskOpen, setTaskOpen] = useState(false);
-  const [taskTitle, setTaskTitle] = useState("");
-  const [taskDue, setTaskDue] = useState("");
   const [pending, start] = useTransition();
 
   const sourcesFor = (idx: number): TimelineSource[] => TIMELINE_FILTERS[idx].sources ?? [];
@@ -184,25 +181,6 @@ export function ContactTimeline({
       }
     });
   };
-  const addTask = () => {
-    const t = taskTitle.trim();
-    if (!t) return;
-    setComposerErr(null);
-    start(async () => {
-      const r = await createTaskAction(clientId, contactId, {
-        title: t,
-        dueAt: taskDue ? new Date(`${taskDue}T00:00:00`).toISOString() : null,
-      });
-      if (!r.ok) setComposerErr(r.error);
-      else {
-        setTaskTitle("");
-        setTaskDue("");
-        setTaskOpen(false);
-        await reload(filter);
-      }
-    });
-  };
-
   // Group items by local day for date separators (matching the inbox thread treatment).
   const groups: { key: string; label: string; items: TimelineItemView[] }[] = [];
   const now = new Date();
@@ -225,25 +203,8 @@ export function ContactTimeline({
           <button type="button" onClick={addNote} disabled={pending || !note.trim()} className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-50">
             Agregar nota
           </button>
-          {taskOpen ? null : (
-            <button type="button" onClick={() => setTaskOpen(true)} className="rounded-lg border border-line px-2.5 py-1.5 text-sm text-muted hover:bg-subtle hover:text-foreground">
-              Agregar tarea
-            </button>
-          )}
           {composerErr ? <span className="text-xs text-danger">{composerErr}</span> : null}
         </div>
-        {taskOpen ? (
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-            <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Título de la tarea" className="min-w-40 flex-1 rounded-lg border border-line-strong bg-transparent px-2 py-1.5 text-sm" autoFocus />
-            <input type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} className="rounded-lg border border-line-strong bg-transparent px-2 py-1.5 text-sm" aria-label="Due date" />
-            <button type="button" onClick={addTask} disabled={pending || !taskTitle.trim()} className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-50">
-              Add
-            </button>
-            <button type="button" onClick={() => setTaskOpen(false)} className="text-xs text-faint hover:text-foreground">
-              Cancel
-            </button>
-          </div>
-        ) : null}
       </div>
 
       {/*

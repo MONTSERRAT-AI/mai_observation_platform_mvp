@@ -47,15 +47,10 @@ const COPY: Record<string, TimelineKindCopy> = {
 
   note: { title: "Nota", icon: "note", weight: "substantive", source: "note" },
 
-  task_created: { title: "Tarea creada", icon: "task", weight: "quiet", source: "activity" },
-  task_completed: { title: "Tarea completada", icon: "task", weight: "quiet", source: "activity" },
-  task_reopened: { title: "Tarea reabierta", icon: "task", weight: "quiet", source: "activity" },
-  task_cancelled: { title: "Tarea cancelada", icon: "task", weight: "quiet", source: "activity" },
-  task_assigned: { title: "Tarea asignada", icon: "task", weight: "quiet", source: "activity" },
-
+  // §5 retired Tareas + Dueño — the task_* / owner_changed copy is gone (the timeline no longer
+  // reads those orphan activity rows). The icon kinds stay in the union (harmless) for the fallback.
   tag_added: { title: "Etiqueta agregada", icon: "tag", weight: "quiet", source: "activity" },
   tag_removed: { title: "Etiqueta quitada", icon: "tag", weight: "quiet", source: "activity" },
-  owner_changed: { title: "Cambio de dueño", icon: "owner", weight: "quiet", source: "activity" },
   stage_changed: { title: "Cambio de stage", icon: "stage", weight: "quiet", source: "activity" },
   contact_merged: { title: "Contactos fusionados", icon: "merge", weight: "quiet", source: "activity" },
   consent_changed: { title: "Consentimiento actualizado", icon: "consent", weight: "quiet", source: "activity" },

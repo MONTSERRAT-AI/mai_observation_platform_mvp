@@ -74,33 +74,28 @@ export function originKindLabel(kind: OriginKind | null): string {
   return kind ? KIND_LABEL[kind] : "Desconocido";
 }
 
-/** Chip tone per group — reuses the token palette (see globals.css). */
-export function originGroupTone(group: OriginGroupKey): string {
-  switch (group) {
-    case "anuncio":
-      return "bg-accent/10 text-accent";
-    case "organico":
-      return "bg-success/10 text-success";
-    case "manual":
-      return "bg-chip text-muted";
-    default:
-      return "bg-warn-soft text-warn";
-  }
-}
+// ── The categorical ORIGIN chip (§1), one per origin_kind ────────────────────────────
+// This is THE display vocabulary for a contact/opportunity origin, shared by the contacts
+// list, the contact record's Origen card, the pipeline drawer and the Inbox header — so the
+// colour and the label can never drift between surfaces. A finer DISPLAY than the 4 filter
+// groups: it splits `booking_page` (blue "Página de reservas") and `organic_whatsapp` (teal
+// "WhatsApp") out of the coarse "Orgánico" group. Every tone is a CATEGORICAL token from
+// globals.css, disjoint from the semantic ramp (money/alert/attention), and the label always
+// rides along, so the chip survives grayscale + colour-blindness. Sorting + filtering still
+// use the 4 groups above, so the column stays in sync with the Origen filter.
+//   Anuncio → violet · WhatsApp → teal · Página de reservas → blue · Desconocido → grey ·
+//   Asignado manualmente → neutral OUTLINE (set by a person — differs by shape, not just hue).
 
-// ── Contacts-LIST "Origen" column (AT) ───────────────────────────────────────────────
-// A slightly finer DISPLAY than the 4 filter groups: the list chip splits `booking_page` out
-// as its own "Página de reservas". The Anuncio chip may carry the accent token; the rest stay
-// neutral (`bg-chip`). Sorting + filtering still use the 4 groups above, so the column stays in
-// sync with the Origen filter.
-
-/** The chip the contacts list shows for a kind: { label, tone }. */
+/** The categorical chip for an origin kind: { label, tone }. `tone` is bg + text (+ border for
+ *  the manual outline) Tailwind utilities. booked_by_contact rides the organic/WhatsApp tone
+ *  with its own label (it came through a WhatsApp conversation someone else started). */
 export function originColumnChip(kind: OriginKind | null): { label: string; tone: string } {
-  if (kind === "meta_ad" || kind === "meta_post") return { label: "Anuncio", tone: "bg-accent/10 text-accent" };
-  if (kind === "booking_page") return { label: "Página de reservas", tone: "bg-chip text-muted" };
-  if (kind === "organic_whatsapp" || kind === "booked_by_contact") return { label: "Orgánico", tone: "bg-chip text-muted" };
-  if (kind === "manual") return { label: "Asignado manualmente", tone: "bg-chip text-muted" };
-  return { label: "Desconocido", tone: "bg-chip text-muted" };
+  if (kind === "meta_ad" || kind === "meta_post") return { label: "Anuncio", tone: "bg-origin-ad-bg text-origin-ad-fg" };
+  if (kind === "booking_page") return { label: "Página de reservas", tone: "bg-origin-booking-bg text-origin-booking-fg" };
+  if (kind === "organic_whatsapp") return { label: "WhatsApp", tone: "bg-origin-whatsapp-bg text-origin-whatsapp-fg" };
+  if (kind === "booked_by_contact") return { label: "Orgánico", tone: "bg-origin-whatsapp-bg text-origin-whatsapp-fg" };
+  if (kind === "manual") return { label: "Asignado manualmente", tone: "bg-origin-manual-bg text-origin-manual-fg border border-origin-manual-border" };
+  return { label: "Desconocido", tone: "bg-origin-unknown-bg text-origin-unknown-fg" };
 }
 
 export interface OriginColumnSource {

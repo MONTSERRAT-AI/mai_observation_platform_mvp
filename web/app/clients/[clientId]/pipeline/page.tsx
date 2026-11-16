@@ -13,8 +13,8 @@ import {
   type QueueFilters,
 } from "@worker/db/repositories/pipeline.js";
 import { listAdsWithStats, listCampaignsWithStats } from "@worker/db/repositories/attribution.js";
-import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
 import { isOriginGroupKey, kindsForGroup } from "@/lib/originDisplay";
+import { isUuid } from "@/lib/clientModuleValidation";
 import { displayContactName } from "@/lib/contactName";
 import { can } from "@/lib/access";
 import { cohortFunnelSteps, cohortTopLoss, stageTotals, toBoardCard } from "@/lib/pipelineBoard";
@@ -46,17 +46,13 @@ export default async function PipelinePage({
   // payload carries no totals at all (see `moneyTotals` below).
   const canViewRevenue = can(scope, "analytics.view", client.id);
 
-  const [campaigns, ads, members, tz, pipelineSettings] = await Promise.all([
+  const [campaigns, ads, tz, pipelineSettings] = await Promise.all([
     listCampaignsWithStats(scope.tenantId, client.id),
     listAdsWithStats(scope.tenantId, client.id), // non-test by default
-    listMembersForTenant(scope.tenantId),
     getClientTimezone(scope.tenantId, client.id), // B-01: period boundaries in the business tz
     getPipelineSettings(scope.tenantId, client.id), // §8: reopen window for the drawer's "Reabrir"
   ]);
   const reopenWindowDays = pipelineSettings?.reopen_window_days ?? 30;
-  // Owner options for the filter: real members of the tenant (name, else email). ONE query, mapped.
-  const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
-  const ownerOptions = members.map((m) => ({ id: m.user_id, label: m.name ?? m.email }));
 
   // Validate every facet (unknown → no filter), mirroring the contacts list.
   const originGroup = isOriginGroupKey(sp.origin) ? sp.origin : undefined;
@@ -65,8 +61,6 @@ export default async function PipelinePage({
   const adId = sp.ad && ads.some((a) => a.id === sp.ad) ? sp.ad : undefined;
   const statusFilter = sp.status && STATUSES.has(sp.status as OpportunityStatus) ? (sp.status as OpportunityStatus) : undefined;
   const search = sp.q?.trim() || undefined;
-  // Only a real member (or the "unassigned" sentinel) is a valid owner filter.
-  const ownerFilter = sp.owner === "unassigned" ? "unassigned" : sp.owner && ownerName.has(sp.owner) ? sp.owner : undefined;
 
   // JP-9b §1: ONE period control. This single choice ("Entraron: …") is the opened-in window for the
   // board/list, the cohort strip, the tab counts and the column totals — everything, from one state.
@@ -77,19 +71,19 @@ export default async function PipelinePage({
 
   // §4: test data (test-ad origins, the "TEST" contact) is hidden everywhere by default; ?test=1 shows it.
   const includeTest = sp.test === "1" || sp.test === "true";
-  const filters: BoardFilters = { originKinds, campaignId, adId, openedFrom, openedTo, search, owner: ownerFilter, includeTest };
+  const filters: BoardFilters = { originKinds, campaignId, adId, openedFrom, openedTo, search, includeTest };
   // The queues (Te esperan / Sin respuesta) honor the SAME facets + period window, so their tab counts
   // move with the rest of the page (they used to ignore every filter).
-  const queueFilters: QueueFilters = { originKinds, campaignId, adId, owner: ownerFilter, search, openedFrom, openedTo, includeTest };
+  const queueFilters: QueueFilters = { originKinds, campaignId, adId, search, openedFrom, openedTo, includeTest };
   const [boardRows, lostRows, queueRows, followupRows, cohortRaw, earliestMonth] = await Promise.all([
     // The board columns = everything NOT lost (the status filter narrows further if set).
     listBoardOpportunities(scope.tenantId, client.id, { ...filters, status: statusFilter }),
     listBoardOpportunities(scope.tenantId, client.id, { ...filters, status: "lost" }),
     listAwaitingBusinessReply(scope.tenantId, client.id, queueFilters), // "Te esperan" (customer spoke last)
     listNeedsFollowup(scope.tenantId, client.id, queueFilters), // "Sin respuesta" (business last, ≥ 24 h)
-    // The cohort = opportunities OPENED in the period; it respects the origin/campaign/ad/owner facets
+    // The cohort = opportunities OPENED in the period; it respects the origin/campaign/ad facets
     // but not search/status (the cohort is a time group, not a current-state slice).
-    getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, owner: ownerFilter, includeTest }, period.fromIso, period.toIso),
+    getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, includeTest }, period.fromIso, period.toIso),
     getEarliestCohortMonth(scope.tenantId, client.id),
   ]);
   const cohort = {
@@ -117,11 +111,15 @@ export default async function PipelinePage({
   // Server-gated money totals: computed only for a revenue viewer, so a Setter's payload has none.
   const moneyTotals = canViewRevenue ? stageTotals(cards) : null;
 
+  // §6: a contact's pipeline signal deep-links here with ?opp=<id> — the panel opens that sale's drawer.
+  const openOppId = sp.opp && isUuid(sp.opp) ? sp.opp : undefined;
+
   return (
     <PipelinePanel
       clientId={client.id}
       cards={cards}
       lostCards={lostCardsVm}
+      initialOpenOppId={openOppId}
       moneyTotals={moneyTotals}
       period={period}
       periodMonths={periodMonths}
@@ -131,14 +129,12 @@ export default async function PipelinePage({
       followup={followup}
       campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
       ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id, campaignId: a.campaign_id }))}
-      owners={ownerOptions}
       filters={{
         origin: originGroup ?? "",
         campaign: campaignId ?? "",
         ad: adId ?? "",
         status: statusFilter ?? "",
         q: search ?? "",
-        owner: ownerFilter ?? "",
       }}
     />
   );

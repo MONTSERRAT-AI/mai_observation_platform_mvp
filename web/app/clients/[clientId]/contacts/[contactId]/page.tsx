@@ -11,14 +11,13 @@ import { listIdentitiesForContact, listCandidatesForContact } from "@worker/db/r
 import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
 import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
 import { getContactTimeline } from "@worker/db/repositories/contactTimeline.js";
-import { listTasksForContact } from "@worker/db/repositories/crmTasks.js";
 import { listTagsForContact, listTags } from "@worker/db/repositories/contactTags.js";
 import {
   getContactValueProfile,
   listAppointmentsForContact,
 } from "@worker/db/repositories/scheduling/appointments.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
-import { loadContactEditPayload, summarizeAppointments, toTaskView } from "@/lib/contactPanel";
+import { loadContactEditPayload, summarizeAppointments } from "@/lib/contactPanel";
 import { contactDisplayName, type IdentityView } from "@/lib/contactShared";
 import { ContactRecord } from "@/components/contacts/ContactRecord";
 
@@ -53,13 +52,12 @@ export default async function ClientContactDetailPage({
   const contact = await getContactById(tenantId, contactId, client.id);
   if (!contact) notFound();
 
-  const [identities, fieldDefs, members, timeline, openTasks, attachedTags, tagCatalogue, appts, conversations, schedulingEnabled, candidates, editPayload, valueProfile, originDetail, campaigns, opportunities] =
+  const [identities, fieldDefs, members, timeline, attachedTags, tagCatalogue, appts, conversations, schedulingEnabled, candidates, editPayload, valueProfile, originDetail, campaigns, opportunities] =
     await Promise.all([
       listIdentitiesForContact(tenantId, client.id, contactId),
       listFieldDefinitions(tenantId, client.id, { enabledOnly: true }),
       listMembersForTenant(tenantId),
       getContactTimeline(tenantId, client.id, contactId, {}),
-      listTasksForContact(tenantId, client.id, contactId, { status: "open" }),
       listTagsForContact(tenantId, client.id, contactId),
       listTags(tenantId, client.id),
       listAppointmentsForContact(tenantId, contactId, client.id),
@@ -101,9 +99,6 @@ export default async function ClientContactDetailPage({
   const assignableMembers = members
     .filter((m) => (manageOthers ? m.member_client_id === null || m.member_client_id === client.id : m.user_id === scope.userId))
     .map((m) => ({ userId: m.user_id, email: m.email, name: m.name }));
-  const ownerName = contact.assigned_to
-    ? members.find((m) => m.user_id === contact.assigned_to)?.name ?? members.find((m) => m.user_id === contact.assigned_to)?.email ?? null
-    : null;
 
   const fromQS = from ? `?from=${encodeURIComponent(from)}` : "";
 
@@ -169,7 +164,8 @@ export default async function ClientContactDetailPage({
           consent: contact.messaging_consent,
           visitCount: appointments.visitCount,
           noShowCount: appointments.noShowCount,
-          preferredChannel: contact.preferred_channel,
+          preferredBookingChannel: contact.preferred_booking_channel,
+          preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
         }}
         // Derived commercial facts (SUM/AVG/mode over completed appointments) — see
         // getContactValueProfile. Null for a contact who has never completed a visit.
@@ -213,12 +209,11 @@ export default async function ClientContactDetailPage({
           name: contact.name,
           phones: editPayload?.initial.phones ?? [],
           emails: editPayload?.initial.emails ?? [],
-          ownerLabel: ownerName,
           stage: contact.stage,
           customerType: contact.customer_type,
-          preferredChannel: contact.preferred_channel,
+          preferredBookingChannel: contact.preferred_booking_channel,
+          preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
           whatsappUsername: contact.whatsapp_username,
-          doNotContact: contact.do_not_contact,
           consent: contact.messaging_consent,
           consentUpdatedAt: contact.consent_updated_at?.toISOString() ?? null,
           consentSource: contact.consent_source,
@@ -231,14 +226,12 @@ export default async function ClientContactDetailPage({
         source={contact.channel}
         createdAt={contact.created_at.toISOString()}
         members={assignableMembers}
-        ownerName={ownerName}
         fieldDefs={fieldDefs.map((d) => ({ id: d.id, key: d.key, label: d.label, type: d.type, options: d.options }))}
         timelineItems={timeline.items.map((it) => ({
           id: it.id, kind: it.kind, occurred_at: it.occurred_at, actor: it.actor, summary: it.summary, ref: it.ref, meta: it.meta,
         }))}
         timelineCursor={timeline.nextCursor}
         appointments={appointments}
-        openTasks={openTasks.map(toTaskView)}
         tags={attachedTags.map((t) => ({ id: t.id, name: t.name, color: t.color }))}
         tagCatalogue={tagCatalogue.map((t) => ({ id: t.id, name: t.name, color: t.color }))}
         viewerUserId={scope.userId}

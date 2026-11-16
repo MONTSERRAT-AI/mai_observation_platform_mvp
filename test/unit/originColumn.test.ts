@@ -2,18 +2,25 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { originColumnChip, originColumnDetail } from '../../web/lib/originDisplay.js';
 
-test('originColumnChip: the 5 list chips; only Anuncio carries the accent token', () => {
-  assert.deepEqual(originColumnChip('meta_ad'), { label: 'Anuncio', tone: 'bg-accent/10 text-accent' });
-  assert.equal(originColumnChip('meta_post').label, 'Anuncio');
-  assert.equal(originColumnChip('organic_whatsapp').label, 'Orgánico');
-  assert.equal(originColumnChip('booked_by_contact').label, 'Orgánico');
-  assert.equal(originColumnChip('booking_page').label, 'Página de reservas');
-  assert.equal(originColumnChip('manual').label, 'Asignado manualmente');
-  assert.equal(originColumnChip('import').label, 'Desconocido');
-  assert.equal(originColumnChip('unknown').label, 'Desconocido');
-  assert.equal(originColumnChip(null).label, 'Desconocido');
-  for (const k of ['organic_whatsapp', 'booking_page', 'booked_by_contact', 'manual', 'import', 'unknown', null] as const) {
-    assert.equal(originColumnChip(k).tone, 'bg-chip text-muted', `${k ?? 'null'} is neutral, not accent`);
+test('originColumnChip: label + categorical tone per origin_kind (§1)', () => {
+  assert.deepEqual(originColumnChip('meta_ad'), { label: 'Anuncio', tone: 'bg-origin-ad-bg text-origin-ad-fg' });
+  assert.deepEqual(originColumnChip('meta_post'), { label: 'Anuncio', tone: 'bg-origin-ad-bg text-origin-ad-fg' });
+  assert.deepEqual(originColumnChip('organic_whatsapp'), { label: 'WhatsApp', tone: 'bg-origin-whatsapp-bg text-origin-whatsapp-fg' });
+  // booked_by_contact rides the organic/WhatsApp tone with its own label.
+  assert.deepEqual(originColumnChip('booked_by_contact'), { label: 'Orgánico', tone: 'bg-origin-whatsapp-bg text-origin-whatsapp-fg' });
+  assert.deepEqual(originColumnChip('booking_page'), { label: 'Página de reservas', tone: 'bg-origin-booking-bg text-origin-booking-fg' });
+  assert.deepEqual(originColumnChip('manual'), {
+    label: 'Asignado manualmente',
+    tone: 'bg-origin-manual-bg text-origin-manual-fg border border-origin-manual-border',
+  });
+  for (const k of ['import', 'unknown', null] as const) {
+    assert.deepEqual(originColumnChip(k), { label: 'Desconocido', tone: 'bg-origin-unknown-bg text-origin-unknown-fg' });
+  }
+  // §1: origin is CATEGORICAL — its tones must never reuse a SEMANTIC token (money/alert/attention),
+  // so "Anuncio" never reads as an alert and "Página de reservas" never reads as money.
+  for (const k of ['meta_ad', 'organic_whatsapp', 'booked_by_contact', 'booking_page', 'manual', 'unknown', null] as const) {
+    const tone = originColumnChip(k).tone;
+    assert.ok(!/\b(accent|success|danger|brand|warn)\b/.test(tone), `${k ?? 'null'} must not reuse a semantic token: ${tone}`);
   }
 });
 

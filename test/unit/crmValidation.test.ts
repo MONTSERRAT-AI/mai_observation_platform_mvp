@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { CreateNoteInput, CreateTaskInput, CreateTagInput, parse } from '../../web/lib/crmValidation.js';
+import { CreateNoteInput, CreateTagInput, parse } from '../../web/lib/crmValidation.js';
 
 /**
  * Pure strict validators for the CRM actions — no coercion, unknown keys rejected.
@@ -16,13 +16,7 @@ test('note: valid passes; empty/whitespace body + unknown keys rejected', () => 
   assert.equal(parse(CreateNoteInput, { clientId: 'not-a-uuid', contactId: UUID, body: 'hi' }).ok, false, 'bad uuid');
 });
 
-test('task: enums exact, ISO due date, no coercion, optional nulls allowed', () => {
-  assert.ok(parse(CreateTaskInput, { clientId: UUID, contactId: UUID, title: 'T', priority: 'high', dueAt: '2027-01-01T10:00:00Z' }).ok);
-  assert.ok(parse(CreateTaskInput, { clientId: UUID, contactId: UUID, title: 'T', dueAt: null, assignedToUserId: null }).ok);
-  assert.equal(parse(CreateTaskInput, { clientId: UUID, contactId: UUID, title: 'T', priority: 'urgent' }).ok, false, 'bad enum');
-  assert.equal(parse(CreateTaskInput, { clientId: UUID, contactId: UUID, title: 'T', dueAt: '2027-01-01' }).ok, false, 'non-ISO date');
-  assert.equal(parse(CreateTaskInput, { clientId: UUID, contactId: UUID, title: '' }).ok, false, 'empty title');
-});
+// §5 retired Tareas — CreateTaskInput no longer exists, so there is nothing to validate here.
 
 test('tag: color enum enforced', () => {
   assert.ok(parse(CreateTagInput, { clientId: UUID, name: 'VIP', color: 'amber' }).ok);

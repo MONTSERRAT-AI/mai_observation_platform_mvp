@@ -2,7 +2,6 @@ import "server-only";
 import { getContactById, listContactConversations } from "@worker/db/repositories/contacts.js";
 import { listIdentitiesForContact } from "@worker/db/repositories/contactIdentities.js";
 import { listAppointmentsForContact, type AppointmentListItem } from "@worker/db/repositories/scheduling/appointments.js";
-import { listTasksForContact } from "@worker/db/repositories/crmTasks.js";
 import { listNotesForContact } from "@worker/db/repositories/contactNotes.js";
 import { listTagsForContact, listTags } from "@worker/db/repositories/contactTags.js";
 import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
@@ -17,7 +16,6 @@ import {
   type IdentityView,
   type NoteView,
   type TagView,
-  type TaskView,
 } from "./contactShared";
 
 /**
@@ -89,23 +87,6 @@ export function toNoteView(n: {
   };
 }
 
-export function toTaskView(t: {
-  id: string;
-  title: string;
-  due_at: Date | null;
-  assignee_name: string | null;
-  created_by_user_id: string | null;
-  assigned_to_user_id: string | null;
-}): TaskView {
-  return {
-    id: t.id,
-    title: t.title,
-    dueAt: t.due_at ? t.due_at.toISOString() : null,
-    assigneeName: t.assignee_name,
-    createdByUserId: t.created_by_user_id,
-    assignedToUserId: t.assigned_to_user_id,
-  };
-}
 
 /** Non-empty, case-insensitively unique, order preserved. */
 function dedupeValues(values: Array<string | null>): string[] {
@@ -189,10 +170,9 @@ export async function loadContactEditPayload(
       // Same derivation the record and the panel use — computed once, from the
       // appointments this loader already read.
       isCustomer: appts.some((a) => a.status === 'completed'),
-      assignedTo: contact.assigned_to,
-      preferredChannel: contact.preferred_channel,
+      preferredBookingChannel: contact.preferred_booking_channel,
+      preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
       whatsappUsername: contact.whatsapp_username,
-      doNotContact: contact.do_not_contact,
       consent: contact.messaging_consent,
       consentUpdatedAt: contact.consent_updated_at?.toISOString() ?? null,
       consentSource: contact.consent_source,
@@ -225,7 +205,6 @@ export interface ContactPanelData {
   summary: ContactSummary;
   identities: IdentityView[];
   appointments: AppointmentSummary;
-  openTasks: TaskView[];
   recentNotes: NoteView[];
   tags: TagView[];
   /** The contact's most-recent conversation (for the ficha's "Conversación" section), and
@@ -236,8 +215,8 @@ export interface ContactPanelData {
 
 /**
  * Compact payload for the inbox customer panel: identity summary, next appointment,
- * open tasks, most-recent notes, tags. Returns null when the contact isn't found under
- * this client (missing OR cross-client — indistinguishable). Bounded queries only.
+ * most-recent notes, tags. Returns null when the contact isn't found under this client
+ * (missing OR cross-client — indistinguishable). Bounded queries only.
  */
 export async function loadContactPanel(
   tenantId: string,
@@ -247,10 +226,9 @@ export async function loadContactPanel(
   const contact = await getContactById(tenantId, contactId, clientId);
   if (!contact) return null;
 
-  const [identities, appts, openTasks, notes, tags, conversations] = await Promise.all([
+  const [identities, appts, notes, tags, conversations] = await Promise.all([
     listIdentitiesForContact(tenantId, clientId, contactId),
     listAppointmentsForContact(tenantId, contactId, clientId),
-    listTasksForContact(tenantId, clientId, contactId, { status: "open" }),
     listNotesForContact(tenantId, clientId, contactId),
     listTagsForContact(tenantId, clientId, contactId),
     listContactConversations(tenantId, contactId, clientId),
@@ -285,14 +263,14 @@ export async function loadContactPanel(
     consent: contact.messaging_consent,
     visitCount: appointments.visitCount,
     noShowCount: appointments.noShowCount,
-    preferredChannel: contact.preferred_channel,
+    preferredBookingChannel: contact.preferred_booking_channel,
+    preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
   };
 
   return {
     summary,
     identities: identityViews,
     appointments,
-    openTasks: openTasks.map(toTaskView),
     recentNotes: notes.slice(0, RECENT_NOTES).map(toNoteView),
     tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
     // The most-recent conversation drives the ficha's "Conversación" section (a link into

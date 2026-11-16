@@ -18,22 +18,27 @@ test('absent / empty / junk input yields no optional columns', () => {
 });
 
 test('known keys are kept; unknown ones are dropped rather than breaking the table', () => {
-  assert.deepEqual(parseColumns('owner'), ['owner']);
-  assert.deepEqual(parseColumns('owner,visits'), ['owner', 'visits']);
+  assert.deepEqual(parseColumns('visits'), ['visits']);
+  // §6: barbero now precedes visits in the canonical order (the identity set leads).
+  assert.deepEqual(parseColumns('visits,barbero'), ['barbero', 'visits']);
   // A hand-edited URL mixing real and bogus keys must not desync header/rows.
-  assert.deepEqual(parseColumns('owner,haxx,visits'), ['owner', 'visits']);
+  assert.deepEqual(parseColumns('visits,haxx,barbero'), ['barbero', 'visits']);
 });
 
 test('output is deduplicated and in the CANONICAL order, whatever the URL order', () => {
   // Header cells and row cells are both built from this list, so a URL-dependent
   // order would misalign the two.
-  assert.deepEqual(parseColumns('visits,owner'), ['owner', 'visits']);
-  assert.deepEqual(parseColumns('owner,owner,owner'), ['owner']);
-  assert.deepEqual(parseColumns('created,consent,visits,owner'), ['owner', 'visits', 'consent', 'created']);
+  assert.deepEqual(parseColumns('visits,barbero'), ['barbero', 'visits']);
+  assert.deepEqual(parseColumns('visits,visits,visits'), ['visits']);
+  assert.deepEqual(parseColumns('created,consent,visits,nextAppt'), ['nextAppt', 'visits', 'consent', 'created']);
+  // §6 default view, scrambled in the URL, emits in identity-first canonical order.
+  assert.deepEqual(parseColumns('pipeline,autorizacion,barbero,preferredChannel,stage'), [
+    'stage', 'preferredChannel', 'barbero', 'autorizacion', 'pipeline',
+  ]);
 });
 
 test('whitespace around keys is tolerated', () => {
-  assert.deepEqual(parseColumns(' owner , visits '), ['owner', 'visits']);
+  assert.deepEqual(parseColumns(' visits , barbero '), ['barbero', 'visits']);
 });
 
 test('the REQUIRED columns are not part of the optional set (they can never be hidden)', () => {
@@ -45,9 +50,8 @@ test('the REQUIRED columns are not part of the optional set (they can never be h
   for (const required of ['name', 'email', 'phone', 'lastVisit', 'usualBarber', 'appts']) {
     assert.equal(optional.has(required), false, `${required} is not togglable`);
   }
-  // …and the ones that moved really are togglable now (open tasks joined them: the
-  // row still shows an OVERDUE chip, so the red row rule is never unexplained).
-  for (const movable of ['channel', 'stage', 'nextAppt', 'openTasks']) {
+  // …and the ones that moved really are togglable. (§5 retired the owner + openTasks columns.)
+  for (const movable of ['channel', 'stage', 'nextAppt', 'barbero']) {
     assert.equal(optional.has(movable), true, `${movable} is togglable`);
   }
 });

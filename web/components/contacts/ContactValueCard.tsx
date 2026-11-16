@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { avatarColor, staffInitials } from "@/lib/avatarColor";
 import { priceLabelCOP } from "@/lib/money";
 import { relativeAgeShort } from "@/lib/format";
 
@@ -42,13 +40,8 @@ export interface ContactValueProfileView {
  */
 export function ContactValueCard({
   profile,
-  ownerName,
-  changeOwnerHref,
 }: {
   profile: ContactValueProfileView | null;
-  ownerName: string | null;
-  /** Where "Cambiar" points — the edit drawer owns assignment, so this is a link out. */
-  changeOwnerHref?: string;
 }) {
   const money = profile?.lifetimeValue ? priceLabelCOP(profile.lifetimeValue) : null;
   const ticket = profile?.averageTicket ? priceLabelCOP(profile.averageTicket) : null;
@@ -98,39 +91,6 @@ export function ContactValueCard({
         </p>
       )}
 
-      {/* THE OWNER, on the same card as the money, because "who is responsible for this
-          relationship" is part of the commercial picture rather than a separate fact. */}
-      <div className="flex items-center gap-2.5 border-t border-bubble-bot-rule pt-3">
-        {ownerName ? (
-          <span
-            aria-hidden
-            className={`u-mono flex size-[26px] shrink-0 items-center justify-center rounded-full text-[0.53125rem] font-semibold ${avatarColor(ownerName)}`}
-          >
-            {staffInitials(ownerName)}
-          </span>
-        ) : (
-          <span
-            aria-hidden
-            className="flex size-[26px] shrink-0 items-center justify-center rounded-full border border-dashed border-bubble-bot-label text-[0.625rem] text-bubble-bot-label"
-          >
-            ?
-          </span>
-        )}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[0.78125rem] text-[#F5F6F8]">
-            {ownerName ?? "Sin asignar"}
-          </span>
-          <span className="text-[0.6875rem] text-bubble-bot-label">Dueño del contacto</span>
-        </span>
-        {changeOwnerHref ? (
-          <Link
-            href={changeOwnerHref}
-            className="shrink-0 text-[0.71875rem] text-[#B0B6C2] no-underline transition-colors hover:text-white"
-          >
-            Cambiar
-          </Link>
-        ) : null}
-      </div>
     </section>
   );
 }

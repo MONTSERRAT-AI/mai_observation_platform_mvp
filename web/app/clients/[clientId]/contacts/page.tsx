@@ -4,14 +4,11 @@ import { can } from "@/lib/access";
 import {
   listContacts,
   summarizeContacts,
-  UNASSIGNED_OWNER,
   type ContactStage,
-  type ContactTaskFilter,
 } from "@worker/db/repositories/contacts.js";
 import { listOpenCandidates } from "@worker/db/repositories/contactIdentities.js";
 import { listCampaignsWithStats } from "@worker/db/repositories/attribution.js";
 import { isOriginGroupKey, kindsForGroup } from "@/lib/originDisplay";
-import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
 import { DuplicateCandidates } from "@/components/contacts/DuplicateCandidates";
 import { ContactsFilterMenu, ContactsOverflowMenu, ContactsSearch } from "@/components/contacts/ContactsToolbar";
 import { ContactsTable } from "@/components/contacts/ContactsTable";
@@ -30,7 +27,6 @@ import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinit
 import { NewContactButton } from "@/components/contacts/form/NewContactButton";
 
 const STAGES = new Set<string>(["new", "active", "customer", "archived"]);
-const TASK_FILTERS = new Set<string>(["open", "overdue"]);
 
 /**
  * Client-scoped Contacts (Phase 3A — the canonical CRM list), in the final visual
@@ -40,10 +36,8 @@ const TASK_FILTERS = new Set<string>(["open", "overdue"]);
  * the list, the facets and the summary can only ever see this client's people.
  * `from` (the origin workflow) is preserved on every control and detail link.
  *
- * The redesign added the Owner + Tasks facets and the summary strip. Both are
- * SERVER-SIDE and bounded: the facets are predicates on the same client-scoped
- * query, the open-task counts come from ONE grouped aggregate on the list query,
- * and the strip is ONE extra grouped query — never a per-row lookup.
+ * The summary strip is SERVER-SIDE and bounded: ONE extra grouped query over the same
+ * client-scoped set — never a per-row lookup. (§5 retired the Owner + Tasks facets.)
  */
 export default async function ClientContactsPage({
   params,
@@ -56,12 +50,11 @@ export default async function ClientContactsPage({
     /** 1-based page number — the redesign's numbered pagination (§2.4). */
     page?: string;
     stage?: string;
-    owner?: string;
-    tasks?: string;
     /** AT-2 lead-origin facets: an origin GROUP key, and a campaign id. */
     origin?: string;
     campaign?: string;
-    /** Sort order for the list: `origin` groups by lead origin; anything else = recency (default). */
+    /** Sort order for the list: `origin` groups by lead origin; `visits` orders by Visitas
+     *  atendidas (§2); anything else = recency (default). */
     sort?: string;
     cols?: string;
     /** The contact whose panel is open, mirroring the inbox's `?c=`. */
@@ -76,13 +69,12 @@ export default async function ClientContactsPage({
   await connection();
   const { clientId } = await params;
   const { scope, client } = await requireClientModulePage(clientId, "crm", "contacts.view");
-  const { q, from, page: pageRaw, stage, owner, tasks, origin, campaign, sort, cols, c: selectedId, edit, test } = await searchParams;
+  const { q, from, page: pageRaw, stage, origin, campaign, sort, cols, c: selectedId, edit, test } = await searchParams;
   const includeTest = test === "1" || test === "true";
 
   // Validate every facet before it reaches SQL — an unknown value is simply no
   // filter (never an error page, never an unfiltered tenant-wide read).
   const stageFilter = stage && STAGES.has(stage) ? (stage as ContactStage) : undefined;
-  const taskFilter = tasks && TASK_FILTERS.has(tasks) ? (tasks as ContactTaskFilter) : undefined;
   const search = q?.trim() || undefined;
 
   // AT-2 lead-origin facets. The origin GROUP expands to its kinds; "Desconocido" also
@@ -93,25 +85,17 @@ export default async function ClientContactsPage({
   const includeNullOrigin = originGroup === "desconocido";
   // The attribution Origen column + sort have the SAME visibility as the contact's Origen card.
   const canSeeOrigin = can(scope, "campaigns.view", client.id);
-  const sortBy: "recent" | "origin" = canSeeOrigin && sort === "origin" ? "origin" : "recent";
+  // §2: "Visitas atendidas" is sortable by anyone; origin sort stays gated on seeing origin.
+  const sortBy: "recent" | "origin" | "visits" =
+    sort === "visits" ? "visits" : canSeeOrigin && sort === "origin" ? "origin" : "recent";
 
-  // Owner names: ONE members query + an in-memory map (never a per-row lookup). Campaigns
-  // feed the "Campaña" facet (and validate the campaign filter) — a small bounded query.
-  const [members, campaigns] = await Promise.all([
-    listMembersForTenant(scope.tenantId),
-    listCampaignsWithStats(scope.tenantId, client.id),
-  ]);
-  const ownerName = new Map(members.map((m) => [m.user_id, m.name ?? m.email]));
-  // Only a real member of this tenant (or the "unassigned" sentinel) is a valid owner.
-  const ownerFilter =
-    owner === UNASSIGNED_OWNER ? UNASSIGNED_OWNER : owner && ownerName.has(owner) ? owner : undefined;
+  // Campaigns feed the "Campaña" facet (and validate the campaign filter) — a small bounded query.
+  const campaigns = await listCampaignsWithStats(scope.tenantId, client.id);
   const campaignFilter = campaign && campaigns.some((c) => c.id === campaign) ? campaign : undefined;
 
   const filters = {
     search,
     stage: stageFilter,
-    owner: ownerFilter,
-    tasks: taskFilter,
     clientId: client.id, // ALWAYS the validated client — the list stays inside it
   };
 
@@ -150,13 +134,6 @@ export default async function ClientContactsPage({
     listFieldDefinitions(scope.tenantId, client.id, { enabledOnly: true }),
   ]);
 
-  // Who this user may assign a contact to — the SAME rule the record page applies:
-  // owner/admin may pick anyone with access to this client, a member only themselves.
-  // The server action re-checks it; this only shapes the picker.
-  const assignableOwners = members
-    .filter((m) => (manageOthers ? m.member_client_id === null || m.member_client_id === client.id : m.user_id === scope.userId))
-    .map((m) => ({ userId: m.user_id, label: m.name ?? m.email }));
-
   // The SELECTED contact's panel. Loaded server-side alongside the list — the panel
   // is `?c=`, so a selection is a normal navigation and its data arrives with the
   // page instead of a second client round-trip. An id from another client resolves to
@@ -194,12 +171,14 @@ export default async function ClientContactsPage({
   const firstShown = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const lastShown = (page - 1) * PAGE_SIZE + contacts.length;
 
-  // JP-7: the "Pipeline" column is visible BY DEFAULT. Absent ?cols ⇒ show pipeline; the toolbar
-  // writes the "none" sentinel when the user clears every optional column, so it stays hidden.
-  const visibleColumns = cols == null ? parseColumns("pipeline") : parseColumns(cols);
+  // §6: the DEFAULT view is the customer-profile set — Tipo de cliente · Canal preferido · Barbero
+  // habitual · Autorización de datos · the single Pipeline signal — so a shop reads a contact at a
+  // glance without touching the Columnas menu. Absent ?cols ⇒ this set; the toolbar writes the "none"
+  // sentinel when the user clears every optional column, so an emptied list stays empty (not re-defaulted).
+  const visibleColumns = cols == null ? parseColumns("stage,preferredChannel,barbero,autorizacion,pipeline") : parseColumns(cols);
   const base = `/clients/${client.id}/contacts`;
   const fromQS = from ? `?from=${encodeURIComponent(from)}` : "";
-  const filtered = Boolean(search || stageFilter || ownerFilter || taskFilter || originGroup || campaignFilter);
+  const filtered = Boolean(search || stageFilter || originGroup || campaignFilter);
 
   /** Any page link keeps the whole facet set (and `from`) intact. */
   const hrefWith = (patch: Record<string, string | undefined>): string => {
@@ -208,8 +187,6 @@ export default async function ClientContactsPage({
       q,
       from,
       stage,
-      owner,
-      tasks,
       origin,
       campaign,
       sort,
@@ -227,9 +204,6 @@ export default async function ClientContactsPage({
   };
 
   const now = new Date();
-  const ownerOptions = members
-    .filter((m) => m.member_client_id === null || m.member_client_id === client.id)
-    .map((m) => ({ userId: m.user_id, label: m.name ?? m.email }));
 
   return (
     // THE GUTTER comes from the shell's scroll container (see app/layout.tsx), so this
@@ -249,9 +223,7 @@ export default async function ClientContactsPage({
       <ContactsPanelLane
         create={{
           clientId: client.id,
-          owners: assignableOwners,
           fieldDefs: formFieldDefs.map((d) => ({ id: d.id, key: d.key, label: d.label, type: d.type, options: d.options })),
-          defaultOwnerId: assignableOwners.some((o) => o.userId === scope.userId) ? scope.userId : null,
           canManageTagCatalog: canTags,
         }}
         ficha={
@@ -299,7 +271,7 @@ export default async function ClientContactsPage({
               hierarchy and became a wall, and with the detail panel open the row
               wrapped — which moved the primary and made the header's height
               depend on the viewport. */}
-          <ContactsFilterMenu owners={ownerOptions} campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))} />
+          <ContactsFilterMenu campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))} />
           <ContactsOverflowMenu
             clientId={client.id}
             visibleColumns={visibleColumns}
@@ -322,7 +294,7 @@ export default async function ClientContactsPage({
         {contacts.length === 0 ? (
           <ContactsEmptyState
             filtered={filtered}
-            clearHref={hrefWith({ q: undefined, stage: undefined, owner: undefined, tasks: undefined, origin: undefined, campaign: undefined, page: undefined })}
+            clearHref={hrefWith({ q: undefined, stage: undefined, origin: undefined, campaign: undefined, page: undefined })}
           />
         ) : (
           <>
@@ -333,7 +305,6 @@ export default async function ClientContactsPage({
                 clientId={client.id}
                 contacts={contacts}
                 selectedId={panelId}
-                ownerName={ownerName}
                 optionalColumns={visibleColumns}
                 hrefWith={hrefWith}
                 now={now}

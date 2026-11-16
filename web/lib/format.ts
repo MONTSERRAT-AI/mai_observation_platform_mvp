@@ -149,6 +149,13 @@ export function formatStampShort(date: Date): string {
   });
 }
 
+/** A terse Spanish day + short month, "2 nov", for the contacts list's "última visita" line
+ *  (§2). The year is deliberately omitted (the full, unambiguous date rides in a `title=`). */
+export function formatDayMonthEs(date: Date | string): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }).replace(/\.$/, "");
+}
+
 /** Full, unambiguous stamp for `title=` tooltips on a compact timestamp. */
 export function formatStampFull(date: Date): string {
   return date.toLocaleString("en-GB", {

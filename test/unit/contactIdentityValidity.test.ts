@@ -73,7 +73,6 @@ test('server: valid identities, consent and optional fields still pass unchanged
     emails: ['Ana@Example.com'],
     messaging_consent: 'opted_in',
     consent_source: 'manual',
-    do_not_contact: false,
   });
   assert.ok(r.ok);
   // Raw typed values go on to the spine, which normalizes them itself.
@@ -122,7 +121,7 @@ test('edit, server: valid emails, other fields, consent and the over-posting gat
   assert.ok(r.ok);
   assert.deepEqual(r.value, { email: 'Ana@Example.com', name: 'Ana', messaging_consent: 'opted_in', consent_source: 'manual' });
   // A patch without an email is not affected at all.
-  assert.ok(parseContactPatch({ phone: '+573001112233', do_not_contact: true }).ok);
+  assert.ok(parseContactPatch({ phone: '+573001112233', messaging_consent: 'opted_out' }).ok);
   // Shape failures still carry no message (the action answers its generic error).
   const unknown = parseContactPatch({ anything_else: 1 });
   assert.equal(unknown.ok, false);

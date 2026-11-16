@@ -30,12 +30,12 @@ test('invalid enum values are rejected', () => {
 });
 
 test('unknown keys rejected (over-posting blocked); C-2 fields accepted by the validator', () => {
-  // C-2 made assigned_to / messaging_consent / consent_source / custom_fields editable
-  // — the validator now ACCEPTS them; the ACTION enforces owner-access + custom-field
-  // validity server-side (not this pure whitelist).
-  assert.ok(parseContactPatch({ name: 'x', assigned_to: 'user-1' }).ok);
-  assert.ok(parseContactPatch({ assigned_to: null }).ok);
-  assert.ok(parseContactPatch({ messaging_consent: 'opted_out', consent_source: 'form' }).ok);
+  // messaging_consent / consent_source / custom_fields are editable — the validator ACCEPTS
+  // them; the ACTION enforces custom-field validity server-side. (§5 retired assigned_to +
+  // do_not_contact, so they are now rejected as unknown keys.)
+  assert.ok(parseContactPatch({ name: 'x', messaging_consent: 'opted_out', consent_source: 'form' }).ok);
+  assert.equal(parseContactPatch({ assigned_to: 'user-1' }).ok, false, 'assigned_to retired (§5)');
+  assert.equal(parseContactPatch({ do_not_contact: true }).ok, false, 'do_not_contact retired (§5)');
   // A truly unknown key is still rejected by strictObject.
   assert.equal(parseContactPatch({ anything_else: 1 }).ok, false);
 });

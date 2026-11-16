@@ -72,6 +72,42 @@ test('CSV export: origin_group / Campaña / Anuncio columns, test-ad flagged, ne
   } finally { await cleanupTenant(s.tenantId); }
 });
 
+test('§8 CSV export: exactly the 14 aligned columns in order; open-sale stage; no dropped/internal fields', async () => {
+  const s = await seedScenario({ enableCrm: true, enableCampaigns: true });
+  try {
+    const agency = await seedMember(s.tenantId, { role: 'owner' });
+    asUser(agency);
+    // One contact WITH an open sale (→ its stage), one WITHOUT (→ "Sin venta abierta").
+    const withSale = await seedContact(s.tenantId, s.clientId, { name: 'Con Venta', channelUserId: `wa:${randomUUID().slice(0, 8)}` });
+    await seedContact(s.tenantId, s.clientId, { name: 'Sin Venta', channelUserId: `wa:${randomUUID().slice(0, 8)}` });
+    await query(
+      `INSERT INTO opportunities (tenant_id, client_id, contact_id, status, stage, lead_at, qualified_at)
+         VALUES ($1,$2,$3,'open','qualified', now(), now())`,
+      [s.tenantId, s.clientId, withSale],
+    );
+
+    const res = await GET(new Request(`http://t/api/crm/v1/contacts/export/${s.clientId}`), { params: Promise.resolve({ clientId: s.clientId }) });
+    assert.equal(res.status, 200);
+    const csv = await res.text();
+    // The header line, BOM and surrounding quotes stripped, is EXACTLY the §8 set in order.
+    const cols = csv.split('\r\n')[0].replace(/^﻿/, '').split(',').map((c) => c.replace(/^"|"$/g, ''));
+    assert.deepEqual(cols, [
+      'Nombre', 'Teléfono', 'Correo', 'Usuario de WhatsApp', 'Origen', 'Campaña', 'Anuncio',
+      'Tipo de cliente', 'Visitas atendidas', 'Última visita', 'Canal preferido', 'Barbero habitual',
+      'Autorización de datos', 'Etapa de la venta abierta',
+    ], 'the CSV columns mirror the §6 view, in order');
+    // The columns the redesign dropped must not reappear (exact-match, so "Usuario de WhatsApp"
+    // does not count as the old "WhatsApp" column), and no internal/token field may leak.
+    for (const gone of ['Email', 'WhatsApp', 'Contacto', 'No-shows', 'Citas totales', 'Última interacción', 'Próxima cita', 'Creado']) {
+      assert.ok(!cols.includes(gone), `"${gone}" is not a column`);
+    }
+    assert.ok(!csv.toLowerCase().includes('ctwa') && !csv.toLowerCase().includes('token'), 'never ctwa_clid or any token');
+    // The open sale reads its stage; the other contact reads the shared "Sin venta abierta" signal.
+    assert.ok(csv.includes('"Calificado"'), 'the open sale shows its stage (Calificado)');
+    assert.ok(csv.includes('"Sin venta abierta"'), 'a contact with no open sale reads "Sin venta abierta"');
+  } finally { await cleanupTenant(s.tenantId); }
+});
+
 test('CSV export: a test-ad origin shows "Anuncio de prueba" and the Origen filter applies', async () => {
   const s = await seedScenario({ enableCrm: true, enableCampaigns: true });
   try {

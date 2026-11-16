@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { NoteView, TagView } from "@/lib/contactShared";
 import type { FieldDefView } from "../ContactProperties";
 import { ContactEditForm, type ContactEditInitial } from "./ContactEditForm";
-import type { OwnerOption } from "./formPrimitives";
 
 /**
  * THE WAY IN. Without this the contact form would exist and be unreachable — the record
@@ -18,7 +17,6 @@ import type { OwnerOption } from "./formPrimitives";
 export function EditContactButton({
   clientId,
   initial,
-  owners,
   fieldDefs,
   tags,
   tagCatalogue,
@@ -29,7 +27,6 @@ export function EditContactButton({
 }: {
   clientId: string;
   initial: ContactEditInitial;
-  owners: OwnerOption[];
   fieldDefs: FieldDefView[];
   tags: TagView[];
   tagCatalogue: TagView[];
@@ -55,7 +52,6 @@ export function EditContactButton({
         <ContactEditForm
           clientId={clientId}
           initial={initial}
-          owners={owners}
           fieldDefs={fieldDefs}
           tags={tags}
           tagCatalogue={tagCatalogue}

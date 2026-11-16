@@ -9,7 +9,7 @@ import { useLeaveGuard } from "@/components/ui/useLeaveGuard";
 import type { FieldDefView } from "../ContactProperties";
 import { ContactSections } from "./ContactSections";
 import { ContactFormDrawer, DrawerActions, FormBanner } from "./ContactFormDrawer";
-import { CheckRow, INPUT_CLS, type OwnerOption } from "./formPrimitives";
+import { CheckRow, INPUT_CLS } from "./formPrimitives";
 
 /**
  * NUEVO CONTACTO. Everything it writes goes through createContactAction → C-2's
@@ -36,18 +36,13 @@ import { CheckRow, INPUT_CLS, type OwnerOption } from "./formPrimitives";
  */
 export function ContactCreateForm({
   clientId,
-  owners,
   fieldDefs,
-  defaultOwnerId,
   canManageTagCatalog,
   placement,
   onClose,
 }: {
   clientId: string;
-  owners: OwnerOption[];
   fieldDefs: FieldDefView[];
-  /** Pre-selects the current user when they can own contacts — the common case. */
-  defaultOwnerId?: string | null;
   /** Same flag the edit drawer gets (owner/admin): whether NEW tag names may be coined
    *  here, or only ones the catalogue already has. The server re-checks it and reports
    *  what it skipped; this only tells the operator before they type. */
@@ -66,9 +61,6 @@ export function ContactCreateForm({
   const blank: ContactFormValues = {
     name: "",
     stage: "new",
-    assignedTo: defaultOwnerId ?? null,
-    preferredChannel: null,
-    doNotContact: false,
     // Consent OFF by default — non-negotiable. `unknown` (never asked), not `opted_out`.
     consent: "unknown",
     customFields: {},
@@ -96,10 +88,7 @@ export function ContactCreateForm({
   const guard = useLeaveGuard({ dirty, onLeave: onClose });
 
   const reset = () => {
-    // The OWNER survives: someone creating five contacts in a row is assigning all five
-    // to the same person, and re-picking them each time is the kind of friction that
-    // makes "guardar y crear otro" not worth using.
-    const next = { ...blank, assignedTo: values.assignedTo };
+    const next = { ...blank };
     setValues(next);
     setCleanKey(createDraftKey(next, [""], [""], ""));
     setPhones([""]);
@@ -120,9 +109,6 @@ export function ContactCreateForm({
         phones: identity.phones,
         emails: identity.emails,
         stage: values.stage,
-        assigned_to: values.assignedTo,
-        preferred_channel: values.preferredChannel,
-        do_not_contact: values.doNotContact,
         messaging_consent: values.consent,
         consent_source: values.consent === "opted_in" ? "manual" : undefined,
         ...(fieldDefs.length > 0 ? { custom_fields: values.customFields } : {}),
@@ -208,7 +194,6 @@ export function ContactCreateForm({
         edit={{
           values,
           onChange: patch,
-          owners,
           // Nothing is "on record" yet, so the drawer's "En el registro" block renders
           // nothing and both identity lists are the editable pair.
           existingPhones: [],
