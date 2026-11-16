@@ -26,7 +26,7 @@ import {
   type TriggerRow,
 } from '../db/repositories/outbound.js';
 import { MAX_DESTINATIONS_PER_CLIENT, MAX_TRIGGERS_PER_CLIENT, RESEND_RATE_WINDOW_MS, SECRET_ROTATION_GRACE_MS, publicId } from './constants.js';
-import { defaultDispatchDeps, deliverClaimed, type ClaimedDelivery, type DispatchDeps } from './dispatch.js';
+import { CLAIM_COLS, defaultDispatchDeps, deliverClaimed, type ClaimedDelivery, type DispatchDeps } from './dispatch.js';
 import { parseFilters } from './filters.js';
 import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
 import { buildEnvelope, selectData, serializeEnvelope, withDeliveryId, type Envelope } from './payload.js';
@@ -618,7 +618,7 @@ export async function sendTest(
     const r = await c.query<ClaimedDelivery>(
       `INSERT INTO outbound_deliveries (id, tenant_id, client_id, trigger_id, destination_id, status, attempt_count, sending_started_at, is_test, created_by, payload)
        VALUES ($1, $2, $3, $4, $5, 'sending', 1, now(), true, $6, $7)
-       RETURNING id, tenant_id, client_id, destination_id, trigger_id, is_test, attempt_count, payload, sending_started_at`,
+       RETURNING ${CLAIM_COLS}`,
       [deliveryId, ctx.tenantId, ctx.clientId, trigger.id, destinationId, ctx.actorUserId, JSON.stringify(payload)],
     );
     await insertOutboundAudit(c, { ...auditBase(ctx), action: 'destination.tested', targetType: 'destination', targetId: destinationId, after: { event_type: eventType, delivery_id: publicId('dlv', deliveryId) } });
@@ -657,7 +657,11 @@ export async function resendDelivery(ctx: OutboundCtx, id: string): Promise<Serv
     if (!src) return fail(404, NOT_FOUND);
     if (src.is_test) return fail(422, 'Las pruebas no se reenvían; envía otra prueba.');
     if (!['succeeded', 'failed', 'expired'].includes(src.status)) return fail(409, 'Solo se reenvían entregas terminadas (exitosas, fallidas o vencidas).');
-    if (!src.payload || !src.trigger_id || !src.event_id) return fail(409, 'El contenido de esta entrega ya no se conserva (más de 30 días).');
+    // A scheduled delivery is rebuilt from live data on send (and re-checked), so it needs no stored
+    // payload — but resending after its deadline (the appointment already began) is pointless.
+    const scheduled = !!src.occurrence_key;
+    if (!src.trigger_id || (!scheduled && (!src.payload || !src.event_id))) return fail(409, 'El contenido de esta entrega ya no se conserva (más de 30 días).');
+    if (scheduled && (!src.deadline_at || new Date(src.deadline_at).getTime() <= Date.now())) return fail(409, 'Ya pasó el plazo de este aviso; no se puede reenviar.');
     const trig = await getTrigger(ctx.tenantId, ctx.clientId, src.trigger_id, c);
     if (!trig || !trig.enabled) return fail(409, 'Activa el disparador para poder reenviar.');
     if (!(await getDestination(ctx.tenantId, ctx.clientId, src.destination_id, c))) return fail(409, 'El destino de esta entrega se eliminó.');
@@ -668,9 +672,22 @@ export async function resendDelivery(ctx: OutboundCtx, id: string): Promise<Serv
     if (recent.rowCount) return fail(429, 'Ya reenviaste esta entrega hace menos de un minuto.');
     const newId = randomUUID();
     await c.query(
-      `INSERT INTO outbound_deliveries (id, tenant_id, client_id, trigger_id, destination_id, event_id, resent_from_delivery_id, created_by, payload)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [newId, ctx.tenantId, ctx.clientId, src.trigger_id, src.destination_id, src.event_id, id, ctx.actorUserId, JSON.stringify(withDeliveryId(src.payload, newId))],
+      `INSERT INTO outbound_deliveries (id, tenant_id, client_id, trigger_id, destination_id, event_id, resent_from_delivery_id, created_by, payload,
+                                        occurrence_key, entity_type, entity_id, anchor_at, fire_at, deadline_at)
+       SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, src.occurrence_key, src.entity_type, src.entity_id, src.anchor_at, src.fire_at,
+              CASE WHEN src.occurrence_key IS NOT NULL THEN src.deadline_at END
+         FROM outbound_deliveries src WHERE src.id = $7`,
+      [
+        newId,
+        ctx.tenantId,
+        ctx.clientId,
+        src.trigger_id,
+        src.destination_id,
+        src.event_id,
+        id,
+        ctx.actorUserId,
+        src.payload ? JSON.stringify(withDeliveryId(src.payload, newId)) : null,
+      ],
     );
     await insertOutboundAudit(c, { ...auditBase(ctx), action: 'delivery.resent', targetType: 'delivery', targetId: newId, before: { resent_from: publicId('dlv', id) }, after: { delivery_id: publicId('dlv', newId) } });
     const row = await getDelivery(ctx.tenantId, ctx.clientId, newId, c);

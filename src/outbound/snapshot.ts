@@ -21,7 +21,7 @@ export type Snapshot = Record<string, string | number | null>;
 
 /** Is this contact test data? THE pipeline definition (src/db/repositories/pipeline.ts NOT_TEST):
  *  literally named "TEST", or its origin ad is a test ad. `ct` must be in scope. */
-const TEST_CONTACT_SQL = `(upper(btrim(ct.name)) = 'TEST' OR EXISTS (
+export const TEST_CONTACT_SQL = `(upper(btrim(ct.name)) = 'TEST' OR EXISTS (
     SELECT 1 FROM attribution_touches att JOIN ads ad ON ad.id = att.ad_id
      WHERE att.id = ct.first_touch_id AND ad.is_test IS TRUE))`;
 

@@ -15,8 +15,9 @@ import type { Snapshot } from './snapshot.js';
  * Never change this shape without bumping OUTBOUND_API_VERSION (registry.ts).
  *
  * EVENT triggers send the SNAPSHOT taken at event time (a payment recorded at $80.000 stays $80.000).
- * SEAM for hooks-3: a SCHEDULED trigger builds its `data` at SEND time from live records; it will
- * produce a Snapshot the same way and reuse selectData/buildEnvelope unchanged.
+ * SCHEDULED triggers (hooks-3) build their `data` at SEND time from live records (scheduled.ts),
+ * through the same selectData/buildEnvelope; their `type` is the anchor's payload type
+ * (`appointment.reminder`, …) and `trigger.schedule` names the anchor + offset.
  */
 
 export interface Envelope {
@@ -27,7 +28,9 @@ export interface Envelope {
   occurred_at: string;
   test: boolean;
   client: { id: string; name: string };
-  trigger: { id: string | null; name: string | null };
+  /** `schedule` only on scheduled deliveries (hooks-3, additive): tells a 60-minute reminder from a
+   *  24-hour one. */
+  trigger: { id: string | null; name: string | null; schedule?: { anchor: string; offset_minutes: number } };
   data: Record<string, Record<string, unknown>>;
 }
 
@@ -52,7 +55,7 @@ export function buildEnvelope(input: {
   occurredAt: Date;
   test: boolean;
   client: { id: string; name: string };
-  trigger: { id: string | null; name: string | null };
+  trigger: Envelope['trigger'];
   data: Envelope['data'];
 }): Envelope {
   return {
@@ -63,7 +66,9 @@ export function buildEnvelope(input: {
     occurred_at: new Date(input.occurredAt).toISOString(),
     test: input.test,
     client: { id: input.client.id, name: input.client.name },
-    trigger: { id: input.trigger.id, name: input.trigger.name },
+    trigger: input.trigger.schedule
+      ? { id: input.trigger.id, name: input.trigger.name, schedule: { anchor: input.trigger.schedule.anchor, offset_minutes: input.trigger.schedule.offset_minutes } }
+      : { id: input.trigger.id, name: input.trigger.name },
     data: input.data,
   };
 }

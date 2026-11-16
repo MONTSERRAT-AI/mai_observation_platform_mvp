@@ -217,7 +217,46 @@ export const OUTBOUND_EVENTS = [
 
 export type OutboundEventType = (typeof OUTBOUND_EVENTS)[number]['type'];
 
+// ── Scheduled payload types (hooks-3) ─────────────────────────────────────────
+
+/**
+ * The envelope `type` of a SCHEDULED delivery, one per anchor (src/outbound/schedule.ts). Not events:
+ * nothing "happened" — a moment relative to the data arrived. They reuse the appointment catalog, so
+ * a trigger picks its fields, filters and WhatsApp params from the same list as hooks-1.
+ */
+export const OUTBOUND_SCHEDULED_TYPES = [
+  {
+    type: 'appointment.reminder',
+    label: 'Recordatorio de cita',
+    description: 'Un tiempo antes de que empiece cada cita.',
+    entity: 'appointment',
+    fields: [...APPOINTMENT_CORE, ...CONTACT],
+    defaultFields: APPT_DEFAULTS,
+    filterKeys: APPT_FILTERS,
+  },
+  {
+    type: 'appointment.after_completed',
+    label: 'Después de una cita completada',
+    description: 'Un tiempo después de que la cita se marca como completada.',
+    entity: 'appointment',
+    fields: [...APPOINTMENT_CORE, ...CONTACT],
+    defaultFields: APPT_DEFAULTS,
+    filterKeys: APPT_FILTERS,
+  },
+] as const satisfies readonly OutboundEventDef[];
+
+export type OutboundScheduledType = (typeof OUTBOUND_SCHEDULED_TYPES)[number]['type'];
+
 const BY_TYPE: ReadonlyMap<string, OutboundEventDef> = new Map(OUTBOUND_EVENTS.map((e) => [e.type, e as OutboundEventDef]));
+const BY_PAYLOAD_TYPE: ReadonlyMap<string, OutboundEventDef> = new Map(
+  [...OUTBOUND_EVENTS, ...OUTBOUND_SCHEDULED_TYPES].map((e) => [e.type, e as OutboundEventDef]),
+);
+
+/** Any payload type — an event or a scheduled type. Fields, filters and WhatsApp params validate
+ *  against this; only events are valid `event_type`s of an event trigger (isOutboundEventType). */
+export function payloadTypeDef(type: string): OutboundEventDef | null {
+  return BY_PAYLOAD_TYPE.get(type) ?? null;
+}
 
 export function isOutboundEventType(value: unknown): value is OutboundEventType {
   return typeof value === 'string' && BY_TYPE.has(value);
@@ -229,12 +268,12 @@ export function outboundEventDef(type: string): OutboundEventDef | null {
 
 /** The field keys an event type offers (its whole catalog). */
 export function fieldKeysOf(type: string): readonly string[] {
-  return outboundEventDef(type)?.fields.map((f) => f.key) ?? [];
+  return payloadTypeDef(type)?.fields.map((f) => f.key) ?? [];
 }
 
 /** Validate a trigger's `fields` against its event type: every key known, no duplicates, ≥ 1. */
 export function validateFields(type: string, fields: unknown): { ok: true; fields: string[] } | { ok: false; error: string } {
-  const def = outboundEventDef(type);
+  const def = payloadTypeDef(type);
   if (!def) return { ok: false, error: 'Tipo de evento desconocido.' };
   if (!Array.isArray(fields) || fields.length === 0) return { ok: false, error: 'Elige al menos un dato para enviar.' };
   const known = new Set(def.fields.map((f) => f.key));
