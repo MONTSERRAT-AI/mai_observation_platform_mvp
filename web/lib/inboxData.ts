@@ -17,7 +17,7 @@ import {
   type InboxConversationDetail,
   type ThreadMessageRow,
 } from "@worker/db/repositories/handoff.js";
-import { parseMessagePayload } from "./inboxView";
+import { parseAutomatedAuthor, parseMessagePayload } from "./inboxView";
 import { getInboxContactPipeline } from "@worker/db/repositories/pipeline.js";
 import { originColumnChip, originColumnDetail, originGroupOf } from "./originDisplay";
 import { STAGE_LABEL } from "./pipelineBoard";
@@ -126,6 +126,7 @@ export function toMessageView(m: ThreadMessageRow): InboxMessageView {
     // Defensive by construction — `metadata` is an unknown jsonb column and a malformed
     // payload must degrade to a plain text message, never break the thread.
     payload: parseMessagePayload(m.metadata),
+    authorLabel: parseAutomatedAuthor(m.sender, m.metadata),
   };
 }
 

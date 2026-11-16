@@ -14,6 +14,7 @@ import {
 import { serializeEnvelope } from './payload.js';
 import { buildScheduledPayload, type DataDecorator } from './scheduled.js';
 import { decorateWithWhatsapp } from './whatsapp.js';
+import { recordSentWhatsapp } from './conversationRecord.js';
 import { backoffMs, classifyAttempt, type AttemptOutcome } from './retry.js';
 import { signatureHeader } from './signing.js';
 import { pinnedTransport, type Transport } from './transport.js';
@@ -291,11 +292,16 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
     }
   }
 
-  await recordOutcome(deps, d, startedAt, outcome, latencyMs);
+  const applied = await recordOutcome(deps, d, startedAt, outcome, latencyMs);
+  // rem-2: a sent WhatsApp template joins the contact's conversation (after commit; fail-safe).
+  if (applied && outcome.kind === 'success' && !d.is_test && outcome.externalId) {
+    await recordSentWhatsapp(d, outcome.externalId);
+  }
   return { outcome, latencyMs };
 }
 
-async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: Date, outcome: AttemptOutcome, latencyMs: number | null): Promise<void> {
+/** Returns whether this attempt's outcome was applied (false: the delivery was no longer `sending`). */
+async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: Date, outcome: AttemptOutcome, latencyMs: number | null): Promise<boolean> {
   const now = deps.now();
   const error = outcome.kind === 'success' ? null : outcome.error;
   // A test never retries; everything else retries per the schedule (Retry-After wins on 429).
@@ -305,7 +311,7 @@ async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: 
     ? new Date(now.getTime() + Math.max(outcome.kind === 'retry' && outcome.retryAfterMs != null ? outcome.retryAfterMs : backoffMs(d.attempt_count, deps.random), 1000))
     : now;
 
-  await withTransaction(async (c) => {
+  return withTransaction(async (c) => {
     await c.query(
       `INSERT INTO outbound_delivery_attempts (tenant_id, client_id, delivery_id, attempt_number, started_at, status_code, latency_ms, error, response_excerpt)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (delivery_id, attempt_number) DO NOTHING`,
@@ -320,7 +326,8 @@ async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: 
       [d.id, status, nextAt, outcome.statusCode, latencyMs, error, outcome.excerpt, outcome.kind === 'success' ? outcome.externalId : null],
     );
     // Recovered as stuck meanwhile (cannot happen within the 10 s timeout, but never double-count).
-    if (upd.rowCount === 0 || d.is_test) return;
+    if (upd.rowCount === 0) return false;
+    if (d.is_test) return true;
 
     if (outcome.kind === 'success') {
       await c.query(
@@ -328,7 +335,7 @@ async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: 
           WHERE id = $1 AND (consecutive_failures <> 0 OR failing_since IS NOT NULL)`,
         [d.destination_id],
       );
-      return;
+      return true;
     }
     const streak = await c.query<{ status: string; consecutive_failures: number; failing_since: Date }>(
       `UPDATE outbound_destinations
@@ -337,14 +344,14 @@ async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: 
       [d.destination_id, startedAt],
     );
     const s = streak.rows[0];
-    if (!s || s.status !== 'active') return;
+    if (!s || s.status !== 'active') return true;
     const reason =
       s.consecutive_failures >= AUTO_PAUSE_CONSECUTIVE_FAILURES
         ? `${AUTO_PAUSE_CONSECUTIVE_FAILURES} intentos fallidos seguidos.`
         : new Date(s.failing_since).getTime() <= now.getTime() - AUTO_PAUSE_FAILING_WINDOW_MS
           ? 'Solo fallos durante las últimas 24 horas.'
           : null;
-    if (!reason) return;
+    if (!reason) return true;
     const paused = await c.query(
       `UPDATE outbound_destinations SET status = 'auto_paused', auto_paused_at = now(), auto_paused_reason = $2, updated_at = now()
         WHERE id = $1 AND status = 'active' RETURNING id`,
@@ -363,6 +370,7 @@ async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: 
       });
       logger.warn({ destinationId: d.destination_id, clientId: d.client_id, reason }, 'outbound: destination auto-paused');
     }
+    return true;
   });
 }
 
