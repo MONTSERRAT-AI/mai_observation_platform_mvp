@@ -116,25 +116,29 @@ it here; don't duplicate per-surface.
 Engine in `src/outbound/` (registry, emit, fanout, dispatch, urlPolicy, transport, retention),
 API in `web/app/api/outbound/[clientId]/`, contract in `docs/outbound-webhooks-v1.md`.
 
-- **Scheduled triggers (hooks-3).** `outbound_triggers.kind = 'scheduled'` + `schedule` jsonb
-  (anchor field, offset, direction) are in the schema and CHECKed; nothing creates or evaluates
-  them yet. A scheduled delivery sets `occurrence_key` (add its own UNIQUE (trigger_id,
-  occurrence_key) index then), sets `deadline_at` (e.g. the appointment start) and builds its
-  payload at SEND time (seam marked in `dispatch.ts` / `payload.ts`).
-- **Scheduled reminders MUST include imported appointments (hooks-3)** — the opposite of event
-  triggers. An event trigger skips `origin = 'import'` (the booking already happened elsewhere,
-  so "created" is not news), but an imported future appointment still needs its reminder. The
-  scheduled evaluator must select from `appointments` by time, NOT from `outbound_events`, and
-  must not reuse the fan-out's `source = 'import'` exclusion. Test data stays excluded.
-- **Opt-out before any follow-up / reactivation template (hooks-3)** — a "no me escribas" flag
-  per contact (and a way to set it: inbox, contact record, and ideally the bot on "no me
-  escribas"/STOP) MUST exist, and scheduled triggers must honour it, before any follow-up or
-  reactivation template ships. Phase 3 (PR #78) removed `do_not_contact`, so today there is
-  nothing to check. Transactional reminders for a booked appointment may be exempt; marketing
-  follow-ups may not.
-- **Quiet hours and stop conditions (hooks-3)** — e.g. don't send a reminder at 2 a.m., stop if
-  the appointment was cancelled. Part of the `schedule` jsonb.
-- **Ready-made templates (hooks-3)** — `outbound_triggers.template_key` is reserved.
+- **Scheduled triggers — SHIPPED in hooks-3** (migration 1844): anchors `appointment.starts_at`
+  (before) and `appointment.completed_at` (after), occurrence key + UNIQUE (trigger_id,
+  occurrence_key), payload built at send time, quiet hours, WhatsApp template mapping, presets
+  «Recordatorio de cita» / «Pedir reseña». Imported appointments ARE reminded (the scheduler selects
+  from `appointments` by time); test data is not. See `docs/outbound-webhooks-v1.md`.
+- **Next phase (together, on purpose): contact + conversation anchors AND the opt-out.** Contact-level
+  anchors (reactivation after N days since the last visit) and conversation anchors (follow-up after
+  N hours without a reply) are added as `ANCHORS` entries + an `ENTITY_SOURCES` source in
+  `src/outbound/scheduler.ts` (the loop does not change). They MUST NOT ship without a "no me
+  escribas" flag per contact (and a way to set it: inbox, contact record, ideally the bot on "no me
+  escribas"/STOP) that the scheduler honours — Phase 3 (PR #78) removed `do_not_contact`, so today
+  there is nothing to check. Transactional reminders for a booked appointment may be exempt;
+  marketing follow-ups may not.
+- **Quiet hours on retries.** Quiet hours are judged when an occurrence is scheduled (at the real
+  send time, so a catch-up at 22:00 is deferred too). A RETRY of an accepted send can still land in
+  the window (backoff 30 s … 6 h, bounded by the deadline). If that matters, defer retries in
+  `dispatch.ts` before the claim.
+- **WhatsApp: header params, media headers, URL buttons** — this phase maps body params and
+  quick-reply payloads only (`src/outbound/whatsapp.ts`).
+- **BSUID from contact_identities.** The template builder addresses a username-only contact by the
+  BSUID in `contacts.channel_user_id` (where the bot's ingest stores it). A BSUID held ONLY as an
+  `external` identity (no channel_user_id) is not looked up yet.
+- **Delivery/read tracking and holdout groups** for scheduled messages — out of scope.
 - **Email alert on auto-pause.** Today an auto-pause is recorded (status, reason, audit row,
   `warn` log) and shown only via the API. Email the Dueño/agency (stub-and-record in tests).
 - **Public documentation page** for receivers (today: `docs/outbound-webhooks-v1.md`).

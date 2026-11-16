@@ -30,7 +30,12 @@ import { CLAIM_COLS, defaultDispatchDeps, deliverClaimed, type ClaimedDelivery, 
 import { parseFilters } from './filters.js';
 import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
 import { buildEnvelope, selectData, serializeEnvelope, withDeliveryId, type Envelope } from './payload.js';
-import { isOutboundEventType, outboundEventDef, validateFields, type OutboundEventType } from './registry.js';
+import { isOutboundEventType, payloadTypeDef, validateFields } from './registry.js';
+import { anchorDef, parseSchedule, type Schedule } from './schedule.js';
+import { presetByKey } from './presets.js';
+import { upcomingOccurrences, type UpcomingOccurrence } from './upcoming.js';
+import { buildWhatsappMessage, parseWhatsappTemplate, renderBody, resolveParams, triggerPayloadType, whatsappRecipient, type WhatsappTemplate } from './whatsapp.js';
+import { dialingRegionForTimezone, normalizeE164 } from '../scheduling/phone.js';
 import { generateSecret } from './signing.js';
 import { buildAppointmentSnapshot, buildConversationSnapshot, buildPaymentSnapshot, conversationUrl, type Snapshot } from './snapshot.js';
 import { URL_POLICY_MESSAGE, resolveOutboundUrl } from './urlPolicy.js';
@@ -117,11 +122,20 @@ export interface TriggerView {
   fields: string[];
   destination_id: string;
   template_key: string | null;
+  /** hooks-3: set for kind = 'scheduled' (null for event triggers). */
+  schedule: Schedule | null;
+  /** The envelope `type` it sends: the event type, or the anchor's (`appointment.reminder`, ...). */
+  payload_type: string | null;
+  whatsapp_template: WhatsappTemplate | null;
+  enabled_at: string | null;
+  /** Scheduled triggers in the list/detail: the next send (null = none upcoming). Absent elsewhere. */
+  next_occurrence?: UpcomingOccurrence | null;
   created_at: string;
   updated_at: string;
 }
 
 export function triggerView(r: TriggerRow): TriggerView {
+  const schedule = r.kind === 'scheduled' ? parseSchedule(r.schedule) : null;
   return {
     id: r.id,
     name: r.name,
@@ -132,9 +146,21 @@ export function triggerView(r: TriggerRow): TriggerView {
     fields: r.fields ?? [],
     destination_id: r.destination_id,
     template_key: r.template_key,
+    schedule: schedule && schedule.ok ? schedule.value : null,
+    payload_type: triggerPayloadType(r),
+    whatsapp_template: (r.whatsapp_template as WhatsappTemplate | null) ?? null,
+    enabled_at: iso(r.enabled_at),
     created_at: iso(r.created_at)!,
     updated_at: iso(r.updated_at)!,
   };
+}
+
+/** The view + the next send of a scheduled trigger (list and detail). */
+export async function triggerViewWithNext(r: TriggerRow): Promise<TriggerView> {
+  const v = triggerView(r);
+  if (v.kind !== 'scheduled' || !v.schedule) return v;
+  const next = await upcomingOccurrences(r.tenant_id, r.client_id, v.schedule, v.filters, 1);
+  return { ...v, next_occurrence: next[0] ?? null };
 }
 
 export interface DeliveryView {
@@ -158,6 +184,8 @@ export interface DeliveryView {
   external_id: string | null;
   is_test: boolean;
   resent_from_delivery_id: string | null;
+  /** hooks-3: what a scheduled delivery is about (null for event deliveries and tests). */
+  occurrence: { entity_type: string; entity_id: string; anchor_at: string; fire_at: string } | null;
   created_at: string;
   updated_at: string;
 }
@@ -166,7 +194,8 @@ export function deliveryView(r: DeliveryListRow): DeliveryView {
   return {
     id: publicId('dlv', r.id),
     event_id: r.event_id ? publicId('evt', r.event_id) : null,
-    event_type: r.event_type,
+    // A scheduled row that never got a payload (cancelled before sending) is named by its anchor.
+    event_type: r.event_type ?? (r.occurrence_key ? (anchorDef(r.schedule_anchor)?.payloadType ?? null) : null),
     trigger_id: r.trigger_id,
     trigger_name: r.trigger_name,
     destination_id: r.destination_id,
@@ -182,13 +211,26 @@ export function deliveryView(r: DeliveryListRow): DeliveryView {
     external_id: r.external_id,
     is_test: r.is_test,
     resent_from_delivery_id: r.resent_from_delivery_id ? publicId('dlv', r.resent_from_delivery_id) : null,
+    occurrence:
+      r.occurrence_key && r.entity_type && r.entity_id && r.anchor_at && r.fire_at
+        ? { entity_type: r.entity_type, entity_id: r.entity_id, anchor_at: iso(r.anchor_at)!, fire_at: iso(r.fire_at)! }
+        : null,
     created_at: iso(r.created_at)!,
     updated_at: iso(r.updated_at)!,
   };
 }
 
 const destAudit = (r: DestinationRow) => ({ name: r.name, url: r.url, status: r.status });
-const trigAudit = (r: TriggerRow) => ({ name: r.name, enabled: r.enabled, event_type: r.event_type, fields: r.fields, filters: r.filters, destination_id: r.destination_id });
+const trigAudit = (r: TriggerRow) => ({
+  name: r.name,
+  enabled: r.enabled,
+  event_type: r.event_type,
+  schedule: r.schedule,
+  whatsapp_template: r.whatsapp_template ? { name: (r.whatsapp_template as { name?: unknown }).name ?? null } : null,
+  fields: r.fields,
+  filters: r.filters,
+  destination_id: r.destination_id,
+});
 
 function cleanName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -316,18 +358,61 @@ async function liveDestinationOrFail(ctx: OutboundCtx, id: unknown, c: Parameter
   return d ? { ok: true, value: d } : fail(422, 'Ese destino no existe en este negocio.');
 }
 
+/** What a trigger listens to: an event, or a schedule (whose anchor names the payload type). */
+interface TriggerSpec {
+  kind: 'event' | 'scheduled';
+  eventType: string | null;
+  schedule: Schedule | null;
+  payloadType: string;
+}
+
+function resolveSpec(input: { kind?: unknown; event_type?: unknown; schedule?: unknown }): ServiceResult<TriggerSpec> {
+  const kind = input.kind === undefined || input.kind === null ? 'event' : input.kind;
+  if (kind === 'scheduled') {
+    if (input.event_type != null) return fail(422, 'Un aviso programado no lleva evento.');
+    const sch = parseSchedule(input.schedule);
+    if (!sch.ok) return fail(422, sch.error);
+    return { ok: true, value: { kind, eventType: null, schedule: sch.value, payloadType: anchorDef(sch.value.anchor)!.payloadType } };
+  }
+  if (kind !== 'event') return fail(422, 'Tipo de disparador no válido.');
+  if (input.schedule != null) return fail(422, 'Un aviso por evento no lleva programación.');
+  if (!isOutboundEventType(input.event_type)) return fail(422, 'Elige un evento de la lista.');
+  return { ok: true, value: { kind, eventType: input.event_type, schedule: null, payloadType: input.event_type } };
+}
+
+function validateTemplate(raw: unknown, payloadType: string): ServiceResult<WhatsappTemplate | null> {
+  if (raw == null) return { ok: true, value: null };
+  const t = parseWhatsappTemplate(raw, payloadType);
+  return t.ok ? { ok: true, value: t.value } : fail(422, t.error);
+}
+
 export async function createTrigger(
   ctx: OutboundCtx,
-  input: { name?: unknown; event_type?: unknown; destination_id?: unknown; fields?: unknown; filters?: unknown; enabled?: unknown },
+  input: {
+    name?: unknown;
+    kind?: unknown;
+    event_type?: unknown;
+    schedule?: unknown;
+    destination_id?: unknown;
+    fields?: unknown;
+    filters?: unknown;
+    enabled?: unknown;
+    whatsapp_template?: unknown;
+    template_key?: unknown;
+  },
 ): Promise<ServiceResult<TriggerView>> {
   const name = cleanName(input.name);
   if (!name) return fail(422, 'Escribe un nombre (hasta 120 caracteres).');
-  if (!isOutboundEventType(input.event_type)) return fail(422, 'Elige un evento de la lista.');
-  const eventType = input.event_type;
-  const fields = validateFields(eventType, input.fields === undefined ? [...outboundEventDef(eventType)!.defaultFields] : input.fields);
+  const spec = resolveSpec(input);
+  if (!spec.ok) return spec;
+  const { payloadType } = spec.value;
+  const fields = validateFields(payloadType, input.fields === undefined ? [...payloadTypeDef(payloadType)!.defaultFields] : input.fields);
   if (!fields.ok) return fail(422, fields.error);
-  const filters = await validateFiltersForClient(ctx, eventType, input.filters);
+  const filters = await validateFiltersForClient(ctx, payloadType, input.filters);
   if (!filters.ok) return filters;
+  const template = validateTemplate(input.whatsapp_template, payloadType);
+  if (!template.ok) return template;
+  if (input.template_key != null && !presetByKey(input.template_key)) return fail(422, 'Plantilla lista desconocida.');
   if (input.enabled !== undefined && typeof input.enabled !== 'boolean') return fail(422, 'Valor no válido para «activo».');
   return withTransaction(async (c) => {
     await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`outbound-trig:${ctx.clientId}`]);
@@ -341,7 +426,11 @@ export async function createTrigger(
       clientId: ctx.clientId,
       name,
       enabled: input.enabled === undefined ? true : (input.enabled as boolean),
-      eventType,
+      kind: spec.value.kind,
+      eventType: spec.value.eventType,
+      schedule: spec.value.schedule as unknown as Record<string, unknown> | null,
+      whatsappTemplate: template.value as unknown as Record<string, unknown> | null,
+      templateKey: (input.template_key as string | null | undefined) ?? null,
       filters: filters.value,
       fields: fields.fields,
       destinationId: dest.value.id,
@@ -352,33 +441,64 @@ export async function createTrigger(
   });
 }
 
-/** Edit name / fields / filters / destination. The event type is fixed for a trigger's life (its
- *  fields and filters are defined by it) — make a new trigger to listen to another event. Edits
- *  apply to events that happen AFTER the edit; already-created deliveries keep their payload. */
+/** Edit name / fields / filters / destination / schedule timing / WhatsApp template. The event type
+ *  (or the schedule's ANCHOR) is fixed for a trigger's life — its payload type depends on it. Edits
+ *  apply to what happens AFTER the edit: already-created deliveries keep their payload, and a
+ *  schedule change restarts the no-backfill clock (enabled_at) so nothing already due fires late. */
 export async function updateTrigger(
   ctx: OutboundCtx,
   id: string,
-  input: { name?: unknown; fields?: unknown; filters?: unknown; destination_id?: unknown; event_type?: unknown },
+  input: {
+    name?: unknown;
+    fields?: unknown;
+    filters?: unknown;
+    destination_id?: unknown;
+    event_type?: unknown;
+    kind?: unknown;
+    schedule?: unknown;
+    whatsapp_template?: unknown;
+  },
 ): Promise<ServiceResult<TriggerView>> {
   const current = await getTrigger(ctx.tenantId, ctx.clientId, id);
   if (!current) return fail(404, NOT_FOUND);
+  if (input.kind !== undefined && input.kind !== current.kind) return fail(422, 'El tipo de un disparador no se puede cambiar; crea uno nuevo.');
   if (input.event_type !== undefined && input.event_type !== current.event_type) return fail(422, 'El evento de un disparador no se puede cambiar; crea uno nuevo.');
-  const eventType = current.event_type ?? '';
-  const patch: { name?: string; fields?: string[]; filters?: Record<string, unknown>; destinationId?: string } = {};
+  const payloadType = triggerPayloadType(current) ?? '';
+  const patch: {
+    name?: string;
+    fields?: string[];
+    filters?: Record<string, unknown>;
+    destinationId?: string;
+    schedule?: Record<string, unknown>;
+    whatsappTemplate?: Record<string, unknown> | null;
+  } = {};
   if (input.name !== undefined) {
     const n = cleanName(input.name);
     if (!n) return fail(422, 'Escribe un nombre (hasta 120 caracteres).');
     patch.name = n;
   }
+  if (input.schedule !== undefined) {
+    if (current.kind !== 'scheduled') return fail(422, 'Un aviso por evento no lleva programación.');
+    const sch = parseSchedule(input.schedule);
+    if (!sch.ok) return fail(422, sch.error);
+    const was = parseSchedule(current.schedule);
+    if (was.ok && was.value.anchor !== sch.value.anchor) return fail(422, 'El momento de un aviso programado no se puede cambiar de tipo; crea uno nuevo.');
+    patch.schedule = sch.value as unknown as Record<string, unknown>;
+  }
   if (input.fields !== undefined) {
-    const f = validateFields(eventType, input.fields);
+    const f = validateFields(payloadType, input.fields);
     if (!f.ok) return fail(422, f.error);
     patch.fields = f.fields;
   }
   if (input.filters !== undefined) {
-    const f = await validateFiltersForClient(ctx, eventType, input.filters);
+    const f = await validateFiltersForClient(ctx, payloadType, input.filters);
     if (!f.ok) return f;
     patch.filters = f.value;
+  }
+  if (input.whatsapp_template !== undefined) {
+    const t = validateTemplate(input.whatsapp_template, payloadType);
+    if (!t.ok) return t;
+    patch.whatsappTemplate = t.value as unknown as Record<string, unknown> | null;
   }
   if (Object.keys(patch).length === 0 && input.destination_id === undefined) return fail(400, 'Nada que cambiar.');
   return withTransaction(async (c) => {
@@ -423,8 +543,8 @@ export async function deleteTrigger(ctx: OutboundCtx, id: string): Promise<Servi
 // ── preview ───────────────────────────────────────────────────────────────────
 
 /** The client's most recent REAL record of the event's entity → its snapshot (nothing is sent). */
-async function latestSnapshot(ctx: OutboundCtx, eventType: OutboundEventType): Promise<Snapshot | null> {
-  const def = outboundEventDef(eventType)!;
+async function latestSnapshot(ctx: OutboundCtx, eventType: string): Promise<Snapshot | null> {
+  const def = payloadTypeDef(eventType)!;
   if (def.entity === 'appointment') {
     const r = await query<{ id: string }>(`SELECT id FROM appointments WHERE tenant_id = $1 AND client_id = $2 ORDER BY created_at DESC LIMIT 1`, [ctx.tenantId, ctx.clientId]);
     if (!r.rows[0]) return null;
@@ -466,43 +586,143 @@ async function clientName(ctx: OutboundCtx): Promise<string> {
   return r.rows[0]?.name ?? '';
 }
 
-export interface PreviewResult {
-  /** The envelope this trigger WOULD send for the most recent real record; null = no record yet. */
-  payload: Envelope | null;
-  message: string | null;
+export interface WhatsappPreview {
+  /** The approved body with the variables filled from the sample record (never sent). */
+  text: string;
+  header_text: string | null;
+  buttons: number;
+  /** Who it would go to for that record (digits / BSUID), or null. */
+  to: string | null;
+  /** Why it would NOT be sent for that record ("Sin hora de cita."), or null. */
+  reason: string | null;
 }
 
-/** Preview for a saved trigger (id) or an unsaved one ({event_type, fields}). Returned to the screen only. */
-export async function previewTrigger(ctx: OutboundCtx, input: { triggerId?: string; event_type?: unknown; fields?: unknown }): Promise<ServiceResult<PreviewResult>> {
-  let eventType: OutboundEventType;
-  let fields: string[];
-  let trigger: { id: string | null; name: string | null } = { id: null, name: null };
+export interface PreviewResult {
+  /** The envelope this trigger WOULD send for a real record; null = no record yet. */
+  payload: Envelope | null;
+  message: string | null;
+  /** Scheduled triggers: the next sends, "Juan · vie 20 nov, 2:30 p. m.". null for event triggers. */
+  upcoming: UpcomingOccurrence[] | null;
+  /** Present when a WhatsApp template is given: the rendered message for the sample record, or the
+   *  template's validation error (the stepper previews while the owner types). */
+  whatsapp: WhatsappPreview | { error: string } | null;
+}
+
+interface ResolvedTrigger {
+  spec: TriggerSpec;
+  fields: string[];
+  filters: Record<string, unknown>;
+  trigger: Envelope['trigger'];
+  /** The raw template (a saved trigger's, or the unsaved stepper's), validated later. */
+  template: unknown;
+}
+
+/** A saved trigger (id) or an unsaved one ({kind, event_type | schedule, fields, filters, whatsapp_template}). */
+async function resolveTriggerInput(
+  ctx: OutboundCtx,
+  input: { triggerId?: string; kind?: unknown; event_type?: unknown; schedule?: unknown; fields?: unknown; filters?: unknown; whatsapp_template?: unknown },
+): Promise<ServiceResult<ResolvedTrigger>> {
   if (input.triggerId) {
     const t = await getTrigger(ctx.tenantId, ctx.clientId, input.triggerId);
-    if (!t || !isOutboundEventType(t.event_type)) return fail(404, NOT_FOUND);
-    eventType = t.event_type;
-    fields = t.fields;
-    trigger = { id: t.id, name: t.name };
-  } else {
-    if (!isOutboundEventType(input.event_type)) return fail(422, 'Elige un evento de la lista.');
-    eventType = input.event_type;
-    const f = validateFields(eventType, input.fields === undefined ? [...outboundEventDef(eventType)!.defaultFields] : input.fields);
-    if (!f.ok) return fail(422, f.error);
-    fields = f.fields;
+    if (!t) return fail(404, NOT_FOUND);
+    const spec = resolveSpec({ kind: t.kind, event_type: t.event_type, schedule: t.schedule });
+    if (!spec.ok) return fail(404, NOT_FOUND);
+    return {
+      ok: true,
+      value: {
+        spec: spec.value,
+        fields: t.fields,
+        filters: t.filters ?? {},
+        trigger: { id: t.id, name: t.name, ...(spec.value.schedule ? { schedule: { anchor: spec.value.schedule.anchor, offset_minutes: spec.value.schedule.offset_minutes } } : {}) },
+        template: t.whatsapp_template,
+      },
+    };
   }
-  const snap = await latestSnapshot(ctx, eventType);
-  if (!snap) return { ok: true, value: { payload: null, message: 'Aún no hay registros de este tipo para previsualizar.' } };
+  const spec = resolveSpec(input);
+  if (!spec.ok) return spec;
+  const def = payloadTypeDef(spec.value.payloadType)!;
+  const f = validateFields(spec.value.payloadType, input.fields === undefined ? [...def.defaultFields] : input.fields);
+  if (!f.ok) return fail(422, f.error);
+  const parsedFilters = parseFilters(spec.value.payloadType, input.filters);
+  if (!parsedFilters.ok) return fail(422, parsedFilters.error);
+  return {
+    ok: true,
+    value: {
+      spec: spec.value,
+      fields: f.fields,
+      filters: parsedFilters.value.filters,
+      trigger: { id: null, name: null, ...(spec.value.schedule ? { schedule: { anchor: spec.value.schedule.anchor, offset_minutes: spec.value.schedule.offset_minutes } } : {}) },
+      template: input.whatsapp_template,
+    },
+  };
+}
+
+function whatsappPreview(template: unknown, payloadType: string, snap: Snapshot | null): WhatsappPreview | { error: string } | null {
+  if (template == null) return null;
+  const parsed = parseWhatsappTemplate(template, payloadType);
+  if (!parsed.ok) return { error: parsed.error };
+  const t = parsed.value;
+  if (!snap) return { text: t.body_text, header_text: t.header_text, buttons: t.quick_reply_payloads.length, to: null, reason: null };
+  const params = resolveParams(t, snap, payloadType);
+  const recipient = whatsappRecipient(snap);
+  const built = buildWhatsappMessage(t, snap, payloadType);
+  // Show the text even when this record can't receive it, with the reason.
+  const texts = params.ok ? params.texts : t.body_params.map((p) => cleanParamForPreview(snap[p.field], p.fallback));
+  return {
+    text: renderBody(t.body_text, texts),
+    header_text: t.header_text,
+    buttons: t.quick_reply_payloads.length,
+    to: recipient?.value ?? null,
+    reason: built.ok ? null : built.reason,
+  };
+}
+
+function cleanParamForPreview(v: unknown, fallback: string | null): string {
+  const s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim();
+  return s || fallback || '…';
+}
+
+/** Preview for a saved trigger (id) or an unsaved one. Returned to the screen only; nothing is sent. */
+export async function previewTrigger(
+  ctx: OutboundCtx,
+  input: { triggerId?: string; kind?: unknown; event_type?: unknown; schedule?: unknown; fields?: unknown; filters?: unknown; whatsapp_template?: unknown },
+): Promise<ServiceResult<PreviewResult>> {
+  const r = await resolveTriggerInput(ctx, input);
+  if (!r.ok) return r;
+  const { spec, fields, filters, trigger, template } = r.value;
+  let upcoming: UpcomingOccurrence[] | null = null;
+  let snap: Snapshot | null = null;
+  if (spec.schedule) {
+    upcoming = await upcomingOccurrences(ctx.tenantId, ctx.clientId, spec.schedule, filters, 5);
+    // The sample is the FIRST upcoming send (current data, as it will be built); else the latest record.
+    if (upcoming[0]) snap = (await buildAppointmentSnapshot(pool, ctx.tenantId, upcoming[0].appointment_id))?.snapshot ?? null;
+  }
+  snap ??= await latestSnapshot(ctx, spec.payloadType);
+  const wa = whatsappPreview(template, spec.payloadType, snap);
+  if (!snap) {
+    return {
+      ok: true,
+      value: { payload: null, message: 'Aún no hay registros de este tipo para previsualizar.', upcoming, whatsapp: wa },
+    };
+  }
+  let data = selectData(snap, fields);
+  const parsedTemplate = template == null ? null : parseWhatsappTemplate(template, spec.payloadType);
+  if (parsedTemplate && parsedTemplate.ok) {
+    const built = buildWhatsappMessage(parsedTemplate.value, snap, spec.payloadType);
+    if (built.ok) data = { ...data, whatsapp: built.value as unknown as Record<string, unknown> };
+  }
   const payload = buildEnvelope({
     eventId: '00000000-0000-0000-0000-000000000000',
     deliveryId: '00000000-0000-0000-0000-000000000000',
-    type: eventType,
-    occurredAt: new Date(),
+    type: spec.payloadType,
+    occurredAt: upcoming?.[0] ? new Date(upcoming[0].fire_at) : new Date(),
     test: false,
     client: { id: ctx.clientId, name: await clientName(ctx) },
     trigger,
-    data: selectData(snap, fields),
+    data,
   });
-  return { ok: true, value: { payload, message: null } };
+  const message = spec.schedule && upcoming && upcoming.length === 0 ? 'No hay envíos próximos. El ejemplo usa tu registro más reciente.' : null;
+  return { ok: true, value: { payload, message, upcoming, whatsapp: wa } };
 }
 
 // ── test send ─────────────────────────────────────────────────────────────────
@@ -513,17 +733,25 @@ const TEST_RATE_WINDOW_MS = 10_000;
  * FABRICATED data only — never a real customer: the receiving workflow may message whoever is in the
  * payload. Contact "Cliente de prueba", +57 300 000 0000, an appointment TOMORROW at 15:00 local.
  */
-export function fabricatedSnapshot(eventType: OutboundEventType, clientId: string, now: Date = new Date(), timeZone = 'America/Bogota'): Snapshot {
+export function fabricatedSnapshot(eventType: string, clientId: string, now: Date = new Date(), timeZone = 'America/Bogota'): Snapshot {
   const tomorrow = new Date(now.getTime() + 24 * 3600_000);
   const p = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(tomorrow);
   const start = localWallClockToUtc(`${p}T15:00`, timeZone);
   const end = new Date(start.getTime() + 60 * 60_000);
   const prev = new Date(start.getTime() - 24 * 3600_000);
   const fake = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const status =
+    eventType === 'appointment.cancelled'
+      ? 'cancelled'
+      : eventType === 'appointment.completed' || eventType === 'appointment.after_completed'
+        ? 'completed'
+        : eventType === 'appointment.no_show'
+          ? 'no_show'
+          : 'scheduled';
   return {
     'appointment.id': fake(1),
     'appointment.reference': 'PRUEBA',
-    'appointment.status': eventType === 'appointment.cancelled' ? 'cancelled' : eventType === 'appointment.completed' ? 'completed' : eventType === 'appointment.no_show' ? 'no_show' : 'scheduled',
+    'appointment.status': status,
     'appointment.starts_at': isoWithOffset(start, timeZone),
     'appointment.ends_at': isoWithOffset(end, timeZone),
     'appointment.duration_minutes': 60,
@@ -569,44 +797,62 @@ export function fabricatedSnapshot(eventType: OutboundEventType, clientId: strin
 
 /**
  * POST a synthetic event to a destination, now, and report the result. `"test": true`, fabricated
- * data, the trigger's fields (or the event type's defaults). Stored as a delivery with is_test = true:
- * no retries, never counted for auto-pause or in the summaries.
+ * data, the trigger's fields (or the type's defaults). Stored as a delivery with is_test = true: no
+ * retries, never counted for auto-pause or in the summaries.
+ *
+ * With a WhatsApp template (the trigger's or the unsaved stepper's) `whatsapp_to` is REQUIRED: the
+ * phone the user typed (their own) becomes `data.whatsapp.message.to`, so they see the real message
+ * arrive. Never prefilled, never a customer's number.
  */
 export async function sendTest(
   ctx: OutboundCtx,
   destinationId: string,
-  input: { trigger_id?: unknown; event_type?: unknown; fields?: unknown },
+  input: { trigger_id?: unknown; kind?: unknown; event_type?: unknown; schedule?: unknown; fields?: unknown; whatsapp_template?: unknown; whatsapp_to?: unknown },
 ): Promise<ServiceResult<DeliveryView>> {
-  let eventType: OutboundEventType;
-  let fields: string[];
-  let trigger: { id: string | null; name: string | null } = { id: null, name: 'Prueba' };
+  let resolved: ResolvedTrigger;
   if (input.trigger_id !== undefined) {
     if (typeof input.trigger_id !== 'string' || !UUID_RE.test(input.trigger_id)) return fail(422, 'Disparador no válido.');
-    const t = await getTrigger(ctx.tenantId, ctx.clientId, input.trigger_id);
-    if (!t || !isOutboundEventType(t.event_type)) return fail(404, NOT_FOUND);
-    eventType = t.event_type;
-    fields = t.fields;
-    trigger = { id: t.id, name: t.name };
+    const r = await resolveTriggerInput(ctx, { triggerId: input.trigger_id });
+    if (!r.ok) return r;
+    resolved = r.value;
   } else {
-    const type = input.event_type ?? 'appointment.created';
-    if (!isOutboundEventType(type)) return fail(422, 'Elige un evento de la lista.');
-    eventType = type;
     // An unsaved trigger (the stepper) sends its selected fields so the test matches the preview.
-    const f = validateFields(eventType, input.fields === undefined ? [...outboundEventDef(eventType)!.defaultFields] : input.fields);
-    if (!f.ok) return fail(422, f.error);
-    fields = f.fields;
+    const r = await resolveTriggerInput(ctx, {
+      kind: input.kind,
+      event_type: input.kind === 'scheduled' ? input.event_type : (input.event_type ?? 'appointment.created'),
+      schedule: input.schedule,
+      fields: input.fields,
+      whatsapp_template: input.whatsapp_template,
+    });
+    if (!r.ok) return r;
+    resolved = { ...r.value, trigger: { ...r.value.trigger, name: 'Prueba' } };
+  }
+  const { spec, fields } = resolved;
+  const tz = await siteTimezone(ctx);
+  const snap = fabricatedSnapshot(spec.payloadType, ctx.clientId, new Date(), tz);
+  let data = selectData(snap, fields);
+  if (resolved.template != null) {
+    const parsed = parseWhatsappTemplate(resolved.template, spec.payloadType);
+    if (!parsed.ok) return fail(422, parsed.error);
+    if (typeof input.whatsapp_to !== 'string' || input.whatsapp_to.trim() === '') return fail(422, 'Escribe tu número de WhatsApp para recibir la prueba.');
+    const phone = normalizeE164(input.whatsapp_to, { defaultRegion: dialingRegionForTimezone(tz) });
+    if (!phone) return fail(422, 'Ese número de WhatsApp no es válido. Escríbelo con el indicativo, por ejemplo +57 300 123 4567.');
+    const built = buildWhatsappMessage(parsed.value, snap, spec.payloadType, phone);
+    if (!built.ok) return fail(422, built.reason);
+    data = { ...data, whatsapp: built.value as unknown as Record<string, unknown> };
   }
   const deliveryId = randomUUID();
   const payload = buildEnvelope({
     eventId: randomUUID(),
     deliveryId,
-    type: eventType,
+    type: spec.payloadType,
     occurredAt: new Date(),
     test: true,
     client: { id: ctx.clientId, name: await clientName(ctx) },
-    trigger,
-    data: selectData(fabricatedSnapshot(eventType, ctx.clientId, new Date(), await siteTimezone(ctx)), fields),
+    trigger: resolved.trigger,
+    data,
   });
+  const triggerId = resolved.trigger.id;
   const created = await withTransaction(async (c) => {
     const dest = await getDestination(ctx.tenantId, ctx.clientId, destinationId, c, { forUpdate: true });
     if (!dest) return fail(404, NOT_FOUND);
@@ -619,9 +865,15 @@ export async function sendTest(
       `INSERT INTO outbound_deliveries (id, tenant_id, client_id, trigger_id, destination_id, status, attempt_count, sending_started_at, is_test, created_by, payload)
        VALUES ($1, $2, $3, $4, $5, 'sending', 1, now(), true, $6, $7)
        RETURNING ${CLAIM_COLS}`,
-      [deliveryId, ctx.tenantId, ctx.clientId, trigger.id, destinationId, ctx.actorUserId, JSON.stringify(payload)],
+      [deliveryId, ctx.tenantId, ctx.clientId, triggerId, destinationId, ctx.actorUserId, JSON.stringify(payload)],
     );
-    await insertOutboundAudit(c, { ...auditBase(ctx), action: 'destination.tested', targetType: 'destination', targetId: destinationId, after: { event_type: eventType, delivery_id: publicId('dlv', deliveryId) } });
+    await insertOutboundAudit(c, {
+      ...auditBase(ctx),
+      action: 'destination.tested',
+      targetType: 'destination',
+      targetId: destinationId,
+      after: { event_type: spec.payloadType, delivery_id: publicId('dlv', deliveryId) },
+    });
     return { ok: true as const, value: r.rows[0] };
   });
   if (!created.ok) return created;
