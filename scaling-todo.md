@@ -121,6 +121,17 @@ API in `web/app/api/outbound/[clientId]/`, contract in `docs/outbound-webhooks-v
   them yet. A scheduled delivery sets `occurrence_key` (add its own UNIQUE (trigger_id,
   occurrence_key) index then), sets `deadline_at` (e.g. the appointment start) and builds its
   payload at SEND time (seam marked in `dispatch.ts` / `payload.ts`).
+- **Scheduled reminders MUST include imported appointments (hooks-3)** — the opposite of event
+  triggers. An event trigger skips `origin = 'import'` (the booking already happened elsewhere,
+  so "created" is not news), but an imported future appointment still needs its reminder. The
+  scheduled evaluator must select from `appointments` by time, NOT from `outbound_events`, and
+  must not reuse the fan-out's `source = 'import'` exclusion. Test data stays excluded.
+- **Opt-out before any follow-up / reactivation template (hooks-3)** — a "no me escribas" flag
+  per contact (and a way to set it: inbox, contact record, and ideally the bot on "no me
+  escribas"/STOP) MUST exist, and scheduled triggers must honour it, before any follow-up or
+  reactivation template ships. Phase 3 (PR #78) removed `do_not_contact`, so today there is
+  nothing to check. Transactional reminders for a booked appointment may be exempt; marketing
+  follow-ups may not.
 - **Quiet hours and stop conditions (hooks-3)** — e.g. don't send a reminder at 2 a.m., stop if
   the appointment was cancelled. Part of the `schedule` jsonb.
 - **Ready-made templates (hooks-3)** — `outbound_triggers.template_key` is reserved.
@@ -136,9 +147,13 @@ API in `web/app/api/outbound/[clientId]/`, contract in `docs/outbound-webhooks-v
   is a policy change in `urlPolicy.ts` only.
 - **More events:** `contact.created`, `opportunity.stage_changed` — add to `registry.ts` and emit
   at their chokepoint with `emitOutboundEvent(client, …)` inside the domain transaction.
-- **Appointment importer.** No importer exists (Fresha is a dry-run planner). When one is built it
-  must book with `origin = 'import'` (widen the `appointments.origin` CHECK); `sourceForOrigin`
-  already maps it to `source = 'import'`, which the fan-out never delivers.
+- **Agenda importer (Fresha `--apply`) — MUST mark appointments as imported.** No importer
+  writes today (`src/scheduling/reconcile/freshaPlan.ts` is a dry-run planner). The future
+  `--apply` step MUST book with `origin = 'import'` (widen the `appointments.origin` CHECK);
+  `sourceForOrigin` already maps it to `source = 'import'`, which the fan-out never delivers.
+  If it books with any other origin, every imported FUTURE appointment fires
+  `appointment.created` to every matching trigger — i.e. a "confirmation" WhatsApp to every
+  imported customer at once.
 - **Time corrections / service changes are not events.** `correctAppointmentTime` and
   `changeAppointmentService` (JP-4) emit nothing — a correction "sends no customer notification".
   If clients need `appointment.updated`, add it as a NEW type rather than overloading `rescheduled`.

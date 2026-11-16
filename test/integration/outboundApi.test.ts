@@ -442,6 +442,43 @@ test('test send: fabricated data, "test": true, signed, no retries, excluded fro
   assert.ok(((await withTests.json()) as { deliveries: Array<{ is_test: boolean }> }).deliveries.some((x) => x.is_test));
 });
 
+test('test send from the web goes through the worker\'s send path: DNS re-checked, pinned address, no redirects', async () => {
+  asUser(who.owner);
+  dnsAnswer = '93.184.216.34';
+  const d = await call(R.destinations.POST, 'POST', A(), { name: 'Rebind', url: 'https://rebind.example.com/x' });
+  assert.equal(d.status, 201);
+  const P = { ...A(), destinationId: d.body.destination.id, action: 'test' };
+  const age = () => query(`UPDATE outbound_deliveries SET created_at = now() - interval '1 minute' WHERE destination_id = $1 AND is_test`, [d.body.destination.id]);
+
+  // Public at save → the request is pinned to the address that was checked (never re-resolved).
+  sent.length = 0;
+  const ok = await call(R.destinationAction.POST, 'POST', P, {});
+  assert.equal(ok.body.status, 'succeeded');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].address, '93.184.216.34');
+  assert.equal(sent[0].url.hostname, 'rebind.example.com');
+
+  // DNS now answers a private address (rebinding) → refused at send time, nothing leaves MAI.
+  await age();
+  sent.length = 0;
+  dnsAnswer = '169.254.169.254';
+  const blocked = await call(R.destinationAction.POST, 'POST', P, {});
+  assert.equal(blocked.body.status, 'failed');
+  assert.match(blocked.body.last_error, /interna o privada/);
+  assert.equal(sent.length, 0, 'no request is made to a private address');
+  dnsAnswer = '93.184.216.34';
+
+  // A redirect is not followed: one request, recorded as failed.
+  await age();
+  sent.length = 0;
+  respond = () => ({ kind: 'response', status: 302, retryAfter: null, body: '', latencyMs: 1 });
+  const redirected = await call(R.destinationAction.POST, 'POST', P, {});
+  respond = () => ({ kind: 'response', status: 200, retryAfter: null, body: '{"external_id":"ok-1"}', latencyMs: 3 });
+  assert.equal(redirected.body.status, 'failed');
+  assert.equal(redirected.body.last_error, 'La dirección redirige; usa la URL final.');
+  assert.equal(sent.length, 1);
+});
+
 // ── deliveries, resend, summary, rotation end to end ──────────────────────────
 
 test('deliveries: list + detail with attempts, resend = NEW delivery id (rate-limited), summary counts real only', async () => {
