@@ -11,7 +11,7 @@ business's Dueño can configure it (`automations.outbound.manage`).
 - **Delivery** — one attempt-tracked send of one trigger for one event.
 
 Code: `src/outbound/` (engine), `web/app/api/outbound/[clientId]/` (JSON API for the hooks-2 UI),
-migration `1842000000000_outbound-webhooks`.
+migration `1843000000000_outbound-webhooks`.
 
 ---
 
