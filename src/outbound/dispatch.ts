@@ -13,6 +13,7 @@ import {
 } from './constants.js';
 import { serializeEnvelope } from './payload.js';
 import { buildScheduledPayload, type DataDecorator } from './scheduled.js';
+import { decorateWithWhatsapp } from './whatsapp.js';
 import { backoffMs, classifyAttempt, type AttemptOutcome } from './retry.js';
 import { signatureHeader } from './signing.js';
 import { pinnedTransport, type Transport } from './transport.js';
@@ -58,6 +59,7 @@ export const defaultDispatchDeps = (): DispatchDeps => ({
   lookup: systemLookup,
   now: () => new Date(),
   random: Math.random,
+  decorate: ({ trigger, snapshot, data }) => decorateWithWhatsapp(trigger, snapshot, data),
 });
 
 export interface ClaimedDelivery {
