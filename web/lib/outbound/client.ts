@@ -11,7 +11,10 @@ import type {
   DeliveryView,
   DestinationView,
   DestinationWithSecret,
+  OutboundPreset,
   PreviewResult,
+  Schedule,
+  WhatsappTemplate,
   Registry,
   Summary,
   TriggerFilters,
@@ -78,11 +81,27 @@ export function deliveryQueryString(q: DeliveryQuery): string {
 
 export interface TriggerInput {
   name: string;
-  event_type: string;
+  /** Event triggers only (a scheduled trigger sends `kind` + `schedule` instead). */
+  event_type?: string;
+  kind?: "event" | "scheduled";
+  schedule?: Schedule;
   destination_id: string;
   fields: string[];
   filters: TriggerFilters;
   enabled?: boolean;
+  /** null removes it (edit). */
+  whatsapp_template?: WhatsappTemplate | null;
+  template_key?: string | null;
+}
+
+/** What a preview / test send describes when the trigger is not saved yet. */
+export interface UnsavedTrigger {
+  kind?: "event" | "scheduled";
+  event_type?: string;
+  schedule?: Schedule;
+  fields?: string[];
+  filters?: TriggerFilters;
+  whatsapp_template?: WhatsappTemplate | null;
 }
 
 export function outboundClient(clientId: string) {
@@ -101,18 +120,20 @@ export function outboundClient(clientId: string) {
     rotateSecret: (id: string) => apiFetch<DestinationWithSecret>("POST", `${base}/destinations/${enc(id)}/rotate-secret`),
     /** Synchronous send of fabricated data (`"test": true`); up to ~15 s. HTTP 200 even when the
      *  receiver failed — branch on `data.status`. Omit `trigger_id` rather than sending null. */
-    testDestination: (id: string, input: { trigger_id?: string; event_type?: string; fields?: string[] } = {}) =>
+    testDestination: (id: string, input: { trigger_id?: string; whatsapp_to?: string } & UnsavedTrigger = {}) =>
       apiFetch<DeliveryView>("POST", `${base}/destinations/${enc(id)}/test`, input),
 
     listTriggers: () => apiFetch<{ triggers: TriggerView[] }>("GET", `${base}/triggers`),
     getTrigger: (id: string) => apiFetch<TriggerView>("GET", `${base}/triggers/${enc(id)}`),
     createTrigger: (input: TriggerInput) => apiFetch<TriggerView>("POST", `${base}/triggers`, input),
-    updateTrigger: (id: string, input: Partial<Omit<TriggerInput, "enabled" | "event_type">>) =>
+    updateTrigger: (id: string, input: Partial<Omit<TriggerInput, "enabled" | "event_type" | "kind" | "template_key">>) =>
       apiFetch<TriggerView>("PATCH", `${base}/triggers/${enc(id)}`, input),
     deleteTrigger: (id: string) => apiFetch<{ id: string }>("DELETE", `${base}/triggers/${enc(id)}`),
     setTriggerEnabled: (id: string, enabled: boolean) => apiFetch<TriggerView>("POST", `${base}/triggers/${enc(id)}/${enabled ? "enable" : "disable"}`),
     /** Built from the client's most recent REAL record; nothing is sent. */
-    preview: (input: { event_type: string; fields: string[] }) => apiFetch<PreviewResult>("POST", `${base}/triggers/preview`, input),
+    preview: (input: UnsavedTrigger) => apiFetch<PreviewResult>("POST", `${base}/triggers/preview`, input),
+    /** hooks-3 «Plantillas listas». */
+    presets: () => apiFetch<{ presets: OutboundPreset[] }>("GET", `${base}/presets`),
 
     listDeliveries: (q: DeliveryQuery) => apiFetch<DeliveryPage>("GET", `${base}/deliveries?${deliveryQueryString(q)}`),
     getDelivery: (id: string) => apiFetch<DeliveryDetail>("GET", `${base}/deliveries/${enc(id)}`),

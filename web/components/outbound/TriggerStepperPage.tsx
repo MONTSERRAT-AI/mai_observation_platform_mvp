@@ -12,7 +12,7 @@ import { webhooksBase } from "@/lib/outbound/screenNav";
 import { useOutbound } from "./OutboundData";
 import { TriggerStepper } from "./TriggerStepper";
 
-export function TriggerStepperPage(props: { mode: "create" } | { mode: "edit"; triggerId: string }) {
+export function TriggerStepperPage(props: { mode: "create"; presetKey?: string | null } | { mode: "edit"; triggerId: string }) {
   const router = useRouter();
   const { clientId } = useOutbound();
   const back = useCallback(
@@ -24,7 +24,7 @@ export function TriggerStepperPage(props: { mode: "create" } | { mode: "edit"; t
       {props.mode === "edit" ? (
         <TriggerStepper key={props.triggerId} mode="edit" triggerId={props.triggerId} onDone={back} onCancel={back} />
       ) : (
-        <TriggerStepper mode="create" onDone={back} onCancel={back} />
+        <TriggerStepper key={props.presetKey ?? "new"} mode="create" presetKey={props.presetKey ?? null} onDone={back} onCancel={back} />
       )}
     </main>
   );

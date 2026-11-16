@@ -43,9 +43,11 @@ export function deliveryHeadline(d: DeliveryView, display: DeliveryDisplay): str
     case "failed":
       return `No llegó. ${problem()}`;
     case "expired":
+      // hooks-3: a scheduled occurrence missed while the worker was down carries its own reason.
+      if (d.occurrence && d.attempt_count === 0 && d.last_error) return `No se envió: ${d.last_error}`;
       return `Venció: dejamos de intentar después de 24 horas. ${d.attempt_count > 0 ? problem() : "Nunca se pudo enviar."}`;
     case "cancelled":
-      return "Se canceló antes de enviarse.";
+      return d.last_error ? `No se envió: ${d.last_error}` : "Se canceló antes de enviarse.";
     case "queued":
       return "En cola: se enviará en un momento.";
     case "sending":

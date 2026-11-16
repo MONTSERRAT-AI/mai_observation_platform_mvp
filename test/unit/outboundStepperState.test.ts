@@ -170,7 +170,7 @@ test('edit: loads the trigger, all steps reachable, event fixed, PATCH has no ev
   assert.equal(run(s, { type: 'goTo', step: 5 }).step, 5);
   s = run(s, { type: 'toggleFilter', key: 'booking_channel', value: 'whatsapp' });
   const body = toUpdateInput(s);
-  assert.deepEqual(body, { name: TRIGGER.name, destination_id: 'd1', fields: ['appointment.id'], filters: {} });
+  assert.deepEqual(body, { name: TRIGGER.name, destination_id: 'd1', fields: ['appointment.id'], filters: {}, whatsapp_template: null });
   assert.ok(!('event_type' in body) && !('enabled' in body));
 });
 

@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * hooks-2 — «Nueva automatización»: a 5-step stepper (¿Cuándo? · ¿Para cuáles? · ¿A dónde? ·
- * ¿Qué datos? · Probar y activar), also used to EDIT a trigger (same steps, values loaded, every
- * step reachable, the event fixed). All state lives in the pure reducer web/lib/outbound/stepper.ts;
+ * hooks-2 — «Nueva automatización»: a stepper (¿Cuándo? · ¿Para cuáles? · ¿A dónde? · ¿Qué datos? ·
+ * [Mensaje de WhatsApp, hooks-3, appointment triggers only] · Probar y activar), also used to EDIT a
+ * trigger (same steps, values loaded, every step reachable, the event fixed). hooks-3: step 1 offers
+ * scheduled triggers, and `presetKey` starts from a «Plantilla lista». All state lives in the pure reducer web/lib/outbound/stepper.ts;
  * this file only wires it to the data context and the API client. No next/navigation here: the page
  * wrapper (TriggerStepperPage) passes `onDone` / `onCancel`.
  */
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import { Notice } from "@/components/ui/module/FormKit";
 import { EmptyState, LoadError, SkeletonRows } from "@/components/ui/module/States";
@@ -16,18 +17,22 @@ import { COPY } from "@/lib/outbound/labels";
 import {
   STEP_HINT,
   STEP_LABEL,
+  WA_STEP,
+  activeTemplate,
   canAdvance,
   firstBlockingStep,
   initialState,
   stepForServerError,
   stepperReducer,
+  stepsFor,
   testKey,
   testPassed,
   toCreateInput,
+  toUnsaved,
   toUpdateInput,
   type StepId,
 } from "@/lib/outbound/stepper";
-import type { TriggerView } from "@/lib/outbound/types";
+import type { OutboundPreset, TriggerView } from "@/lib/outbound/types";
 import { useOutbound } from "./OutboundData";
 import { StepNav } from "./stepper/StepNav";
 import { EventStep } from "./stepper/EventStep";
@@ -35,6 +40,7 @@ import { FiltersStep } from "./stepper/FiltersStep";
 import { DestinationStep } from "./stepper/DestinationStep";
 import { FieldsStep } from "./stepper/FieldsStep";
 import { ActivateStep } from "./stepper/ActivateStep";
+import { WhatsappStep } from "./stepper/WhatsappStep";
 
 export const STEPPER_COPY = {
   createTitle: COPY.newTrigger,
@@ -51,7 +57,7 @@ export const STEPPER_COPY = {
   goToStep: (label: string) => `Ir a «${label}»`,
 } as const;
 
-type Mode = { mode: "create" } | { mode: "edit"; triggerId: string };
+type Mode = { mode: "create"; presetKey?: string | null } | { mode: "edit"; triggerId: string };
 export type TriggerStepperProps = Mode & { onDone: (t: TriggerView) => void; onCancel: () => void };
 
 type TriggerLoad = { state: "loading" } | { state: "error"; status: number; error: string } | { state: "ready"; trigger: TriggerView | null };
@@ -103,7 +109,7 @@ export function TriggerStepper(props: TriggerStepperProps) {
           <Button onClick={() => setNonce((n) => n + 1)}>{COPY.retry}</Button>
         </LoadError>
       );
-  else body = <StepperBody key={editId ?? "new"} trigger={load.trigger} onDone={props.onDone} />;
+  else body = <StepperBody key={editId ?? "new"} trigger={load.trigger} presetKey={props.mode === "create" ? (props.presetKey ?? null) : null} onDone={props.onDone} />;
 
   return (
     <PageShell className="overflow-y-auto" ariaLabel={title}>
@@ -120,11 +126,33 @@ export function TriggerStepper(props: TriggerStepperProps) {
   );
 }
 
-function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone: (t: TriggerView) => void }) {
+function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | null; presetKey: string | null; onDone: (t: TriggerView) => void }) {
   const { registry, catalog, api, eventDef, destinationById, upsertTrigger } = useOutbound();
+  const anchors = useMemo(() => (registry.state === "ready" ? (registry.data.anchors ?? []) : []), [registry]);
   const [state, dispatch] = useReducer(stepperReducer, null, () =>
-    initialState(trigger ? "edit" : "create", trigger, trigger ? (destinationById(trigger.destination_id)?.name ?? null) : null),
+    initialState(
+      trigger ? "edit" : "create",
+      trigger,
+      trigger ? (destinationById(trigger.destination_id)?.name ?? null) : null,
+      trigger?.schedule ? (anchors.find((a) => a.key === trigger.schedule!.anchor) ?? null) : null,
+    ),
   );
+  const [testPhone, setTestPhone] = useState("");
+  const [presetError, setPresetError] = useState<string | null>(null);
+  const presetApplied = useRef(false);
+
+  // «Plantillas listas»: prefill once from the preset (the destination and template text stay the owner's).
+  useEffect(() => {
+    if (!presetKey || presetApplied.current || trigger || anchors.length === 0) return;
+    presetApplied.current = true;
+    void api.presets().then((r) => {
+      if (!mounted.current) return;
+      const preset: OutboundPreset | undefined = r.ok ? r.data.presets.find((p) => p.key === presetKey) : undefined;
+      const anchor = preset ? anchors.find((a) => a.key === preset.schedule.anchor) : undefined;
+      if (preset && anchor) dispatch({ type: "applyPreset", preset, anchor });
+      else setPresetError(r.ok ? "Esa plantilla ya no está disponible." : r.error);
+    });
+  }, [presetKey, trigger, anchors, api]);
   const [stepError, setStepError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
@@ -167,7 +195,17 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
     setTestError(null);
     // Key the result to what is SENT: the owner may change destination / fields while it runs.
     const key = testKey(state);
-    const r = await api.testDestination(state.destinationId, { event_type: state.eventType, fields: state.fields });
+    const template = activeTemplate(state);
+    if (template && !testPhone.trim()) {
+      setTesting(false);
+      setTestError("Escribe tu número de WhatsApp para recibir la prueba.");
+      return;
+    }
+    const unsaved = toUnsaved(state);
+    const r = await api.testDestination(
+      state.destinationId,
+      state.kind === "event" && !template ? { event_type: state.eventType, fields: state.fields } : { ...unsaved, ...(template ? { whatsapp_to: testPhone.trim() } : {}) },
+    );
     if (!mounted.current) return;
     setTesting(false);
     if (r.ok) dispatch({ type: "testDone", delivery: r.data, key });
@@ -202,10 +240,35 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
 
   let content;
   if (!reg) content = null;
-  else if (state.step === 1) content = <EventStep events={reg.events} value={state.eventType} readOnly={edit} onSelect={(e) => {
+  else if (state.step === 1)
+    content = (
+      <EventStep
+        events={reg.events}
+        anchors={reg.anchors ?? []}
+        value={state.eventType}
+        kind={state.kind}
+        schedule={state.schedule}
+        readOnly={edit}
+        onSelect={(e) => {
           setStepError(null);
           dispatch({ type: "selectEvent", event: e });
-        }} />;
+        }}
+        onAnchor={(anchor) => {
+          setStepError(null);
+          dispatch({ type: "selectAnchor", anchor });
+        }}
+        onAmount={(amount) => {
+          setStepError(null);
+          dispatch({ type: "setAmount", amount });
+        }}
+        onUnit={(unit) => dispatch({ type: "setUnit", unit })}
+        onSkip={(value) => dispatch({ type: "setSkipIfCreatedAfterFire", value })}
+        onQuiet={(value) => {
+          setStepError(null);
+          dispatch({ type: "setQuietHours", value });
+        }}
+      />
+    );
   else if (!event) content = <Notice tone="warn">{STEPPER_COPY.unknownEvent}</Notice>;
   else if (state.step === 2)
     content = (
@@ -229,6 +292,29 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
         onCreateNew={() => dispatch({ type: "clearDestination" })}
       />
     );
+  else if (state.step === WA_STEP)
+    content = (
+      <WhatsappStep
+        state={state}
+        event={event}
+        config={reg.whatsapp ?? null}
+        h={{
+          onEnable: () => dispatch({ type: "enableWhatsapp", language: reg.whatsapp?.default_language ?? "es_CO" }),
+          onDisable: () => {
+            setStepError(null);
+            dispatch({ type: "disableWhatsapp" });
+          },
+          onPatch: (patch) => {
+            setStepError(null);
+            dispatch({ type: "setWhatsapp", patch });
+          },
+          onParam: (index, patch) => {
+            setStepError(null);
+            dispatch({ type: "setWaParam", index, patch });
+          },
+        }}
+      />
+    );
   else if (state.step === 4)
     content = (
       <FieldsStep
@@ -249,6 +335,12 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
         destination={destination}
         testing={testing}
         testError={testError}
+        anchorLabel={anchors.find((a) => a.key === state.schedule?.anchor)?.label ?? null}
+        testPhone={testPhone}
+        onTestPhone={(v) => {
+          setTestError(null);
+          setTestPhone(v);
+        }}
         onName={(v) => {
           setStepError(null);
           dispatch({ type: "setName", name: v });
@@ -262,7 +354,8 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
     <div className="flex flex-1 flex-col">
       <div className="flex flex-col gap-4 px-4 pb-2 sm:px-6">
         {edit ? <Notice>{COPY.editNote}</Notice> : null}
-        <StepNav step={state.step} reach={state.reach} onGo={go} />
+        {presetError ? <Notice tone="warn">{presetError}</Notice> : null}
+        <StepNav step={state.step} reach={state.reach} steps={stepsFor(state)} onGo={go} />
       </div>
 
       <div className="flex flex-1 flex-col gap-4 px-4 py-5 sm:px-6">
@@ -300,7 +393,7 @@ function StepperBody({ trigger, onDone }: { trigger: TriggerView | null; onDone:
               {STEPPER_COPY.back}
             </Button>
           ) : null}
-          {state.step < 5 ? (
+          {state.step !== 5 ? (
             <Button variant="primary" onClick={next}>
               {STEPPER_COPY.next}
             </Button>

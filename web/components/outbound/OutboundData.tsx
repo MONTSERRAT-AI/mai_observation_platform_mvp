@@ -125,7 +125,23 @@ export function OutboundDataProvider({
   }, []);
 
   const value = useMemo<OutboundDataValue>(() => {
-    const events = registry.state === "ready" ? registry.data.events : [];
+    // Scheduled anchors resolve like events (by their payload type), so every step that reads the
+    // catalog (filters, fields, WhatsApp params) works for both kinds.
+    const events: RegistryEvent[] =
+      registry.state === "ready"
+        ? [
+            ...registry.data.events,
+            ...(registry.data.anchors ?? []).map((a) => ({
+              type: a.type,
+              label: a.type_label,
+              description: a.description,
+              entity: a.entity,
+              fields: a.fields,
+              default_fields: a.default_fields,
+              filter_keys: a.filter_keys,
+            })),
+          ]
+        : [];
     const dests = destinations.state === "ready" ? destinations.data : [];
     const sumT = summary.state === "ready" ? summary.data.triggers : [];
     const sumD = summary.state === "ready" ? summary.data.destinations : [];

@@ -7,8 +7,14 @@
 import type { DestinationView, TriggerView, DeliveryView } from "@worker/outbound/service.js";
 import type { Envelope } from "@worker/outbound/payload.js";
 import type { OutboundEntity, OutboundFilterKey } from "@worker/outbound/registry.js";
+import type { OutboundPreset } from "@worker/outbound/presets.js";
+import type { QuietHours, Schedule } from "@worker/outbound/schedule.js";
+import type { BodyParam, WhatsappTemplate } from "@worker/outbound/whatsapp.js";
+import type { UpcomingOccurrence } from "@worker/outbound/upcoming.js";
+import type { WhatsappPreview } from "@worker/outbound/service.js";
 
 export type { DestinationView, TriggerView, DeliveryView, Envelope, OutboundEntity, OutboundFilterKey };
+export type { OutboundPreset, QuietHours, Schedule, BodyParam, WhatsappTemplate, UpcomingOccurrence, WhatsappPreview };
 
 export type DeliveryStatus = DeliveryView["status"];
 export type DestinationStatus = DestinationView["status"];
@@ -32,9 +38,40 @@ export interface RegistryEvent {
   filter_keys: OutboundFilterKey[];
 }
 
+/** GET /registry → anchors[i] (hooks-3 scheduled triggers). `type` is the payload type it sends. */
+export interface RegistryAnchor {
+  key: string;
+  /** Completes "60 minutos …": "antes de que empiece la cita". */
+  label: string;
+  type: string;
+  type_label: string;
+  description: string;
+  entity: OutboundEntity;
+  direction: "before" | "after";
+  min_offset_minutes: number;
+  max_offset_minutes: number;
+  default_offset_minutes: number;
+  default_skip_if_created_after_fire: boolean;
+  default_quiet_hours: QuietHours | null;
+  fields: RegistryField[];
+  default_fields: string[];
+  filter_keys: OutboundFilterKey[];
+}
+
+export interface RegistryWhatsapp {
+  languages: { code: string; label: string }[];
+  default_language: string;
+  quick_reply_max: number;
+  quick_reply_payload_max: number;
+  quick_reply_tokens: string[];
+}
+
 export interface Registry {
   api_version: string;
   events: RegistryEvent[];
+  /** hooks-3 (absent from older fixtures). */
+  anchors?: RegistryAnchor[];
+  whatsapp?: RegistryWhatsapp;
   booking_channels: string[];
   limits: { destinations: number; triggers: number };
 }
@@ -82,6 +119,10 @@ export interface DeliveryPage {
 export interface PreviewResult {
   payload: Envelope | null;
   message: string | null;
+  /** hooks-3: scheduled triggers' next sends; null/absent for event triggers. */
+  upcoming?: UpcomingOccurrence[] | null;
+  /** hooks-3: the WhatsApp message rendered for the sample record, or the template's error. */
+  whatsapp?: WhatsappPreview | { error: string } | null;
 }
 
 /** POST /destinations and POST /destinations/{id}/rotate-secret */

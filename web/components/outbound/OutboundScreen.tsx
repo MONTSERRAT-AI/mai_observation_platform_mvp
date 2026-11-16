@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { PageShell } from "@/components/ui/PageShell";
 import { buttonClass } from "@/components/ui/controls";
-import { COPY, PAGE_LABEL, PAGE_SUMMARY, TAB_LABEL, type OutboundTab } from "@/lib/outbound/labels";
+import { COPY, PAGE_LABEL, PAGE_SUMMARY, TAB_LABEL, type OutboundTab, PRESETS_COPY } from "@/lib/outbound/labels";
 import {
   ATTENTION_LABEL,
   filtersKey,
@@ -142,9 +142,14 @@ export function OutboundScreen({
               ))}
             </nav>
           </div>
-          <Link href={`${base}/nueva`} className={buttonClass({ variant: "primary", size: "sm", className: "ml-auto shrink-0" })}>
-            {COPY.newTrigger}
-          </Link>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Link href={`${base}/plantillas`} className={buttonClass({ variant: "secondary", size: "sm" })}>
+              {PRESETS_COPY.entry}
+            </Link>
+            <Link href={`${base}/nueva`} className={buttonClass({ variant: "primary", size: "sm" })}>
+              {COPY.newTrigger}
+            </Link>
+          </div>
         </div>
         <p className="border-t border-line px-3 py-2 text-xs text-muted sm:px-4">{PAGE_SUMMARY}</p>
       </PageShell>

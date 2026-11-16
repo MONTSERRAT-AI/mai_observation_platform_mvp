@@ -3,8 +3,8 @@
  * ("Cuando se crea una cita · solo WhatsApp") and the stepper's live summary ("Citas creadas por
  * WhatsApp, de cualquier servicio") come from the same rules and tests pin them.
  */
-import { EVENT_NOUN, EVENT_SHORT, EVENT_WHEN, bookingChannelLabel } from "./labels";
-import type { CatalogOption, OutboundCatalog, OutboundFilterKey, TriggerFilters } from "./types";
+import { EVENT_NOUN, EVENT_SHORT, EVENT_WHEN, SCHEDULE_COPY, bookingChannelLabel, shortOffset } from "./labels";
+import type { CatalogOption, OutboundCatalog, OutboundFilterKey, TriggerFilters, TriggerView } from "./types";
 
 /** Normalises a stored `filters` jsonb into the typed shape, dropping anything unknown/empty. */
 export function asFilters(raw: Record<string, unknown> | null | undefined): TriggerFilters {
@@ -81,6 +81,37 @@ export function summarySentence(
   if (filterKeys.includes("site_id") && names("site_id")) bits.push(`en ${names("site_id")}`);
   const [first, ...rest] = bits;
   return [`${noun} ${first}`, ...rest].join(", ");
+}
+
+const WEEKDAY_SHORT: Record<string, string> = { Sun: "dom", Mon: "lun", Tue: "mar", Wed: "mié", Thu: "jue", Fri: "vie", Sat: "sáb" };
+
+/** "vie 2:30 p. m." in the site timezone (same 12-hour Spanish form as the payload times). */
+export function weekdayTime(iso: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const h = Number(get("hour")) % 24;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${WEEKDAY_SHORT[get("weekday")] ?? ""} ${h12}:${get("minute")} ${h < 12 ? "a. m." : "p. m."}`.trim();
+}
+
+/** hooks-3 row sentence of a scheduled trigger: "60 min antes · próximo envío vie 2:30 p. m. (Juan)"
+ *  (+ its filters). The next send comes from the API (`next_occurrence`), in the site timezone. */
+export function scheduledSentence(
+  t: Pick<TriggerView, "schedule" | "next_occurrence" | "filters">,
+  catalog: OutboundCatalog,
+  timeZone: string,
+): string {
+  if (!t.schedule) return "Programado";
+  const head = shortOffset(t.schedule.offset_minutes);
+  const n = t.next_occurrence;
+  const next =
+    n === undefined
+      ? null
+      : n
+        ? `${SCHEDULE_COPY.nextSend} ${weekdayTime(n.send_at, timeZone)}${n.first_name ? ` (${n.first_name})` : ""}`
+        : SCHEDULE_COPY.noUpcoming;
+  const filters = whenSentence(null, asFilters(t.filters), catalog).split(" · ").slice(1);
+  return [head, next, ...filters].filter(Boolean).join(" · ");
 }
 
 /** Default trigger name: "Cita creada → n8n". */

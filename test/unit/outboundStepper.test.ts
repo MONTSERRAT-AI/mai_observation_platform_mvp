@@ -127,9 +127,9 @@ test('happy path: event → WhatsApp → destination → preview → test → «
   );
   const { done } = await mount({});
 
-  // Step 1: blocked until an event is chosen; scheduled group visible but disabled.
+  // Step 1: blocked until an event is chosen. No anchors in this registry → no «Programados» group.
   assert.match(currentStep(), /Paso 1: ¿Cuándo\?/);
-  assert.match(text(), /Programados — próximamente/);
+  assert.ok(!/próximamente/.test(text()), 'the hooks-2 placeholder is gone');
   await d.click(d.getButton('Siguiente'));
   assert.match(text(), /Elige qué evento quieres avisar\./);
   await d.click(d.getField('Cita creada'));
@@ -140,7 +140,7 @@ test('happy path: event → WhatsApp → destination → preview → test → «
   const sentence = () => d.textOf(document.querySelector('[data-testid="summary-sentence"]'));
   assert.equal(sentence(), 'Citas creadas por cualquier canal, de cualquier servicio');
   assert.ok(!/Sede/.test(text()), 'one site → no «Sede» filter');
-  await d.click(d.getButton('WhatsApp'));
+  await d.click(d.getButton(/^✓?WhatsApp$/));
   assert.equal(sentence(), 'Citas creadas por WhatsApp, de cualquier servicio');
   await d.click(d.getButton('Siguiente'));
 
@@ -172,6 +172,11 @@ test('happy path: event → WhatsApp → destination → preview → test → «
   assert.equal(previews().length, 2);
   assert.deepEqual((previews()[1].body as { fields: string[] }).fields, ['appointment.id', 'appointment.starts_at', 'contact.name']);
   assert.match(text(), /"contact\.name"/);
+  await d.click(d.getButton('Siguiente'));
+
+  // hooks-3: the optional «Mensaje de WhatsApp» step (appointment triggers) — skipped here.
+  assert.match(currentStep(), /Mensaje de WhatsApp/);
+  assert.ok(d.findButton('Agregar mensaje de WhatsApp'));
   await d.click(d.getButton('Siguiente'));
 
   // Step 5: name prefilled; «Activar sin probar» before the test, «Activar» after a good one.
@@ -243,6 +248,7 @@ test('a destination changed while the test is in flight: the result does not cou
   await d.click(d.getField('n8n'));
   await d.click(d.getButton('Siguiente'));
   await d.click(d.getButton('Siguiente'));
+  await d.click(d.getButton('Siguiente'));
   assert.match(currentStep(), /Probar y activar/);
   const live = document.querySelector('[data-testid="test-result-live"]')!;
   assert.equal(live.getAttribute('role'), 'status');
@@ -260,7 +266,7 @@ test('a destination changed while the test is in flight: the result does not cou
   // The owner switches to «Make» during the send, then the reply for n8n lands.
   await d.click(d.getButton('Cambiar: A dónde'));
   await d.click(d.getField('Make'));
-  await d.click(d.getButton('Paso 5: Probar y activar'));
+  await d.click(d.getButton('Paso 6: Probar y activar'));
   release();
   await d.flush();
 
@@ -355,14 +361,15 @@ test('edit mode: shows the note, loads values, and PATCHes without event_type or
   assert.match(text(), /El evento no se puede cambiar/);
   // Every step reachable from the nav.
   await d.click(d.getButton('Paso 2: ¿Para cuáles?'));
-  assert.equal(d.getButton('WhatsApp').getAttribute('aria-pressed'), 'true');
-  await d.click(d.getButton('WhatsApp'));
-  await d.click(d.getButton('Paso 5: Probar y activar'));
+  assert.equal(d.getButton(/^✓?WhatsApp$/).getAttribute('aria-pressed'), 'true');
+  await d.click(d.getButton(/^✓?WhatsApp$/));
+  await d.click(d.getButton('Paso 6: Probar y activar'));
   assert.equal(d.getField('Nombre').value, TRIGGER.name);
   await d.click(d.getButton('Guardar cambios'));
   await d.flush();
   const patch = calls.find((c) => is(c, 'PATCH', `/triggers/${TRIGGER.id}`));
-  assert.deepEqual(patch?.body, { name: TRIGGER.name, destination_id: DEST.id, fields: ['appointment.id'], filters: {} });
+  // hooks-3: an appointment trigger's PATCH carries its WhatsApp template (null = none).
+  assert.deepEqual(patch?.body, { name: TRIGGER.name, destination_id: DEST.id, fields: ['appointment.id'], filters: {}, whatsapp_template: null });
   assert.equal(done.length, 1);
 });
 
