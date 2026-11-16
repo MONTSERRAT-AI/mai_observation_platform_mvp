@@ -623,7 +623,8 @@ export async function changeAppointmentServiceAction(
 
 /**
  * JP-4 B — correct the time (and optionally the artist) of an existing appointment, even a past or
- * completed one (a CORRECTION, not a reschedule). agenda.book — allowed for the Setter on completed
+ * completed one (a CORRECTION, not a reschedule) — unless it is a not-yet-attended appointment moved
+ * to a FUTURE start, which the engine delegates to the reschedule (HOOKS-1). agenda.book — allowed for the Setter on completed
  * appointments too (D2); a Staff login can't move it to another professional's column. Changing the
  * artist on an appointment with a recorded payment is refused by the engine (void → re-charge, D5).
  */
@@ -656,7 +657,14 @@ export async function correctAppointmentTimeAction(
     actorUserId: ctx.scope.userId,
     reason: reason?.trim().slice(0, 500) || null,
   });
-  if (!r.ok) return { ok: false, error: EDIT_ERROR[r.error] ?? messageFor(r.error, "No se pudo corregir la hora."), code: r.error };
+  if (!r.ok) {
+    // A future time for a not-yet-attended appointment was delegated to the reschedule (HOOKS-1):
+    // its refusals are a reschedule's (availability / hours), not a correction's overlap wording.
+    const error = r.rescheduled
+      ? RESCHEDULE_ERROR[r.error] ?? messageFor(r.error, "No se pudo reprogramar la cita.")
+      : EDIT_ERROR[r.error] ?? messageFor(r.error, "No se pudo corregir la hora.");
+    return { ok: false, error, code: r.error };
+  }
   revalidatePath(agendaPath(ctx.client.id));
   return { ok: true };
 }

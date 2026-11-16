@@ -5,7 +5,7 @@ import { changeAppointmentServiceAction, correctAppointmentTimeAction, reschedul
 import { getAppointmentPaymentHistoryAction, voidPaymentAction } from "@/lib/paymentActions";
 import { priceLabelCOP } from "@/lib/money";
 import { fmtTime, longDate, siteDayKey, siteLocalToUtc } from "@/lib/siteCalendar";
-import { apptWho, durationText, findOverlap, type EditableAppt } from "@/lib/appointmentEdit";
+import { apptWho, durationText, findOverlap, isReschedule, type EditableAppt } from "@/lib/appointmentEdit";
 import { AgAvatar } from "./AgendaChrome";
 import { TimeSelect } from "./ScheduleFormParts";
 import type { Appt } from "../AgendaView";
@@ -289,15 +289,22 @@ export function TimeCorrectionEditor(props: {
   const newEnd = newStart ? new Date(newStart.getTime() + appt.duration_min * 60_000) : null;
   const clash = changed && newStart && newEnd ? findOverlap(props.others, { staffId: appt.staff_id, startMs: newStart.getTime(), endMs: newEnd.getTime(), excludeId: appt.id }) : null;
   const preview = newStart && newEnd ? `${longDate(newStart.toISOString(), tz)} · ${fmtTime(newStart.toISOString(), tz)}–${fmtTime(newEnd.toISOString(), tz)} · ${durationText(appt.duration_min)}` : "Hora no válida";
+  // A not-yet-attended appointment moved to a FUTURE time is a reschedule for the customer: the
+  // engine delegates it (availability + hours apply, appointment.rescheduled is emitted) — same rule
+  // as the server's correctionIsReschedule. Past times / attended appointments stay corrections.
+  // The clock is read when the editor opens (render must stay pure) and again at save time.
+  const [openedAt] = useState(() => Date.now());
+  const asReschedule = changed && newStart ? isReschedule(appt.status, newStart.getTime(), openedAt) : false;
 
   const save = () => {
     if (!changed || !newStart || clash || pending) return;
     setError(null);
     startTransition(async () => {
       try {
-        const r = await correctAppointmentTimeAction(props.clientId, appt.id, newStart.toISOString(), null, reason.trim() || null);
+        const moved = isReschedule(appt.status, newStart.getTime(), Date.now());
+        const r = await correctAppointmentTimeAction(props.clientId, appt.id, newStart.toISOString(), null, moved ? null : reason.trim() || null);
         if (!r.ok) return setError(r.error);
-        props.onDone("Fecha y hora cambiadas");
+        props.onDone(moved ? "Cita reprogramada" : "Fecha y hora cambiadas");
       } catch {
         setError("No se pudo guardar: revisa la conexión. Tu selección se conserva.");
       }
@@ -309,9 +316,13 @@ export function TimeCorrectionEditor(props: {
       title="Cambiar fecha y hora"
       preview={changed ? preview : null}
       conflict={clash ? conflictLine(clash, tz) : null}
-      note="Es una corrección: no se le avisa al cliente."
+      note={
+        asReschedule
+          ? "Es una reprogramación: la cita pasa a esta nueva hora y se aplican los horarios y la disponibilidad del profesional."
+          : "Es una corrección: no se le avisa al cliente."
+      }
       error={error}
-      saveLabel="Guardar cambio"
+      saveLabel={asReschedule ? "Reprogramar" : "Guardar cambio"}
       canSave={changed && !clash && Boolean(newStart)}
       pending={pending}
       onSave={save}
@@ -336,17 +347,19 @@ export function TimeCorrectionEditor(props: {
           <TimeSelect label="Hora de inicio" value={time} onChange={(v) => { setTime(v); setError(null); }} step={5} />
         </label>
       </div>
-      <label className="flex flex-col gap-1 text-[12.5px] font-[590]">
-        Motivo · opcional
-        <textarea
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          maxLength={500}
-          rows={2}
-          placeholder="p. ej. empezó tarde"
-          className="u-focus resize-none rounded-[10px] border border-[var(--c5-ctrl-bd)] bg-[var(--c5-bg)] px-2.5 py-2 text-[13px]"
-        />
-      </label>
+      {asReschedule ? null : (
+        <label className="flex flex-col gap-1 text-[12.5px] font-[590]">
+          Motivo · opcional
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+            rows={2}
+            placeholder="p. ej. empezó tarde"
+            className="u-focus resize-none rounded-[10px] border border-[var(--c5-ctrl-bd)] bg-[var(--c5-bg)] px-2.5 py-2 text-[13px]"
+          />
+        </label>
+      )}
     </EditorShell>
   );
 }

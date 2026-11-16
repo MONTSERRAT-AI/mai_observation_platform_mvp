@@ -156,6 +156,8 @@ API in `web/app/api/outbound/[clientId]/`, contract in `docs/outbound-webhooks-v
   imported customer at once.
 - **Time corrections / service changes are not events.** `correctAppointmentTime` and
   `changeAppointmentService` (JP-4) emit nothing — a correction "sends no customer notification".
+  Exception: `correctAppointmentTime` on a scheduled/confirmed appointment to a FUTURE start
+  delegates to `rescheduleAppointment` (availability rules + `appointment.rescheduled`).
   If clients need `appointment.updated`, add it as a NEW type rather than overloading `rescheduled`.
 - **Currency per client.** Payments carry no currency; the payload says `COP`
   (`DEFAULT_CURRENCY`). A second currency needs a column on the client or the payment.

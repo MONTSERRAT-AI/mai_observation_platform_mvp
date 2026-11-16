@@ -146,7 +146,9 @@ link-local, CGNAT or cloud-metadata address; it connects to the exact address it
 | `conversation.escalated` | the bot hands a conversation to a person | `conversation.url` opens it in MAI |
 
 Not events: confirming an appointment, correcting an appointment's time or changing its service
-after the fact (JP-4 corrections — no customer notification). Imported appointments and test data
+after the fact (JP-4 corrections — no customer notification). Exception: moving a not-yet-attended
+appointment (scheduled / confirmed) to a FUTURE time from the correction editor is a reschedule —
+it goes through the reschedule rules and emits `appointment.rescheduled`. Imported appointments and test data
 (a contact named `TEST`, or a test-ad origin) are recorded but never delivered.
 
 The full field list per event, with labels and examples, is `GET /api/outbound/{clientId}/registry`

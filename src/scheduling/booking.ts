@@ -1174,6 +1174,15 @@ export interface CorrectTimeInput {
   actorType: ActorType;
   actorUserId?: string | null;
   reason?: string | null;
+  /** Clock seam (tests). Decides whether this edit is really a reschedule (see below). */
+  now?: Date;
+}
+
+/** A correction of a NOT-YET-ATTENDED appointment (scheduled / confirmed) to a FUTURE start is a
+ *  reschedule for the customer: it is delegated to rescheduleAppointment. Same rule as the agenda's
+ *  `isReschedule` (web/lib/appointmentEdit.ts), which picks the TimeCorrectionEditor's wording. */
+export function correctionIsReschedule(status: AppointmentStatus, newStartAt: Date, now: Date): boolean {
+  return !TERMINAL.includes(status) && newStartAt.getTime() > now.getTime();
 }
 
 /**
@@ -1187,11 +1196,19 @@ export interface CorrectTimeInput {
  * recorded payment is refused ('payment_recorded') — the payment snapshots the artist + commission, so
  * that goes via void → re-charge (D5). Writes an `appointment_time_corrected` audit event; the
  * pipeline is untouched (no status change) and the value dashboard re-buckets by the corrected start.
+ *
+ * HOOKS-1 — EXCEPT a not-yet-attended appointment (scheduled / confirmed) moved to a FUTURE start:
+ * the customer now has a new appointment time, so that is a RESCHEDULE. It is delegated to
+ * rescheduleAppointment (same availability / hours / overlap rules, the `appointment_rescheduled`
+ * history entry and the single `appointment.rescheduled` outbound emit) and the result says
+ * `rescheduled: true` so the caller words its refusals as a reschedule's. A past start, or an
+ * attended / no-show appointment, stays a correction exactly as before.
  */
 export async function correctAppointmentTime(
   input: CorrectTimeInput,
-): Promise<BookingResult<AppointmentRow> & { conflict?: EditConflict }> {
+): Promise<BookingResult<AppointmentRow> & { conflict?: EditConflict; rescheduled?: true }> {
   if (!hasScope(input.scopeClientId)) return { ok: false, error: 'not_found', message: 'Appointment not found.' };
+  const now = input.now ?? new Date();
   try {
     const outcome = await withTransaction(async (client) => {
       const current = await getAppointmentForUpdate(client, input.tenantId, input.appointmentId);
@@ -1204,6 +1221,9 @@ export async function correctAppointmentTime(
       if (changingStaff && (await hasRecordedPayment(client, input.tenantId, input.appointmentId))) {
         return { kind: 'payment' as const };
       }
+      // A reschedule in disguise → nothing written here; rescheduleAppointment re-locks the row and
+      // re-checks the status itself (an appointment closed in between is refused there, not moved).
+      if (correctionIsReschedule(current.status, input.startAt, now)) return { kind: 'reschedule' as const };
 
       // Preserve the booked duration/buffers (a correction never reshapes the service).
       const serviceEnd = new Date(input.startAt.getTime() + current.duration_min_snapshot * MS_PER_MIN);
@@ -1229,6 +1249,19 @@ export async function correctAppointmentTime(
       return { kind: 'ok' as const, moved, before: { staffId: current.staff_id, startAt: current.start_at } };
     });
 
+    if (outcome.kind === 'reschedule') {
+      const r = await rescheduleAppointment({
+        tenantId: input.tenantId,
+        appointmentId: input.appointmentId,
+        startAt: input.startAt,
+        staffId: input.staffId ?? null,
+        actorType: input.actorType,
+        actorUserId: input.actorUserId ?? null,
+        scopeClientId: input.scopeClientId,
+        now,
+      });
+      return { ...r, rescheduled: true };
+    }
     if (outcome.kind === 'not_found') return { ok: false, error: 'not_found', message: 'Appointment not found.' };
     if (outcome.kind === 'module_disabled') return { ok: false, error: 'module_disabled', message: 'Scheduling is disabled for this client.' };
     if (outcome.kind === 'invalid') return { ok: false, error: 'invalid_transition', message: 'A cancelled appointment cannot be time-corrected.' };
