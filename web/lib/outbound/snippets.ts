@@ -113,12 +113,10 @@ const SECRET = 'whsec_PEGA_AQUI_TU_CLAVE'; // la clave completa, incluido "whsec
 const item = $input.first();
 const header = String((item.json.headers || {})['mai-signature'] || '');
 
-// El cuerpo CRUDO, tal como lo envió MAI (nunca JSON.stringify del body ya leído).
-const bin = item.binary && item.binary.data;
-if (!bin) throw new Error('Activa "Raw Body" en el nodo Webhook.');
-const raw = bin.id
-  ? await this.helpers.getBinaryDataBuffer(0, 'data') // binarios guardados en disco
-  : Buffer.from(bin.data, 'base64'); // binarios en memoria: vienen en base64
+// El cuerpo CRUDO, tal como lo envió MAI. Sin «Raw Body», n8n solo deja el JSON ya leído
+// (item.json.body), y volver a convertirlo en texto no da los mismos bytes: la firma no coincidiría.
+if (!item.binary || !item.binary.data) throw new Error('Activa "Raw Body" en las opciones del nodo Webhook.');
+const raw = await this.helpers.getBinaryDataBuffer(0, 'data');
 
 let t = null;
 const signatures = [];
