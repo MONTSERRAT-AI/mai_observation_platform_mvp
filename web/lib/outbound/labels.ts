@@ -71,7 +71,7 @@ export const WHATSAPP_COPY = {
   name: "Nombre de la plantilla",
   nameHint: "Exactamente como aparece en Meta (minúsculas y guiones bajos).",
   language: "Idioma",
-  header: "Encabezado (opcional)",
+  header: "Encabezado",
   headerHint: "Solo para la vista previa; no se envía.",
   body: "Texto aprobado",
   bodyHint: "Las variables se escriben {{1}}, {{2}}…",

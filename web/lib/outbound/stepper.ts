@@ -50,7 +50,7 @@ export const STEP_HINT: Record<StepId, string> = {
   3: "Elige a qué automatización enviamos los datos.",
   4: "Envía solo los datos que tu automatización necesita.",
   5: "Ponle un nombre, envía una prueba y actívala.",
-  6: "Opcional. Pega el texto tal como lo aprobó Meta. MAI llena las variables y tu automatización lo envía.",
+  6: "Opcional: el mensaje de WhatsApp listo para que tu automatización solo lo envíe.",
 };
 
 export const NAME_MAX = 120;
