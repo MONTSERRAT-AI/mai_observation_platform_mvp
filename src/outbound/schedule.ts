@@ -119,7 +119,8 @@ export function parseSchedule(raw: unknown): { ok: true; value: Schedule } | { o
   if (abs < MIN_OFFSET_MINUTES || abs > MAX_OFFSET_MINUTES) return { ok: false, error: 'El tiempo debe estar entre 5 minutos y 7 días.' };
   const skip = r.skip_if_created_after_fire === undefined ? def.defaultSkipIfCreatedAfterFire : r.skip_if_created_after_fire;
   if (typeof skip !== 'boolean') return { ok: false, error: 'Valor no válido para «No enviar si la cita se reservó después».' };
-  let quiet: QuietHours | null = null;
+  // Omitted = the anchor's default; an explicit null = no quiet hours.
+  let quiet: QuietHours | null = r.quiet_hours === undefined && def.defaultQuietHours ? { ...def.defaultQuietHours } : null;
   if (r.quiet_hours != null) {
     const q = r.quiet_hours as Record<string, unknown>;
     if (typeof q !== 'object' || Array.isArray(q)) return { ok: false, error: 'El horario de silencio no tiene un formato válido.' };

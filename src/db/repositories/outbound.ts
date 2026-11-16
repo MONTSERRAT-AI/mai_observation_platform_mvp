@@ -353,7 +353,11 @@ export async function updateTriggerFields(
             fields = COALESCE($6::text[], fields),
             destination_id = COALESCE($7, destination_id),
             -- Enabling stamps enabled_at (no backfill of what was due while it was off).
-            enabled_at = CASE WHEN $8::boolean IS TRUE AND NOT enabled THEN now() ELSE enabled_at END,
+            -- A schedule change on an enabled trigger restarts it too (a longer offset must not make
+            -- occurrences already past their new fire time go out late).
+            enabled_at = CASE WHEN $8::boolean IS TRUE AND NOT enabled THEN now()
+                              WHEN $9::jsonb IS NOT NULL AND enabled AND $9::jsonb IS DISTINCT FROM schedule THEN now()
+                              ELSE enabled_at END,
             enabled = COALESCE($8, enabled),
             schedule = COALESCE($9::jsonb, schedule),
             whatsapp_template = CASE WHEN $10::boolean THEN $11::jsonb ELSE whatsapp_template END,
