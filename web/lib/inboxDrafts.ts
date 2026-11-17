@@ -52,6 +52,23 @@ function write(key: string, draft: ReplyDraft) {
 export function updateReplyDraft(key: string, text: string) {
   write(key, { ...readReplyDraft(key), text });
 }
+/** Navigation helpers (e.g. Pipeline's Recordar) use the same live store as Composer.
+ * Inserting again preserves both newer writing and every unresolved send attempt. */
+const insertions = new Map<string, Record<string, string>>();
+export function appendReplyDraft(key: string, text: string, sourceId: string) {
+  if (!text.trim()) return;
+  const draft = readReplyDraft(key);
+  let seen = insertions.get(key);
+  if (!seen) {
+    try { seen = JSON.parse(window.sessionStorage.getItem(`${key}:insertions`) ?? '{}'); } catch { /* memory fallback */ }
+    if (!seen || typeof seen !== 'object' || Array.isArray(seen)) seen = {};
+    insertions.set(key, seen);
+  }
+  if (draft.text.includes(text) || (seen[sourceId] && draft.text.includes(seen[sourceId]))) return;
+  write(key, { ...draft, text: draft.text ? `${draft.text}\n\n${text}` : text });
+  seen[sourceId] = text;
+  try { window.sessionStorage.setItem(`${key}:insertions`, JSON.stringify(seen)); } catch { /* memory fallback */ }
+}
 export function beginReply(key: string): RecoverableReply | null {
   const draft = readReplyDraft(key);
   if (!draft.text.trim() || draft.replies.some(r => r.state === "sending")) return null;

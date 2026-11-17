@@ -477,3 +477,17 @@ export function sortBoardColumn(cards: BoardCard[], now: Date = new Date()): Boa
   const rest = byActivity.filter((c) => cardUrgency(c, now) === null);
   return [...urgent, ...rest];
 }
+
+/** One conservative next action; an expired/cancelled booking never prompts a reminder. */
+export function pipelineNextAction(card: BoardCard, now: Date): 'respond' | 'qualify' | 'schedule' | 'write' | 'confirm' | 'remind' | 'collect' | 'detail' {
+  if (card.status === 'lost') return 'detail';
+  if (card.stage === 'lead') return card.spokeLast === 'customer' && card.conversationId ? 'respond' : 'qualify';
+  if (card.stage === 'qualified') return card.qualService ? 'schedule' : card.conversationId ? 'write' : 'detail';
+  if (card.stage === 'booked') {
+    if (card.apptStatus !== 'scheduled' || !card.apptStartAt || new Date(card.apptStartAt).getTime() <= now.getTime()) return 'detail';
+    if (apptDayLabel(card, now) === 'Hoy' && card.apptId) return 'confirm';
+    return card.conversationId ? 'remind' : 'detail';
+  }
+  if (card.stage === 'attended' && card.paymentTracked && !card.hasPayment && card.apptId) return 'collect';
+  return 'detail';
+}
