@@ -18,9 +18,10 @@ El formulario muestra «Precio que se guardará: … COP». Sus resúmenes usan 
 
 El formulario identifica explícitamente su formato mediante `priceFormat: "cop"`. Cliente y servidor llaman al mismo validador localizado. Los consumidores que no envían ese identificador conservan `normalizeProductPrice`: números y cadenas decimales siguen significando lo mismo (`"12000.50"` = 12000,5; `"12.000"` = 12 en ese contrato de máquina). Las rutas de API y los registros existentes no se reinterpretan.
 
-## Validación
+## Validación actual y pendiente
 
-- `catalogCopInput.test.ts`: tres pruebas por tablas de casos para formatos humanos, errores, rangos, API decimal, edición de valores guardados y formato mostrado.
-- `catalogCopActions.test.ts`: tres pruebas de las acciones reales de creación/edición con autorización y repositorio simulados. Verifican el importe enviado a persistencia, ausencia de escritura ante errores y compatibilidad de llamadas anteriores/ediciones sin precio.
-- Suite unitaria conjunta: **1.834/1.834**; autenticación **63/63**; tipos, ESLint y compilación web aprobados.
-- La integración real de Productos se intentó contra la base local configurada, pero no respondió (`ECONNREFUSED 127.0.0.1:5599`). Queda pendiente verificar persistencia/lectura real cuando esa base esté disponible. No se ejecutaron migraciones ni escrituras en producción.
+- En la validación de cierre se repitieron **41/41 pruebas relevantes**, incluidas las seis nuevas de COP. `catalogCopInput.test.ts` prueba formatos, errores, rangos, API decimal y edición de valores guardados; `catalogCopActions.test.ts` ejecuta las acciones reales con autorización y repositorio simulados, verificando los importes, el rechazo sin escritura y las ediciones sin precio.
+- La revisión independiente comunicada desde BGTR no identificó regresiones bloqueantes en COP y comprobó la ida/vuelta de 10.000 importes preservando centavos.
+- Se añadieron dos pruebas de PostgreSQL en `test/integration/catalogCopInput.test.ts` para persistencia/lectura de los tres formatos humanos, centavos y compatibilidad de precios anteriores. **No están aprobadas contra base real:** su ejecución, junto con Inbox/Productos, quedó bloqueada al conectar a `127.0.0.1:5599`.
+- La suite unitaria completa **1.834/1.834**, autenticación **63/63**, tipos, ESLint y compilación web corresponden a la validación anterior documentada; no equivalen a una integración real aprobada.
+- El [diagnóstico de cierre](cierre-integracion-mensajes-cop.md) registra los comandos, las 19 integraciones fallidas por conexión y el requisito concreto para desbloquearlas. No se modificó configuración local ni otra base, no se ejecutaron migraciones y no se escribió en producción.
