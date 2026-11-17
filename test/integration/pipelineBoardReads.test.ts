@@ -374,3 +374,39 @@ test('§5 follow-up: an attended visit BEFORE payments tracking is not payment-t
   assert.equal(by.get(pre)!.appt_payment_tracked, false, 'a pre-tracking visit is NOT payment-tracked → no collect prompt');
   assert.equal(by.get(post)!.appt_payment_tracked, true, 'a visit in the tracking era IS payment-tracked');
 });
+
+test('opened-at parity: the strip, board, Perdidos and queues place a backfilled sale in the SAME period (lead_at, not row created_at)', async () => {
+  const s = await fixture();
+  // The lead arrived 40 days ago, but its row was written today (a backfill / late-created sale).
+  const mk = async (status: 'open' | 'lost', sender: 'user' | 'bot', agoHours: number): Promise<string> => {
+    const c = await mkContact(s); const conv = await mkConv(s, c); await mkMsg(s, conv, sender, agoHours);
+    await query(
+      `INSERT INTO opportunities (tenant_id, client_id, contact_id, conversation_id, status, stage, lead_at, lost_reason, closed_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,'lead', now() - interval '40 days',
+                 CASE WHEN $5 = 'lost' THEN 'no_respondio' END, CASE WHEN $5 = 'lost' THEN now() END, now())`,
+      [s.tenantId, s.clientId, c, conv, status],
+    );
+    return c;
+  };
+  const waiting = await mk('open', 'user', 3);   // "Te esperan"
+  const followup = await mk('open', 'bot', 48);  // "Sin respuesta"
+  const lost = await mk('lost', 'bot', 48);      // Perdidos
+
+  const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+  const leadPeriod = { openedFrom: iso(45), openedTo: iso(35) }; // contains lead_at
+  const rowPeriod = { openedFrom: iso(1) };                        // contains created_at only
+  const ids = (rows: Array<{ contact_id: string }>) => rows.map((r) => r.contact_id).sort();
+
+  for (const [label, w, expectIn] of [['lead period', leadPeriod, true], ['row-created period', rowPeriod, false]] as const) {
+    const cohort = await getCohortFunnel(s.tenantId, s.clientId, {}, w.openedFrom, 'openedTo' in w ? w.openedTo : undefined);
+    const board = await listBoardOpportunities(s.tenantId, s.clientId, w);
+    const lostRows = await listBoardOpportunities(s.tenantId, s.clientId, { ...w, status: 'lost' });
+    assert.equal(cohort.cohort, expectIn ? 3 : 0, `${label}: the strip`);
+    assert.deepEqual(ids(board), expectIn ? [waiting, followup].sort() : [], `${label}: the board`);
+    assert.deepEqual(ids(lostRows), expectIn ? [lost] : [], `${label}: Perdidos`);
+    // The invariant the page relies on: strip cohort = board (active) + Perdidos.
+    assert.equal(cohort.cohort, board.length + lostRows.length, `${label}: strip = activos + perdidos`);
+    assert.deepEqual(ids(await listAwaitingBusinessReply(s.tenantId, s.clientId, w)), expectIn ? [waiting] : [], `${label}: Te esperan`);
+    assert.deepEqual(ids(await listNeedsFollowup(s.tenantId, s.clientId, w)), expectIn ? [followup] : [], `${label}: Sin respuesta`);
+  }
+});

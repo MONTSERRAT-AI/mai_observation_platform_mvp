@@ -1,5 +1,5 @@
 import { query } from '../client.js';
-import { NOT_TEST, RESOLVED_TOUCH, SIN_RESPUESTA_HOURS } from './pipeline.js';
+import { NOT_TEST, OPENED_AT, RESOLVED_TOUCH, SIN_RESPUESTA_HOURS } from './pipeline.js';
 
 /**
  * PHASE 4 §2 — CAMPAIGN PERFORMANCE reads. Money-agnostic (the caller decides who sees ventas and
@@ -62,11 +62,11 @@ export async function campaignCohorts(
   const where: string[] = ['o.tenant_id = $1', 'o.client_id = $2', 'ad.id IS NOT NULL'];
   if (window.fromIso) {
     params.push(window.fromIso);
-    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} >= $${params.length}::timestamptz`);
   }
   if (window.toIso) {
     params.push(window.toIso);
-    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} < $${params.length}::timestamptz`);
   }
   if (opts.campaignId) {
     params.push(opts.campaignId);
@@ -77,7 +77,7 @@ export async function campaignCohorts(
   if (opts.byWeekTz) {
     params.push(opts.byWeekTz);
     // date_trunc('week') on the LOCAL wall clock = the local Monday.
-    weekExpr = `to_char(date_trunc('week', COALESCE(o.lead_at, o.created_at) AT TIME ZONE $${params.length}), 'YYYY-MM-DD')`;
+    weekExpr = `to_char(date_trunc('week', ${OPENED_AT} AT TIME ZONE $${params.length}), 'YYYY-MM-DD')`;
   }
   const r = await query<CampaignCohortRow>(
     `WITH cohort AS (
