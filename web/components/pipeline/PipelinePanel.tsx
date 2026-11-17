@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { PageShell } from "@/components/ui/PageShell";
+import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PeriodControl } from "@/components/ui/PeriodControl";
 import { OpportunityDrawer } from "./OpportunityDrawer";
@@ -202,9 +202,10 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
    <div className="pc-action"><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
   </article>;
   };
-  return <main className="pipeline-compact min-w-0 flex flex-1 flex-col">
-  <PageShell clip={false} className="pc-surface">
-   <header className="pc-header"><h1 className="u-page-title font-semibold tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/>
+  return <ModuleSurface label="Pipeline">
+  <div className="pipeline-compact min-h-0 min-w-0 flex flex-1 flex-col bg-surface">
+  <div className="pc-surface">
+   <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/>
     <Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>
     <button type="button" className="pc-button pc-filter" onClick={() => setFiltersOpen(true)} aria-label="Más filtros de Pipeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg><span className="sr-only">Filtros</span></button></div></header>
    <section className="pc-overview" aria-label="Resumen de ventas iniciadas en el periodo">
@@ -234,13 +235,14 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
     </>}
     <footer className="pc-pagination"><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
    </section>
-  </PageShell>
+  </div>
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
   {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta ventas iniciadas en el periodo que llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
   {selected ? <OpportunityDrawer key={selected.id} clientId={clientId} card={selected} now={now} pending={pending} reopenWindowDays={reopenWindowDays} trapActive={!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
- </main>;
+  </div>
+ </ModuleSurface>;
 }
 function ModalShell({ title, children, onClose }: {
   title: string;

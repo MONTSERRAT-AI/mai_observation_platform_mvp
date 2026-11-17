@@ -111,5 +111,35 @@
     "Local cluster remains active intentionally for the application review",
     "No production load test or real mobile keyboard/screen reader",
     "No push, PR, remote merge or deployment"
-  ]
+  ],
+  "surfaceUpdate": {
+    "checks": {
+      "existingUiAndTitleTests": 11,
+      "eslint": "passed",
+      "optimizedBuildWithWebTypes": "passed",
+      "diffCheck": "passed"
+    },
+    "sameSurfaceAsServices": {
+      "x": 211,
+      "y": 53,
+      "width": 1323,
+      "height": 922,
+      "desktopTitle": "24px"
+    },
+    "mobile": {
+      "width": 360,
+      "horizontalOverflow": false,
+      "titleWithCompactPreference": "19.8px"
+    },
+    "screenshots": {
+      "pipeline-superficie-completa-escritorio.jpg": [
+        1280,
+        720
+      ],
+      "pipeline-superficie-completa-movil.jpg": [
+        360,
+        800
+      ]
+    }
+  }
 }

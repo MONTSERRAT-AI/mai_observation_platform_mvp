@@ -17,6 +17,18 @@ El diseño compacto está implementado en `PipelinePanel` y en la página autent
 - Los enlaces `?opp=` cargan un detalle autorizado separado de la página y de los filtros visibles.
 - Recordar usa el mismo almacén vivo de Composer: añade el recordatorio sin sobrescribir texto ni intentos recuperables y evita repetirlo en clics sucesivos. Abre Inbox; no envía. Citas vencidas, canceladas o confirmadas no ofrecen Recordar. La confirmación y el cobro siguen usando sus acciones y destinos existentes.
 
+## Ajuste posterior: misma superficie que Servicios
+
+Por indicación del usuario se sustituyó el contenedor de tarjeta de Pipeline por `ModuleSurface`, el mismo componente utilizado en Servicios. Se cancela el margen del área de contenido y se elimina la tarjeta interior (borde, radio y sombra), de modo que Pipeline ocupa todo el ancho y alto disponible. El único desplazamiento vive dentro del contenido, con `min-height: 0`, para mantener accesibles el listado y su pie. El título reutiliza la escala de Servicios en móvil y escritorio.
+
+Se contrastaron ambas superficies en el mismo viewport: x=211, y=53, ancho=1323 y alto=922; ambas dieron esas dimensiones y título de 24 px. Después se respetó la preferencia de barra superior del usuario. La revisión móvil final confirmó ancho de 360 px sin desbordamiento horizontal y título de 19,8 px con la preferencia Compacto existente. También se verificaron paginación conservando el periodo y el diálogo de filtros íntegro dentro de 800 px de alto. No se modificaron consultas, cifras, permisos ni acciones.
+
+Para este ajuste visual se ejecutaron las 11 regresiones existentes de Pipeline/título, ESLint, tipos web incluidos en la compilación optimizada y `git diff --check`: todo aprobado. No fue necesario repetir integración de datos porque no cambió la lógica. La aplicación compilada quedó actualizada en el mismo localhost:3000 y con la misma base sintética.
+
+Capturas vigentes de la superficie: [escritorio](pipeline-compacto/pipeline-superficie-completa-escritorio.jpg) y [móvil](pipeline-compacto/pipeline-superficie-completa-movil.jpg). Sustituyen a las capturas anteriores en cuanto al contenedor exterior; las anteriores conservan la evidencia funcional de la primera implementación.
+
+La claridad operativa mejoró, pero no se afirma validación de usabilidad con recepción. La franja superior presenta estado actual y recorrido acumulado simultáneamente; esa lectura y los nombres Lead/Calificado siguen siendo puntos a contrastar con empleados poco técnicos antes de otro cambio de contenido.
+
 ## Cambios revisables
 
 - `6b0223d`: consultas completas, fecha canónica, paginación y regresiones de base.

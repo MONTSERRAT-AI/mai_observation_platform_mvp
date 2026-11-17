@@ -8,8 +8,9 @@
 .pipeline-compact .pc-surface {
   display:flex;
   flex-direction:column;
-  min-height:100%;
-  overflow:visible
+  flex:1;
+  min-height:0;
+  overflow-y:auto
 }
 .pipeline-compact button,.pipeline-compact input,.pipeline-compact select {
   font:inherit
@@ -30,11 +31,10 @@
   align-items:center;
   gap:16px;
   flex-wrap:wrap;
-  padding:14px 16px;
+  padding:10px 20px 12px;
   border-bottom:1px solid var(--line)
 }
 .pc-header h1 {
-  font-size:19px;
   font-weight:600;
   letter-spacing:-.6px
 }
@@ -592,9 +592,6 @@
     padding:13px 14px;
     gap:10px
   }
-  .pc-header h1 {
-    font-size:20px
-  }
   .pc-global {
     width:100%;
     gap:8px;
@@ -738,9 +735,6 @@
   }
   .pc-pagination .pc-button {
     min-height:40px
-  }
-  .pc-surface {
-    border-radius:10px
   }
 }
 @media(min-width:768px) and (max-width:1000px) {
