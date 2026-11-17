@@ -32,6 +32,7 @@ import {
   takeConversationAction,
   type InboxActionResult,
 } from "@/lib/inboxActions";
+import { REPLY_WAIT_MS, replyWithDeadline, type ReplyOutcome } from "@/lib/inboxDrafts";
 import { sendMessageAction, retrySendAction } from "@/lib/sendActions";
 
 interface ThreadPayload {
@@ -103,9 +104,13 @@ export function InboxThread({
   const [events, setEvents] = useState<ThreadEventView[]>(initial.events ?? []);
   const [schedulingEvents, setSchedulingEvents] = useState<ThreadSchedulingEventView[]>(initial.schedulingEvents ?? []);
   const [pending, setPending] = useState<PendingSend[]>([]);
+  const [unconfirmedIds, setUnconfirmedIds] = useState<Set<string>>(new Set());
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => new Date(initial.asOf));
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+  const [stale, setStale] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const loading = useRef(false);
   const [announce, setAnnounce] = useState("");
   const [confirm, setConfirm] = useState<ThreadActionKind | null>(null);
   const [busy, startTransition] = useTransition();
@@ -123,18 +128,25 @@ export function InboxThread({
   };
 
   const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    setRefreshing(true);
     wasNearBottom.current = nearBottom(); // capture BEFORE the DOM grows
     try {
-      const res = await fetch(`/api/inbox/${clientId}/conversations/${header.id}/messages`, { cache: "no-store" });
-      if (!res.ok) return;
+      const res = await fetch(`/api/inbox/${clientId}/conversations/${header.id}/messages`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error("thread_refresh_failed");
       const p: ThreadPayload = await res.json();
       setHeader(p.header);
       setServerMessages(p.messages);
       setEvents(p.events ?? []);
       setSchedulingEvents(p.schedulingEvents ?? []);
       setNow(new Date(p.asOf));
+      setStale(false);
     } catch {
-      /* keep last-known state */
+      setStale(true); // Keep messages, mode and drafts at their last-known state.
+    } finally {
+      loading.current = false;
+      setRefreshing(false);
     }
   }, [clientId, header.id]);
 
@@ -164,10 +176,21 @@ export function InboxThread({
     };
   }, [load]);
 
+  // A persisted row may also be stranded in `sending` if the server stopped mid-request.
+  // Bound its presentation even while polling is offline. Only server reconciliation can
+  // call it sent/failed; an old pending row is never a fresh-send/retry affordance.
+  useEffect(() => {
+    const timers = serverMessages.filter(m => m.status === "sending").map(m => setTimeout(() => {
+      setUnconfirmedIds(prev => new Set(prev).add(m.id));
+    }, Math.max(0, REPLY_WAIT_MS - (Date.now() - new Date(m.occurredAt).getTime()))));
+    return () => timers.forEach(clearTimeout);
+  }, [serverMessages]);
+
   // Merge server + optimistic (server wins once a pending's realId lands).
   const serverIds = new Set(serverMessages.map((m) => m.id));
   const merged: InboxMessageView[] = serverMessages.map((m) =>
-    retrying.has(m.id) ? { ...m, status: "sending", failureCode: null, failureDetail: null } : m,
+    retrying.has(m.id) ? { ...m, status: "sending", failureCode: null, failureDetail: null } :
+      m.status === "sending" && unconfirmedIds.has(m.id) ? { ...m, status: "unconfirmed" } : m,
   );
   for (const p of pending) {
     if (p.realId && serverIds.has(p.realId)) continue;
@@ -248,7 +271,7 @@ export function InboxThread({
     .join(" · ");
   const copy = confirm ? confirmCopy(confirm, title.kind === "unknown" ? "este contacto" : title.text, header.assignedAgentName, header.assignedAgentUserId === viewerUserId) : null;
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string): Promise<ReplyOutcome> => {
     const tempId = `optimistic-${tempCounter.current++}`;
     const optimistic: InboxMessageView = {
       id: tempId,
@@ -265,35 +288,45 @@ export function InboxThread({
     };
     forceScroll.current = true; // your own message → jump to bottom
     setPending((prev) => [...prev, { tempId, realId: null, view: optimistic }]);
-    void (async () => {
-      const r = await sendMessageAction(clientId, header.id, text);
+    try {
+      const r = await replyWithDeadline(sendMessageAction(clientId, header.id, text));
       if (r.ok) {
         setPending((prev) => prev.map((p) => (p.tempId === tempId ? { tempId, realId: r.message.id, view: r.message } : p)));
         void load();
+        return { kind: "saved" }; // Includes persisted failed rows: use their existing retry.
       } else {
         setPending((prev) => prev.filter((p) => p.tempId !== tempId));
         if (r.code === "mode_changed" && r.header) setHeader(r.header);
-        setNotice({ kind: r.code === "mode_changed" ? "info" : "error", text: r.error });
+        setNotice(null); // The recoverable reply shows the rejection beside its text.
         setAnnounce(r.error);
+        return { kind: "rejected", error: r.error };
       }
-    })();
+    } catch {
+      // No server id: never turn this into a retryable failed bubble or a fresh auto-send.
+      setPending(prev => prev.filter(p => p.tempId !== tempId));
+      setAnnounce("No pudimos confirmar el envío. El texto se conserva para copiarlo.");
+      void load();
+      return { kind: "unknown" };
+    }
   };
 
   const handleRetry = (messageId: string) => {
     setRetrying((prev) => new Set(prev).add(messageId));
     void (async () => {
-      const r = await retrySendAction(clientId, header.id, messageId);
-      await load();
-      setRetrying((prev) => {
-        const next = new Set(prev);
-        next.delete(messageId);
-        return next;
-      });
-      if (r.ok) setPending((prev) => prev.map((p) => (p.realId === messageId ? { ...p, view: r.message } : p)));
-      else {
-        if (r.code === "mode_changed" && r.header) setHeader(r.header);
-        setNotice({ kind: r.code === "mode_changed" ? "info" : "error", text: r.error });
-        setAnnounce(r.error);
+      try {
+        const r = await replyWithDeadline(retrySendAction(clientId, header.id, messageId));
+        await load();
+        if (r.ok) setPending((prev) => prev.map((p) => (p.realId === messageId ? { ...p, view: r.message } : p)));
+        else {
+          if (r.code === "mode_changed" && r.header) setHeader(r.header);
+          setNotice({ kind: r.code === "mode_changed" ? "info" : "error", text: r.error });
+          setAnnounce(r.error);
+        }
+      } catch {
+        setNotice({ kind: "info", text: "No pudimos confirmar el reintento. Revisa el estado del mensaje antes de reintentar otra vez." });
+        void load();
+      } finally {
+        setRetrying(prev => { const next = new Set(prev); next.delete(messageId); return next; });
       }
     })();
   };
@@ -385,6 +418,14 @@ export function InboxThread({
         {plan.primary?.disabledReason ? <p className="text-xs text-faint">{plan.primary.disabledReason}</p> : null}
       </header>
 
+      {stale ? (
+        <p role="status" className="flex shrink-0 items-center justify-between gap-2 bg-chip px-4 py-2 text-sm text-muted">
+          No pudimos actualizar la conversación. La información puede estar desactualizada.
+          <button type="button" onClick={() => void load()} disabled={refreshing} className="u-focus shrink-0 font-semibold text-foreground underline underline-offset-2">
+            {refreshing ? "Actualizando…" : "Reintentar"}
+          </button>
+        </p>
+      ) : null}
       {notice ? (
         <p role={notice.kind === "error" ? "alert" : "status"} className={`shrink-0 px-4 py-2 text-sm ${notice.kind === "error" ? "text-danger" : "text-warn"}`}>
           {notice.text}

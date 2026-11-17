@@ -181,9 +181,9 @@ export type InboxTab = "all" | "pending" | "human" | "bot";
 export const DEFAULT_INBOX_TAB: InboxTab = "pending";
 
 export const INBOX_TABS: ReadonlyArray<{ key: InboxTab; label: string; name: string }> = [
-  { key: "pending", label: "Escalado", name: "Necesitan una persona" },
-  { key: "human", label: "", name: "Atiende una persona" },
-  { key: "bot", label: "", name: "Atiende el bot" },
+  { key: "pending", label: "Escalado", name: "Pendientes" },
+  { key: "human", label: "", name: "En atención" },
+  { key: "bot", label: "", name: "Asistente" },
   { key: "all", label: "Todas", name: "Todas" },
 ];
 

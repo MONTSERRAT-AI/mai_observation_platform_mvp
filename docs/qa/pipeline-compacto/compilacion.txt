@@ -1,0 +1,190 @@
+
+> observability-platform@0.1.0 web:build
+> cd web && npm run build
+
+
+> web@0.1.0 build
+> next build --webpack
+
+◇ injected env (0) from ../.env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+▲ Next.js 16.2.7 (webpack)
+- Experiments (use with caution):
+  ✓ externalDir
+
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead. Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+  Creating an optimized production build ...
+✓ Compiled successfully in 11.1s
+  Running TypeScript ...
+  Finished TypeScript in 18.4s ...
+  Collecting page data using 9 workers ...
+  Generating static pages using 9 workers (0/30) ...
+  Generating static pages using 9 workers (7/30) 
+  Generating static pages using 9 workers (14/30) 
+  Generating static pages using 9 workers (22/30) 
+✓ Generating static pages using 9 workers (30/30) in 532ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /api/account/avatar/[userId]
+├ ƒ /api/account/session
+├ ƒ /api/analytics/[clientId]/value
+├ ƒ /api/attribution/v1/health
+├ ƒ /api/auth/[...all]
+├ ƒ /api/booking/[slug]
+├ ƒ /api/booking/[slug]/availability
+├ ƒ /api/booking/[slug]/next-available
+├ ƒ /api/booking/[slug]/services
+├ ƒ /api/booking/[slug]/staff
+├ ƒ /api/catalog/v1/products
+├ ƒ /api/costos-ia
+├ ƒ /api/costos-ia/ejecuciones
+├ ƒ /api/costos-ia/informe
+├ ƒ /api/crm/v1/contacts/[contactId]
+├ ƒ /api/crm/v1/contacts/[contactId]/notes
+├ ƒ /api/crm/v1/contacts/[contactId]/tags
+├ ƒ /api/crm/v1/contacts/[contactId]/tags/[tag]
+├ ƒ /api/crm/v1/contacts/export/[clientId]
+├ ƒ /api/crm/v1/contacts/lookup
+├ ƒ /api/crm/v1/contacts/upsert
+├ ƒ /api/crm/v1/field-definitions
+├ ƒ /api/crm/v1/opportunities/qualify
+├ ƒ /api/handoff/v1/context
+├ ƒ /api/handoff/v1/escalations
+├ ƒ /api/handoff/v1/messages
+├ ƒ /api/handoff/v1/mode
+├ ƒ /api/health
+├ ƒ /api/inbox/[clientId]/conversations
+├ ƒ /api/inbox/[clientId]/conversations/[conversationId]/contact
+├ ƒ /api/inbox/[clientId]/conversations/[conversationId]/messages
+├ ƒ /api/inbox/[clientId]/pending-count
+├ ƒ /api/meetings/v1/jobs/[jobId]/fail
+├ ƒ /api/meetings/v1/jobs/[jobId]/heartbeat
+├ ƒ /api/meetings/v1/jobs/[jobId]/result/complete
+├ ƒ /api/meetings/v1/jobs/[jobId]/result/init
+├ ƒ /api/meetings/v1/jobs/claim
+├ ƒ /api/meetings/v1/maintenance/purge-deleted
+├ ƒ /api/meetings/v1/maintenance/requeue-expired
+├ ƒ /api/meetings/v1/meetings
+├ ƒ /api/meetings/v1/meetings/[meetingId]
+├ ƒ /api/meetings/v1/meetings/[meetingId]/analyze
+├ ƒ /api/meetings/v1/meetings/[meetingId]/cancel
+├ ƒ /api/meetings/v1/meetings/[meetingId]/delete
+├ ƒ /api/meetings/v1/meetings/[meetingId]/media
+├ ƒ /api/meetings/v1/meetings/[meetingId]/reports
+├ ƒ /api/meetings/v1/meetings/[meetingId]/upload-complete
+├ ƒ /api/meetings/v1/meetings/[meetingId]/upload-init
+├ ƒ /api/meetings/v1/report-templates
+├ ƒ /api/meetings/v1/report-templates/[templateId]
+├ ƒ /api/meetings/v1/report-templates/[templateId]/restore
+├ ƒ /api/outbound/[clientId]/deliveries
+├ ƒ /api/outbound/[clientId]/deliveries/[deliveryId]
+├ ƒ /api/outbound/[clientId]/deliveries/[deliveryId]/resend
+├ ƒ /api/outbound/[clientId]/destinations
+├ ƒ /api/outbound/[clientId]/destinations/[destinationId]
+├ ƒ /api/outbound/[clientId]/destinations/[destinationId]/[action]
+├ ƒ /api/outbound/[clientId]/presets
+├ ƒ /api/outbound/[clientId]/registry
+├ ƒ /api/outbound/[clientId]/summary
+├ ƒ /api/outbound/[clientId]/triggers
+├ ƒ /api/outbound/[clientId]/triggers/[triggerId]
+├ ƒ /api/outbound/[clientId]/triggers/[triggerId]/[action]
+├ ƒ /api/outbound/[clientId]/triggers/preview
+├ ƒ /api/resena/[token]
+├ ƒ /api/scheduling/internal/availability
+├ ƒ /api/scheduling/internal/events
+├ ƒ /api/scheduling/v1/appointments
+├ ƒ /api/scheduling/v1/appointments/[id]/cancel
+├ ƒ /api/scheduling/v1/appointments/[id]/complete
+├ ƒ /api/scheduling/v1/appointments/[id]/confirm
+├ ƒ /api/scheduling/v1/appointments/[id]/no-show
+├ ƒ /api/scheduling/v1/appointments/[id]/reschedule
+├ ƒ /api/scheduling/v1/appointments/[id]/review-link
+├ ƒ /api/scheduling/v1/availability
+├ ƒ /api/scheduling/v1/services
+├ ƒ /api/scheduling/v1/sites
+├ ƒ /api/scheduling/v1/staff
+├ ƒ /api/scheduling/v1/staff/status
+├ ƒ /book/[siteSlug]
+├ ƒ /clients
+├ ƒ /clients/[clientId]/analytics
+├ ƒ /clients/[clientId]/campaigns
+├ ƒ /clients/[clientId]/campaigns/[campaignId]
+├ ƒ /clients/[clientId]/campaigns/resultados
+├ ƒ /clients/[clientId]/campaigns/settings
+├ ƒ /clients/[clientId]/catalog
+├ ƒ /clients/[clientId]/contacts
+├ ƒ /clients/[clientId]/contacts/[contactId]
+├ ƒ /clients/[clientId]/contacts/fields
+├ ƒ /clients/[clientId]/costos-ia
+├ ƒ /clients/[clientId]/inbox
+├ ƒ /clients/[clientId]/inbox/[conversationId]
+├ ƒ /clients/[clientId]/inbox/escalations
+├ ƒ /clients/[clientId]/inbox/settings
+├ ƒ /clients/[clientId]/modules
+├ ƒ /clients/[clientId]/pipeline
+├ ƒ /clients/[clientId]/reuniones
+├ ƒ /clients/[clientId]/reuniones/[meetingId]
+├ ƒ /clients/[clientId]/scheduling/admin
+├ ƒ /clients/[clientId]/scheduling/agenda
+├ ƒ /clients/[clientId]/scheduling/availability
+├ ƒ /clients/[clientId]/scheduling/booking-page
+├ ƒ /clients/[clientId]/scheduling/exceptions
+├ ƒ /clients/[clientId]/scheduling/hours
+├ ƒ /clients/[clientId]/scheduling/ocupacion
+├ ƒ /clients/[clientId]/scheduling/payment-methods
+├ ƒ /clients/[clientId]/scheduling/promotions
+├ ƒ /clients/[clientId]/scheduling/reviews
+├ ƒ /clients/[clientId]/scheduling/rules
+├ ƒ /clients/[clientId]/scheduling/services
+├ ƒ /clients/[clientId]/scheduling/sites
+├ ƒ /clients/[clientId]/scheduling/staff
+├ ƒ /clients/[clientId]/scheduling/ventas
+├ ƒ /clients/[clientId]/team
+├ ƒ /clients/[clientId]/webhooks
+├ ƒ /clients/[clientId]/webhooks/editar/[triggerId]
+├ ƒ /clients/[clientId]/webhooks/nueva
+├ ƒ /clients/[clientId]/webhooks/plantillas
+├ ƒ /clients/[clientId]/workflows
+├ ƒ /clients/[clientId]/workflows/[workflowId]/analytics
+├ ƒ /clients/[clientId]/workflows/[workflowId]/conversations
+├ ƒ /clients/[clientId]/workflows/[workflowId]/conversations/[conversationId]
+├ ƒ /clients/[clientId]/workflows/[workflowId]/conversations/settings
+├ ƒ /clients/[clientId]/workflows/[workflowId]/executions
+├ ƒ /clients/[clientId]/workflows/[workflowId]/inbox
+├ ƒ /clients/[clientId]/workflows/[workflowId]/inbox/[conversationId]
+├ ƒ /clients/[clientId]/workflows/all/analytics
+├ ƒ /clients/[clientId]/workflows/all/conversations
+├ ƒ /clients/[clientId]/workflows/all/executions
+├ ƒ /clients/[clientId]/workflows/all/inbox
+├ ƒ /clients/[clientId]/workflows/all/settings
+├ ƒ /contacts
+├ ƒ /contacts/[contactId]
+├ ƒ /costos-ia
+├ ƒ /executions
+├ ƒ /executions/[id]
+├ ƒ /forgot-password
+├ ƒ /invite/accept
+├ ƒ /login
+├ ƒ /logout
+├ ƒ /negocios
+├ ƒ /no-access
+├ ƒ /platform/reviews
+├ ƒ /resena/[token]
+├ ƒ /reset-password
+├ ƒ /scheduling
+├ ƒ /scheduling/admin
+├ ƒ /scheduling/agenda
+├ ƒ /settings/connections
+├ ƒ /settings/security
+├ ƒ /settings/security/sessions
+├ ƒ /settings/team
+└ ƒ /signup
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+

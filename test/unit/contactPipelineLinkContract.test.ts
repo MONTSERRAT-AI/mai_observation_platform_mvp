@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
  * §6/§9 SOURCE CONTRACT — Contacts and the pipeline are separate views of one customer, LINKED:
  *  - a contact's single pipeline signal (the open sale's stage) deep-links to that sale's drawer;
  *  - the record's every sale links to its drawer too;
- *  - the board opens that drawer from ?opp= via a LAZY useState init (never a set-state-in-effect);
+ *  - the board opens that drawer from its separately authorized server-loaded card (never a set-state-in-effect);
  *  - and the machine (bot) contact shape is UNCHANGED by §5's deletions — it never carried
  *    owner/tasks/do_not_contact, and must not start to.
  */
@@ -28,20 +28,16 @@ test('§6 the contacts list carries ONE pipeline signal that links to the open s
 test('§6 the pipeline page validates ?opp= and hands it to the board', () => {
   const page = read('app/clients/[clientId]/pipeline/page.tsx');
   assert.match(page, /sp\.opp && isUuid\(sp\.opp\)/, '?opp= is validated as a UUID (unknown → no open)');
-  assert.ok(page.includes('initialOpenOppId={openOppId}'), 'and passed to the panel');
+  assert.ok(page.includes('getPipelineBoardDetail(scope.tenantId, client.id, openOppId)'), 'detail is authorized independently of the visible page');
+  assert.ok(page.includes('initialCard={initialCard}'), 'the gated detail card is passed to the panel');
 });
 
-test('§6 the board opens the deep-linked drawer via a LAZY useState init (no set-state-in-effect)', () => {
+test('§6 the board initializes the separately loaded detail without a set-state effect', () => {
   const panel = read('components/pipeline/PipelinePanel.tsx');
-  assert.match(
-    panel,
-    /useState<BoardCard \| null>\(\s*\(\)\s*=>\s*\(initialOpenOppId\s*\?/,
-    'selected is seeded from initialOpenOppId in a lazy initializer',
-  );
-  assert.ok(panel.includes('.find((c) => c.id === initialOpenOppId)'), 'it resolves the card by id');
-  // The whole point of the lazy init: initialOpenOppId must NOT be consumed inside a useEffect.
+  assert.match(panel, /useState<BoardCard\s*\|\s*null>\(initialCard\)/);
+  assert.ok(panel.includes('key={selected.id}'));
   const effects = stripComments(panel).match(/useEffect\([\s\S]*?\n {2}\}/g) ?? [];
-  for (const e of effects) assert.ok(!e.includes('initialOpenOppId'), 'initialOpenOppId is not read inside an effect');
+  for (const effect of effects) assert.ok(!effect.includes('initialCard'));
 });
 
 test('§6 the record links every sale to its own drawer', () => {

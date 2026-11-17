@@ -6,6 +6,7 @@ import { cleanupTenant, closeDb, seedContact, seedScenario, seedWorkflow } from 
 import { getOrCreateConversation } from '../../src/db/repositories/handoff.js';
 import {
   SIN_RESPUESTA_HOURS,
+  readPipelinePage,
   getCohortFunnel,
   getInboxContactPipeline,
   listAwaitingBusinessReply,
@@ -131,6 +132,11 @@ test('B-03: a sale is attributed by its OWN origin touch, not the contact first 
   assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { campaignId: campB.id })), [c], 'campaign B matches');
   assert.deepEqual(ids(await listBoardOpportunities(s.tenantId, s.clientId, { campaignId: campA.id })), [], 'campaign A does not');
 
+  const compactB = await readPipelinePage(s.tenantId, s.clientId, { adId: adB, campaignId: campB.id });
+  assert.equal(compactB.summary.total, 1);
+  assert.deepEqual(ids(compactB.rows), [c]);
+  assert.equal((await readPipelinePage(s.tenantId, s.clientId, { adId: adA })).summary.total, 0);
+
   // The board card shows the SALE's own ad + campaign + a coherent meta_ad origin.
   const [card] = await listBoardOpportunities(s.tenantId, s.clientId);
   assert.equal(card.ad_name, 'Ad B');
@@ -201,6 +207,12 @@ test('JP-7 board filters: search (name / phone / @username)', async () => {
   assert.deepEqual(await ids({ search: '1234567' }), [c1], 'by phone fragment');
   assert.deepEqual(await ids({ search: 'wilson99' }), [c1], 'by @username');
   assert.deepEqual(await ids({ search: 'zzz-no-match' }), [], 'no match');
+
+  for (const search of ['wilson', '1234567', 'wilson99']) {
+    const compact = await readPipelinePage(s.tenantId, s.clientId, { search });
+    assert.deepEqual(compact.rows.map(r => r.contact_id), [c1]);
+    assert.equal(compact.summary.total, 2, 'local search never changes global cohort size');
+  }
 
   // The JP-7 per-card fields are projected in one query (no N+1). (§5 retired the owner filter.)
   const wilson = (await listBoardOpportunities(s.tenantId, s.clientId, { search: 'wilson' }))[0];

@@ -5,19 +5,19 @@ import {
   getCohortFunnel,
   getEarliestCohortMonth,
   getPipelineSettings,
-  listAwaitingBusinessReply,
-  listBoardOpportunities,
-  listNeedsFollowup,
+  readPipelinePage,
+  getPipelineBoardDetail,
   type BoardFilters,
   type OpportunityStatus,
-  type QueueFilters,
+  type PipelineTab,
+  type OpportunityStage,
+  type LostReason,
 } from "@worker/db/repositories/pipeline.js";
 import { listAdsWithStats, listCampaignsWithStats } from "@worker/db/repositories/attribution.js";
 import { isOriginGroupKey, kindsForGroup } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
-import { displayContactName } from "@/lib/contactName";
 import { can } from "@/lib/access";
-import { cohortFunnelSteps, cohortTopLoss, stageTotals, toBoardCard } from "@/lib/pipelineBoard";
+import { cohortFunnelSteps, cohortTopLoss, toBoardCard } from "@/lib/pipelineBoard";
 import { periodMonthOptions, resolvePeriod } from "@/lib/pipelinePeriod";
 import { PipelinePanel } from "@/components/pipeline/PipelinePanel";
 
@@ -72,19 +72,16 @@ export default async function PipelinePage({
   // §4: test data (test-ad origins, the "TEST" contact) is hidden everywhere by default; ?test=1 shows it.
   const includeTest = sp.test === "1" || sp.test === "true";
   const filters: BoardFilters = { originKinds, campaignId, adId, openedFrom, openedTo, search, includeTest };
-  // The queues (Te esperan / Sin respuesta) honor the SAME facets + period window, so their tab counts
-  // move with the rest of the page (they used to ignore every filter).
-  const queueFilters: QueueFilters = { originKinds, campaignId, adId, search, openedFrom, openedTo, includeTest };
-  const [boardRows, lostRows, queueRows, followupRows, cohortRaw, earliestMonth] = await Promise.all([
-    // The board columns = everything NOT lost (the status filter narrows further if set).
-    listBoardOpportunities(scope.tenantId, client.id, { ...filters, status: statusFilter }),
-    listBoardOpportunities(scope.tenantId, client.id, { ...filters, status: "lost" }),
-    listAwaitingBusinessReply(scope.tenantId, client.id, queueFilters), // "Te esperan" (customer spoke last)
-    listNeedsFollowup(scope.tenantId, client.id, queueFilters), // "Sin respuesta" (business last, ≥ 24 h)
-    // The cohort = opportunities OPENED in the period; it respects the origin/campaign/ad facets
-    // but not search/status (the cohort is a time group, not a current-state slice).
+  const stage = ["lead","qualified","booked","attended","paid"].includes(sp.stage ?? "") ? sp.stage as OpportunityStage : undefined;
+  const tab: PipelineTab = ["all","reply","waiting","lost"].includes(sp.tab ?? "") ? sp.tab as PipelineTab : statusFilter === "lost" ? "lost" : "all";
+  const lossReason = ["precio","horario","no_respondio","no_asistio","otro"].includes(sp.loss ?? "") ? sp.loss as LostReason : undefined;
+  const page = /^\d{1,7}$/.test(sp.page ?? "") ? Number(sp.page) : 1;
+  const openOppId = sp.opp && isUuid(sp.opp) ? sp.opp : undefined;
+  const [result, cohortRaw, earliestMonth, detail] = await Promise.all([
+    readPipelinePage(scope.tenantId, client.id, { ...filters, status: statusFilter, stage, tab, lossReason, page }, canViewRevenue),
     getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, includeTest }, period.fromIso, period.toIso),
     getEarliestCohortMonth(scope.tenantId, client.id),
+    openOppId ? getPipelineBoardDetail(scope.tenantId, client.id, openOppId) : null,
   ]);
   const cohort = {
     steps: cohortFunnelSteps(cohortRaw),
@@ -94,39 +91,20 @@ export default async function PipelinePage({
   };
   const periodMonths = periodMonthOptions(earliestMonth, now, tz);
 
-  const toQueueItem = (q: (typeof queueRows)[number]) => ({
-    id: q.id,
-    contactId: q.contact_id,
-    conversationId: q.conversation_id,
-    name: displayContactName({ name: q.contact_name, phoneE164: q.contact_phone_e164, channelUserId: q.contact_channel_user_id }),
-    stage: q.stage,
-    lastMessageAt: q.last_message_at.toISOString(),
-  });
-  const queue = queueRows.map(toQueueItem); // Te esperan
-  const followup = followupRows.map(toQueueItem); // Sin respuesta
-
-  // `toBoardCard` reads its own clock for the stale thresholds (a lib call, not render state).
-  const cards = boardRows.map((r) => toBoardCard(r, canViewPayments));
-  const lostCardsVm = lostRows.map((r) => toBoardCard(r, canViewPayments));
-  // Server-gated money totals: computed only for a revenue viewer, so a Setter's payload has none.
-  const moneyTotals = canViewRevenue ? stageTotals(cards) : null;
-
-  // §6: a contact's pipeline signal deep-links here with ?opp=<id> — the panel opens that sale's drawer.
-  const openOppId = sp.opp && isUuid(sp.opp) ? sp.opp : undefined;
+  const cards = result.rows.map(r => toBoardCard(r, canViewPayments, now.getTime()));
+  const initialCard = detail ? toBoardCard(detail, canViewPayments, now.getTime()) : null;
 
   return (
     <PipelinePanel
       clientId={client.id}
       cards={cards}
-      lostCards={lostCardsVm}
-      initialOpenOppId={openOppId}
-      moneyTotals={moneyTotals}
+      initialCard={initialCard}
+      summary={result.summary}
+      pagination={{ page: result.page, pageSize: result.pageSize, total: result.total }}
       period={period}
       periodMonths={periodMonths}
       cohort={cohort}
       reopenWindowDays={reopenWindowDays}
-      queue={queue}
-      followup={followup}
       campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
       ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id, campaignId: a.campaign_id }))}
       filters={{
@@ -135,6 +113,9 @@ export default async function PipelinePage({
         ad: adId ?? "",
         status: statusFilter ?? "",
         q: search ?? "",
+        stage: stage ?? "",
+        tab,
+        loss: lossReason ?? "",
       }}
     />
   );

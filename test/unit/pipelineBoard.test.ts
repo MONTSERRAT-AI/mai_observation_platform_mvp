@@ -30,7 +30,6 @@ import { siteLocalToUtc, todayAtSite } from '../../web/lib/siteCalendar.js';
 import type { BoardOpportunityRow } from '../../src/db/repositories/pipeline.js';
 import { SYSTEM_ROLE_PERMISSIONS } from '../../web/lib/permissions/catalog.js';
 
-const PANEL = readFileSync(new URL('../../web/components/pipeline/PipelinePanel.tsx', import.meta.url), 'utf8');
 const POPOVER = readFileSync(new URL('../../web/components/ui/Popover.tsx', import.meta.url), 'utf8');
 const MENU = readFileSync(new URL('../../web/components/scheduling/ui/Menu.tsx', import.meta.url), 'utf8');
 const PAGE = readFileSync(new URL('../../web/app/clients/[clientId]/pipeline/page.tsx', import.meta.url), 'utf8');
@@ -155,23 +154,6 @@ test('groupByStage buckets by stage with every column key present', () => {
   assert.equal(g.paid.length, 0);
 });
 
-test('JP-9 card: opens the drawer; no "⋯" menu on the card; no "Ganada" chip; nameless → muted italic', () => {
-  // Secondary actions (Perder / Quitar calificación / Reabrir / Ver ficha) live in the drawer now.
-  assert.ok(!/<Menu\b/.test(PANEL), 'the card has no "⋯" menu — actions moved to the drawer');
-  assert.ok(PANEL.includes('onClick={onOpen}') && PANEL.includes('after:absolute after:inset-0'), 'the whole card body opens the drawer');
-  assert.ok(PANEL.includes('onOpen={() => setSelected(c)}'), 'board cards open the drawer');
-  assert.ok(!/>\s*Ganada\s*<\/span>/.test(PANEL), 'no redundant "Ganada" chip');
-  assert.ok(PANEL.includes('card.nameMuted') && PANEL.includes('italic text-muted'), 'a nameless contact shows muted italic "Sin nombre"');
-});
-
-test('JP-9 board: five fluid columns, per-column scroll + snap, paid shows method + neutral amount, no commission', () => {
-  assert.ok(PANEL.includes('overflow-y-auto'), 'columns scroll on their own');
-  assert.ok(PANEL.includes('snap-x') && PANEL.includes('grid-cols-[repeat(5,minmax(11rem,1fr))]'), 'five fluid columns, scroll-snap below 1280');
-  assert.ok(PANEL.includes('card.paidMethod') && PANEL.includes('priceLabelCOP(card.paidAmount)'), 'paid card shows the method + amount');
-  assert.ok(PANEL.includes('Cobro pendiente'), 'attended card is marked pending payment');
-  assert.ok(!/commission_amount|commissionAmount|\.commission|comisión/.test(PANEL), 'the board card never references commission');
-});
-
 test('JP-6 toBoardCard carries the paid amount + method, and payments.view gates it', () => {
   const base = {
     id: 'p', contact_id: 'c', conversation_id: null, status: 'won', stage: 'paid',
@@ -291,74 +273,6 @@ test('JP-7 revenue totals are a Client-Owner/agency view — the Setter never ge
   assert.ok(!SYSTEM_ROLE_PERMISSIONS.setter.has('analytics.view'), 'Setter has no analytics.view');
   assert.ok(SYSTEM_ROLE_PERMISSIONS.owner.has('analytics.view'), 'Owner has analytics.view');
   assert.ok(PAGE.includes('const canViewRevenue = can(scope, "analytics.view"'), 'the page gates on analytics.view');
-  assert.ok(PAGE.includes('const moneyTotals = canViewRevenue ? stageTotals(cards) : null'), 'totals are null for a non-revenue viewer (payload carries none)');
-});
-
-test('JP-9 the board renders gated column money + the per-stage card lines + the Perdidos header', () => {
-  assert.ok(PANEL.includes('columnMoney[col.key]') && PANEL.includes('moneyTotals'), 'column money shown only when totals are present (revenue only)');
-  assert.ok(PANEL.includes('apptWhenLine') && PANEL.includes('qualificationLineOf') && PANEL.includes('Quiere '), 'per-stage lines: appointment / qualification evidence');
-  assert.ok(PANEL.includes('Cobro pendiente') && PANEL.includes('Sin cobrar'), 'Asistió shows the pending / overdue state');
-  assert.ok(PANEL.includes('Motivos de pérdida') && PANEL.includes('LOST_REASON_LABEL[reason]'), 'the Perdidos loss-reason header');
-});
-
-test('JP-9 header: Activos/Te esperan/Sin respuesta/Perdidos tabs, search, Más filtros, Tablero/Lista', () => {
-  for (const t of ['Activos', 'Te esperan', 'Sin respuesta', 'Perdidos']) assert.ok(PANEL.includes(`label="${t}"`), `tab: ${t}`);
-  assert.ok(PANEL.includes('attention') && PANEL.includes('bg-warn'), '"Te esperan" shows the attention dot');
-  assert.ok(PANEL.includes("apply({ q: searchDraft.trim() })") && PANEL.includes('Nombre, teléfono o @usuario'), 'search submits ?q=');
-  assert.ok(PANEL.includes('Más filtros') && PANEL.includes('label="Anuncio"'), '§9: Anuncio is in the Origen cascade (§5 retired Dueño)');
-  assert.ok(PANEL.includes('useSyncExternalStore(viewPref.subscribe'), 'the Tablero/Lista choice is remembered per user, SSR-safe');
-  assert.ok(PANEL.includes('function BoardListView') && PANEL.includes('aria-sort='), 'the sortable list view exists');
-});
-
-// ── JP-9b: one period control, chips, viewport-safe "Más filtros", unified refresh ───────────
-
-test('JP-9b §1 the ONE period control is always in the header filter row (never hidden)', () => {
-  assert.ok(PANEL.includes('<PeriodControl'), 'the period control renders in the filter row');
-  assert.ok(PANEL.includes('period.controlLabel'), 'its button shows "Entraron: …"');
-  // "Abierta desde/hasta" and the separate cohort month selector are GONE (replaced by one control).
-  assert.ok(!PANEL.includes('Abierta desde') && !PANEL.includes('<CohortSelector'), 'the two old period controls are removed');
-  // No "Buscar y filtrar" disclosure hiding the controls on mobile — the row wraps and stays visible.
-  assert.ok(!PANEL.includes('Buscar y filtrar'), 'filters are not hidden behind a mobile toggle');
-});
-
-test('JP-9b §2 / §9 "Más filtros" is a viewport-safe popover with only Estado (§5 retired Dueño; Anuncio moved to the cascade)', () => {
-  assert.ok(PANEL.includes('function MoreFilters'), 'Más filtros is its own popover component');
-  const more = PANEL.slice(PANEL.indexOf('function MoreFilters'), PANEL.indexOf('function CohortStrip'));
-  assert.ok(more.includes('label="Estado"') && !more.includes('label="Dueño"'), 'only Estado lives here now (§5 retired Dueño)');
-  assert.ok(!more.includes('label="Anuncio"'), '§9: Anuncio is no longer in Más filtros — it drills down under Origen');
-  assert.ok(more.includes('sheetOnMobile'), 'becomes a bottom sheet on a phone');
-  assert.ok(!more.includes('type="date"') && !more.includes('Origen') && !more.includes('Campaña'), 'no date range / Origen / Campaña inside Más filtros');
-  // The popover primitive portals + clamps to the viewport via the tested positioning lib.
-  assert.ok(POPOVER.includes('computeAnchoredPosition') && POPOVER.includes('createPortal'), 'the popover clamps to the viewport and portals');
-});
-
-test('JP-9 §9 the Origen → Campaña → Anuncio cascade: each level appears only when its parent is set', () => {
-  const controls = PANEL.slice(PANEL.indexOf('function FilterControls'), PANEL.indexOf('function PeriodControl'));
-  assert.ok(controls.includes('isAdOrigin') && controls.includes('filters.origin === "anuncio"'), 'the cascade keys off Origen = Anuncio');
-  assert.ok(controls.includes('isAdOrigin && campaigns.length'), 'Campaña shows only under Origen = Anuncio');
-  assert.ok(controls.includes('isAdOrigin && filters.campaign && campaignAds.length'), 'Anuncio shows only once a campaign is chosen');
-  assert.ok(controls.includes('a.campaignId === filters.campaign'), 'the ad list is scoped to the chosen campaign');
-  assert.ok(controls.includes('apply({ origin: v, campaign: "", ad: "" })') && controls.includes('apply({ campaign: v, ad: "" })'), 'changing a parent clears its children');
-});
-
-test('JP-9b §3/§4 active-filter chips + one URL-synced refresh with a light loading state', () => {
-  assert.ok(PANEL.includes('buildPipelineChips'), 'a chip per active filter is built from the shared state');
-  assert.ok(PANEL.includes('Filtros activos') && PANEL.includes('Quitar filtros'), 'the chip row + a clear-all link');
-  assert.ok(PANEL.includes('startTransition(() => router.replace'), 'every change rewrites the URL inside a transition');
-  assert.ok(PANEL.includes('aria-busy={pending'), 'a light, no-jump loading state covers the numbers while they refresh');
-  assert.ok(PANEL.includes('periodPref.write') && PANEL.includes('mai.pipelinePeriod'), 'the period choice is remembered per user');
-});
-
-test('JP-9b §5 card actions are compact outline/primary buttons (left-aligned, enabled-looking)', () => {
-  assert.ok(PANEL.includes('const CARD_OUTLINE') && PANEL.includes('const CARD_PRIMARY'), 'card-specific button styles');
-  assert.ok(/CARD_OUTLINE = "[^"]*self-start/.test(PANEL) && /CARD_PRIMARY = "[^"]*self-start/.test(PANEL), 'sized to the label, left-aligned (not full-width)');
-  assert.ok(/CARD_OUTLINE = "[^"]*text-foreground/.test(PANEL), 'the outline uses full-contrast ink (reads enabled)');
-  const action = PANEL.slice(PANEL.indexOf('function CardAction'), PANEL.indexOf('function urgencyReason'));
-  assert.ok(action.includes('CARD_PRIMARY') && action.includes('CARD_OUTLINE'), 'the card buttons use the compact styles');
-});
-
-test('JP-9b §5 a Calificado card with no evidence still shows one informative line', () => {
-  assert.ok(PANEL.includes('Sin datos de calificación'), 'a fallback line so the card never looks broken');
 });
 
 // ── JP-7b ────────────────────────────────────────────────────────────────────────────────
@@ -386,47 +300,6 @@ test('JP-7b §1 cohortFunnelSteps caps a degenerate ratio at 100% (never the old
 test('JP-7b §1 cohortTopLoss: the most common loss reason (or null)', () => {
   assert.equal(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_qualified_explicit: 0, reached_qualified_implicit: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 0, lost_precio: 0, lost_horario: 0, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), null, 'no losses → null');
   assert.deepEqual(cohortTopLoss({ cohort: 50, reached_qualified: 0, reached_qualified_explicit: 0, reached_qualified_implicit: 0, reached_booked: 0, reached_attended: 0, reached_paid: 0, lost: 7, lost_precio: 2, lost_horario: 5, lost_no_respondio: 0, lost_no_asistio: 0, lost_otro: 0 }), { reason: 'horario', count: 5 });
-});
-
-test('JP-9b cohort strip: period-driven title + reached funnel + Conversión; no money, no current counts, no own selector', () => {
-  const strip = PANEL.slice(PANEL.indexOf('function CohortStrip'), PANEL.indexOf('function topLossPhrase'));
-  assert.ok(strip.includes('period.cohortTitle'), 'the strip title matches the one period control');
-  assert.ok(strip.includes('step.reached') && strip.includes('step.convPct'), 'reached-count + conversion funnel');
-  assert.ok(strip.includes('Conversión') && strip.includes('paid / size'), 'Conversión = reached Pagó ÷ cohort Lead');
-  assert.ok(!strip.includes('priceLabelCOP') && !strip.includes('columnMoney'), 'no money in the strip');
-  assert.ok(!strip.includes('groupBoard') && !strip.includes('colCards'), 'no current-column counts in the strip');
-  assert.ok(!strip.includes('onPeriod'), 'the strip no longer carries its own period selector');
-  // The "en curso" / "incluye días recientes" settling note still lives here, with its tooltip.
-  assert.ok(strip.includes('period.badge') && PANEL.includes('todavía pueden avanzar'), 'the settling badge + tooltip');
-});
-
-test('JP-9 Lead preview is the CUSTOMER message only; business-last → "Esperando al cliente"', () => {
-  assert.ok(PANEL.includes('card.spokeLast === "customer"') && PANEL.includes('card.lastMessageAt'), 'preview only when the customer spoke last');
-  assert.ok(PANEL.includes('"Esperando al cliente"'), 'business-last shows a waiting note, never the bot/team text');
-  assert.ok(PANEL.includes('Te escribió'), 'customer-waiting shows the attention line');
-});
-
-test('§7 one meaning per colour: warn = attention (urgent only), success = money (collected only)', () => {
-  assert.ok(PANEL.includes('border-[var(--warn-rule)]'), 'only urgent cards get the attention border');
-  assert.ok(PANEL.includes('tone === "attention" ? "text-warn"'), 'only the attention state uses the warn colour');
-  // §7 supersedes JP-9's "neutral money" mockup: the money/success colour now marks COLLECTED pesos —
-  // the Pagó column total and the amount on a paid card — and nothing projected or pending.
-  assert.ok(PANEL.includes('col.key === "paid" ? "font-medium text-success"'), 'the Pagó column total wears the money colour');
-  assert.ok(/card\.paidAmount \? <p className="[^"]*text-success"/.test(PANEL), 'the collected amount on a paid card wears the money colour');
-  // The Asistió card is money NOT YET collected — a muted "Cobro pendiente" clock line and a neutral
-  // (never success) pending amount, so the money colour never leaks onto what is only owed.
-  const attended = PANEL.slice(PANEL.indexOf('card.stage === "attended"'), PANEL.indexOf('// paid'));
-  assert.ok(attended.includes('Cobro pendiente') && attended.includes('icon="clock"'), '"Cobro pendiente" is a muted clock line');
-  assert.ok(PANEL.includes('card.apptListAmount ? <span className="u-tnum text-xs font-medium text-foreground">'), 'the Asistió pending amount is neutral, not the money colour');
-});
-
-test('JP-9 clicking a card opens the drawer (board / list / Perdidos), keyed fresh', () => {
-  assert.ok(PANEL.includes('onClick={onOpen}'), 'the card body opens the drawer');
-  assert.ok(PANEL.includes('onOpen={() => setSelected(c)}'), 'the board wires the drawer open');
-  assert.ok(PANEL.includes('onClick={() => onOpen(c)}'), 'a list row opens the drawer');
-  assert.ok(PANEL.includes('onClick={() => setSelected(c)}'), 'a Perdidos row opens the drawer');
-  assert.ok(PANEL.includes('<OpportunityDrawer') && PANEL.includes('key={selected.id}'), 'the drawer mounts fresh per selection');
-  assert.ok(PANEL.includes('trapActive={modal === null}'), 'the drawer trap yields to a layered modal');
 });
 
 test('JP-9 cardUrgency + sortBoardColumn: customer-waiting / today-unconfirmed / overdue-unpaid; urgent first', () => {
@@ -462,21 +335,6 @@ test('JP-9 reminderText (Recordar): a ready reminder, never auto-sent', () => {
   assert.ok(text.startsWith('Hola Kevin Steven, te recordamos tu cita de corte'), 'personalised reminder');
   assert.ok(text.includes('con Paola'), 'names the barber');
   // The panel writes it to the composer draft key, then opens the conversation (no send).
-  assert.ok(PANEL.includes('sessionStorage.setItem(`inbox-draft:') && PANEL.includes('reminderText('), 'Recordar pre-types the draft');
-  assert.ok(!/send|enviar/i.test(PANEL.slice(PANEL.indexOf('const recordar'), PANEL.indexOf('const grouped'))), 'Recordar never sends');
-});
-
-test('JP-9 per-stage action buttons map to the right surfaces', () => {
-  // The CardAction block wires each stage's button to the existing action/route.
-  const action = PANEL.slice(PANEL.indexOf('function CardAction'), PANEL.indexOf('function urgencyReason'));
-  assert.ok(action.includes('"Responder"') && action.includes('onResponder'), 'Lead urgent → Responder');
-  assert.ok(action.includes('"Calificar"') && action.includes('onCalificar'), 'Lead calm → Calificar');
-  assert.ok(action.includes('"Agendar"') && action.includes('"Escribir"'), 'Calificado → Agendar / Escribir');
-  assert.ok(action.includes('"Confirmar"') && action.includes('"Recordar"'), 'Reservó → Confirmar / Recordar');
-  assert.ok(action.includes('"Cobrar"'), 'Asistió → Cobrar');
-  assert.ok(action.includes('aria: `Cobrar a ${name}`') || action.includes('`Cobrar a ${name}`'), 'the Cobrar button names the contact');
-  // The handlers call the existing engine actions / routes.
-  assert.ok(PANEL.includes('confirmAppointmentAction(clientId, c.apptId') && PANEL.includes('scheduling/agenda?appt=') && PANEL.includes('scheduling/agenda?book=') && PANEL.includes('inbox?c='), 'wired to confirm action, charge/agenda, new-cita, and the inbox');
 });
 
 test('JP-7 part 3: the drawer shows the sale in full and reuses the engine actions', () => {

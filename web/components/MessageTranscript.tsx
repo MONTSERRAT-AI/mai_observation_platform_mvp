@@ -354,6 +354,7 @@ function Bubble({
         <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${timeColor}`}>{time}</span>
       </div>
       {sending ? <span className="px-0.5 text-xs text-faint">Enviando…</span> : null}
+      {msg.status === "unconfirmed" ? <span role="status" className="max-w-[min(62ch,100%)] px-0.5 text-right text-xs text-muted">Envío sin confirmar. Revisa su estado antes de volver a enviarlo.</span> : null}
       {failed ? (
         <span className="flex flex-col items-end gap-0.5 px-0.5" role="status">
           <span className="flex items-center gap-2 text-xs text-danger">

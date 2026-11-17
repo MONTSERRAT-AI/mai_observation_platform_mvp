@@ -1,0 +1,366 @@
+TAP version 13
+# ◇ injected env (0) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+# Subtest: complete with payment — service only: appointment completed + one recorded payment
+ok 1 - complete with payment — service only: appointment completed + one recorded payment
+  ---
+  duration_ms: 72.2855
+  type: 'test'
+  ...
+# Subtest: complete with payment — service + products with quantities; total is server-side
+ok 2 - complete with payment — service + products with quantities; total is server-side
+  ---
+  duration_ms: 18.9435
+  type: 'test'
+  ...
+# Subtest: adjustment reason enforced below list price, and an invalid draft completes nothing
+ok 3 - adjustment reason enforced below list price, and an invalid draft completes nothing
+  ---
+  duration_ms: 16.067583
+  type: 'test'
+  ...
+# Subtest: a null price_snapshot requires an explicit service amount
+ok 4 - a null price_snapshot requires an explicit service amount
+  ---
+  duration_ms: 14.871416
+  type: 'test'
+  ...
+# Subtest: at most one recorded payment per appointment (concurrency-safe)
+ok 5 - at most one recorded payment per appointment (concurrency-safe)
+  ---
+  duration_ms: 15.121208
+  type: 'test'
+  ...
+# Subtest: complete without payment → cobro pendiente only on/after the tracking date
+ok 6 - complete without payment → cobro pendiente only on/after the tracking date
+  ---
+  duration_ms: 29.990667
+  type: 'test'
+  ...
+# Subtest: void keeps history, returns the appointment to pending, and allows a fresh payment
+ok 7 - void keeps history, returns the appointment to pending, and allows a fresh payment
+  ---
+  duration_ms: 22.058875
+  type: 'test'
+  ...
+# Subtest: commission is snapshotted on the line and unchanged after the rate changes
+ok 8 - commission is snapshotted on the line and unchanged after the rate changes
+  ---
+  duration_ms: 16.446167
+  type: 'test'
+  ...
+# Subtest: pipeline: a recorded payment sets the sale paid; a void reverts it to attended
+ok 9 - pipeline: a recorded payment sets the sale paid; a void reverts it to attended
+  ---
+  duration_ms: 36.3975
+  type: 'test'
+  ...
+# Subtest: recording a payment does NOT change the value dashboard source (valor = SUM price_snapshot of completed)
+ok 10 - recording a payment does NOT change the value dashboard source (valor = SUM price_snapshot of completed)
+  ---
+  duration_ms: 17.546125
+  type: 'test'
+  ...
+# ◇ injected env (0) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+# (node:79559) ExperimentalWarning: Module mocking is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: PL-2 permission matrix: qualify = agency ✓ / owner ✓ / setter ✓ / staff ✗
+ok 11 - PL-2 permission matrix: qualify = agency ✓ / owner ✓ / setter ✓ / staff ✗
+  ---
+  duration_ms: 71.296208
+  type: 'test'
+  ...
+# Subtest: PL-2: settings are agency only (owner/setter throw Forbidden)
+ok 12 - PL-2: settings are agency only (owner/setter throw Forbidden)
+  ---
+  duration_ms: 24.154583
+  type: 'test'
+  ...
+# Subtest: PL-2: qualify requires evidence; mark-lost otro requires a note
+ok 13 - PL-2: qualify requires evidence; mark-lost otro requires a note
+  ---
+  duration_ms: 18.163333
+  type: 'test'
+  ...
+# Subtest: PL-2: no manual move into booked/attended — qualify on a booked opp is refused
+ok 14 - PL-2: no manual move into booked/attended — qualify on a booked opp is refused
+  ---
+  duration_ms: 11.27075
+  type: 'test'
+  ...
+# Subtest: PL-2: reopen only within the reopen window
+ok 15 - PL-2: reopen only within the reopen window
+  ---
+  duration_ms: 15.406667
+  type: 'test'
+  ...
+# Subtest: PL-2: isolation — a setter cannot act on another client's opportunity
+ok 16 - PL-2: isolation — a setter cannot act on another client's opportunity
+  ---
+  duration_ms: 10.550583
+  type: 'test'
+  ...
+# Subtest: JP-7 §4: the drawer loader returns the full sale and gates on pipeline.view
+ok 17 - JP-7 §4: the drawer loader returns the full sale and gates on pipeline.view
+  ---
+  duration_ms: 47.8035
+  type: 'test'
+  ...
+# ◇ injected env (0) from .env // tip: ⌘ override existing { override: true }
+# Subtest: listBoardOpportunities: excludes test-ad origins by default; honors origin + campaign filters
+ok 18 - listBoardOpportunities: excludes test-ad origins by default; honors origin + campaign filters
+  ---
+  duration_ms: 51.760333
+  type: 'test'
+  ...
+# Subtest: B-03: a sale is attributed by its OWN origin touch, not the contact first touch
+ok 19 - B-03: a sale is attributed by its OWN origin touch, not the contact first touch
+  ---
+  duration_ms: 37.138625
+  type: 'test'
+  ...
+# Subtest: listAwaitingBusinessReply: exactly the open lead/qualified sales whose customer spoke last
+ok 20 - listAwaitingBusinessReply: exactly the open lead/qualified sales whose customer spoke last
+  ---
+  duration_ms: 12.154542
+  type: 'test'
+  ...
+# Subtest: getInboxContactPipeline: ad origin + opportunity stage; listContactOpportunities newest first
+ok 21 - getInboxContactPipeline: ad origin + opportunity stage; listContactOpportunities newest first
+  ---
+  duration_ms: 10.565167
+  type: 'test'
+  ...
+# Subtest: JP-7 board filters: search (name / phone / @username)
+ok 22 - JP-7 board filters: search (name / phone / @username)
+  ---
+  duration_ms: 25.490958
+  type: 'test'
+  ...
+# Subtest: JP-7b §1 getCohortFunnel: monotonic reached-counts for one group, lost by reason, window + origin filters
+ok 23 - JP-7b §1 getCohortFunnel: monotonic reached-counts for one group, lost by reason, window + origin filters
+  ---
+  duration_ms: 14.580708
+  type: 'test'
+  ...
+# Subtest: JP-7b §7: a contact literally named "TEST" is hidden by default (board + cohort), shown with includeTest
+ok 24 - JP-7b §7: a contact literally named "TEST" is hidden by default (board + cohort), shown with includeTest
+  ---
+  duration_ms: 11.470625
+  type: 'test'
+  ...
+# Subtest: JP-9 tabs: "Te esperan" (customer last) vs "Sin respuesta" (business last ≥ 24 h) are disjoint
+ok 25 - JP-9 tabs: "Te esperan" (customer last) vs "Sin respuesta" (business last ≥ 24 h) are disjoint
+  ---
+  duration_ms: 0.105625
+  type: 'test'
+  ...
+# Subtest: JP-9 listNeedsFollowup: open lead/qualified where the BUSINESS spoke last ≥ 24 h ago
+ok 26 - JP-9 listNeedsFollowup: open lead/qualified where the BUSINESS spoke last ≥ 24 h ago
+  ---
+  duration_ms: 12.416958
+  type: 'test'
+  ...
+# Subtest: JP-9b §1 the queues honor the SAME facets + opened window as the board (tab counts move together)
+ok 27 - JP-9b §1 the queues honor the SAME facets + opened window as the board (tab counts move together)
+  ---
+  duration_ms: 15.202375
+  type: 'test'
+  ...
+# Subtest: §5 follow-up: an attended visit BEFORE payments tracking is not payment-tracked (no collect prompt)
+ok 28 - §5 follow-up: an attended visit BEFORE payments tracking is not payment-tracked (no collect prompt)
+  ---
+  duration_ms: 10.871709
+  type: 'test'
+  ...
+# ◇ injected env (0) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+# Subtest: canonical initiated date: business month [from,to), detail outside filters, tenant isolation
+ok 29 - canonical initiated date: business month [from,to), detail outside filters, tenant isolation
+  ---
+  duration_ms: 47.149833
+  type: 'test'
+  ...
+# Subtest: 537 sales and 237 waiting for business: complete aggregates, stable pages, local filters never change snapshot
+ok 30 - 537 sales and 237 waiting for business: complete aggregates, stable pages, local filters never change snapshot
+  ---
+  duration_ms: 2235.095834
+  type: 'test'
+  ...
+# Subtest: current vs reached: cancellation, attended won without payment, historical stage and zero cohort
+ok 31 - current vs reached: cancellation, attended won without payment, historical stage and zero cohort
+  ---
+  duration_ms: 17.924125
+  type: 'test'
+  ...
+# ◇ injected env (0) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+# Subtest: (b) a payment on an appointment with a CONTACT but no sale creates one directly at paid, linked
+ok 32 - (b) a payment on an appointment with a CONTACT but no sale creates one directly at paid, linked
+  ---
+  duration_ms: 36.555917
+  type: 'test'
+  ...
+# Subtest: (b) a GUEST walk-in (no contact) has nothing to attach a sale to — no-op
+ok 33 - (b) a GUEST walk-in (no contact) has nothing to attach a sale to — no-op
+  ---
+  duration_ms: 9.6925
+  type: 'test'
+  ...
+# Subtest: (b) no sale on the appointment but the contact has an OPEN sale → that one advances (no duplicate)
+ok 34 - (b) no sale on the appointment but the contact has an OPEN sale → that one advances (no duplicate)
+  ---
+  duration_ms: 9.997916
+  type: 'test'
+  ...
+# Subtest: (c) a sale stuck at BOOKED (its completion hook failed) is fast-forwarded to paid
+ok 35 - (c) a sale stuck at BOOKED (its completion hook failed) is fast-forwarded to paid
+  ---
+  duration_ms: 8.828458
+  type: 'test'
+  ...
+# Subtest: a completed (attended, won) sale advances attended → paid
+ok 36 - a completed (attended, won) sale advances attended → paid
+  ---
+  duration_ms: 8.572291
+  type: 'test'
+  ...
+# Subtest: idempotent: a sale already at paid is left untouched (no second paid event)
+ok 37 - idempotent: a sale already at paid is left untouched (no second paid event)
+  ---
+  duration_ms: 8.126292
+  type: 'test'
+  ...
+# Subtest: a LOST sale linked to the appointment is reopened and paid (the service clearly happened)
+ok 38 - a LOST sale linked to the appointment is reopened and paid (the service clearly happened)
+  ---
+  duration_ms: 8.980417
+  type: 'test'
+  ...
+# ◇ injected env (0) from .env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+# Subtest: opening: an inbound message carrying an ad touch opens a lead with that origin
+ok 39 - opening: an inbound message carrying an ad touch opens a lead with that origin
+  ---
+  duration_ms: 36.775583
+  type: 'test'
+  ...
+# Subtest: opening: a brand-new contact (no touch, no prior opp/appointment) opens a lead
+ok 40 - opening: a brand-new contact (no touch, no prior opp/appointment) opens a lead
+  ---
+  duration_ms: 11.52875
+  type: 'test'
+  ...
+# Subtest: opening: a returning customer's ordinary message (has a past appointment, no touch) opens nothing
+ok 41 - opening: a returning customer's ordinary message (has a past appointment, no touch) opens nothing
+  ---
+  duration_ms: 8.644125
+  type: 'test'
+  ...
+# Subtest: opening: an existing open opportunity is left untouched (idempotent, no extra event)
+ok 42 - opening: an existing open opportunity is left untouched (idempotent, no extra event)
+  ---
+  duration_ms: 8.39025
+  type: 'test'
+  ...
+# Subtest: reopen: a lost opportunity inside the reopen window is reopened at its stage, keeping origin
+ok 43 - reopen: a lost opportunity inside the reopen window is reopened at its stage, keeping origin
+  ---
+  duration_ms: 10.473167
+  type: 'test'
+  ...
+# Subtest: reopen: past the window, an ordinary message does not reopen (stays lost), opens nothing
+ok 44 - reopen: past the window, an ordinary message does not reopen (stays lost), opens nothing
+  ---
+  duration_ms: 8.948917
+  type: 'test'
+  ...
+# Subtest: booking: a conversational (third-party) booking links to the SENDER's opportunity
+ok 45 - booking: a conversational (third-party) booking links to the SENDER's opportunity
+  ---
+  duration_ms: 11.279666
+  type: 'test'
+  ...
+# Subtest: booking: with no open opportunity, one is created directly at booked (implicitly qualified)
+ok 46 - booking: with no open opportunity, one is created directly at booked (implicitly qualified)
+  ---
+  duration_ms: 9.277167
+  type: 'test'
+  ...
+# Subtest: booking: from lead skips qualification (qualified_at = booked_at, implicit); one advance event
+ok 47 - booking: from lead skips qualification (qualified_at = booked_at, implicit); one advance event
+  ---
+  duration_ms: 9.422
+  type: 'test'
+  ...
+# Subtest: B-04: when the one-open race is lost, the raced-in sale still advances to booked (QA5 = 0)
+ok 48 - B-04: when the one-open race is lost, the raced-in sale still advances to booked (QA5 = 0)
+  ---
+  duration_ms: 218.326041
+  type: 'test'
+  ...
+# Subtest: completed → attended + won (closed); no_show → lost (no_asistio)
+ok 49 - completed → attended + won (closed); no_show → lost (no_asistio)
+  ---
+  duration_ms: 15.005584
+  type: 'test'
+  ...
+# Subtest: cancel: reverts booked → qualified only when NO other active appointment remains
+ok 50 - cancel: reverts booked → qualified only when NO other active appointment remains
+  ---
+  duration_ms: 13.259041
+  type: 'test'
+  ...
+# Subtest: no-show then a later booking inside the reopen window reopens the sale
+ok 51 - no-show then a later booking inside the reopen window reopens the sale
+  ---
+  duration_ms: 11.187417
+  type: 'test'
+  ...
+# Subtest: auto-lost: business spoke last and went unanswered past the threshold → lost (no_respondio)
+ok 52 - auto-lost: business spoke last and went unanswered past the threshold → lost (no_respondio)
+  ---
+  duration_ms: 9.520292
+  type: 'test'
+  ...
+# Subtest: auto-lost: NEVER when the customer spoke last (counted as awaiting business reply)
+ok 53 - auto-lost: NEVER when the customer spoke last (counted as awaiting business reply)
+  ---
+  duration_ms: 8.241625
+  type: 'test'
+  ...
+# Subtest: auto-lost: NEVER touches a booked opportunity
+ok 54 - auto-lost: NEVER touches a booked opportunity
+  ---
+  duration_ms: 8.207875
+  type: 'test'
+  ...
+# Subtest: one open opportunity per contact under concurrency
+ok 55 - one open opportunity per contact under concurrency
+  ---
+  duration_ms: 17.25325
+  type: 'test'
+  ...
+# Subtest: the full happy path writes exactly one event per transition
+ok 56 - the full happy path writes exactly one event per transition
+  ---
+  duration_ms: 19.763584
+  type: 'test'
+  ...
+# Subtest: transitionStatus (the real booking chokepoint) drives the linked sale to won
+ok 57 - transitionStatus (the real booking chokepoint) drives the linked sale to won
+  ---
+  duration_ms: 30.613417
+  type: 'test'
+  ...
+# Subtest: manual mark-lost requires a note for otro; isolation between clients is preserved
+ok 58 - manual mark-lost requires a note for otro; isolation between clients is preserved
+  ---
+  duration_ms: 7.469333
+  type: 'test'
+  ...
+1..58
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5405.934542

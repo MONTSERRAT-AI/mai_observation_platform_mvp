@@ -1,0 +1,55 @@
+{
+  "root": "/private/tmp/montserrat-uiux-test-9mt5zhxa",
+  "host": "127.0.0.1",
+  "port": 50696,
+  "database": "montserrat_uiux_test_e5bc2c35",
+  "sourceHead": "36e22ca3c9fec345f9858322e54147f928162ce3",
+  "identityBeforeMigrations": {
+    "database": "montserrat_uiux_test_e5bc2c35",
+    "port": "50696",
+    "listenAddresses": "127.0.0.1",
+    "dataDirectory": "/private/tmp/montserrat-uiux-test-9mt5zhxa/data",
+    "version": "18.1",
+    "userTables": 0
+  },
+  "schema": {
+    "count": 90,
+    "latest": "1844000000000_outbound-scheduled",
+    "products": "products",
+    "conversations": "conversations"
+  },
+  "integrationSummary": [
+    "# tests 19",
+    "# pass 19",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# duration_ms 1886.161167"
+  ],
+  "integrationPassed": true,
+  "remainingRows": {
+    "tenants": 1,
+    "products": 0,
+    "conversations": 0,
+    "tenantNote": "The one tenant is seeded by migration 1780900000000_tenant-aware-remodel; no products or conversations remain."
+  },
+  "stopped": true,
+  "portClosedAfterStop": true,
+  "nodeVersion": "22.23.1",
+  "selectedTestFiles": [
+    "test/integration/clientInbox.test.ts",
+    "test/integration/galleryIncidents.test.ts",
+    "test/integration/catalog.test.ts",
+    "test/integration/catalogCopInput.test.ts"
+  ],
+  "cleanup": {
+    "clusterRemoved": true,
+    "credentialsRemoved": true,
+    "retainedArtifacts": [
+      "docs/qa/evidence/mensajes-cop-integracion.tap",
+      "docs/qa/evidence/mensajes-cop-integracion.json"
+    ],
+    "pgCtlStoppedExitCode": 3,
+    "closedPortResult": "ECONNREFUSED"
+  }
+}
