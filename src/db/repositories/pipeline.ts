@@ -214,7 +214,7 @@ export interface BoardFilters {
   campaignId?: string;
   /** The contact's origin ad. */
   adId?: string;
-  /** Opened (created_at) range — ISO strings. */
+  /** Initiated (COALESCE(lead_at, created_at)) business-time range, [from,to). */
   openedFrom?: string;
   openedTo?: string;
   /** Narrow to one status. Default excludes 'lost' (that is the Perdidos view). */
@@ -254,52 +254,11 @@ const EFFECTIVE_ORIGIN_KIND = `CASE WHEN ad.id IS NOT NULL THEN (CASE ad.source_
  * predicate null-safe (a null-named, non-ad contact is NOT test). Requires `ad` + `ct` in scope. */
 export const NOT_TEST = `(ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`;
 
-/** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
- *  the Perdidos view). Test-ad-originated opportunities are excluded unless includeTest. */
-export async function listBoardOpportunities(tenantId: string, clientId: string, filters: BoardFilters = {}): Promise<BoardOpportunityRow[]> {
-  const params: unknown[] = [tenantId, clientId];
-  const where: string[] = ['o.tenant_id = $1', 'o.client_id = $2'];
-  if (filters.status) {
-    params.push(filters.status);
-    where.push(`o.status = $${params.length}`);
-  } else {
-    where.push(`o.status <> 'lost'`);
-  }
-  if (filters.originKinds && filters.originKinds.length > 0) {
-    params.push(filters.originKinds);
-    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
-  }
-  if (filters.campaignId) {
-    params.push(filters.campaignId);
-    where.push(`ad.campaign_id = $${params.length}`);
-  }
-  if (filters.adId) {
-    params.push(filters.adId);
-    where.push(`ft.ad_id = $${params.length}`);
-  }
-  if (filters.search && filters.search.trim()) {
-    params.push(`%${filters.search.trim()}%`);
-    const i = params.length;
-    where.push(`(ct.name ILIKE $${i} OR ct.phone_e164 ILIKE $${i} OR ct.whatsapp_username ILIKE $${i} OR ct.channel_user_id ILIKE $${i})`);
-  }
-  if (filters.openedFrom) {
-    params.push(filters.openedFrom);
-    where.push(`o.created_at >= $${params.length}::timestamptz`);
-  }
-  if (filters.openedTo) {
-    params.push(filters.openedTo);
-    where.push(`o.created_at < $${params.length}::timestamptz`);
-  }
-  if (!filters.includeTest) {
-    where.push(NOT_TEST); // §4: the one shared test-data definition (see NOT_TEST above)
-  }
-  params.push(Math.min(Math.max(filters.limit ?? 500, 1), 1000));
-  const limitIdx = params.length;
-  const r = await query<BoardOpportunityRow>(
-    `SELECT o.id, o.contact_id, o.conversation_id, o.status, o.stage, o.created_at, o.lost_reason, o.lost_note, o.closed_at,
+/** Shared row projection for paginated reads, aggregates and authorized off-page details. */
+const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.status, o.stage, o.created_at, o.lead_at, o.qualified_at, o.booked_at, o.attended_at, o.paid_at, o.lost_reason, o.lost_note, o.closed_at,
             CASE o.stage WHEN 'lead' THEN o.lead_at WHEN 'qualified' THEN o.qualified_at WHEN 'booked' THEN o.booked_at
                          WHEN 'attended' THEN o.attended_at WHEN 'paid' THEN o.paid_at END AS stage_since,
-            ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164,
+            ct.name AS contact_name, ct.channel_user_id AS contact_channel_user_id, ct.phone_e164 AS contact_phone_e164, ct.whatsapp_username AS contact_whatsapp_username,
             ${EFFECTIVE_ORIGIN_KIND} AS origin_kind,
             ad.name AS ad_name, ad.headline AS ad_headline, ad.is_test AS ad_is_test, camp.name AS campaign_name,
             lm.sender AS last_sender, lm.created_at AS last_message_at, lm.text AS last_message_text,
@@ -345,7 +304,51 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
            LEFT JOIN payment_methods pm ON pm.tenant_id = p.tenant_id AND pm.client_id = p.client_id AND pm.key = p.method_key
           WHERE ap.tenant_id = o.tenant_id AND ap.opportunity_id = o.id
        ) pay ON true
-      WHERE ${where.join(' AND ')}
+`;
+
+/** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
+ *  the Perdidos view). Test-ad-originated opportunities are excluded unless includeTest. */
+export async function listBoardOpportunities(tenantId: string, clientId: string, filters: BoardFilters = {}): Promise<BoardOpportunityRow[]> {
+  const params: unknown[] = [tenantId, clientId];
+  const where: string[] = ['o.tenant_id = $1', 'o.client_id = $2'];
+  if (filters.status) {
+    params.push(filters.status);
+    where.push(`o.status = $${params.length}`);
+  } else {
+    where.push(`o.status <> 'lost'`);
+  }
+  if (filters.originKinds && filters.originKinds.length > 0) {
+    params.push(filters.originKinds);
+    where.push(`${EFFECTIVE_ORIGIN_KIND} = ANY($${params.length}::text[])`);
+  }
+  if (filters.campaignId) {
+    params.push(filters.campaignId);
+    where.push(`ad.campaign_id = $${params.length}`);
+  }
+  if (filters.adId) {
+    params.push(filters.adId);
+    where.push(`ft.ad_id = $${params.length}`);
+  }
+  if (filters.search && filters.search.trim()) {
+    params.push(`%${filters.search.trim()}%`);
+    const i = params.length;
+    where.push(`(ct.name ILIKE $${i} OR ct.phone_e164 ILIKE $${i} OR ct.whatsapp_username ILIKE $${i} OR ct.channel_user_id ILIKE $${i})`);
+  }
+  if (filters.openedFrom) {
+    params.push(filters.openedFrom);
+    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
+  }
+  if (filters.openedTo) {
+    params.push(filters.openedTo);
+    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
+  }
+  if (!filters.includeTest) {
+    where.push(NOT_TEST); // §4: the one shared test-data definition (see NOT_TEST above)
+  }
+  params.push(Math.min(Math.max(filters.limit ?? 500, 1), 1000));
+  const limitIdx = params.length;
+  const r = await query<BoardOpportunityRow>(
+    `${PIPELINE_BOARD_SELECT}      WHERE ${where.join(' AND ')}
       ORDER BY o.created_at DESC, o.id DESC
       LIMIT $${limitIdx}`,
     params,
@@ -484,6 +487,75 @@ export async function getEarliestCohortMonth(tenantId: string, clientId: string)
  */
 export type QueueFilters = Pick<BoardFilters, 'originKinds' | 'campaignId' | 'adId' | 'search' | 'openedFrom' | 'openedTo' | 'includeTest'>;
 
+export type PipelineTab = 'all' | 'reply' | 'waiting' | 'lost';
+export interface PipelinePageFilters extends BoardFilters {
+  stage?: OpportunityStage;
+  tab?: PipelineTab;
+  page?: number;
+  pageSize?: number;
+  lossReason?: LostReason;
+}
+export interface PipelineSnapshot {
+  total: number;
+  open: number;
+  won: number;
+  lost: number;
+  current: Record<OpportunityStage, number>;
+  tabs: Record<PipelineTab, number>;
+  losses: Record<LostReason, number>;
+  /** Aggregate authorization is independent of the per-row payments.view gate. */
+  money: { booked: number; attended: number; paid: number } | null;
+}
+
+const REPLY_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender = 'user'`;
+const WAITING_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender IN ('bot','human_agent') AND g.last_message_at <= now() - interval '24 hours'`;
+
+/** Complete global aggregates and a deterministic server page. No loaded-row limit contributes
+ * to totals. Only global facets change the snapshot; local search/stage/tab/status narrow rows. */
+export async function readPipelinePage(tenantId: string, clientId: string, filters: PipelinePageFilters = {}, showRevenue = false) {
+  const params: unknown[] = [tenantId, clientId];
+  const globalWhere = ['o.tenant_id = $1', 'o.client_id = $2', ...queueFacetWhere({ ...filters, search: undefined }, params)];
+  const cte = `WITH g AS (${PIPELINE_BOARD_SELECT} WHERE ${globalWhere.join(' AND ')})`;
+  const tab = filters.tab ?? 'all';
+  const local = [tab === 'lost' ? `g.status = 'lost'` : tab === 'reply' ? REPLY_PREDICATE : tab === 'waiting' ? WAITING_PREDICATE : `g.status <> 'lost'`];
+  const bind = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  if (filters.status) local.push(`g.status = ${bind(filters.status)}`);
+  if (filters.stage) local.push(`g.stage = ${bind(filters.stage)}`);
+  if (filters.lossReason) local.push(`g.lost_reason = ${bind(filters.lossReason)}`);
+  if (filters.search?.trim()) {
+    const key = bind(`%${filters.search.trim()}%`);
+    local.push(`(g.contact_name ILIKE ${key} OR g.contact_phone_e164 ILIKE ${key} OR g.contact_channel_user_id ILIKE ${key} OR g.contact_whatsapp_username ILIKE ${key})`);
+  }
+  const narrowed = local.join(' AND ');
+  const money = showRevenue ? `jsonb_build_object(
+    'booked',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'booked'),0),
+    'attended',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'attended' AND appt_payment_tracked AND paid_total IS NULL),0),
+    'paid',COALESCE(sum(paid_total::numeric) FILTER (WHERE status <> 'lost' AND stage = 'paid'),0))` : 'NULL';
+  const count = (predicate: string) => `count(*) FILTER (WHERE ${predicate})::int`;
+  const byStage = ['lead','qualified','booked','attended','paid'].map(k => `'${k}',${count(`status <> 'lost' AND stage = '${k}'`)}`).join(',');
+  const losses = ['precio','horario','no_respondio','no_asistio','otro'].map(k => `'${k}',${count(`status = 'lost' AND lost_reason = '${k}'`)}`).join(',');
+  const snapshot = await query<PipelineSnapshot & { local_total: number }>(`${cte} SELECT
+    count(*)::int AS total, ${count("status = 'open'")} AS open, ${count("status = 'won'")} AS won,
+    ${count("status = 'lost'")} AS lost, jsonb_build_object(${byStage}) AS current,
+    jsonb_build_object('all',${count("status <> 'lost'")},'reply',${count(REPLY_PREDICATE)},'waiting',${count(WAITING_PREDICATE)},'lost',${count("status = 'lost'")}) AS tabs,
+    jsonb_build_object(${losses}) AS losses, ${money} AS money,
+    ${count(narrowed)} AS local_total FROM g`, params);
+  const { local_total: total, ...summary } = snapshot.rows[0];
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(filters.pageSize ?? 10)));
+  const page = Math.max(1, Math.min(Math.max(1, Math.trunc(filters.page ?? 1)), Math.ceil(total / pageSize) || 1));
+  const limit = bind(pageSize), offset = bind((page - 1) * pageSize);
+  const order = tab === 'reply' || tab === 'waiting' ? 'g.last_message_at ASC, g.id ASC' : "CASE WHEN g.status = 'open' AND g.last_sender = 'user' AND g.stage IN ('lead','qualified') THEN 0 ELSE 1 END, COALESCE(g.lead_at,g.created_at) DESC, g.id DESC";
+  const rows = await query<BoardOpportunityRow>(`${cte} SELECT g.* FROM g WHERE ${narrowed} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params);
+  return { summary, rows: rows.rows, total, page, pageSize };
+}
+
+/** A deep-linked sale need not be on the visible page or inside its global filters. Tenant and
+ * client are still mandatory; the route enforces pipeline.view before making this call. */
+export async function getPipelineBoardDetail(tenantId: string, clientId: string, id: string): Promise<BoardOpportunityRow | null> {
+  const r = await query<BoardOpportunityRow>(`${PIPELINE_BOARD_SELECT} WHERE o.tenant_id = $1 AND o.client_id = $2 AND o.id = $3`, [tenantId, clientId, id]);
+  return r.rows[0] ?? null;
+}
+
 /** The facet/window predicates shared by both queues — appends to `params` (which already holds
  *  tenant_id = $1, client_id = $2) and returns the SQL fragments. Mirrors `listBoardOpportunities`. */
 function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
@@ -507,11 +579,11 @@ function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
   }
   if (filters.openedFrom) {
     params.push(filters.openedFrom);
-    where.push(`o.created_at >= $${params.length}::timestamptz`);
+    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
   }
   if (filters.openedTo) {
     params.push(filters.openedTo);
-    where.push(`o.created_at < $${params.length}::timestamptz`);
+    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
   }
   if (!filters.includeTest) {
     where.push(NOT_TEST);
@@ -557,7 +629,7 @@ export async function listAwaitingBusinessReply(tenantId: string, clientId: stri
        ) lm ON true
       WHERE o.tenant_id = $1 AND o.client_id = $2 AND o.status = 'open' AND o.stage IN ('lead','qualified')
         AND o.conversation_id IS NOT NULL AND lm.sender = 'user'${facet.length ? `\n        AND ${facet.join(' AND ')}` : ''}
-      ORDER BY lm.created_at ASC
+      ORDER BY lm.created_at ASC, o.id ASC
       LIMIT $${limitIdx}`,
     params,
   );
@@ -594,7 +666,7 @@ export async function listNeedsFollowup(tenantId: string, clientId: string, filt
         AND o.conversation_id IS NOT NULL
         AND lm.sender IN ('bot','human_agent')
         AND lm.created_at <= now() - make_interval(hours => $${hoursIdx}::int)${facet.length ? `\n        AND ${facet.join(' AND ')}` : ''}
-      ORDER BY lm.created_at ASC
+      ORDER BY lm.created_at ASC, o.id ASC
       LIMIT $${limitIdx}`,
     params,
   );

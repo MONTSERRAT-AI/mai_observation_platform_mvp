@@ -6,7 +6,7 @@ import { cleanupTenant, closeDb, seedContact, seedScenario } from './fixtures.js
 import { ensureClientPaymentMethods } from '../../src/db/repositories/scheduling/paymentMethods.js';
 import { getPaymentById, getRecordedPaymentForAppointment, listPaymentLines } from '../../src/db/repositories/scheduling/payments.js';
 import { listPendingPaymentAppointments, setPaymentsTrackingStartedAt } from '../../src/db/repositories/scheduling/paymentSettings.js';
-import { getOpportunityById, listOpportunityStageEvents } from '../../src/db/repositories/pipeline.js';
+import { getOpportunityById, listOpportunityStageEvents, readPipelinePage, getCohortFunnel } from '../../src/db/repositories/pipeline.js';
 import {
   completeWithPayment,
   completeWithoutPayment,
@@ -249,6 +249,10 @@ test('pipeline: a recorded payment sets the sale paid; a void reverts it to atte
   assert.equal(paid?.stage, 'paid');
   assert.equal(paid?.status, 'won');
   assert.ok(paid?.paid_at, 'paid_at set');
+  const snapshotPaid = await readPipelinePage(s.tenantId, s.clientId, {}, true);
+  assert.equal(snapshotPaid.summary.current.paid, 1);
+  assert.equal(snapshotPaid.summary.money?.paid, 50000);
+  assert.equal((await getCohortFunnel(s.tenantId, s.clientId, {})).reached_paid, 1);
   const events = await listOpportunityStageEvents(s.tenantId, oppId);
   assert.ok(events.some((e) => e.to_stage === 'attended'), 'completion event');
   assert.ok(events.some((e) => e.to_stage === 'paid' && e.reason === 'payment_recorded'), 'paid event');
@@ -258,6 +262,11 @@ test('pipeline: a recorded payment sets the sale paid; a void reverts it to atte
   const reverted = await getOpportunityById(s.tenantId, s.clientId, oppId);
   assert.equal(reverted?.stage, 'attended', 'reverted to attended');
   assert.equal(reverted?.paid_at, null);
+  const snapshotVoided = await readPipelinePage(s.tenantId, s.clientId, {}, true);
+  assert.equal(snapshotVoided.summary.current.paid, 0);
+  assert.equal(snapshotVoided.summary.current.attended, 1);
+  assert.equal(snapshotVoided.summary.money?.paid, 0);
+  assert.equal((await getCohortFunnel(s.tenantId, s.clientId, {})).reached_paid, 0);
   assert.ok((await listOpportunityStageEvents(s.tenantId, oppId)).some((e) => e.to_stage === 'attended' && e.reason === 'payment_voided'), 'void event');
 });
 

@@ -82,6 +82,8 @@ function countLiterals(src: string): number {
 // `max` is the number of such literals allowed (the audited baseline). A new literal pushes a file
 // over its max (or appears in a file not listed here, allowed = 0) and fails this guard.
 const ALLOWLIST: Record<string, { max: number; why: string }> = {
+  'integration/pipelineCompact.test.ts': { max: 7, why: 'fixed initiated-date fixtures compared only to explicit [from,to) boundaries; no age or future-appointment gate uses these dates' },
+  'unit/pipelineCompactUi.test.ts': { max: 3, why: 'period is fixture text; appointment action dates are compared to an explicitly injected fixed now' },
   'integration/aiCosts.test.ts': { max: 5, why: 'period from/to + started_at are explicit args to listAiUsage*, bucketed fixed-vs-fixed; no real-now' },
   'integration/appointmentListFilters.test.ts': { max: 2, why: 'every createAppointment is given now:NOW; slots gated by the injected NOW' },
   'integration/appointmentsActiveFilter.test.ts': { max: 2, why: 'book() injects now; listAppointments compares service_end_at to an explicit activeAt param' },
