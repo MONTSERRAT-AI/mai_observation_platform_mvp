@@ -1,0 +1,115 @@
+{
+  "application": "Next.js real; next start; loopback:3000",
+  "branch": "codex/pipeline-compacto",
+  "base": "c3dcc5d (7 commits sobre origin/main ab1cf8c)",
+  "checks": {
+    "unit": {
+      "passed": 1830,
+      "failed": 0,
+      "cancelled": 0
+    },
+    "selectedIntegration": {
+      "passed": 58,
+      "failed": 0
+    },
+    "focusedFinalUiContracts": {
+      "passed": 18,
+      "failed": 0
+    },
+    "rootTypes": "passed",
+    "webTypes": "passed",
+    "eslintChangedWebFiles": "passed",
+    "optimizedBuild": "passed",
+    "gitDiffCheck": "passed"
+  },
+  "fixture": {
+    "currentMonth": {
+      "initiated": 100,
+      "reached": [
+        100,
+        60,
+        40,
+        30,
+        25
+      ],
+      "current": [
+        20,
+        15,
+        10,
+        5,
+        25
+      ],
+      "open": 45,
+      "won": 30,
+      "lost": 25,
+      "reply": 14,
+      "waiting": 8,
+      "reservedCOP": 600000,
+      "attendedTrackedCOP": 240000,
+      "paidCOP": 1500000
+    },
+    "previousMonthInitiated": 80
+  },
+  "browserChecks": [
+    "real login",
+    "sidebar Inbox / Pipeline / Agenda / Productos",
+    "1440 desktop list and board",
+    "360 search and booked/attended",
+    "390 and 320 attended",
+    "768 intermediate layout",
+    "keyboard filter dialog Tab and Escape restores focus",
+    "Recordar preserves later writing and has exactly one reminder after a second click"
+  ],
+  "screenshots": {
+    "pipeline-360-asistio.jpg": [
+      360,
+      800
+    ],
+    "pipeline-1440-tablero.jpg": [
+      1440,
+      900
+    ],
+    "pipeline-360-reservo.jpg": [
+      360,
+      800
+    ],
+    "pipeline-1440-final.jpg": [
+      1440,
+      900
+    ],
+    "pipeline-390-asistio.jpg": [
+      390,
+      844
+    ],
+    "pipeline-1440-reservo.jpg": [
+      1440,
+      900
+    ],
+    "pipeline-768-asistio.jpg": [
+      768,
+      900
+    ],
+    "inbox-recordar-sin-sobrescribir.jpg": [
+      1440,
+      900
+    ],
+    "pipeline-320-asistio.jpg": [
+      320,
+      750
+    ],
+    "pipeline-360-busqueda.jpg": [
+      360,
+      800
+    ],
+    "pipeline-360-filtros-teclado.jpg": [
+      360,
+      800
+    ]
+  },
+  "limits": [
+    "Synthetic local data only; no real delivery/payment/booking exercised",
+    "Local cluster remains active intentionally for the application review",
+    "No production load test or real mobile keyboard/screen reader",
+    "No push, PR, remote merge or deployment"
+  ]
+}
