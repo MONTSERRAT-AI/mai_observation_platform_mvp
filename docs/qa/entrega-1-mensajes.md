@@ -9,7 +9,7 @@ Base: `ab1cf8c`. Rama: `codex/mensajes-confiables-cop`.
 - Una excepción o una espera superior a 20 segundos se muestra como resultado desconocido, nunca como «no enviado». El texto queda disponible para copiar y se pide revisar el hilo antes de volver a enviarlo. No hay reenvío automático ni coincidencia heurística por texto. Tras recargar, un intento que estaba en curso se considera desconocido.
 - Una fila del servidor estancada en `sending` pasa visualmente a «Envío sin confirmar» a los 20 segundos, incluso sin conexión. Esto no modifica su estado en la base ni ofrece un envío nuevo.
 - Buscar con resultados fuera de la pestaña muestra «Sin coincidencias en Pendientes», el número de resultados y «Ver resultados en todas». La búsqueda y el flujo activo se conservan. Bandeja vacía, búsqueda sin resultados y pestaña vacía siguen diferenciadas.
-- Los filtros Pendientes, En atención, Asistente y Todas mantienen etiquetas, conteos, selección y foco de teclado. El diseño elegido por el usuario es Prioridad: Pendientes ocupa una fila destacada y En atención, Asistente y Todas forman la segunda fila, con subrayado de selección. La ayuda declara que se busca por contacto y último mensaje, sin historial completo.
+- Los filtros recuperan la apariencia original solicitada por el usuario: «Escalado», persona y asistente como iconos con conteo, y «Todas», en una fila. Se conservan nombres accesibles, foco y selección. Las variantes con etiquetas visibles completas y Prioridad quedan descartadas por decisión explícita del usuario. La ayuda sigue declarando que se busca por contacto y último mensaje, sin historial completo.
 - Un fallo periódico del hilo mantiene mensajes y borradores, presenta un aviso estable con Reintentar y vuelve al estado normal al recuperar la consulta. No se repiten notificaciones por cada sondeo fallido. El reintento manual de mensajes también captura excepciones y limpia su estado transitorio.
 
 ## Validación
@@ -73,3 +73,16 @@ Verificación: **35 pruebas relacionadas con Mensajes aprobadas**, incluida una 
 - [Prioridad en escritorio](entrega-1/mensajes-1440-prioridad.jpg).
 
 Esta selección sustituye la barra de filtros compacta del ajuste anterior. Las capturas anteriores se mantienen como registro de revisión.
+
+## Decisión final — restaurar únicamente la apariencia original
+
+El usuario descartó las alternativas visuales y pidió volver a los botones de la captura: Escalado con reloj, persona y asistente con iconos/conteos, y Todas. Se restauraron también las medidas y espaciados originales de los botones de acción del hilo. Se mantiene visible «Escalado» en la fila; los nombres accesibles expresan Pendientes, En atención y Asistente, con conteos completos.
+
+Se conservaron íntegramente las funciones de la primera entrega: copias recuperables de respuestas, separación de borradores por conversación/negocio, tratamiento explícito del resultado desconocido sin reenvío automático, límite del estado Enviando, reintento de filas persistidas, actualización del hilo con aviso y recuperación, vacíos de búsqueda correctos y ámbito por flujo. El vacío continúa diciendo «Sin coincidencias en Pendientes», independiente de la etiqueta visual «Escalado». La corrección de precios COP sigue en su cambio separado.
+
+Verificación final: **41 pruebas relevantes aprobadas** (35 de Mensajes y 6 nuevas de COP), tipos web, ESLint de los archivos modificados, compilación web y `git diff --check`. Se confirmó por comparación con `db65f8f` que Composer, InboxThread, el almacén de borradores y envío no perdieron lógica funcional. Revisión visual a 360×800 y 1440×900, con datos sintéticos; búsqueda de Miguel y acceso a Todas conservan la consulta y el flujo.
+
+- [Apariencia original restaurada en móvil](entrega-1/mensajes-360-original-restaurado.jpg).
+- [Apariencia original restaurada en escritorio](entrega-1/mensajes-1440-original-restaurado.jpg).
+
+El usuario autorizó comunicar este cierre a la conversación BGTR. No se desplegó, migró ni modificó producción. La integración con Postgres continúa pendiente por la indisponibilidad de la base de pruebas local indicada anteriormente.

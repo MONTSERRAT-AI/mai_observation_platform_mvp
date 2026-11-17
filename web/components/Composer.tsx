@@ -150,7 +150,7 @@ export function Composer({
           onClick={submit}
           disabled={sending || text.trim() === ""}
           aria-label="Enviar mensaje"
-          className="u-focus mb-0.5 inline-flex size-9 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 shrink-0 items-center justify-center rounded-full bg-ink text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:bg-chip disabled:text-faint md:size-8"
+          className="u-focus mb-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-ink text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:bg-chip disabled:text-faint md:size-8"
         >
           <IconSend />
         </button>

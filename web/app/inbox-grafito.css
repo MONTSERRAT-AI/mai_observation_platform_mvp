@@ -61,15 +61,11 @@
 .dark .u-ib [data-ib-workflow] { border-radius: 9999px; border-color: #2a2c31; color: #c9c9cf; }
 .dark .u-ib [data-ib-workflow][data-on] { border-color: #ececee; color: #ececee; }
 
-/* Priority filter: a filled pending row, then three text tabs with an active underline. */
-.dark .u-ib [data-ib-tab] { color: #a6a6ae; font-weight: 400; }
-.dark .u-ib [data-ib-tab="pending"] { border-radius: 8px; background: #1f2125; }
-.dark .u-ib [data-ib-tab="pending"]:hover { background: #292b30; }
-.dark .u-ib [data-ib-tab="pending"][aria-pressed="true"] { background: #2e3036; color: #ececee; font-weight: 590; }
-.dark .u-ib [data-ib-tab="pending"] [data-ib-count] { background: #16171a; color: #ececee; }
-.dark .u-ib [data-ib-secondary-tabs] [data-ib-tab] { border-radius: 0; border-bottom-color: transparent; background: transparent; }
-.dark .u-ib [data-ib-secondary-tabs] [data-ib-tab]:hover { color: #ececee; }
-.dark .u-ib [data-ib-secondary-tabs] [data-ib-tab][aria-pressed="true"] { border-bottom-color: #ececee; color: #ececee; font-weight: 590; }
+/* Filter chips: outlined pills; the active one a raised graphite pill (not inverted). */
+.dark .u-ib [data-ib-tab] { border-radius: 9999px; border-color: #2a2c31; background: transparent; color: #a6a6ae; font-weight: 400; }
+.dark .u-ib [data-ib-tab] [data-ib-count] { color: #ececee; }
+.dark .u-ib [data-ib-tab]:hover { background: #1f2125; }
+.dark .u-ib [data-ib-tab][aria-pressed="true"] { border-color: #3a3d43; background: #2e3036; color: #ececee; font-weight: 590; }
 
 /* Rows: 10px radius, no separators; the selected one #24262B with its #34363C border. */
 .dark .u-ib [data-ib-row] { border-radius: 10px; }
@@ -96,7 +92,7 @@
 
 /* Header buttons: pills — «Tomar conversación» light, «Ficha» / «Devolver al bot» outlined. */
 @media (min-width: 768px) {
-  .dark .u-ib [data-ib-pill] { height: 32px; border-radius: 16px; padding-left: 10px; padding-right: 10px; font-size: 13px; }
+  .dark .u-ib [data-ib-pill] { height: 34px; border-radius: 17px; padding-left: 14px; padding-right: 14px; font-size: 13px; }
 }
 .dark .u-ib [data-ib-pill] { border-radius: 9999px; }
 .dark .u-ib [data-ib-pill][data-ib-outline] { border-color: #3a3d43; }

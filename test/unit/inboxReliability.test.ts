@@ -130,11 +130,13 @@ test('empty inbox, global search miss, empty tab and actual zero pending stay di
   await d.click(d.getButton('En atención', host));
   assert.match(d.textOf(host), /Nada en esta pestaña/);
 });
-test('all four filters have visible labels, accessible counts and recognizable selection; search names its scope', async () => {
+test('restored visual filters keep accessible names, counts and selection; search names its scope', async () => {
   const host = await workspace();
   for (const label of ['Pendientes', 'En atención', 'Asistente', 'Todas']) {
     const button = d.getButton(label, host);
-    assert.match(d.textOf(button), new RegExp(label));
+    if (label === 'Pendientes') assert.match(d.textOf(button), /Escalado/);
+    else if (label === 'Todas') assert.match(d.textOf(button), /Todas/);
+    else assert.ok(button.querySelector('svg'), 'the restored person/bot controls keep their icons');
     assert.match(button.getAttribute('aria-label')!, /, \d/);
     assert.ok(button.classList.contains('u-focus'));
     assert.equal(button.getAttribute('aria-pressed'), label === 'Pendientes' ? 'true' : 'false');
@@ -225,17 +227,16 @@ test('keyboard: desktop Enter sends once, Shift+Enter and touch-phone Enter do n
   } finally { window.matchMedia = original; }
 });
 
-test('priority filters switch across both rows with one selection and capped visible counts', async () => {
+test('original filter row switches states with one selection and capped visible counts', async () => {
   function Filters() {
     const [tab, setTab] = d.React.useState('pending');
     return d.h(ui.InboxTabs, { tab, counts: { pending: 1234, human: 456, bot: 789, all: 2479 }, onChange: setTab });
   }
   const host = await d.render(d.h(Filters));
   const pending = d.getButton('Pendientes', host);
-  assert.equal(pending.getAttribute('aria-label'), 'Pendientes, 1234');
+  assert.equal(pending.getAttribute('aria-label'), 'Escalado: Pendientes, 1234');
   assert.match(d.textOf(pending), /99\+/);
   assert.equal(pending.querySelector('svg')?.getAttribute('aria-hidden'), 'true');
-  assert.ok(!pending.closest('[data-ib-secondary-tabs]'));
   for (const label of ['En atención', 'Asistente', 'Todas', 'Pendientes']) {
     const button = d.getButton(label, host);
     await d.click(button);
