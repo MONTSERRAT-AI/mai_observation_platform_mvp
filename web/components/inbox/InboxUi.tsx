@@ -171,6 +171,15 @@ export function IconBot({ className = "size-4" }: { className?: string }) {
     </svg>
   );
 }
+/** A waiting conversation: a speech bubble with dots, distinct from an archive tray. */
+export function IconMessagePending() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden className="size-4 shrink-0">
+      <path d="M13.5 7.5c0 2.9-2.3 5-5.5 5-.8 0-1.5-.1-2.2-.4L2.5 13l.8-3a4.7 4.7 0 0 1-.8-2.5c0-2.9 2.3-5 5.5-5s5.5 2.1 5.5 5Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M5.5 7.5h.01M8 7.5h.01M10.5 7.5h.01" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
 export function IconClockAlert() {
   return (
     <svg viewBox="0 0 16 16" fill="none" aria-hidden className="size-3.5 shrink-0">

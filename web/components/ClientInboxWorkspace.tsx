@@ -8,7 +8,7 @@ import { CustomerDetailsPanel } from "./CustomerDetailsPanel";
 import { PageShell } from "@/components/ui/PageShell";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PageTitle } from "@/components/ui/PageTitle";
-import { BTN_PRIMARY, BTN_SECONDARY, InboxAvatar, StateChip, IconCheck, IconClose, IconFilter, IconLock, IconSearch } from "./inbox/InboxUi";
+import { BTN_PRIMARY, BTN_SECONDARY, InboxAvatar, StateChip, IconCheck, IconClose, IconMessagePending, IconFilter, IconLock, IconSearch } from "./inbox/InboxUi";
 import {
   conversationPreview,
   type HistoryTurnView,
@@ -450,28 +450,42 @@ export function ClientInboxWorkspace({
   );
 }
 
-/** Content-sized filters wrap as needed; names and counts stay visible at every width. */
+/** Priority layout: pending is a full-width entry; the other states form a quiet second row. */
 export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
+  const renderTab = (t: (typeof INBOX_TABS)[number]) => {
+    const on = t.key === tab;
+    const priority = t.key === "pending";
+    return (
+      <button
+        key={t.key}
+        type="button"
+        aria-pressed={on}
+        data-ib-tab={t.key}
+        title={t.name}
+        aria-label={`${t.name}, ${counts[t.key]}`}
+        onClick={() => onChange(t.key)}
+        className={`u-focus flex min-w-0 items-center gap-1.5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
+          priority
+            ? `min-h-10 w-full justify-between rounded-lg px-3 py-2 text-[14px] ${on ? "bg-chip font-semibold text-foreground" : "bg-subtle text-muted hover:bg-chip"}`
+            : `min-h-9 justify-center border-b-2 px-1 py-1.5 text-[13px] leading-snug ${on ? "border-foreground font-semibold text-foreground" : "border-transparent text-muted hover:text-foreground"}`
+        }`}
+      >
+        <span className={`min-w-0 ${priority ? "flex items-center gap-2" : ""}`}>
+          {priority ? <IconMessagePending /> : null}
+          {t.label}
+        </span>
+        <span data-ib-count="" className={`shrink-0 text-[12px] tabular-nums ${priority ? "rounded-md bg-surface px-1.5 py-0.5 text-foreground" : "font-normal text-muted"}`}>
+          {capCount(counts[t.key])}
+        </span>
+      </button>
+    );
+  };
   return (
-    <div role="group" aria-label="Filtrar conversaciones" className="mt-1 flex w-full flex-wrap gap-1">
-      {INBOX_TABS.map((t) => {
-        const on = t.key === tab;
-        return (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={on}
-            data-ib-tab=""
-            title={t.name}
-            aria-label={`${t.name}, ${counts[t.key]}`}
-            onClick={() => onChange(t.key)}
-            className={`u-focus inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1 text-xs transition-colors [@media(pointer:coarse)]:min-h-10 ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
-          >
-            <span>{t.label}</span>
-            <span data-ib-count="" className={`tabular-nums ${on ? "" : "text-muted"}`}>{capCount(counts[t.key])}</span>
-          </button>
-        );
-      })}
+    <div role="group" aria-label="Filtrar conversaciones" className="mt-1 flex w-full flex-col gap-1">
+      {INBOX_TABS.filter(t => t.key === "pending").map(renderTab)}
+      <div data-ib-secondary-tabs="" className="grid grid-cols-3 gap-1">
+        {INBOX_TABS.filter(t => t.key !== "pending").map(renderTab)}
+      </div>
     </div>
   );
 }

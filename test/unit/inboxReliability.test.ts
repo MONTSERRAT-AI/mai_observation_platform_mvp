@@ -224,3 +224,22 @@ test('keyboard: desktop Enter sends once, Shift+Enter and touch-phone Enter do n
     assert.deepEqual(sent, ['Respuesta por teclado']);
   } finally { window.matchMedia = original; }
 });
+
+test('priority filters switch across both rows with one selection and capped visible counts', async () => {
+  function Filters() {
+    const [tab, setTab] = d.React.useState('pending');
+    return d.h(ui.InboxTabs, { tab, counts: { pending: 1234, human: 456, bot: 789, all: 2479 }, onChange: setTab });
+  }
+  const host = await d.render(d.h(Filters));
+  const pending = d.getButton('Pendientes', host);
+  assert.equal(pending.getAttribute('aria-label'), 'Pendientes, 1234');
+  assert.match(d.textOf(pending), /99\+/);
+  assert.equal(pending.querySelector('svg')?.getAttribute('aria-hidden'), 'true');
+  assert.ok(!pending.closest('[data-ib-secondary-tabs]'));
+  for (const label of ['En atención', 'Asistente', 'Todas', 'Pendientes']) {
+    const button = d.getButton(label, host);
+    await d.click(button);
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    assert.equal(host.querySelectorAll('[aria-pressed="true"]').length, 1);
+  }
+});

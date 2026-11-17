@@ -9,7 +9,7 @@ Base: `ab1cf8c`. Rama: `codex/mensajes-confiables-cop`.
 - Una excepción o una espera superior a 20 segundos se muestra como resultado desconocido, nunca como «no enviado». El texto queda disponible para copiar y se pide revisar el hilo antes de volver a enviarlo. No hay reenvío automático ni coincidencia heurística por texto. Tras recargar, un intento que estaba en curso se considera desconocido.
 - Una fila del servidor estancada en `sending` pasa visualmente a «Envío sin confirmar» a los 20 segundos, incluso sin conexión. Esto no modifica su estado en la base ni ofrece un envío nuevo.
 - Buscar con resultados fuera de la pestaña muestra «Sin coincidencias en Pendientes», el número de resultados y «Ver resultados en todas». La búsqueda y el flujo activo se conservan. Bandeja vacía, búsqueda sin resultados y pestaña vacía siguen diferenciadas.
-- Los filtros Pendientes, En atención, Asistente y Todas mantienen etiquetas, conteos, selección y foco de teclado. Tras la revisión del usuario usan botones compactos del ancho de su contenido, que pasan a otra línea si falta espacio. La ayuda declara que se busca por contacto y último mensaje, sin historial completo.
+- Los filtros Pendientes, En atención, Asistente y Todas mantienen etiquetas, conteos, selección y foco de teclado. El diseño elegido por el usuario es Prioridad: Pendientes ocupa una fila destacada y En atención, Asistente y Todas forman la segunda fila, con subrayado de selección. La ayuda declara que se busca por contacto y último mensaje, sin historial completo.
 - Un fallo periódico del hilo mantiene mensajes y borradores, presenta un aviso estable con Reintentar y vuelve al estado normal al recuperar la consulta. No se repiten notificaciones por cada sondeo fallido. El reintento manual de mensajes también captura excepciones y limpia su estado transitorio.
 
 ## Validación
@@ -58,3 +58,18 @@ Verificación: las 34 pruebas relacionadas con Mensajes pasaron; tipos web, ESLi
 - [Vista compacta en escritorio](entrega-1/mensajes-1440-compacto.jpg).
 
 Las capturas anteriores se conservan como evidencia de la primera entrega.
+
+## Diseño elegido — Prioridad
+
+El usuario eligió la alternativa Prioridad después de comparar tres propuestas. Se implementó la fila destacada de Pendientes con su conteo a la derecha; debajo aparecen En atención, Asistente y Todas como pestañas de texto. La selección secundaria usa subrayado y cada control conserva foco, nombre accesible y conteos.
+
+Se sustituyó el icono de bandeja de la propuesta por una burbuja de conversación con tres puntos, a petición del usuario, para evitar su parecido con archivar. El cambio se concentra en los filtros y sus estilos; la búsqueda, el ámbito por flujo y los borradores mantienen sus mecanismos existentes.
+
+Verificación: **35 pruebas relacionadas con Mensajes aprobadas**, incluida una regresión que alterna ambas filas, comprueba una única selección y conteos grandes (99+ visible, número completo accesible). Tipos web, ESLint, compilación web y `git diff --check` aprobados. Revisión visual a 360×800, 768×900 y 1440×900; navegación con Tab y Enter, búsqueda de Miguel desde Pendientes y acceso a resultados en Todas sin perder búsqueda ni flujo. Solo datos sintéticos; sin migraciones ni despliegues.
+
+- [Prioridad en móvil](entrega-1/mensajes-360-prioridad.jpg).
+- [Selección con teclado](entrega-1/mensajes-360-prioridad-teclado.jpg).
+- [Prioridad a 768 px](entrega-1/mensajes-768-prioridad.jpg).
+- [Prioridad en escritorio](entrega-1/mensajes-1440-prioridad.jpg).
+
+Esta selección sustituye la barra de filtros compacta del ajuste anterior. Las capturas anteriores se mantienen como registro de revisión.
