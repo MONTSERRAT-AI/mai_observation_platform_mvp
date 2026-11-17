@@ -1,0 +1,128 @@
+TAP version 13
+# ◇ injected env (9) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+# Subtest: products repo: CRUD + archive/restore, duplicate-name rules, DB CHECKs
+ok 1 - products repo: CRUD + archive/restore, duplicate-name rules, DB CHECKs
+  ---
+  duration_ms: 84.277459
+  type: 'test'
+  ...
+# Subtest: catalog machine API: active-only, out-of-stock, accent search, category, empty, isolation, capability, module gate, price parity
+ok 2 - catalog machine API: active-only, out-of-stock, accent search, category, empty, isolation, capability, module gate, price parity
+  ---
+  duration_ms: 333.19375
+  type: 'test'
+  ...
+# Subtest: catalog machine API: empty catalogue → [], module OFF → 403 module_disabled
+ok 3 - catalog machine API: empty catalogue → [], module OFF → 403 module_disabled
+  ---
+  duration_ms: 17.009542
+  type: 'test'
+  ...
+# Subtest: catalog machine API: catalog module disabled for a real client → 403
+ok 4 - catalog machine API: catalog module disabled for a real client → 403
+  ---
+  duration_ms: 31.090833
+  type: 'test'
+  ...
+# ◇ injected env (9) from .env // tip: ⌘ enable debugging { debug: true }
+# Subtest: human COP product prices persist and read back as the intended pesos and cents
+ok 5 - human COP product prices persist and read back as the intended pesos and cents
+  ---
+  duration_ms: 63.621417
+  type: 'test'
+  ...
+# Subtest: existing API decimal prices survive unrelated edits and human-form round trips
+ok 6 - existing API decimal prices survive unrelated edits and human-form round trips
+  ---
+  duration_ms: 21.02075
+  type: 'test'
+  ...
+# ◇ injected env (9) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+# Subtest: the client tray unifies ALL the client's workflows and excludes other clients + tenants
+ok 7 - the client tray unifies ALL the client's workflows and excludes other clients + tenants
+  ---
+  duration_ms: 33.252708
+  type: 'test'
+  ...
+# Subtest: countPendingForClient counts ONLY this client's pending conversations
+ok 8 - countPendingForClient counts ONLY this client's pending conversations
+  ---
+  duration_ms: 7.255042
+  type: 'test'
+  ...
+# Subtest: getConversationForClient refuses a cross-client conversation (direct-URL probe → not found)
+ok 9 - getConversationForClient refuses a cross-client conversation (direct-URL probe → not found)
+  ---
+  duration_ms: 10.10575
+  type: 'test'
+  ...
+# ◇ injected env (9) from .env // tip: ⌘ override existing { override: true }
+# Subtest: a professional who does not take bookings is never a candidate, nor bookable directly
+ok 10 - a professional who does not take bookings is never a candidate, nor bookable directly
+  ---
+  duration_ms: 50.418542
+  type: 'test'
+  ...
+# Subtest: the bot's service list only offers what a bookable professional can perform
+ok 11 - the bot's service list only offers what a bookable professional can perform
+  ---
+  duration_ms: 8.627833
+  type: 'test'
+  ...
+# Subtest: a dated pause blocks only that professional on that day; a site block blocks everyone
+ok 12 - a dated pause blocks only that professional on that day; a site block blocks everyone
+  ---
+  duration_ms: 20.91575
+  type: 'test'
+  ...
+# Subtest: a slot needs the FULL service duration inside the hours
+ok 13 - a slot needs the FULL service duration inside the hours
+  ---
+  duration_ms: 8.4085
+  type: 'test'
+  ...
+# Subtest: reschedule checks the slot with the snapshot, not the service changed afterwards
+ok 14 - reschedule checks the slot with the snapshot, not the service changed afterwards
+  ---
+  duration_ms: 41.979916
+  type: 'test'
+  ...
+# Subtest: two simultaneous bookings for the same professional and time: exactly one wins
+ok 15 - two simultaneous bookings for the same professional and time: exactly one wins
+  ---
+  duration_ms: 27.053542
+  type: 'test'
+  ...
+# Subtest: the same idempotency key books once (an external id replayed by a reconciliation)
+ok 16 - the same idempotency key books once (an external id replayed by a reconciliation)
+  ---
+  duration_ms: 20.105375
+  type: 'test'
+  ...
+# Subtest: multi-business isolation: another tenant sees nothing of this site
+ok 17 - multi-business isolation: another tenant sees nothing of this site
+  ---
+  duration_ms: 11.792084
+  type: 'test'
+  ...
+# Subtest: a retry claims ONLY a still-failed human message, once — never a sent one
+ok 18 - a retry claims ONLY a still-failed human message, once — never a sent one
+  ---
+  duration_ms: 14.955416
+  type: 'test'
+  ...
+# Subtest: agent-send summary: only human-agent messages of THIS workflow and tenant, by outcome
+ok 19 - agent-send summary: only human-agent messages of THIS workflow and tenant, by outcome
+  ---
+  duration_ms: 18.141792
+  type: 'test'
+  ...
+1..19
+# tests 19
+# suites 0
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1886.161167

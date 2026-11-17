@@ -1,33 +1,62 @@
 # Cierre de validación — Mensajes y precios COP
 
-## Estado
+## Resultado final
 
-La revisión independiente de `ab1cf8c..a0d397e`, comunicada por BGTR, terminó sin regresiones bloqueantes identificadas. La comprobación manual de resultado desconocido mostró solo Copiar texto, sin una acción de reenvío. Se mantiene la decisión visual de restaurar los botones originales. Este seguimiento no modifica la implementación ni el diseño.
+**La validación pendiente quedó resuelta: 19/19 integraciones seleccionadas aprobadas, 0 fallidas, 0 omitidas.** Se ejecutaron sobre PostgreSQL **18.1**, en un cluster local nuevo y descartable autorizado expresamente por el usuario. También se repitieron **41/41 regresiones sin base**, aprobadas.
 
-**La validación contra PostgreSQL permanece bloqueada.** No se debe presentar este lote como validado de extremo a extremo ni como listo para merge por CI: falta ejecutar las integraciones en una base local de pruebas existente y con el esquema adecuado.
+Código probado: `36e22ca3c9fec345f9858322e54147f928162ce3`, rama `codex/mensajes-confiables-cop`. No hicieron falta correcciones de producto ni de migraciones. Se mantiene la apariencia original de los botones de `a0d397e`.
 
-## Diagnóstico del entorno existente
+La revisión independiente de `ab1cf8c..a0d397e`, comunicada por BGTR, terminó sin regresiones bloqueantes identificadas. La comprobación manual de resultado desconocido mostró solo Copiar texto, sin una acción de reenvío.
 
-Se revisaron `README.md`, `docs/LOCAL_DEV.md`, `docker-compose.yml`, `test/integration/env.ts`, los procesos PostgreSQL y las ubicaciones temporales habituales, sin imprimir credenciales.
+Evidencia del resultado:
 
-| Comprobación | Resultado |
+- [Salida TAP de las 19 integraciones](evidence/mensajes-cop-integracion.tap).
+- [Identidad, esquema y limpieza del entorno](evidence/mensajes-cop-integracion.json).
+
+## Aislamiento verificado antes de migrar
+
+El usuario autorizó crear una base PostgreSQL local descartable y aplicar migraciones **solo allí**. Se usaron los binarios oficiales ya instalados en `/Library/PostgreSQL/18/bin`, sin arrancar Docker ni cambiar el servicio nativo de 5432.
+
+| Comprobación | Valor verificado |
 | --- | --- |
-| `TEST_DATABASE_URL`, solo metadatos no secretos | `127.0.0.1:5599/current_test` |
-| Conexión a ese destino | `ECONNREFUSED`: no servicio escuchando |
-| Docker: `docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'` | Daemon/socket no disponible; no se pudo identificar un contenedor de pruebas |
-| Servicio declarado por `docker-compose.yml` | PostgreSQL 16 en 5432; no declara el servicio de pruebas 5599 |
-| `docs/LOCAL_DEV.md` | Describe `observability_dev` y menciona `observability_test`; no documenta el aprovisionamiento de `current_test` en 5599 |
-| Procesos PostgreSQL y LaunchDaemons | Solo se identificó el servicio nativo `postgresql-18`, `/Library/PostgreSQL/18/data`, en 5432; no se encontró un servicio de pruebas 5599 |
-| Sondeo de 5432 con las credenciales de prueba y `default_transaction_read_only=on` | Rechazo de autenticación, código `28P01`; no se llegó a consultar ni cambiar datos |
-| Cluster temporal reutilizable | No encontrado en el repositorio ni en las ubicaciones temporales habituales inspeccionadas |
+| Host y direcciones de escucha | Solo `127.0.0.1` |
+| Puerto libre asignado al nuevo cluster | `50696`, distinto de 5432 |
+| Base nueva | `montserrat_uiux_test_e5bc2c35` |
+| Directorio nuevo del cluster | `/private/tmp/montserrat-uiux-test-9mt5zhxa/data` |
+| Identidad local | `current_database()`, puerto, `listen_addresses` y `data_directory` coincidieron con el destino recién creado |
+| Tablas de usuario antes de migrar | `0` |
+| Protección y autenticación | Directorio privado y credenciales efímeras; autenticación SCRAM. Sin imprimir credenciales |
+| Configuración de la app | `.env` y demás archivos de configuración sin cambios; conexión y claves sintéticas solo en el entorno de los procesos hijos |
 
-No se arrancó ni reconfiguró el servicio 5432, no se cambió `.env` ni `TEST_DATABASE_URL`, y no se usó una base remota. No se creó, restauró, borró ni migró ninguna base.
+La comprobación de identidad se realizó después de crear la base y **antes** de ejecutar el migrador. No se reutilizaron directorios, volúmenes, bases ni roles de otro cluster. Ningún comando de este entorno apuntó a 5432 ni a una base remota.
 
-Para desbloquear hace falta identificar y recuperar el servicio/volumen de pruebas que contenía `current_test` en 5599, con el esquema de la rama. Si ya no existe, se requiere autorización específica para crear y migrar una nueva base local de pruebas. Cambiar simplemente el puerto a 5432 no identifica una base de pruebas ni resuelve el rechazo de autenticación. BGTR ya solicitó autorización específica al usuario para una base local descartable y sus migraciones; la respuesta está pendiente. No debe prepararse esa base hasta recibirla.
+## Aprovisionamiento y esquema
 
-## Integraciones intentadas
+El ejecutor temporal seleccionó un puerto libre mediante un socket de loopback y creó un directorio con `mkdtemp`. Los siguientes comandos resumen la ejecución; las variables son las del ejecutor, sin valores secretos. `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `DATABASE_URL` y `TEST_DATABASE_URL` se transmitieron únicamente a los comandos hijos.
 
-Se ejecutó con Node **22.23.1**, `NODE_ENV=test` y el preloader que restringe `TEST_DATABASE_URL` a un host local. El comando no contiene credenciales:
+```sh
+/Library/PostgreSQL/18/bin/initdb -D "$QA_DATA" -U "$QA_ROLE" \
+  --pwfile "$QA_PASSWORD_FILE" \
+  --auth-local=scram-sha-256 --auth-host=scram-sha-256 \
+  --encoding=UTF8 --locale=C
+
+/Library/PostgreSQL/18/bin/pg_ctl -D "$QA_DATA" -l "$QA_ROOT/postgres.log" \
+  -o "-h 127.0.0.1 -p $QA_PORT -k $QA_SOCKET_DIR -c timezone=UTC" \
+  -w -t 20 start
+
+/Library/PostgreSQL/18/bin/createdb --maintenance-db=postgres "$QA_DATABASE"
+```
+
+Tras comprobar la identidad y la ausencia de tablas se aplicó el esquema de la rama, usando Node **22.23.1**, `NODE_ENV=test` y la conexión efímera del proceso:
+
+```sh
+~/.nvm/versions/node/v22.23.1/bin/node \
+  node_modules/node-pg-migrate/bin/node-pg-migrate.js --tsx --no-verbose up
+```
+
+Resultado: **90 migraciones aplicadas**, última `1844000000000_outbound-scheduled`. Se verificó `pgmigrations` y la existencia de `products` y `conversations`. No se editaron migraciones ni fue necesario un arreglo del entorno o del esquema.
+
+## Integraciones ejecutadas
 
 ```sh
 NODE_ENV=test ~/.nvm/versions/node/v22.23.1/bin/node \
@@ -43,19 +72,18 @@ NODE_ENV=test ~/.nvm/versions/node/v22.23.1/bin/node \
   test/integration/catalogCopInput.test.ts
 ```
 
-Resultado: **19 pruebas intentadas, 0 aprobadas, 19 fallidas**, todas por `connect ECONNREFUSED 127.0.0.1:5599` al iniciar sus escenarios. No se alcanzaron las aserciones de base de datos. Esto confirma el bloqueo de infraestructura y no demuestra un fallo o un acierto del comportamiento de producto.
+`TEST_DATABASE_URL` fue sobreescrito únicamente para este proceso con el destino nuevo de loopback. El preloader volvió a verificar que el host fuera local. La ejecución tardó **1.886,161167 ms**: **19 pruebas, 19 aprobadas, 0 fallidas, 0 canceladas, 0 omitidas**.
 
-La cobertura seleccionada incluye aislamiento y conteos de Inbox, reclamación atómica del mismo mensaje fallido para reintento y exclusión de mensajes ya enviados, operaciones y API de Productos, y los siguientes casos nuevos de persistencia/lectura real:
+La cobertura aprobada incluye aislamiento y conteos de Inbox, reclamación atómica del mismo mensaje fallido para reintento y exclusión de mensajes ya enviados, operaciones y API de Productos, y persistencia/lectura real de COP:
 
-- `12000`, `12.000` y `$12.000`, normalizados con el formato humano, deben guardarse y volver como `12000.00`.
-- Editar a `12.000,50` debe persistir `12000.50` y mostrarse como `$12.000,50`.
-- Números/cadenas decimales del contrato de API mantienen su valor; una edición sin precio o una ida/vuelta por el formulario no debe reinterpretarlo, incluidos centavos.
+- `12000`, `12.000` y `$12.000` se normalizan como entrada humana y se guardan y leen como `12000.00`.
+- La edición a `12.000,50` persiste `12000.50` y se presenta como `$12.000,50`.
+- Los números y cadenas decimales del contrato de API mantienen su valor. Una edición sin precio o una ida/vuelta por el formulario no lo reinterpreta, incluidos los centavos.
+- El catálogo mantiene su aislamiento por negocio, disponibilidad, búsqueda y gates de capacidad/módulo.
 
-Las dos pruebas nuevas están en `test/integration/catalogCopInput.test.ts`; quedan preparadas pero **no aprobadas contra PostgreSQL**. Usan únicamente tenants sintéticos propios y los repositorios reales. No envían mensajes ni ejecutan migraciones.
+Las pruebas usan únicamente escenarios sintéticos y llamadas directas al código/API local. No se enviaron mensajes reales ni se hicieron reservas o cobros en servicios reales.
 
-## Verificaciones independientes
-
-Se repitieron los casos de regresión sin base:
+## Regresiones independientes
 
 ```sh
 NODE_ENV=test node --import tsx --test \
@@ -67,6 +95,23 @@ NODE_ENV=test node --import tsx --test \
   test/unit/catalogCopInput.test.ts
 ```
 
-Resultado: **41/41 aprobadas**. Mantienen cobertura de recuperación, aislamiento de borradores, resultado desconocido, búsqueda y flujo, y las acciones de creación/edición COP con persistencia simulada. Esa simulación no sustituye a las pruebas reales anteriores.
+Resultado: **41/41 aprobadas**, 0 fallidas u omitidas. Mantienen la cobertura de recuperación, aislamiento de borradores, resultado desconocido, búsqueda y flujo, y acciones COP con persistencia simulada. Esta vez esa cobertura está complementada por las 19 integraciones reales anteriores. La nueva prueba de integración también había aprobado tipos con las opciones de `web/tsconfig.json`.
 
-La comprobación de tipos de la nueva integración quedó aprobada con `tsc --noEmit`, usando una configuración temporal que extiende `web/tsconfig.json` e incluye exclusivamente ese archivo de prueba. Los controles originales y la implementación funcional permanecen sin cambios durante este seguimiento. No hubo push, PR, merge ni despliegue.
+## Parada y limpieza comprobadas
+
+Al terminar las pruebas se verificaron **0 productos y 0 conversaciones** restantes. Solo quedaba el tenant base que crea la migración `1780900000000_tenant-aware-remodel`; el cluster completo se eliminó después.
+
+```sh
+/Library/PostgreSQL/18/bin/pg_ctl -D "$QA_DATA" -m fast -w -t 20 stop
+/Library/PostgreSQL/18/bin/pg_ctl -D "$QA_DATA" status
+```
+
+La parada terminó correctamente; `status` devolvió **3**, sin servidor ejecutándose. Una conexión nueva al puerto 50696 devolvió `ECONNREFUSED`, confirmando que estaba cerrado. Tras verificar el marcador exclusivo del directorio temporal, se eliminaron **todo el cluster, sus datos, sus logs temporales y las credenciales efímeras**. También se eliminó el ejecutor temporal. No quedó un servicio de base de datos de esta validación funcionando.
+
+Solo se conserva en el repositorio la evidencia sin secretos enlazada al principio y esta documentación. El PostgreSQL nativo, sus datos y los archivos `.env` no se modificaron. `.claude/`, sus worktrees, `.design-preview/` y `AUDITORIA-DATOS-GALLERY.md` siguen intactos.
+
+## Antecedente del bloqueo — resuelto
+
+La configuración previa apuntaba a `127.0.0.1:5599/current_test`, sin un servicio activo. Docker no estaba disponible y las credenciales de prueba no permitían identificar una base utilizable en el servicio nativo 5432 (`28P01` en un sondeo de solo lectura). El intento anterior de 19 pruebas falló al conectar, antes de preparar escenarios; no fue un fallo del producto.
+
+Con la autorización posterior del usuario se preparó el entorno nuevo descrito arriba. Por tanto, el diagnóstico anterior ya **no** es un bloqueo pendiente de esta validación. Los resultados corresponden a las integraciones seleccionadas; no se afirma haber vuelto a ejecutar toda la suite del repositorio. No hubo push, PR, merge ni despliegue.

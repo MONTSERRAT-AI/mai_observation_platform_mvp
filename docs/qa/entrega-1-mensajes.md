@@ -22,13 +22,15 @@ Capturas **del resultado final**, con datos sintéticos:
 - La búsqueda con resultados fuera de la pestaña muestra Sin coincidencias en Pendientes, el número de resultados y Ver resultados en todas. Conserva búsqueda y flujo activo. Bandeja vacía, búsqueda sin resultados y pestaña vacía siguen diferenciadas. La ayuda especifica contacto y último mensaje; no promete historial completo.
 - Un fallo periódico del hilo conserva mensajes y borradores, presenta un aviso estable con Reintentar y recupera el estado normal cuando vuelve la consulta. El reintento de mensajes también captura excepciones y limpia su estado transitorio.
 
-## Validación actual y pendiente
+## Validación de cierre
 
-En la validación de cierre se repitieron **41/41 pruebas relevantes**: 35 de Mensajes y 6 nuevas de COP. Hay 14 pruebas interactivas en `inboxReliability.test.ts`, incluidas recuperación, aislamiento, resultado desconocido, recarga, límite de espera, búsqueda/flujo, actualización y teclado. La revisión independiente comunicada desde BGTR no identificó regresiones bloqueantes en el diff `ab1cf8c..a0d397e`; también comprobó manualmente búsqueda, recuperación de rechazo junto a texto posterior y resultado desconocido con solo Copiar texto, sin reenvío.
+En la validación final autorizada se repitieron **41/41 pruebas relevantes**: 35 de Mensajes y 6 nuevas de COP. Hay 14 pruebas interactivas en `inboxReliability.test.ts`, incluidas recuperación, aislamiento, resultado desconocido, recarga, límite de espera, búsqueda/flujo, actualización y teclado. La revisión independiente comunicada desde BGTR no identificó regresiones bloqueantes en el diff `ab1cf8c..a0d397e`; también comprobó manualmente búsqueda, recuperación de rechazo junto a texto posterior y resultado desconocido con solo Copiar texto, sin reenvío.
 
 En `a0d397e` quedaron aprobados tipos web, ESLint de los archivos modificados, compilación web y `git diff --check`. La suite unitaria completa **1.834/1.834** y autenticación **63/63** corresponden a la validación inicial anterior a los ajustes visuales; no sustituyen una nueva integración contra PostgreSQL.
 
-**Integración aún pendiente por infraestructura local.** En el cierre se intentaron 19 pruebas pertinentes de Inbox/Productos, incluidas dos nuevas de persistencia COP. Todas fallaron al conectar, antes de preparar sus escenarios, con `ECONNREFUSED 127.0.0.1:5599`. No es una aprobación de persistencia ni de lectura real. No se creó una base ni se ejecutaron migraciones. El diagnóstico, comandos, resultados y requisito para desbloquear están en [cierre de integración](cierre-integracion-mensajes-cop.md).
+**Integración aprobada: 19/19 pruebas seleccionadas**, incluidas las dos de persistencia/lectura COP, en PostgreSQL 18.1 local y descartable. El usuario autorizó preparar ese entorno y aplicar migraciones solo allí: se verificó su identidad vacía en loopback antes de aplicar las 90 migraciones de la rama. No hicieron falta correcciones de producto ni de esquema. El cluster quedó detenido, su puerto cerrado y todos sus datos y credenciales eliminados.
+
+El [informe de cierre](cierre-integracion-mensajes-cop.md) registra identidad, comandos, resultados y limpieza, y enlaza la evidencia TAP/JSON sin secretos. El fallo previo de conexión a 5599 queda como antecedente resuelto, no como limitación actual de estas 19 pruebas. No se afirma haber repetido toda la suite de integración del repositorio.
 
 ## Revisión visual reproducible
 
@@ -46,7 +48,7 @@ La restauración final se revisó a 360×800 y 1440×900, incluyendo el caso Mig
 
 ## Límites
 
-La persistencia tiene alcance de pestaña: si `sessionStorage` está restringido o lleno, se conserva en memoria mientras viva la pestaña. Un resultado desconocido requiere revisión humana. No se desplegó, migró ni modificó producción. `.claude/`, sus worktrees, `.design-preview/` y `AUDITORIA-DATOS-GALLERY.md` permanecen intactos.
+La persistencia tiene alcance de pestaña: si `sessionStorage` está restringido o lleno, se conserva en memoria mientras viva la pestaña. Un resultado desconocido requiere revisión humana. Solo se migró el cluster temporal autorizado; no se desplegó ni modificó producción. `.claude/`, sus worktrees, `.design-preview/` y `AUDITORIA-DATOS-GALLERY.md` permanecen intactos.
 
 ## Historial visual — descartado, solo referencia
 
