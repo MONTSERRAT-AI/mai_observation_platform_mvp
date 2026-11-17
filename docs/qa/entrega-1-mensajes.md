@@ -1,0 +1,49 @@
+# Entrega 1 — Mensajes confiables y claros
+
+Base: `ab1cf8c`. Rama: `codex/mensajes-confiables-cop`.
+
+## Comportamiento
+
+- Cada intento conserva una copia del texto en `sessionStorage`, separada del borrador por negocio y conversación. Se mantiene la clave de borradores existente. Un rechazo permite recuperar el texto; si ya se escribió algo, se añade al final con una separación, sin sobrescribirlo. La recuperación también aparece cuando cambió el modo de la conversación y el editor está bloqueado.
+- Mientras se conoce el resultado, se puede seguir redactando, pero no iniciar un segundo envío desde ese editor. Los mensajes persistidos conservan su identificador y el reintento existente.
+- Una excepción o una espera superior a 20 segundos se muestra como resultado desconocido, nunca como «no enviado». El texto queda disponible para copiar y se pide revisar el hilo antes de volver a enviarlo. No hay reenvío automático ni coincidencia heurística por texto. Tras recargar, un intento que estaba en curso se considera desconocido.
+- Una fila del servidor estancada en `sending` pasa visualmente a «Envío sin confirmar» a los 20 segundos, incluso sin conexión. Esto no modifica su estado en la base ni ofrece un envío nuevo.
+- Buscar con resultados fuera de la pestaña muestra «Sin coincidencias en Pendientes», el número de resultados y «Ver resultados en todas». La búsqueda y el flujo activo se conservan. Bandeja vacía, búsqueda sin resultados y pestaña vacía siguen diferenciadas.
+- Los filtros Pendientes, En atención, Asistente y Todas mantienen etiquetas, conteos, selección y foco de teclado en dos columnas. La ayuda declara que se busca por contacto y último mensaje, sin historial completo.
+- Un fallo periódico del hilo mantiene mensajes y borradores, presenta un aviso estable con Reintentar y vuelve al estado normal al recuperar la consulta. No se repiten notificaciones por cada sondeo fallido. El reintento manual de mensajes también captura excepciones y limpia su estado transitorio.
+
+## Validación
+
+- 13 pruebas interactivas nuevas en `test/unit/inboxReliability.test.ts`: rechazo, texto posterior, cambio de conversación/negocio, resultado desconocido, recarga, resolución tardía, envío persistido, límite de espera, búsqueda y ámbito, vacíos, filtros accesibles, actualización/reintento y teclado.
+- Suite unitaria conjunta con la corrección COP: **1.834/1.834**.
+- Autenticación: **63/63**.
+- Tipos del worker y web, ESLint de los archivos modificados, `git diff --check` y compilación web: aprobados. Se repitieron las 13 regresiones de Mensajes después del ajuste de altura del editor.
+- Integración de Inbox y Productos: intentada con Node 22; **bloqueada por `ECONNREFUSED 127.0.0.1:5599`** en la base de pruebas configurada. La suite completa también se intentó inicialmente y falló por conectividad local del entorno. No se ejecutaron migraciones ni se preparó una base nueva.
+
+## Revisión visual reproducible
+
+Ejecutar `node test/ui/inbox/serve.mjs` y abrir `http://127.0.0.1:4601/`.
+
+Este entorno compila los componentes reales y los estilos del repositorio, usa Geist local y sustituye navegación, consultas y acciones por datos sintéticos. No carga `.env`, no conecta a la base y no puede enviar mensajes. No replica el marco global de navegación ni una sesión autenticada completa.
+
+- Lista: `/`.
+- Hilo: `/?thread=1`.
+- Consulta periódica fallida: `/?thread=1&stale=1`.
+- Resultado de envío desconocido: `/?thread=1&outcome=unknown`.
+- El envío normal de este entorno se rechaza deliberadamente para comprobar recuperación.
+
+Revisados 360×800, 768×900 y 1440×900; etiquetas completas, Tab y foco visible, Shift+Enter sin enviar, Enter de escritorio, recuperación junto a texto nuevo, aviso de actualización y resultado desconocido. Las pruebas automatizadas también cubren Enter en dispositivo táctil. No se probó un teclado físico de móvil ni un lector de pantalla real.
+
+Capturas con datos sintéticos:
+
+- [Filtros a 360 px](entrega-1/mensajes-360.jpg).
+- [Búsqueda y foco de teclado](entrega-1/busqueda-360-teclado.jpg).
+- [Tamaño intermedio](entrega-1/mensajes-768.jpg).
+- [Recuperación y actualización en escritorio](entrega-1/hilo-1440-recuperacion.jpg).
+- [Recuperación en móvil](entrega-1/hilo-360-recuperacion.jpg).
+- [Borrador recuperado sin sobrescritura](entrega-1/hilo-360-borrador.jpg).
+- [Resultado desconocido](entrega-1/hilo-360-resultado-desconocido.jpg).
+
+## Límites
+
+La persistencia tiene el mismo alcance de pestaña que los borradores anteriores: si `sessionStorage` está restringido o lleno, se conserva en memoria mientras viva la pestaña. Un resultado desconocido requiere revisión humana; no se atribuye automáticamente una fila por similitud del texto. No se desplegó, no se migró y no se tocó producción.

@@ -53,8 +53,8 @@ test('announcements: a permanent aria-live region for take / return / send outco
 
 test('composer: in flow, a draft per conversation, Enter rules, honest template state', () => {
   const c = read('components/Composer.tsx');
-  assert.ok(c.includes('`inbox-draft:${clientId}:${conversationId}`'), 'the draft is keyed by client + conversation');
-  assert.ok(c.includes('sessionStorage'), 'and survives switching conversations');
+  assert.ok(read('lib/inboxDrafts.ts').includes('`inbox-draft:${clientId}:${conversationId}`'), 'the draft is keyed by client + conversation');
+  assert.ok(read('lib/inboxDrafts.ts').includes('sessionStorage'), 'and survives switching conversations');
   assert.ok(c.includes('(pointer: coarse) and (max-width: 767.98px)'), 'on a touch phone Enter is a line break');
   assert.ok(c.includes('e.shiftKey'), 'Shift+Enter breaks the line on desktop');
   assert.ok(c.includes('Plantilla no disponible'), 'templates are not connected — the button says so');

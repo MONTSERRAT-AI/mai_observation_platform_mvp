@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { InboxThread } from "./InboxThread";
@@ -102,6 +102,7 @@ export function ClientInboxWorkspace({
    *  switcher (same rule as the header), so the selector is not shown. */
   workflows: InboxWorkflowOption[] | null;
 }) {
+  const searchHelpId = useId();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -279,7 +280,8 @@ export function ClientInboxWorkspace({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar nombre, número o mensaje"
+                placeholder="Buscar contacto o último mensaje"
+                aria-describedby={searchHelpId}
                 aria-label="Buscar conversaciones"
                 className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-faint md:text-[0.8125rem]"
               />
@@ -289,12 +291,13 @@ export function ClientInboxWorkspace({
                 </button>
               ) : null}
             </div>
+            <p id={searchHelpId} className="text-xs text-muted">Por nombre, número o último mensaje. No busca en todo el historial.</p>
             <InboxTabs tab={tab} counts={counts} onChange={setTab} />
             {scope !== "all" ? <ActiveWorkflowFilter clientId={clientId} name={workflows?.find((w) => w.id === scope)?.name ?? all.find((v) => v.workflowName)?.workflowName ?? null} /> : null}
             {stale ? (
               <p role="status" className="flex items-center justify-between gap-2 rounded-lg bg-chip px-2.5 py-1.5 text-xs text-muted">
-                No pudimos actualizar la bandeja.
-                <button type="button" onClick={() => void load()} className="font-semibold text-foreground underline underline-offset-2">
+                No pudimos actualizar la bandeja. La información puede estar desactualizada.
+                <button type="button" onClick={() => void load()} className="u-focus shrink-0 font-semibold text-foreground underline underline-offset-2">
                   Reintentar
                 </button>
               </p>
@@ -311,9 +314,17 @@ export function ClientInboxWorkspace({
             ) : search.trim() && searched.length === 0 ? (
               <div className="flex flex-col items-start gap-2 px-4 py-6">
                 <p className="text-sm font-semibold text-foreground">Sin resultados para “{search.trim()}”</p>
-                <p className="text-sm text-muted">Prueba con otro nombre, número o parte del mensaje.</p>
+                <p className="text-sm text-muted">Prueba con otro nombre, número o parte del último mensaje.</p>
                 <button type="button" onClick={clearFilters} className="mt-1 inline-flex h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium text-foreground hover:bg-subtle md:h-9">
                   Limpiar filtros
+                </button>
+              </div>
+            ) : inView.length === 0 && search.trim() ? (
+              <div className="flex flex-col items-start gap-2 px-4 py-6">
+                <p className="text-sm font-semibold text-foreground">Sin coincidencias en {INBOX_TABS.find(t => t.key === tab)?.label}</p>
+                <p className="text-sm text-muted">{searched.length === 1 ? "Hay 1 resultado en otras pestañas." : `Hay ${searched.length} resultados en otras pestañas.`}</p>
+                <button type="button" onClick={() => setTab("all")} className="u-focus mt-1 inline-flex min-h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium text-foreground hover:bg-subtle">
+                  Ver resultados en todas
                 </button>
               </div>
             ) : inView.length === 0 ? (
@@ -439,12 +450,10 @@ export function ClientInboxWorkspace({
   );
 }
 
-/** Todas · Escalado · Persona · Bot — the same groups, with counts. */
-function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
+/** Two columns keep every label visible even in a 300px desktop list. */
+export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
   return (
-    // Always the full width of the column (each tab grows from its own content), a
-    // little apart from the search field above.
-    <div role="group" aria-label="Filtrar conversaciones" className="mt-1.5 flex w-full gap-1 md:mt-1">
+    <div role="group" aria-label="Filtrar conversaciones" className="mt-1.5 grid w-full grid-cols-2 gap-1.5 md:mt-1">
       {INBOX_TABS.map((t) => {
         const on = t.key === tab;
         const icon = t.key === "pending" ? <IconClockAlert /> : t.key === "human" ? <IconPerson className="size-3.5" /> : t.key === "bot" ? <IconBot className="size-3.5" /> : null;
@@ -457,12 +466,10 @@ function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<In
             title={t.name}
             aria-label={`${t.name}, ${counts[t.key]}`}
             onClick={() => onChange(t.key)}
-            className={`inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-sm transition-colors md:h-8 md:gap-1 md:px-2 md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
+            className={`u-focus inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-sm transition-colors md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
           >
             {icon}
-            {/* Where the row is too narrow for the word (phones under 390px, md–xl columns) the
-                icon and the count stay; the name is in aria-label and the tooltip. */}
-            {t.label ? <span className={t.key === "pending" ? "max-[389px]:sr-only md:max-xl:sr-only" : ""}>{t.label}</span> : null}
+            <span>{t.label}</span>
             <span data-ib-count="" className={`tabular-nums ${on ? "" : "text-muted"}`}>{capCount(counts[t.key])}</span>
           </button>
         );
