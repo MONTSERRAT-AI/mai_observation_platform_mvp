@@ -7,7 +7,7 @@ import {
   normalizeProductCategory,
   normalizeProductDescription,
   normalizeProductName,
-  normalizeProductPrice,
+  normalizeProductPriceInput,
 } from "./catalogValidation";
 import {
   archiveProduct,
@@ -71,6 +71,7 @@ export async function createProductAction(input: {
   name: string;
   description?: string;
   price: number | string;
+  priceFormat?: "cop";
   category?: string | null;
   inStock?: boolean;
 }): Promise<CatalogResult> {
@@ -81,7 +82,7 @@ export async function createProductAction(input: {
   if (!name.ok) return { ok: false, error: name.error };
   const desc = normalizeProductDescription(input.description);
   if (!desc.ok) return { ok: false, error: desc.error };
-  const price = normalizeProductPrice(input.price);
+  const price = normalizeProductPriceInput(input.price, input.priceFormat);
   if (!price.ok) return { ok: false, error: price.error };
   const category = normalizeProductCategory(input.category);
   if (!category.ok) return { ok: false, error: category.error };
@@ -111,6 +112,7 @@ export async function updateProductAction(
     name?: string;
     description?: string;
     price?: number | string;
+    priceFormat?: "cop";
     category?: string | null;
     inStock?: boolean;
   },
@@ -136,7 +138,7 @@ export async function updateProductAction(
     built.description = desc.value;
   }
   if (patch.price !== undefined) {
-    const price = normalizeProductPrice(patch.price);
+    const price = normalizeProductPriceInput(patch.price, patch.priceFormat);
     if (!price.ok) return { ok: false, error: price.error };
     built.price = price.value;
   }

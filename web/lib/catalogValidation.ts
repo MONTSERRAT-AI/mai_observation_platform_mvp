@@ -8,6 +8,8 @@
  * numeric(10,2) like a service price — but a product price is REQUIRED and must be > 0.
  */
 
+import { parseAmount } from "./chargeDraft";
+
 export const PRODUCT_DESCRIPTION_MAX = 500;
 export const PRODUCT_NAME_MAX = 200;
 
@@ -54,4 +56,26 @@ export function normalizeProductPrice(raw: number | string | null | undefined): 
   if (!Number.isFinite(n)) return { ok: false, error: 'price: must be a number.' };
   if (n <= 0) return { ok: false, error: 'price: must be greater than 0.' };
   return { ok: true, value: Math.round(n * 100) / 100 };
+}
+
+/** Human input is explicitly COP-localized. Do not apply this to API decimals or DB values.
+ * Reuse the charge/spend parser AFTER validating grouping: it also accepts legacy dot
+ * decimals and loose grouping, which are ambiguous in a Colombian product form. */
+export function normalizeProductFormPrice(raw: string): FieldResult<number> {
+  if (!raw.trim()) return { ok: false, error: "Escribe el precio del producto." };
+  const input = raw.trim().replace(/^\$\s*/, "");
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(input)) {
+    return { ok: false, error: "Usa 12000 o 12.000 para doce mil pesos. Para decimales, usa coma: 12.000,50." };
+  }
+  const value = parseAmount(input);
+  if (value === null || value <= 0) return { ok: false, error: "El precio debe ser mayor que 0." };
+  if (value > 99_999_999.99) return { ok: false, error: "El precio máximo es $99.999.999,99 COP. Revisa los ceros." };
+  return { ok: true, value };
+}
+
+/** The form opts in explicitly. Existing machine callers retain their decimal contract. */
+export function normalizeProductPriceInput(raw: number | string, format?: unknown): FieldResult<number> {
+  if (format === undefined) return normalizeProductPrice(raw);
+  if (format !== "cop" || typeof raw !== "string") return { ok: false, error: "Formato de precio no válido." };
+  return normalizeProductFormPrice(raw);
 }

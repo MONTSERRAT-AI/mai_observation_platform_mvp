@@ -2,8 +2,9 @@
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { amountInput } from "@/lib/chargeDraft";
 import { priceLabelCOP } from "@/lib/money";
-import { PRODUCT_DESCRIPTION_MAX, PRODUCT_NAME_MAX } from "@/lib/catalogValidation";
+import { normalizeProductFormPrice, PRODUCT_DESCRIPTION_MAX, PRODUCT_NAME_MAX } from "@/lib/catalogValidation";
 import {
   archiveProductAction,
   createProductAction,
@@ -359,9 +360,8 @@ function validateProduct(f: ProductForm): Partial<Record<keyof ProductForm, stri
   const e: Partial<Record<keyof ProductForm, string>> = {};
   if (!f.name.trim()) e.name = "Escribe el nombre del producto.";
   else if (f.name.trim().length > PRODUCT_NAME_MAX) e.name = `Máximo ${PRODUCT_NAME_MAX} caracteres.`;
-  const n = Number(f.price);
-  if (!f.price.trim()) e.price = "Escribe el precio del producto.";
-  else if (!Number.isFinite(n) || n <= 0) e.price = "El precio debe ser mayor que 0.";
+  const price = normalizeProductFormPrice(f.price);
+  if (!price.ok) e.price = price.error;
   if (f.description.length > PRODUCT_DESCRIPTION_MAX) e.description = `Máximo ${PRODUCT_DESCRIPTION_MAX} caracteres.`;
   return e;
 }
@@ -403,8 +403,8 @@ function ProductEditor({
       name: product?.name ?? "",
       category: product?.category ?? "",
       description: product?.description ?? "",
-      // "45000.00" → "45000" so an untouched price is not a change.
-      price: product ? String(Number(product.price)) : "",
+      // Stored API decimals are rendered as human COP input, never reparsed as grouping.
+      price: amountInput(product?.price ?? null),
       inStock: product?.in_stock ?? true,
     }),
     [product],
@@ -417,6 +417,8 @@ function ProductEditor({
   const saved = useRef(false);
 
   const errors = validateProduct(form);
+  const parsedPrice = normalizeProductFormPrice(form.price);
+  const interpretedPrice = parsedPrice.ok ? `${priceLabelCOP(parsedPrice.value)} COP` : "Sin precio válido";
   const show = (k: keyof ProductForm) => ((attempted || touched[k]) && errors[k]) || "";
   const changes = countChanges(initial, form);
   const set = <K extends keyof ProductForm>(k: K, v: ProductForm[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -434,6 +436,7 @@ function ProductEditor({
     const values = {
       name: form.name.trim(),
       price: form.price.trim(),
+      priceFormat: "cop" as const,
       category: form.category.trim() === "" ? null : form.category.trim(),
       description: form.description,
       inStock: form.inStock,
@@ -474,7 +477,7 @@ function ProductEditor({
         chips={
           <>
             {form.category.trim() ? <MetaChip>{form.category.trim()}</MetaChip> : <MetaChip>Sin categoría</MetaChip>}
-            <MetaChip>{(form.price.trim() && Number(form.price) > 0 && priceLabelCOP(form.price.trim())) || "Sin precio"}</MetaChip>
+            <MetaChip>{interpretedPrice}</MetaChip>
             <MetaChip>{form.inStock ? "Disponible" : "Agotado"}</MetaChip>
           </>
         }
@@ -522,9 +525,10 @@ function ProductEditor({
             />
           </Field>
         </EditorSection>
-        <EditorSection id="prd-price" title="Precio" summary={(form.price.trim() && priceLabelCOP(form.price.trim())) || "Sin precio"}>
-          <Field label="Precio" hint="Obligatorio y mayor que 0. Los productos no admiten «A consultar»." error={show("price")}>
-            <AffixInput id="prd-f-price" inputMode="decimal" value={form.price} onChange={(e) => set("price", e.target.value)} onBlur={touch("price")} aria-invalid={Boolean(show("price"))} prefix="$" suffix="COP" className="max-w-[16rem]" />
+        <EditorSection id="prd-price" title="Precio" summary={interpretedPrice}>
+          <Field label="Precio" hint="Obligatorio y mayor que 0. Los productos no admiten «A consultar». Escribe 12000, 12.000 o $12.000. Usa coma para los decimales, por ejemplo 12.000,50." error={show("price")}>
+            <AffixInput id="prd-f-price" inputMode="decimal" value={form.price} onChange={(e) => set("price", e.target.value)} onBlur={touch("price")} aria-invalid={Boolean(show("price"))} aria-describedby="prd-price-interpretation" prefix="$" suffix="COP" className="max-w-[16rem]" />
+            <p id="prd-price-interpretation" role="status" className="text-sm text-muted">{parsedPrice.ok ? `Precio que se guardará: ${interpretedPrice}` : form.price.trim() ? parsedPrice.error : "El importe interpretado aparecerá aquí."}</p>
           </Field>
         </EditorSection>
         <EditorSection id="prd-stock" title="Disponibilidad" summary={form.inStock ? "Disponible" : "Agotado"}>
