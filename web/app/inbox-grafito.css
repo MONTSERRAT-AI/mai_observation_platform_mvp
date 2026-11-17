@@ -92,7 +92,7 @@
 
 /* Header buttons: pills — «Tomar conversación» light, «Ficha» / «Devolver al bot» outlined. */
 @media (min-width: 768px) {
-  .dark .u-ib [data-ib-pill] { height: 34px; border-radius: 17px; padding-left: 14px; padding-right: 14px; font-size: 13px; }
+  .dark .u-ib [data-ib-pill] { height: 32px; border-radius: 16px; padding-left: 10px; padding-right: 10px; font-size: 13px; }
 }
 .dark .u-ib [data-ib-pill] { border-radius: 9999px; }
 .dark .u-ib [data-ib-pill][data-ib-outline] { border-color: #3a3d43; }

@@ -8,7 +8,7 @@ import { CustomerDetailsPanel } from "./CustomerDetailsPanel";
 import { PageShell } from "@/components/ui/PageShell";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PageTitle } from "@/components/ui/PageTitle";
-import { InboxAvatar, StateChip, IconBot, IconCheck, IconClockAlert, IconClose, IconFilter, IconLock, IconPerson, IconSearch } from "./inbox/InboxUi";
+import { BTN_PRIMARY, BTN_SECONDARY, InboxAvatar, StateChip, IconCheck, IconClose, IconFilter, IconLock, IconSearch } from "./inbox/InboxUi";
 import {
   conversationPreview,
   type HistoryTurnView,
@@ -252,7 +252,7 @@ export function ClientInboxWorkspace({
         className={`min-h-0 w-full shrink-0 border-r border-line md:flex md:w-[300px] lg:w-[320px] xl:w-[360px] ${selectedId ? "hidden md:flex" : "flex"}`}
       >
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
-          <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3.5 pb-3 pt-3 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
+          <div data-ib-list-head="" className="flex flex-col gap-2 border-b border-line px-3.5 pb-3 pt-3 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
             <div className="flex min-h-[var(--topbar-height)] items-center gap-2">
               <PageTitle title="Inbox">
                 {pending > 0 ? (
@@ -315,7 +315,7 @@ export function ClientInboxWorkspace({
               <div className="flex flex-col items-start gap-2 px-4 py-6">
                 <p className="text-sm font-semibold text-foreground">Sin resultados para “{search.trim()}”</p>
                 <p className="text-sm text-muted">Prueba con otro nombre, número o parte del último mensaje.</p>
-                <button type="button" onClick={clearFilters} className="mt-1 inline-flex h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium text-foreground hover:bg-subtle md:h-9">
+                <button type="button" onClick={clearFilters} className={`${BTN_SECONDARY} mt-1`}>
                   Limpiar filtros
                 </button>
               </div>
@@ -323,7 +323,7 @@ export function ClientInboxWorkspace({
               <div className="flex flex-col items-start gap-2 px-4 py-6">
                 <p className="text-sm font-semibold text-foreground">Sin coincidencias en {INBOX_TABS.find(t => t.key === tab)?.label}</p>
                 <p className="text-sm text-muted">{searched.length === 1 ? "Hay 1 resultado en otras pestañas." : `Hay ${searched.length} resultados en otras pestañas.`}</p>
-                <button type="button" onClick={() => setTab("all")} className="u-focus mt-1 inline-flex min-h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium text-foreground hover:bg-subtle">
+                <button type="button" onClick={() => setTab("all")} className={`${BTN_SECONDARY} mt-1`}>
                   Ver resultados en todas
                 </button>
               </div>
@@ -334,7 +334,7 @@ export function ClientInboxWorkspace({
                     <IconCheck /> Estás al día
                   </p>
                   <p className="text-sm text-muted">Ninguna conversación necesita una persona ahora.</p>
-                  <button type="button" onClick={() => setTab("all")} className="mt-1 inline-flex h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium text-foreground hover:bg-subtle md:h-9">
+                  <button type="button" onClick={() => setTab("all")} className={`${BTN_SECONDARY} mt-1`}>
                     Ver todas
                   </button>
                 </div>
@@ -379,10 +379,10 @@ export function ClientInboxWorkspace({
             <p className="text-sm font-semibold text-foreground">No pudimos cargar la conversación</p>
             <p className="text-sm text-muted">Revisa tu conexión e inténtalo de nuevo.</p>
             <div className="flex gap-2">
-              <button type="button" onClick={() => setThreadAttempt((n) => n + 1)} className="inline-flex h-11 items-center rounded-xl bg-ink px-4 text-sm font-semibold text-ink-fg md:h-9">
+              <button type="button" onClick={() => setThreadAttempt((n) => n + 1)} className={BTN_PRIMARY}>
                 Reintentar
               </button>
-              <button type="button" onClick={close} className="inline-flex h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium md:h-9">
+              <button type="button" onClick={close} className={BTN_SECONDARY}>
                 Volver a la bandeja
               </button>
             </div>
@@ -450,13 +450,12 @@ export function ClientInboxWorkspace({
   );
 }
 
-/** Two columns keep every label visible even in a 300px desktop list. */
+/** Content-sized filters wrap as needed; names and counts stay visible at every width. */
 export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
   return (
-    <div role="group" aria-label="Filtrar conversaciones" className="mt-1.5 grid w-full grid-cols-2 gap-1.5 md:mt-1">
+    <div role="group" aria-label="Filtrar conversaciones" className="mt-1 flex w-full flex-wrap gap-1">
       {INBOX_TABS.map((t) => {
         const on = t.key === tab;
-        const icon = t.key === "pending" ? <IconClockAlert /> : t.key === "human" ? <IconPerson className="size-3.5" /> : t.key === "bot" ? <IconBot className="size-3.5" /> : null;
         return (
           <button
             key={t.key}
@@ -466,9 +465,8 @@ export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Re
             title={t.name}
             aria-label={`${t.name}, ${counts[t.key]}`}
             onClick={() => onChange(t.key)}
-            className={`u-focus inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-sm transition-colors md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
+            className={`u-focus inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1 text-xs transition-colors [@media(pointer:coarse)]:min-h-10 ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
           >
-            {icon}
             <span>{t.label}</span>
             <span data-ib-count="" className={`tabular-nums ${on ? "" : "text-muted"}`}>{capCount(counts[t.key])}</span>
           </button>
@@ -556,7 +554,7 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
         data-ib-workflow=""
         data-on={scope !== "all" ? "" : undefined}
         onClick={toggle}
-        className={`inline-flex size-11 items-center justify-center rounded-xl border transition-colors md:size-9 ${scope !== "all" ? "border-ink text-foreground" : "border-line-strong text-foreground hover:bg-subtle"}`}
+        className={`u-focus inline-flex size-9 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:size-10 ${scope !== "all" ? "border-ink text-foreground" : "border-line-strong text-foreground hover:bg-subtle"}`}
       >
         <IconFilter />
       </button>
@@ -659,7 +657,7 @@ function WorkflowNotSetUp({ settingsHref }: { settingsHref: string | null }) {
       <p className="text-sm font-semibold text-foreground">Este flujo todavía no tiene handoff.</p>
       <p className="max-w-xs text-sm text-muted">Conéctalo para que tu equipo pueda ver y responder sus conversaciones aquí.</p>
       {settingsHref ? (
-        <Link href={settingsHref} className="mt-1 inline-flex h-11 items-center rounded-xl border border-line-strong px-3.5 text-sm font-medium text-foreground hover:bg-subtle md:h-9">
+        <Link href={settingsHref} className={`${BTN_SECONDARY} mt-1`}>
           Abrir la configuración del flujo
         </Link>
       ) : null}
@@ -715,7 +713,7 @@ function ActiveWorkflowFilter({ clientId, name }: { clientId: string; name: stri
         Mostrando solo el flujo <strong className="font-medium text-foreground">{name ?? "seleccionado"}</strong>
       </span>
       <span aria-hidden>·</span>
-      <button type="button" onClick={clear} className="u-focus inline-flex items-center rounded-md font-medium text-foreground underline-offset-2 hover:underline max-md:min-h-[44px]">
+      <button type="button" onClick={clear} className="u-focus inline-flex items-center rounded-md font-medium text-foreground underline-offset-2 hover:underline min-h-8 [@media(pointer:coarse)]:min-h-10">
         Quitar filtro
       </button>
     </p>

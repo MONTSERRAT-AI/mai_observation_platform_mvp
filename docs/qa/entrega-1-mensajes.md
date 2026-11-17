@@ -9,7 +9,7 @@ Base: `ab1cf8c`. Rama: `codex/mensajes-confiables-cop`.
 - Una excepción o una espera superior a 20 segundos se muestra como resultado desconocido, nunca como «no enviado». El texto queda disponible para copiar y se pide revisar el hilo antes de volver a enviarlo. No hay reenvío automático ni coincidencia heurística por texto. Tras recargar, un intento que estaba en curso se considera desconocido.
 - Una fila del servidor estancada en `sending` pasa visualmente a «Envío sin confirmar» a los 20 segundos, incluso sin conexión. Esto no modifica su estado en la base ni ofrece un envío nuevo.
 - Buscar con resultados fuera de la pestaña muestra «Sin coincidencias en Pendientes», el número de resultados y «Ver resultados en todas». La búsqueda y el flujo activo se conservan. Bandeja vacía, búsqueda sin resultados y pestaña vacía siguen diferenciadas.
-- Los filtros Pendientes, En atención, Asistente y Todas mantienen etiquetas, conteos, selección y foco de teclado en dos columnas. La ayuda declara que se busca por contacto y último mensaje, sin historial completo.
+- Los filtros Pendientes, En atención, Asistente y Todas mantienen etiquetas, conteos, selección y foco de teclado. Tras la revisión del usuario usan botones compactos del ancho de su contenido, que pasan a otra línea si falta espacio. La ayuda declara que se busca por contacto y último mensaje, sin historial completo.
 - Un fallo periódico del hilo mantiene mensajes y borradores, presenta un aviso estable con Reintentar y vuelve al estado normal al recuperar la consulta. No se repiten notificaciones por cada sondeo fallido. El reintento manual de mensajes también captura excepciones y limpia su estado transitorio.
 
 ## Validación
@@ -47,3 +47,14 @@ Capturas con datos sintéticos:
 ## Límites
 
 La persistencia tiene el mismo alcance de pestaña que los borradores anteriores: si `sessionStorage` está restringido o lleno, se conserva en memoria mientras viva la pestaña. Un resultado desconocido requiere revisión humana; no se atribuye automáticamente una fila por similitud del texto. No se desplegó, no se migró y no se tocó producción.
+
+## Ajuste posterior — controles más compactos
+
+A petición del usuario se redujeron altura y relleno de los botones de Mensajes. Los filtros usan solo texto y conteo, sin los iconos redundantes: 32 px de alto con puntero preciso y 40 px con puntero táctil. Se adaptan al contenido y pasan a otra línea cuando no caben. Con los datos de prueba, los cuatro caben en una fila tanto en 360 px como en la columna de escritorio. Los botones de acción compartidos, controles del hilo y acciones de estados vacíos también son más compactos; se conservan nombres completos, foco y selección.
+
+Verificación: las 34 pruebas relacionadas con Mensajes pasaron; tipos web, ESLint de los componentes modificados y `git diff --check` aprobados. Revisión visual a 360×800 y 1440×900 con el entorno sintético. No se amplió la validación de base de datos porque el cambio solo afecta presentación.
+
+- [Vista compacta a 360 px](entrega-1/mensajes-360-compacto.jpg).
+- [Vista compacta en escritorio](entrega-1/mensajes-1440-compacto.jpg).
+
+Las capturas anteriores se conservan como evidencia de la primera entrega.

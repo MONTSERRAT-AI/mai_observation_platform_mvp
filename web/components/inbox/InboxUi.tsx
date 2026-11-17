@@ -123,11 +123,11 @@ export function InboxConfirm({
   );
 }
 
-/** The inbox's buttons: 44px tall on touch, 36px from md up. */
+/** Compact action buttons: 36px, 32px on desktop, with 40px touch targets. */
 export const BTN_PRIMARY =
-  "inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-ink px-4 text-sm font-semibold text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:px-3 md:text-[0.8125rem]";
+  "u-focus inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-ink px-3 text-[0.8125rem] font-semibold text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:px-2.5 [@media(pointer:coarse)]:min-h-10";
 export const BTN_SECONDARY =
-  "inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-line-strong bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:px-3 md:text-[0.8125rem]";
+  "u-focus inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-surface px-2.5 text-[0.8125rem] font-medium text-foreground transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:px-2.5 [@media(pointer:coarse)]:min-h-10";
 
 // ── Icons (decorative; the text beside them carries the meaning) ────────────────────
 

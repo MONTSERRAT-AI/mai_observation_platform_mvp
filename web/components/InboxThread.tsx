@@ -371,7 +371,7 @@ export function InboxThread({
               type="button"
               onClick={onBack}
               aria-label="Volver a las conversaciones"
-              className="-ml-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-subtle md:hidden"
+              className="u-focus -ml-1 inline-flex size-9 [@media(pointer:coarse)]:size-10 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-subtle md:hidden"
             >
               <IconBack />
             </button>
@@ -398,7 +398,7 @@ export function InboxThread({
               aria-label="Ficha del cliente"
               data-ib-pill=""
               data-ib-outline=""
-              className={`inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border text-sm font-medium transition-colors md:h-8 md:w-auto md:px-2.5 md:text-[0.8125rem] ${
+              className={`u-focus inline-flex size-9 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border text-sm font-medium transition-colors md:h-8 md:w-auto md:px-2.5 md:text-[0.8125rem] ${
                 detailsOpen ? "border-ink text-foreground" : "border-line-strong text-foreground hover:bg-subtle"
               }`}
             >
