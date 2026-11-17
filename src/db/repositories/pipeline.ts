@@ -243,6 +243,13 @@ export const RESOLVED_TOUCH = `COALESCE(o.origin_touch_id, ct.first_touch_id)`;
  */
 const EFFECTIVE_ORIGIN_KIND = `CASE WHEN ad.id IS NOT NULL THEN (CASE ad.source_type WHEN 'post' THEN 'meta_post' ELSE 'meta_ad' END) ELSE ct.origin_kind END`;
 
+/** The ONE definition of when an opportunity "entered" the pipeline (the "Entraron: …" period).
+ *  lead_at is when the lead arrived; created_at is only when the ROW was written (a backfill or a
+ *  late-created sale writes it later). Every period-scoped read — board, Perdidos, the queues, the
+ *  cohort strip, campaign cohorts — MUST filter on this, or the strip and the board count a
+ *  different set of people for the same month. */
+export const OPENED_AT = `COALESCE(o.lead_at, o.created_at)`;
+
 /**
  * PHASE 1 §4: the ONE definition of "test data" on the pipeline, so the board, strip, tabs,
  * earliest-month, the contacts list and the CSV export all hide the same rows by default (toggle:
@@ -336,11 +343,11 @@ export async function listBoardOpportunities(tenantId: string, clientId: string,
   }
   if (filters.openedFrom) {
     params.push(filters.openedFrom);
-    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} >= $${params.length}::timestamptz`);
   }
   if (filters.openedTo) {
     params.push(filters.openedTo);
-    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} < $${params.length}::timestamptz`);
   }
   if (!filters.includeTest) {
     where.push(NOT_TEST); // §4: the one shared test-data definition (see NOT_TEST above)
@@ -407,11 +414,11 @@ export async function getCohortFunnel(
   // rolling window has only a lower bound, a month/custom range has both. (opened = COALESCE(lead_at, created_at).)
   if (fromIso) {
     params.push(fromIso);
-    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} >= $${params.length}::timestamptz`);
   }
   if (toIso) {
     params.push(toIso);
-    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} < $${params.length}::timestamptz`);
   }
   if (filters.originKinds && filters.originKinds.length > 0) {
     params.push(filters.originKinds);
@@ -468,7 +475,7 @@ export async function getClientTimezone(tenantId: string, clientId: string): Pro
  *  excluding test data — so the cohort month menu runs from here to the current month. Null = none. */
 export async function getEarliestCohortMonth(tenantId: string, clientId: string): Promise<Date | null> {
   const r = await query<{ first: Date | null }>(
-    `SELECT MIN(COALESCE(o.lead_at, o.created_at)) AS first
+    `SELECT MIN(${OPENED_AT}) AS first
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
        LEFT JOIN attribution_touches ft ON ft.id = ${RESOLVED_TOUCH} AND ft.tenant_id = o.tenant_id
@@ -579,11 +586,11 @@ function queueFacetWhere(filters: QueueFilters, params: unknown[]): string[] {
   }
   if (filters.openedFrom) {
     params.push(filters.openedFrom);
-    where.push(`COALESCE(o.lead_at, o.created_at) >= $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} >= $${params.length}::timestamptz`);
   }
   if (filters.openedTo) {
     params.push(filters.openedTo);
-    where.push(`COALESCE(o.lead_at, o.created_at) < $${params.length}::timestamptz`);
+    where.push(`${OPENED_AT} < $${params.length}::timestamptz`);
   }
   if (!filters.includeTest) {
     where.push(NOT_TEST);
