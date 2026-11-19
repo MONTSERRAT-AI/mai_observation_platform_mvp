@@ -3,14 +3,19 @@
  * approved 2026-10-20). PURE — no next/*, no DB — so the rail and its tests share ONE
  * definition of what each person sees.
  *
- *   Operación     Inbox · Contactos · Agenda (Calendario, Equipo, Horarios y ausencias)
- *   Negocio       Catálogo (Servicios, Productos, Promociones)
- *                 Presencia y marketing (Página de reservas, Reseñas, Campañas)
- *                 Dashboard de valor
- *   Herramientas  Configuración (Sedes, Reglas de reserva, Campos personalizados,
- *                 Usuarios y accesos) · Automatizaciones (Flujos, Costos de IA,
- *                 Reuniones, Envíos a otras apps)
- *   Agencia       Módulos — apart, agency only.
+ *   Trabajo diario  Inbox (Conversaciones, Canales, Plantillas)
+ *                   Clientes (Contactos, Pipeline)
+ *                   Agenda (Calendario, Profesionales, Horarios y ausencias)
+ *   Gestión         Catálogo (Servicios, Productos, Promociones)
+ *                   Marketing (Página de reservas, Reseñas, Resultados de campañas)
+ *                   Resultados (Valor de la automatización, Ocupación, Qué se vende,
+ *                   Costos de IA — of THIS business)
+ *   Bottom          Herramientas (Reuniones, Actividad de automatizaciones, Envíos a otras
+ *                   apps) · Ajustes (Sedes, Reglas de reserva, Métodos de pago, Campos
+ *                   personalizados, Usuarios y permisos)
+ *   Agency          Administración de MAI (Módulos del negocio; Costos globales is added by
+ *                   the rail, it is tenant-wide) — agency only.
+ * (Reorganised 2026-11-19 for non-technical owners and staff; every URL is unchanged.)
  *
  * A section with ONE visible page is a direct link (recepción sees «Productos», never a
  * «Catálogo» with one child); a section with none is not rendered. There is no second
@@ -26,7 +31,7 @@
  *   agency     — agency only, never on the default client       (Módulos)
  */
 
-export type SectionId = "inbox" | "contacts" | "agenda" | "catalog" | "presence" | "results" | "settings" | "automations" | "agency";
+export type SectionId = "inbox" | "contacts" | "agenda" | "catalog" | "presence" | "results" | "tools" | "settings" | "agency";
 export type PageId =
   | "inbox"
   | "inbox-channels"
@@ -79,40 +84,54 @@ export interface NavPage {
   id: PageId;
   label: string;
   href: string;
+  /** Former or everyday names the rail search also matches («Equipo» → Profesionales). */
+  aliases?: readonly string[];
 }
 export interface NavSection {
   id: SectionId;
   /** The rail label: the section's name, or the page's when it is the only one left. */
   label: string;
-  /** 1 = Operación, 2 = Negocio, 3 = Herramientas; 4 = agency tools (kept apart). */
+  /** 1 = Trabajo diario, 2 = Gestión, 3 = the bottom (Herramientas, Ajustes); 4 = agency. */
   block: 1 | 2 | 3 | 4;
   /** Where the section's own row goes: its lone page, or (a group with a home) that home. */
   href: string;
   pages: NavPage[];
   /** `group` = 2+ pages that unfold under the row; `link` = a direct link (one page). */
   kind: "group" | "link";
+  /** Former names of the SECTION itself, for the rail search. */
+  aliases: readonly string[];
   /** A group whose row ALSO navigates (Agenda → Calendario); its chevron unfolds it. */
   homeHref: string | null;
 }
 
 const SECTION_LABEL: Record<SectionId, string> = {
   inbox: "Inbox",
-  contacts: "Contactos",
+  contacts: "Clientes",
   agenda: "Agenda",
   catalog: "Catálogo",
-  presence: "Presencia y marketing",
-  results: "Dashboard de valor",
-  settings: "Configuración",
-  automations: "Automatizaciones",
-  agency: "Módulos",
+  presence: "Marketing",
+  results: "Resultados",
+  tools: "Herramientas",
+  settings: "Ajustes",
+  agency: "Administración de MAI",
+};
+/** The names these sections had before, so the rail search still finds them. */
+const SECTION_ALIASES: Partial<Record<SectionId, readonly string[]>> = {
+  contacts: ["Contactos", "Clientes"],
+  presence: ["Presencia y marketing"],
+  results: ["Dashboard", "Reportes", "Informes"],
+  tools: ["Automatizaciones"],
+  settings: ["Configuración"],
+  agency: ["Agencia", "Módulos"],
 };
 const BLOCK: Record<SectionId, NavSection["block"]> = {
-  inbox: 1, contacts: 1, agenda: 1, catalog: 2, presence: 2, results: 2, settings: 3, automations: 3, agency: 4,
+  inbox: 1, contacts: 1, agenda: 1, catalog: 2, presence: 2, results: 2, tools: 3, settings: 3, agency: 4,
 };
 /** The page a section is named after: when it is the only visible one, the rail keeps
- *  the section's name («Agenda»); any other lone page lends its own («Productos»). */
+ *  the section's name («Inbox», «Agenda»); any other lone page lends its own
+ *  («Contactos», «Valor de la automatización»), so a lone link never says more than it opens. */
 const HOME_PAGE: Partial<Record<SectionId, PageId>> = {
-  inbox: "inbox", contacts: "contacts", agenda: "calendar", results: "value", agency: "modules",
+  inbox: "inbox", agenda: "calendar",
 };
 /** Groups whose row is ALSO a link to that page (pressing «Agenda» opens the calendar). */
 const ROW_NAVIGATES: Partial<Record<SectionId, PageId>> = { agenda: "calendar" };
@@ -140,13 +159,14 @@ export function buildSections(ctx: NavContext): NavSection[] {
           block: 1,
           href: c("/scheduling/agenda"),
           kind: "group",
+          aliases: [],
           homeHref: c("/scheduling/agenda"),
           pages: [
             { id: "calendar", label: "Mi agenda", href: c("/scheduling/agenda") },
             // JP-8: a professional reaches their OWN occupancy (the loader shows only their row).
             { id: "occupancy", label: "Mi ocupación", href: c("/scheduling/ocupacion") },
             // PHASE 4 §3: their OWN services (the loader returns only their rows, no money).
-            { id: "sales", label: "Lo que hago", href: c("/scheduling/ventas") },
+            { id: "sales", label: "Mi actividad", href: c("/scheduling/ventas"), aliases: ["Lo que hago"] },
           ],
         }]
       : [];
@@ -169,11 +189,10 @@ export function buildSections(ctx: NavContext): NavSection[] {
       p("pipeline.view") && has("crm") && { id: "pipeline", label: "Pipeline", href: c("/pipeline") },
     ],
     agenda: [
-      p("agenda.view") && has("scheduling") && { id: "calendar", label: "Calendario", href: c("/scheduling/agenda") },
-      p("agenda.view") && has("scheduling") && !isDefault && { id: "occupancy", label: "Ocupación", href: c("/scheduling/ocupacion") },
-      p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Qué se vende", href: c("/scheduling/ventas") },
-      sched("team.manage") && { id: "team", label: "Equipo", href: c("/scheduling/staff") },
-      sched("hours.manage") && { id: "hours", label: "Horarios y ausencias", href: c("/scheduling/hours") },
+      p("agenda.view") && has("scheduling") && { id: "calendar", label: "Calendario", href: c("/scheduling/agenda"), aliases: ["Agenda", "Citas"] },
+      // The people who attend appointments (not the logins of MAI: those are «Usuarios y permisos»).
+      sched("team.manage") && { id: "team", label: "Profesionales", href: c("/scheduling/staff"), aliases: ["Equipo", "Personal"] },
+      sched("hours.manage") && { id: "hours", label: "Horarios y ausencias", href: c("/scheduling/hours"), aliases: ["Disponibilidad"] },
     ],
     catalog: [
       sched("services.manage") && { id: "services", label: "Servicios", href: c("/scheduling/services") },
@@ -183,29 +202,37 @@ export function buildSections(ctx: NavContext): NavSection[] {
     presence: [
       sched("booking_page.manage") && { id: "booking-page", label: "Página de reservas", href: c("/scheduling/booking-page") },
       sched("reviews.moderate") && { id: "reviews", label: "Reseñas", href: c("/scheduling/reviews") },
-      p("campaigns.view") && has("campaigns") && { id: "campaigns", label: "Campañas", href: c("/campaigns") },
+      // It analyses campaigns; the name must not promise publishing ads.
+      p("campaigns.view") && has("campaigns") && { id: "campaigns", label: "Resultados de campañas", href: c("/campaigns"), aliases: ["Campañas", "Anuncios"] },
     ],
-    results: [p("analytics.view") && { id: "value", label: "Dashboard de valor", href: c("/analytics") }],
+    // Reports, grouped only: each screen keeps its own dates, filters and definitions.
+    results: [
+      // Its real scope: what the automation is worth — not a summary of the whole business.
+      p("analytics.view") && { id: "value", label: "Valor de la automatización", href: c("/analytics"), aliases: ["Dashboard de valor"] },
+      p("agenda.view") && has("scheduling") && !isDefault && { id: "occupancy", label: "Ocupación", href: c("/scheduling/ocupacion") },
+      p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Qué se vende", href: c("/scheduling/ventas"), aliases: ["Ventas"] },
+      // What THIS business's bots spend in AI (same gate as the value dashboard). The
+      // cross-business view is «Costos globales», agency only.
+      p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") },
+    ],
+    tools: [
+      p("meetings.view") && has("meetings") && { id: "meetings", label: "Reuniones", href: c("/reuniones") },
+      // Workflows = the scope's executions (the production rail item, list + per-workflow
+      // pages); there is no separate all-workflows execution screen to duplicate it with.
+      p("automations.view") && { id: "workflows", label: "Actividad de automatizaciones", href: wf.executions, aliases: ["Flujos", "Automatizaciones", "Ejecuciones"] },
+      // Outbound webhooks (hooks-2): mirrors resolveOutboundAccess (web/lib/outboundApi.ts) exactly —
+      // the owner-only key, never the default client, no module. The label is PAGE_LABEL
+      // (web/lib/outbound/labels.ts), inlined to keep this module dependency-free; a test pins it.
+      p("automations.outbound.manage") && !isDefault && { id: "webhooks", label: "Envíos a otras apps", href: c("/webhooks"), aliases: ["Webhooks"] },
+    ],
     settings: [
       sched("settings.sites") && { id: "sites", label: "Sedes", href: c("/scheduling/sites") },
       sched("settings.rules") && { id: "rules", label: "Reglas de reserva", href: c("/scheduling/rules") },
       sched("payments.settings") && { id: "payment-methods", label: "Métodos de pago", href: c("/scheduling/payment-methods") },
       p("contacts.fields") && has("crm") && { id: "fields", label: "Campos personalizados", href: c("/contacts/fields") },
-      p("access.users.view") && { id: "users", label: "Usuarios y accesos", href: c("/team") },
+      p("access.users.view") && { id: "users", label: "Usuarios y permisos", href: c("/team"), aliases: ["Usuarios y accesos", "Accesos", "Roles"] },
     ],
-    automations: [
-      // Workflows = the scope's executions (the production rail item, list + per-workflow
-      // pages); there is no separate all-workflows execution screen to duplicate it with.
-      p("automations.view") && { id: "workflows", label: "Flujos", href: wf.executions },
-      // What this business's bots spend in AI (same gate as the value dashboard).
-      p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") },
-      p("meetings.view") && has("meetings") && { id: "meetings", label: "Reuniones", href: c("/reuniones") },
-      // Outbound webhooks (hooks-2): mirrors resolveOutboundAccess (web/lib/outboundApi.ts) exactly —
-      // the owner-only key, never the default client, no module. The label is PAGE_LABEL
-      // (web/lib/outbound/labels.ts), inlined to keep this module dependency-free; a test pins it.
-      p("automations.outbound.manage") && !isDefault && { id: "webhooks", label: "Envíos a otras apps", href: c("/webhooks") },
-    ],
-    agency: [isAgency && !isDefault && { id: "modules", label: "Módulos", href: c("/modules") }],
+    agency: [isAgency && !isDefault && { id: "modules", label: "Módulos del negocio", href: c("/modules"), aliases: ["Módulos"] }],
   };
 
   return (Object.keys(pages) as SectionId[])
@@ -222,6 +249,7 @@ export function buildSections(ctx: NavContext): NavSection[] {
         href: (home ?? visible[0]).href,
         pages: visible,
         kind: lone ? "link" : "group",
+        aliases: SECTION_ALIASES[id] ?? [],
         homeHref: !lone && home ? home.href : null,
       } satisfies NavSection;
     })
@@ -239,8 +267,8 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/contacts\/fields(?:\/|$)/, section: "settings", page: "fields" },
   { re: /^\/pipeline(?:\/|$)/, section: "contacts", page: "pipeline" },
   { re: /^\/contacts(?:\/|$)/, section: "contacts", page: "contacts" },
-  { re: /^\/scheduling\/ocupacion(?:\/|$)/, section: "agenda", page: "occupancy" },
-  { re: /^\/scheduling\/ventas(?:\/|$)/, section: "agenda", page: "sales" },
+  { re: /^\/scheduling\/ocupacion(?:\/|$)/, section: "results", page: "occupancy" },
+  { re: /^\/scheduling\/ventas(?:\/|$)/, section: "results", page: "sales" },
   { re: /^\/scheduling\/agenda(?:\/|$)/, section: "agenda", page: "calendar" },
   { re: /^\/scheduling\/staff(?:\/|$)/, section: "agenda", page: "team" },
   { re: /^\/scheduling\/(?:hours|exceptions|availability)(?:\/|$)/, section: "agenda", page: "hours" },
@@ -255,10 +283,10 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/scheduling\/rules(?:\/|$)/, section: "settings", page: "rules" },
   { re: /^\/scheduling\/payment-methods(?:\/|$)/, section: "settings", page: "payment-methods" },
   { re: /^\/team(?:\/|$)/, section: "settings", page: "users" },
-  { re: /^\/workflows(?:\/|$)/, section: "automations", page: "workflows" },
-  { re: /^\/reuniones(?:\/|$)/, section: "automations", page: "meetings" },
-  { re: /^\/costos-ia(?:\/|$)/, section: "automations", page: "ai-costs" },
-  { re: /^\/webhooks(?:\/|$)/, section: "automations", page: "webhooks" },
+  { re: /^\/workflows(?:\/|$)/, section: "tools", page: "workflows" },
+  { re: /^\/reuniones(?:\/|$)/, section: "tools", page: "meetings" },
+  { re: /^\/costos-ia(?:\/|$)/, section: "results", page: "ai-costs" },
+  { re: /^\/webhooks(?:\/|$)/, section: "tools", page: "webhooks" },
   { re: /^\/modules(?:\/|$)/, section: "agency", page: "modules" },
 ];
 

@@ -62,10 +62,10 @@ test('sidebar: the scheduling settings appear INSIDE a client, gated by module +
     ['sites', '/scheduling/sites'],
     ['rules', '/scheduling/rules'],
   ] as const) {
-    assert.match(model, new RegExp(`sched\\("[a-z_.]+"\\) && \\{ id: "${id}", label: "[^"]+", href: c\\("${href}"\\) \\}`), `${id} is behind the settings gate`);
+    assert.match(model, new RegExp(`sched\\("[a-z_.]+"\\) && \\{ id: "${id}", label: "[^"]+", href: c\\("${href}"\\)(, aliases: \\[[^\\]]*\\])? \\}`), `${id} is behind the settings gate`);
   }
   // The calendar: whoever holds agenda.view on this client (the people its page admits).
-  assert.ok(model.includes('p("agenda.view") && has("scheduling") && { id: "calendar", label: "Calendario", href: c("/scheduling/agenda") }'), 'Agenda → calendar');
+  assert.ok(model.includes('p("agenda.view") && has("scheduling") && { id: "calendar", label: "Calendario", href: c("/scheduling/agenda")'), 'Agenda → calendar');
   assert.ok(!model.includes('/scheduling/admin"'), 'nothing links to the legacy admin route any more');
 });
 
