@@ -1,3 +1,4 @@
+import type { ConversationChannel } from '@worker/inboxChannels/types.js';
 /**
  * CLIENT-SAFE inbox view types + formatters. No server imports (not even type
  * imports from the worker data layer), so client components can import this freely.
@@ -14,6 +15,7 @@ export type InboxFilter = "all" | "pending" | "human" | "bot";
 export type ActivitySegment = "all" | "active" | "inactive";
 
 export interface InboxConversationView {
+  channelAccount?: ConversationChannel | null;
   id: string;
   conversationRef: string;
   /** The conversation's n8n_workflow_id — used to link a row into its workflow inbox. */
@@ -130,6 +132,7 @@ export function parseAutomatedAuthor(sender: string, metadata: unknown): string 
 }
 
 export interface InboxMessageView {
+  officialTemplate?: { id:string; name:string; language:string; accountId:string } | null;
   id: string;
   sender: InboxSender;
   /** rem-2: an automated message's author («Recordatorio automático»); null/absent = the default. */
@@ -149,6 +152,7 @@ export interface InboxMessageView {
 }
 
 export interface InboxHeaderView {
+  channelAccount?: ConversationChannel | null;
   id: string;
   conversationRef: string;
   workflowName: string | null;

@@ -40,7 +40,7 @@ const rail = (ctx: NavContext) => buildSections(ctx).map((s) => s.label);
 
 test('agency on a client with every module: the three blocks of the proposal + Módulos, each page once', () => {
   assert.deepEqual(shape(agency(ALL)), {
-    inbox: ['inbox'],
+    inbox: ['inbox', 'inbox-channels', 'inbox-templates'],
     contacts: ['contacts', 'pipeline'],
     agenda: ['calendar', 'occupancy', 'sales', 'team', 'hours'],
     catalog: ['services', 'products', 'promotions'],
@@ -52,6 +52,7 @@ test('agency on a client with every module: the three blocks of the proposal + M
   });
   const labels = Object.fromEntries(buildSections(agency(ALL)).map((x) => [x.id, x.pages.map((p) => p.label)]));
   assert.deepEqual(labels.agenda, ['Calendario', 'Ocupación', 'Qué se vende', 'Equipo', 'Horarios y ausencias']);
+  assert.deepEqual(labels.inbox, ['Conversaciones', 'Canales', 'Plantillas']);
   assert.deepEqual(labels.automations, ['Flujos', 'Costos de IA', 'Reuniones', 'Envíos a otras apps']);
   assert.deepEqual(rail(agency(ALL)), [
     'Inbox', 'Contactos', 'Agenda', 'Catálogo', 'Presencia y marketing', 'Dashboard de valor', 'Configuración', 'Automatizaciones', 'Módulos',
@@ -65,11 +66,11 @@ test('groups vs direct links: Agenda is a group whose row opens the calendar; th
   assert.equal(by.agenda.kind, 'group');
   assert.equal(by.agenda.homeHref, `/clients/${A}/scheduling/agenda`, 'pressing «Agenda» opens Calendario');
   assert.equal(by.agenda.href, `/clients/${A}/scheduling/agenda`);
-  for (const id of ['contacts', 'catalog', 'presence', 'settings', 'automations']) {
+  for (const id of ['inbox', 'contacts', 'catalog', 'presence', 'settings', 'automations']) {
     assert.equal(by[id].kind, 'group', id);
     assert.equal(by[id].homeHref, null, `${id} has no page of its own — its row only unfolds`);
   }
-  for (const id of ['inbox', 'results', 'agency']) assert.equal(by[id].kind, 'link', id);
+  for (const id of ['results', 'agency']) assert.equal(by[id].kind, 'link', id);
   // Reception: Agenda is a group (Calendario + Ocupación); its row opens the calendar.
   const setter = Object.fromEntries(buildSections(member('setter', ALL)).map((x) => [x.id, x]));
   assert.equal(setter.agenda.kind, 'group');
@@ -132,7 +133,7 @@ test('Agenda keeps the section name and its row opens the calendar (reception lo
 test('setter (reception): operations only — no settings, roster, results or automations', () => {
   const s = shape(member('setter', ALL));
   assert.deepEqual(s, {
-    inbox: ['inbox'],
+    inbox: ['inbox', 'inbox-channels', 'inbox-templates'],
     contacts: ['contacts', 'pipeline'],
     agenda: ['calendar', 'occupancy', 'sales'],
     catalog: ['products'],
@@ -180,6 +181,9 @@ test('every visible label is Spanish (no leftover English rail names)', () => {
 
 test('locate marks section + page on a direct link, including the legacy routes', () => {
   const at = (p: string) => locate(A, `/clients/${A}${p}`);
+  assert.deepEqual(at('/inbox'), { section: 'inbox', page: 'inbox' });
+  assert.deepEqual(at('/inbox/canales'), { section: 'inbox', page: 'inbox-channels' });
+  assert.deepEqual(at('/inbox/plantillas'), { section: 'inbox', page: 'inbox-templates' });
   assert.deepEqual(at('/scheduling/hours'), { section: 'agenda', page: 'hours' });
   assert.deepEqual(at('/scheduling/availability'), { section: 'agenda', page: 'hours' });
   assert.deepEqual(at('/scheduling/exceptions'), { section: 'agenda', page: 'hours' });

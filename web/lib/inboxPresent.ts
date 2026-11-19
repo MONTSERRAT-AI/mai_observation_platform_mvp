@@ -265,7 +265,11 @@ export function threadActionPlan(input: {
   assignedName: string | null;
   viewerUserId: string;
   viewerIsFullAccess: boolean;
+  canReply?: boolean;
+  botAvailable?: boolean;
 }): ThreadActionPlan {
+  if (input.canReply === false) return {primary:null,secondary:null};
+  if (input.botAvailable === false) return input.mode === "human" ? {primary:null,secondary:null} : {primary:{kind:"take",label:"Tomar conversación",disabledReason:null},secondary:null};
   if (input.mode === "bot") return { primary: { kind: "take", label: "Tomar conversación", disabledReason: null }, secondary: null };
   if (input.mode === "pending") {
     return {

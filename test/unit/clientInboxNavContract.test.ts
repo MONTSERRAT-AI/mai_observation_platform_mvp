@@ -111,7 +111,10 @@ test('sidebar: NO full workflow list — no workflows prop, no workflow query', 
 
 test('sidebar: Inbox uses the unified client-level route + aggregated pending badge', () => {
   const model = read('lib/sectionNav.ts');
-  assert.ok(model.includes('inbox: [p("inbox.view") && has("inbox") && { id: "inbox", label: "Inbox", href: c("/inbox") }]'), 'Inbox → the unified /clients/{id}/inbox route, inbox-gated');
+  const inbox = slice(model, 'inbox: [', 'contacts: [');
+  for (const [id, label, route] of [['inbox', 'Conversaciones', '/inbox'], ['inbox-channels', 'Canales', '/inbox/canales'], ['inbox-templates', 'Plantillas', '/inbox/plantillas']]) {
+    assert.ok(inbox.includes(`p("inbox.view") && has("inbox") && { id: "${id}", label: "${label}", href: c("${route}") }`), `${label} stays inside the same client Inbox and read permission`);
+  }
   const src = read('components/AppSidebar.tsx');
   assert.ok(
     src.includes('countEndpoint: sec.id === "inbox" ? `/api/inbox/${clientId}/pending-count` : undefined'),
@@ -260,7 +263,7 @@ test('client Inbox page (unified): inbox-gated, resolves W-2 scope, loads the sc
   assert.ok(src.includes('loadScopedClientInbox('), 'loads the already-scoped unified list');
   // The workspace is keyed by the scope so a scope change re-seeds it.
   const ws = slice(src, '<ClientInboxWorkspace', '/>');
-  assert.ok(ws.includes('key={effective}') && ws.includes('scope={effective}'), 'the workspace is keyed by + given the scope');
+  assert.ok(ws.includes('key={`${client.id}:${effective}`}') && ws.includes('scope={effective}'), 'the workspace is keyed by + given the scope');
   // The client-level poll lives in the workspace (a serializable prop crossing; the page
   // itself no longer polls).
   const wsSrc = read('components/ClientInboxWorkspace.tsx');

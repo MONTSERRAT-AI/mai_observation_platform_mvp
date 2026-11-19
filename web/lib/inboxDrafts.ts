@@ -52,6 +52,15 @@ function write(key: string, draft: ReplyDraft) {
 export function updateReplyDraft(key: string, text: string) {
   write(key, { ...readReplyDraft(key), text });
 }
+/** Insert at a caret without removing a selected range or any later writing. */
+export function insertQuickReply(key: string, text: string, caret?: number): number {
+  const draft = readReplyDraft(key);
+  const at = Math.max(0, Math.min(caret ?? draft.text.length, draft.text.length));
+  const before = draft.text.slice(0, at), after = draft.text.slice(at);
+  const insertion = `${before && !/\s$/.test(before) ? " " : ""}${text}${after && !/^\s/.test(after) ? " " : ""}`;
+  write(key, { ...draft, text: before + insertion + after });
+  return at + insertion.length;
+}
 /** Navigation helpers (e.g. Pipeline's Recordar) use the same live store as Composer.
  * Inserting again preserves both newer writing and every unresolved send attempt. */
 const insertions = new Map<string, Record<string, string>>();

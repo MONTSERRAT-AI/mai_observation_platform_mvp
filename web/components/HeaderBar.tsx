@@ -279,6 +279,8 @@ export function HeaderBar({
     ? workflows.filter((w) => w.clientId === currentClient.id).sort(byName)
     : [];
 
+  if (/^\/clients\/[^/]+\/inbox(?:\/|$)/.test(pathname)) return null;
+
   return (
     // The header now starts AFTER the sidebar and spans only the content column;
     // the brand moved into the rail, so this bar carries navigation state only.

@@ -57,8 +57,8 @@ test('composer: in flow, a draft per conversation, Enter rules, honest template 
   assert.ok(read('lib/inboxDrafts.ts').includes('sessionStorage'), 'and survives switching conversations');
   assert.ok(c.includes('(pointer: coarse) and (max-width: 767.98px)'), 'on a touch phone Enter is a line break');
   assert.ok(c.includes('e.shiftKey'), 'Shift+Enter breaks the line on desktop');
-  assert.ok(c.includes('Plantilla no disponible'), 'templates are not connected — the button says so');
-  assert.equal(c.includes('shadow-[var(--shadow-float)]'), false, 'the composer no longer floats');
+  assert.ok(c.includes('onOpenTemplate?<button') && c.includes('onOpenTemplate();') && c.includes('Usar plantilla'), 'the optional template action opens the real selector');
+  assert.ok(c.includes('data-ib-field=""') && !c.includes('className="fixed'), 'the editor remains in flow; its quick reply menu may float');
   const thread = read('components/InboxThread.tsx');
   assert.ok(thread.includes('key={header.id}') && thread.includes('conversationId={header.id}'), 'one composer (and draft) per conversation');
 });

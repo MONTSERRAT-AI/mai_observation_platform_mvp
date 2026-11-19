@@ -1,5 +1,8 @@
 "use server";
 
+import { getConversationChannel } from "@worker/db/repositories/inboxChannels.js";
+import { channelSendPolicy } from "@worker/inboxChannels/policy.js";
+import { sendChannelText } from "@worker/inboxChannels/sendText.js";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, NO_PERMISSION } from "./access";
 import { checkInboxAccess } from "./inboxData";
@@ -8,6 +11,7 @@ import { sendToWebhook } from "./sendToWebhook";
 import type { InboxMessageView, SendActionResult } from "./inboxView";
 import {
   getAgentSummary,
+  getHandoffMessage,
   getConversationForClient,
   claimFailedMessageForRetry,
   insertMessage,
@@ -62,6 +66,15 @@ export async function sendMessageAction(
     };
   }
 
+  const channel = await getConversationChannel(scope.tenantId,clientId,conv.id);
+  const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
+  if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
+  if (channel?.transport === "meta") {
+    const { message } = await insertMessage({tenantId:scope.tenantId,conversationId:conv.id,sender:"human_agent",agentUserId:scope.userId,text,status:"sending",occurredAt:new Date()});
+    const view = await deliverNativeMessage({tenantId:scope.tenantId,clientId,conversationId:conv.id,channelAccountId:channel.accountId,messageId:message.id,text,agentUserId:scope.userId});
+    revalidateThread(clientId,conv.id);
+    return {ok:true,message:view};
+  }
   const guard = await resolveEnabledWebhook(scope.tenantId, conv.n8n_workflow_id);
   if (!guard.ok) return guard.result;
 
@@ -114,6 +127,15 @@ export async function retrySendAction(
 
   // The webhook first: claiming before it would strand the row in 'sending' when sending
   // is disabled.
+  const channel = await getConversationChannel(scope.tenantId,clientId,conv.id);
+  const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
+  if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
+  if (channel?.transport === "meta") {
+    const msg = await claimFailedMessageForRetry(scope.tenantId,conv.id,messageId);
+    if(!msg) return {ok:false,code:"not_found",error:"Este envío no se puede reintentar. Revisa su estado antes de enviar otra vez."};
+    const view = await deliverNativeMessage({tenantId:scope.tenantId,clientId,conversationId:conv.id,channelAccountId:channel.accountId,messageId:msg.id,text:msg.text??"",agentUserId:scope.userId});
+    revalidateThread(clientId,conv.id);return {ok:true,message:view};
+  }
   const guard = await resolveEnabledWebhook(scope.tenantId, conv.n8n_workflow_id);
   if (!guard.ok) return guard.result;
 
@@ -132,6 +154,18 @@ export async function retrySendAction(
   });
   revalidateThread(clientId, conversationId);
   return { ok: true, message: view };
+}
+
+async function deliverNativeMessage(input:{tenantId:string;clientId:string;conversationId:string;channelAccountId:string;messageId:string;text:string;agentUserId:string}):Promise<InboxMessageView> {
+  let outcome:Awaited<ReturnType<typeof sendChannelText>>;
+  try { outcome=await sendChannelText(input); }
+  catch { outcome={kind:"unknown",error:"No pudimos confirmar el envío. Revisa el hilo antes de enviar otra vez."}; }
+  const status=outcome.kind==="sent"?"sent":"failed";
+  const failureCode=outcome.kind==="unknown"?"META_DELIVERY_UNKNOWN":outcome.kind==="rejected"?outcome.code:null;
+  const failureDetail=outcome.kind==="sent"?null:outcome.error;
+  const settled=await updateMessageDelivery({tenantId:input.tenantId,messageId:input.messageId,status,externalMessageId:outcome.kind==="sent"?outcome.externalId:null,failureCode,failureDetail,onlyIfSending:true})??await getHandoffMessage(input.tenantId,input.conversationId,input.messageId);
+  const agent=await getAgentSummary(input.agentUserId);
+  return {id:input.messageId,sender:"human_agent",agentName:agent?.name??null,agentUserId:input.agentUserId,text:input.text,contentType:"text",status:settled?.status??status,failureCode:settled?settled.failure_code:failureCode,failureDetail:settled?settled.failure_detail:failureDetail,occurredAt:(settled?.occurred_at??new Date()).toISOString(),payload:null};
 }
 
 // ── private helpers (NOT server actions — not exported) ──────────────────────

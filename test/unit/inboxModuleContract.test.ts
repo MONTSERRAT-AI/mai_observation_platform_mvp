@@ -72,7 +72,9 @@ test('sidebar hides Conversations/Inbox (and its polling badge) when inbox is of
   // The Inbox section exists only when the module is on (lib/sectionNav.ts — a section
   // with no visible page is dropped), and the polling badge rides ONLY that section.
   const model = read('web/lib/sectionNav.ts');
-  assert.ok(model.includes('inbox: [p("inbox.view") && has("inbox") && { id: "inbox"'), 'the Inbox item is inbox-gated');
+  for (const id of ['inbox', 'inbox-channels', 'inbox-templates']) {
+    assert.ok(model.includes(`p("inbox.view") && has("inbox") && { id: "${id}"`), `${id} is gated by the Inbox module and read permission`);
+  }
   assert.ok(model.includes('if (visible.length === 0) return null;'), 'a section with no visible page is not rendered');
   const src = read('web/components/AppSidebar.tsx');
   assert.ok(src.includes('countEndpoint: sec.id === "inbox" ? `/api/inbox/${clientId}/pending-count` : undefined'), 'the pending badge/poll is inside the gate');

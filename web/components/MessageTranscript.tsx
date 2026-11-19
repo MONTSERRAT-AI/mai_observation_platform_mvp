@@ -349,6 +349,7 @@ function Bubble({
           sending ? "opacity-70" : ""
         } ${highlighted ? "ring-2 ring-[var(--warn-rule)]" : ""}`}
       >
+        {msg.officialTemplate?<span className="mb-1 block text-[10px] font-semibold opacity-75">Plantilla · {msg.officialTemplate.name} · {msg.officialTemplate.language}</span>:null}
         <span className="block whitespace-pre-wrap break-words [text-wrap:pretty]">{body}</span>
         {msg.payload ? <PayloadBlock payload={msg.payload} onDark={!isUser && !isAgent} /> : null}
         <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${timeColor}`}>{time}</span>
@@ -358,8 +359,8 @@ function Bubble({
       {failed ? (
         <span className="flex flex-col items-end gap-0.5 px-0.5" role="status">
           <span className="flex items-center gap-2 text-xs text-danger">
-            No se envió.
-            {onRetry ? (
+            {(msg.failureCode?.endsWith("DELIVERY_UNKNOWN") || msg.failureCode === "DELIVERY_FAILED")?"No pudimos confirmar el envío.":"No se envió."}
+            {onRetry && !msg.officialTemplate && !msg.failureCode?.endsWith("DELIVERY_UNKNOWN") ? (
               <button
                 type="button"
                 onClick={() => onRetry(msg.id)}
