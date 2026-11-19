@@ -25,7 +25,7 @@ test('the key exists, is owner-only, sensitive, module-free, in the automations 
   assert.equal(d.area, 'automations');
   assert.equal(d.module, null);
   assert.equal(d.sensitive, true);
-  assert.deepEqual([...OWNER_ONLY_KEYS], [KEY]);
+  assert.deepEqual(new Set(OWNER_ONLY_KEYS), new Set([KEY, 'inbox.channels.manage']));
 });
 
 test('agency holds it; the Dueño holds it by tier (with or without an override); nobody else does', () => {

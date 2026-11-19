@@ -318,6 +318,7 @@ export async function updateMessageDelivery(params: {
   externalMessageId?: string | null;
   failureCode?: string | null;
   failureDetail?: string | null;
+  onlyIfSending?: boolean;
 }): Promise<HandoffMessageRow | null> {
   const r = await query<HandoffMessageRow>(
     `UPDATE handoff_messages
@@ -325,7 +326,7 @@ export async function updateMessageDelivery(params: {
             external_message_id = COALESCE($4, external_message_id),
             failure_code = $5,
             failure_detail = $6
-      WHERE tenant_id = $1 AND id = $2
+      WHERE tenant_id = $1 AND id = $2 AND (NOT $7::boolean OR status = 'sending')
       RETURNING *`,
     [
       params.tenantId,
@@ -334,6 +335,7 @@ export async function updateMessageDelivery(params: {
       params.externalMessageId ?? null,
       params.failureCode ?? null,
       params.failureDetail ?? null,
+      params.onlyIfSending ?? false,
     ],
   );
   return r.rows[0] ?? null;
@@ -371,6 +373,8 @@ export async function claimFailedMessageForRetry(
         SET status = 'sending', failure_code = NULL, failure_detail = NULL
       WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3
         AND sender = 'human_agent' AND status = 'failed'
+        AND NOT (COALESCE(metadata,'{}'::jsonb) ? 'official_template')
+        AND COALESCE(failure_code,'') NOT IN ('META_DELIVERY_UNKNOWN','TEMPLATE_DELIVERY_UNKNOWN')
       RETURNING *`,
     [tenantId, conversationId, messageId],
   );
@@ -716,6 +720,18 @@ const CANONICAL_WORKFLOW_LATERAL = `
    WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
    ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST`;
 
+/** Authenticated native channels have explicit ownership independent of n8n. Legacy
+ * workflow ownership stays authoritative; a contact's channel/name never grants access. */
+const CLIENT_CONVERSATION_SCOPE_LATERAL = `
+  SELECT w.client_id,w.workflow_name FROM (${CANONICAL_WORKFLOW_LATERAL}) w WHERE w.client_id=$2
+  UNION ALL
+  SELECT cc.client_id,NULL::text AS workflow_name
+    FROM inbox_channel_conversations cc
+    JOIN inbox_channel_accounts a ON a.id=cc.account_id AND a.tenant_id=cc.tenant_id AND a.client_id=cc.client_id
+   WHERE cc.conversation_id=c.id AND cc.tenant_id=c.tenant_id AND cc.client_id=$2
+     AND c.n8n_workflow_id='inbox-channel:'||a.id::text
+     AND NOT EXISTS(SELECT 1 FROM workflows w WHERE w.tenant_id=c.tenant_id AND w.n8n_workflow_id=c.n8n_workflow_id)`;
+
 /** A single conversation with its workflow + assigned-agent names, for the thread. */
 export interface InboxConversationDetail extends ConversationRow {
   workflow_name: string | null;
@@ -746,7 +762,7 @@ export async function getConversationForClient(
     `SELECT c.*, cw.workflow_name, u.name AS assigned_agent_name,
             ct.contact_name, ct.contact_channel, ct.contact_whatsapp_username, ct.contact_visit_count
        FROM conversations c
-       JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+       JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
        LEFT JOIN LATERAL (${contactLateral('$2')}) ct ON true
        LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
       WHERE c.tenant_id = $1 AND c.id = $3`,
@@ -867,7 +883,7 @@ export async function listConversationsForClient(
        ct.contact_name, ct.contact_channel, ct.contact_visit_count,
        COALESCE(c.last_user_message_at >= now() - make_interval(hours => $3::int), false) AS active
      FROM conversations c
-     JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+     JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
      LEFT JOIN LATERAL (${contactLateral('$2')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
@@ -1092,7 +1108,7 @@ export async function listClientEscalations(
               cw.workflow_name, c.mode AS current_mode
          FROM conversation_mode_transitions e
          JOIN conversations c ON c.id = e.conversation_id AND c.tenant_id = e.tenant_id
-         JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+         JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
          LEFT JOIN LATERAL (${contactLateral('cw.client_id')}) ct ON true
          LEFT JOIN LATERAL (
            SELECT t.to_mode, t.source, t.reason_code, t.created_at, t.agent_user_id
@@ -1124,7 +1140,7 @@ export async function listEscalationHandlers(
     `SELECT DISTINCT t.agent_user_id AS user_id, u.name
        FROM conversation_mode_transitions t
        JOIN conversations c ON c.id = t.conversation_id AND c.tenant_id = t.tenant_id
-       JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+       JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
        LEFT JOIN "user" u ON u.id = t.agent_user_id
       WHERE t.tenant_id = $1 AND t.agent_user_id IS NOT NULL
       ORDER BY u.name NULLS LAST`,
@@ -1139,7 +1155,7 @@ export async function countPendingForClient(tenantId: string, clientId: string):
   const r = await query<{ count: number }>(
     `SELECT count(*)::int AS count
        FROM conversations c
-       JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON cw.client_id = $2
+       JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
       WHERE c.tenant_id = $1 AND c.mode = 'pending'`,
     [tenantId, clientId],
   );
