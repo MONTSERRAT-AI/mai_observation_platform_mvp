@@ -75,3 +75,16 @@ test('catalog refresh error keeps last verified cards and offers retry; quick re
   await d.click(d.getButton('Actualizar catálogo desde Meta', host)); assert.match(d.textOf(host), /No pudimos actualizar el catálogo/); assert.ok(d.getButton('Reintentar', host)); assert.ok(d.getButton('Ver retomar_atencion', host));
   await d.click(d.getButton('Respuestas rápidas', host)); assert.match(d.textOf(host), /Respuesta del equipo/); assert.equal(d.findButton('Ver retomar_atencion', host), null);
 });
+test('one Estado menu filters by state with counts and closes on choosing or Escape', async () => {
+  prepare();
+  const host = await d.render(d.h(ui.TemplatesPanel, { clientId: 'c', initialCatalog: catalog }));
+  const trigger = d.getButton('Estado de la plantilla: Todas, 2', host);
+  await d.click(trigger); const menu = host.querySelector('[role="menu"]')!; assert.ok(menu);
+  assert.match(d.textOf(menu), /Aprobadas\s*1/); assert.match(d.textOf(menu), /Pendientes\s*1/);
+  await d.click(d.getButton('Pendientes', menu));
+  assert.equal(host.querySelector('[role="menu"]'), null, 'choosing closes the menu');
+  assert.ok(d.getButton('Ver en_revision', host)); assert.equal(d.findButton('Ver retomar_atencion', host), null);
+  await d.click(d.getButton('Estado de la plantilla', host));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await d.flush();
+  assert.equal(host.querySelector('[role="menu"]'), null, 'Escape closes it');
+});
