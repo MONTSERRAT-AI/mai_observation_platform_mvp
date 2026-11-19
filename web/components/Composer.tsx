@@ -155,7 +155,7 @@ export function Composer({
           rows={1}
           placeholder={placeholder}
           aria-describedby={hintId}
-          className="max-h-[120px] min-h-[2.75rem] w-full flex-1 resize-none bg-transparent py-2.5 text-base leading-snug outline-none placeholder:text-faint md:min-h-[2.25rem] md:py-2 md:text-[0.8125rem]"
+          className="max-h-[120px] min-h-[2.75rem] w-full flex-1 resize-none bg-transparent py-2.5 text-base leading-snug outline-none placeholder:truncate placeholder:text-faint md:min-h-[2.25rem] md:py-2 md:text-[0.8125rem]"
         />
         <span id={hintId} className={`mb-2.5 hidden shrink-0 whitespace-nowrap text-[0.6875rem] text-faint @lg:block ${focused && !text ? "" : "@lg:sr-only"}`}>
           Enter envía · Shift + Enter salto de línea

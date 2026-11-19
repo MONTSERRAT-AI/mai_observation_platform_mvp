@@ -269,7 +269,7 @@ export function ClientInboxWorkspace({
       {/* ── LIST ── */}
       <aside
         aria-label="Conversations"
-        className={`min-h-0 w-full shrink-0 border-r border-line min-[820px]:flex min-[820px]:w-[300px] lg:w-[320px] xl:w-[360px] ${selectedId ? "hidden min-[820px]:flex" : "flex"}`}
+        className={`min-h-0 w-full shrink-0 border-r border-line min-[820px]:flex min-[820px]:w-[324px] lg:w-[340px] xl:w-[360px] ${selectedId ? "hidden min-[820px]:flex" : "flex"}`}
       >
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
           <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3.5 pb-3 pt-3 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
@@ -664,9 +664,9 @@ function ConversationRow({
         </span>
         <span className={`text-[0.8125rem] leading-snug text-muted md:text-[0.78125rem] ${lines === 2 ? "line-clamp-2" : "truncate"}`}>{conversationPreview(view)}</span>
         {view.mode !== "bot" || expired || view.channelAccount ? (
-          <span className={`mt-1 flex min-w-0 items-center gap-1.5 ${view.channelAccount ? "[&>*:not([data-ib-row-channel])]:shrink-0" : "flex-wrap"}`}>
+          <span className={`mt-1 flex min-w-0 items-center gap-1.5 ${view.channelAccount ? "overflow-hidden [&>*:not([data-ib-row-channel]):not([data-ib-row-expired])]:shrink-0" : "flex-wrap"}`}>
             {view.channelAccount ? (
-              <span data-ib-row-channel="" className="inline-flex h-[18px] min-w-0 items-center gap-1 rounded-md border border-line px-1.5 text-[11px] text-muted">
+              <span data-ib-row-channel="" className="inline-flex h-[18px] min-w-[5.75rem] items-center gap-1 rounded-md border border-line px-1.5 text-[11px] text-muted">
                 <ChannelMark kind={view.channelAccount.kind} size={12} />
                 <span className="truncate">{CHANNEL_LABEL[view.channelAccount.kind]} · {view.channelAccount.address??view.channelAccount.label}{view.channelAccount.state!=="connected"?" · Desconectado":""}</span>
               </span>
@@ -677,8 +677,8 @@ function ConversationRow({
               </StateChip>
             ) : null}
             {expired ? (
-              <span className="inline-flex items-center gap-1 whitespace-nowrap text-[0.6875rem] text-faint">
-                <IconLock /> Ventana vencida
+              <span data-ib-row-expired="" className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-[0.6875rem] text-faint">
+                <IconLock /> <span className="truncate">Ventana vencida</span>
               </span>
             ) : null}
           </span>
