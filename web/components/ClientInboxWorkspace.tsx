@@ -272,7 +272,7 @@ export function ClientInboxWorkspace({
         className={`min-h-0 w-full shrink-0 border-r border-line min-[820px]:flex min-[820px]:w-[324px] lg:w-[340px] xl:w-[360px] ${selectedId ? "hidden min-[820px]:flex" : "flex"}`}
       >
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
-          <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3.5 pb-3 pt-3 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
+          <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3 pb-3 pt-3 min-[380px]:px-3.5 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
             <div className="flex min-h-[var(--topbar-height)] items-center gap-2">
               {/* Title and the pending chip share ONE line; the chip truncates before it wraps. */}
               <span className="shrink-0"><PageTitle title="Inbox" /></span>
@@ -501,7 +501,7 @@ export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Re
             title={t.name}
             aria-label={`${t.label && t.label !== t.name ? `${t.label}: ` : ""}${t.name}, ${counts[t.key]}`}
             onClick={() => onChange(t.key)}
-            className={`u-focus inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-sm transition-colors md:h-8 md:gap-1 md:px-2 md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
+            className={`u-focus inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-sm transition-colors min-[380px]:px-2.5 md:h-8 md:gap-1 md:px-2 md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
           >
             {icon}
             {t.label ? <span>{t.label}</span> : null}
