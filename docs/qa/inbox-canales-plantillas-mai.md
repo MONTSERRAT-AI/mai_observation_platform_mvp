@@ -62,3 +62,41 @@ Coexistencia con WhatsApp Business del celular permanece bloqueada antes de auto
 El catálogo permite consultar formatos no compatibles; el envío de multimedia, autenticación, carruseles y botones no soportados queda bloqueado con explicación. Crear/editar/aprobar plantillas sigue en Meta. La búsqueda histórica, campañas, publicaciones, comentarios y nuevos grupos de MAI están fuera de esta entrega.
 
 Las automatizaciones existentes conservan sus contratos y su receptor. El canal de la conversación se obtiene de una asociación autenticada, nunca del nombre o la etiqueta del contacto. No se activan dos receptores sobre el mismo número. Configuración, fuentes oficiales y reglas de activación: [src/inboxChannels/README.md](../../src/inboxChannels/README.md).
+
+## Fidelidad con el HTML entregado
+
+Rama `codex/fidelidad-html-inbox`, cortada desde `codex/inbox-canales-plantillas-mai` (incluye `37ad771`). Se compararon los prototipos del ZIP en modo oscuro (el que usa la app) con la app real sobre un clúster local descartable nuevo y datos sintéticos. Sin push, merge, despliegue, migraciones nuevas ni envíos reales.
+
+**Criterio.** El HTML se usó como referencia visual. Sus datos, conexiones y botones punteados de demostración no se trasladaron. Se conservaron los tokens Grafito aprobados (superficies, tipografía, burbujas, selección) y la apariencia cerrada de los botones de estado y de la cabecera del hilo. Tampoco se cambió la regla de la plataforma de que la píldora roja del menú marca la página y no el grupo abierto.
+
+| Área | Corrección |
+|---|---|
+| Lista | Título y chip de pendientes en una línea con elipsis. La fila de canal va debajo de la fila de estado: «Todos los canales N» más los logotipos de marca, y el canal elegido muestra nombre y conteo. Cada fila lleva un chip con canal y cuenta, y el sello del avatar es la marca de 16 px con anillo. |
+| Menú lateral | La fila «Inbox» vuelve a mostrar el contador real de pendientes; se había perdido al convertir Inbox en grupo. |
+| Conversación | El nombre del canal aparece en su color. El chip de ventana cerrada es ámbar y, después de una plantilla, dice «Plantilla enviada · esperando respuesta». |
+| Compositor | Una sola barra flotante con marca del canal, campo, rayo de respuestas rápidas, icono de plantilla (solo con la ventana abierta) y envío cuadrado. La pastilla centrada dice «Ventana de 24 h cerrada · retómala con una plantilla» o «Esperando respuesta de … · Otra plantilla». En móvil la pastilla ocupa dos líneas. |
+| Canales | Una fila por cuenta con marca de 40 px, estado con icono y texto y acciones a la derecha. La leyenda reúne todos los estados. |
+| Plantillas | Sin el panel interior, con controles de 32 px y un único menú de «Estado» con punto y conteo por estado. Las tarjetas usan los tokens oscuros en lugar del beige claro. |
+| Usar plantilla | Cabecera «Paso N de 3» y una lista agrupada: nombre, estado y «idioma · categoría · pide: …» o el motivo del bloqueo. |
+| MAI | Cabecera con mascota, «N pendientes» y el resumen por tipo. «Ver pendientes» lleva a Escalado. Cada grupo muestra tres tareas y el resto sigue en el contador. |
+| Anchos | La columna de la lista mide 324, 340 o 360 px. Los cuatro botones de estado caben a 360 px (335 de 335 px medidos). No hay desplazamiento horizontal a 360, 390, 900 ni 1408 px. |
+
+Se mantuvieron estos comportamientos: borradores por conversación, recuperación de envíos rechazados o inciertos, permiso de consulta, historial desconectado, ventana de WhatsApp (una plantilla no la abre), idempotencia de envíos y plantillas, y conteos reales de MAI y del menú.
+
+**Pruebas.** Suite unitaria completa: 1.862 aprobadas, incluida una nueva prueba del menú de Estado. Al final se añadieron tres pruebas de pastilla, barra y fila de canal; las 92 pruebas `inbox*` posteriores están aprobadas. El TypeScript de web y ESLint de los archivos tocados no muestran errores. No se ejecutaron la compilación optimizada de Next ni la integración: el servidor de desarrollo ocupaba `.next` y no se tocó código de servidor ni de base de datos. Las dos quedan pendientes antes del PR.
+
+| Comparación (referencia · antes · después) | Archivo |
+|---|---|
+| Conversación, escritorio | [cmp-thread.jpg](evidence/fidelidad-html-inbox/cmp-thread.jpg) |
+| Usar plantilla | [cmp-selector.jpg](evidence/fidelidad-html-inbox/cmp-selector.jpg) |
+| MAI | [cmp-mai.jpg](evidence/fidelidad-html-inbox/cmp-mai.jpg) |
+| Canales | [cmp-canales.jpg](evidence/fidelidad-html-inbox/cmp-canales.jpg) |
+| Plantillas | [cmp-plantillas.jpg](evidence/fidelidad-html-inbox/cmp-plantillas.jpg) |
+| Conversación a 390 px | [cmp-thread-390.jpg](evidence/fidelidad-html-inbox/cmp-thread-390.jpg) |
+| Lista a 360 y 390 px | [360](evidence/fidelidad-html-inbox/cmp-list-360.jpg), [390](evidence/fidelidad-html-inbox/cmp-list-390.jpg) |
+| Ancho intermedio de 900 px | [cmp-thread-900.jpg](evidence/fidelidad-html-inbox/cmp-thread-900.jpg) |
+
+**Diferencias que quedan a propósito.**
+- El bloque «Gallery», el botón para ocultar el menú y la píldora roja en el grupo no se incorporaron, porque el menú es común a toda la plataforma.
+- El chip de quién atiende sigue siendo el icono redondo Grafito.
+- Los datos de las capturas son sintéticos. El escenario de la conversación es «esperando respuesta tras plantilla»; la ventana cerrada sin plantilla está cubierta por una prueba.
