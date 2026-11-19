@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { TemplateSelector } from "./inbox/TemplateSelector";
-import { ChannelBadge,CHANNEL_LABEL } from "./inbox/ChannelBadge";
+import { ChannelBadge,CHANNEL_LABEL,CHANNEL_TEXT } from "./inbox/ChannelBadge";
 import { channelSendPolicy } from "@worker/inboxChannels/policy.js";
 import { ThreadActions } from "./ThreadActions";
 import { Composer } from "./Composer";
@@ -262,6 +262,8 @@ export function InboxThread({
   const chip = whatsapp ? windowChip(win) : null;
   const sendPolicy = channelSendPolicy({channel:header.channelAccount??null,lastCustomerMessageAt:header.lastUserMessageAt,now});
   const awaitingReply = whatsapp && serverMessages.some(m=>m.officialTemplate&&m.status==="sent"&&(!header.lastUserMessageAt||m.occurredAt>header.lastUserMessageAt));
+  // After a template the window stays closed; the chip says what the team is waiting for.
+  if (chip && awaitingReply && !chip.open) chip.label = "Plantilla enviada · esperando respuesta";
   const blockLine = awaitingReply && !sendPolicy.allowed && sendPolicy.code==="window_closed" ? "Plantilla enviada · esperando respuesta. El texto libre se habilita cuando el cliente responda." : sendPolicy.reason;
   const who = responder(header.mode, header.assignedAgentUserId, header.assignedAgentName, viewerUserId);
   const plan = threadActionPlan({
@@ -274,8 +276,9 @@ export function InboxThread({
     botAvailable:header.channelAccount?.transport!=="meta",
   });
   const title = conversationTitle(header.contactName, header.conversationRef);
+  // The channel's name leads the subtitle in its colour (the seal on the avatar repeats it).
   const sub = [
-    header.channelAccount ? `${CHANNEL_LABEL[header.channelAccount.kind]} · ${header.channelAccount.address??header.channelAccount.label}` : "Canal de automatización",
+    header.channelAccount ? (header.channelAccount.address??header.channelAccount.label) : null,
     isPhoneRef(header.conversationRef) ? formatConversationRef(header.conversationRef) : null,
     header.whatsappUsername && whatsapp ? `@${header.whatsappUsername}` : null,
     header.workflowName,
@@ -393,7 +396,10 @@ export function InboxThread({
             <h2 data-ib-title="" className={`truncate text-[1.0625rem] font-semibold leading-tight tracking-[-0.01em] text-foreground md:text-[0.9375rem] ${title.kind === "phone" ? "tabular-nums" : ""}`}>
               {title.text}
             </h2>
-            <span className="truncate text-xs text-muted">{sub}</span>
+            <span className="truncate text-xs text-muted">
+              <span data-ib-channel-name="" className={`font-medium ${header.channelAccount ? CHANNEL_TEXT[header.channelAccount.kind] : ""}`}>{header.channelAccount ? CHANNEL_LABEL[header.channelAccount.kind] : "Canal de automatización"}</span>
+              {sub ? ` · ${sub}` : ""}
+            </span>
           </div>
           {/* Grafito: who answers as a round icon chip (the text chip steps aside there). */}
           <span data-ib-who-icon="" data-kind={who.kind} role="img" aria-label={who.label} title={who.label}>
@@ -469,7 +475,7 @@ export function InboxThread({
         ) : null}
       </div>
 
-      <div data-ib-composer-band="" data-mai-composer="" className="shrink-0 border-t border-line bg-[var(--thread-bg)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 md:px-4">
+      <div data-ib-composer-band="" data-mai-composer="" className="shrink-0 bg-[var(--thread-bg)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5">
         <Composer
           key={header.id}
           clientId={clientId}
@@ -479,6 +485,8 @@ export function InboxThread({
           blockedReason={blockLine}
           canReply={canReply}
           onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}
+          channel={header.channelAccount?.kind ?? null}
+          windowNotice={whatsapp && !sendPolicy.allowed && sendPolicy.code === "window_closed" ? { kind: awaitingReply ? "awaiting" : "closed", contact: title.kind === "unknown" ? "el cliente" : title.text } : null}
           onTake={canReply && plan.primary?.kind === "take" ? () => setConfirm("take") : undefined}
         />
       </div>

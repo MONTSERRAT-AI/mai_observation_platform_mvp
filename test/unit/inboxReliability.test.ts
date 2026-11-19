@@ -279,7 +279,8 @@ test('sent official template keeps WhatsApp closed and draft editable; cancellin
   assert.match(d.textOf(host),/Plantilla enviada · esperando respuesta/);
   await d.type(editor(host),'Borrador mientras espero');
   assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
-  await d.click(d.getButton(/^Usar plantilla$/,host));
+  // Waiting for the reply, the pill offers «Otra plantilla» (the handoff copy) — same selector.
+  await d.click(d.getButton(/^Otra plantilla$/,host));
   await d.click(d.getButton('Cerrar plantillas',host));
   assert.equal(editor(host).value,'Borrador mientras espero');
   assert.equal(d.getButton('Enviar mensaje',host).disabled,true);

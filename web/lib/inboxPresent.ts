@@ -153,7 +153,7 @@ function sinceShort(ms: number): string {
 /** The header chip. Null when the customer never wrote (no window to speak of yet). */
 export function windowChip(w: WindowState): { open: boolean; label: string } | null {
   if (w.state === "open") return { open: true, label: `Ventana abierta · quedan ${w.hoursLeft} h` };
-  if (w.state === "closed") return { open: false, label: "Ventana de 24 h vencida" };
+  if (w.state === "closed") return { open: false, label: "Ventana de 24 h cerrada" };
   return null;
 }
 

@@ -18,12 +18,12 @@ const CHIP_CLS: Record<ChipKind, string> = {
   other: "bg-chip-you-bg text-chip-you-fg",
   bot: "bg-chip-bot-bg text-chip-bot-fg",
   open: "bg-chip-open-bg text-chip-open-fg",
-  closed: "bg-chip-closed-bg text-chip-closed-fg",
+  closed: "bg-chip-pending-bg text-chip-pending-fg",
 };
 
 export function StateChip({ kind, children, size = "md" }: { kind: ChipKind; children: ReactNode; size?: "sm" | "md" }) {
   const icon =
-    kind === "pending" ? <IconAlert /> : kind === "you" || kind === "other" ? <span aria-hidden className="size-1.5 rounded-full bg-current" /> : kind === "bot" ? <IconBotDiamond /> : kind === "closed" ? <IconLock /> : null;
+    kind === "pending" ? <IconAlert /> : kind === "you" || kind === "other" ? <span aria-hidden className="size-1.5 rounded-full bg-current" /> : kind === "bot" ? <IconBotDiamond /> : null;
   return (
     <span
       className={`inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium ${
