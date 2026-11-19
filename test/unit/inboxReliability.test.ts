@@ -336,3 +336,52 @@ test('view-only thread exposes reading/templates without take, return, retry or 
   assert.ok(d.getButton('Usar plantilla',host));
   assert.match(d.textOf(host),/permiso de consulta/);
 });
+
+test('closed WhatsApp window: centered pill offers a template, the bar hides its template icon, the draft stays', async () => {
+  const initial={...thread,header:{...thread.header,id:`pill-${seq++}`,mode:'human',lastUserMessageAt:new Date(new Date(thread.asOf).getTime()-2*86400000).toISOString()}};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  const host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  const pill=host.querySelector('[data-ib-window-pill]')!;
+  assert.match(d.textOf(pill),/Ventana de 24 h cerrada · retómala con una plantilla/);
+  assert.match(d.textOf(pill),/24 horas/,'the policy reason stays readable');
+  assert.equal(host.querySelectorAll('button[aria-label="Usar plantilla"]').length,0,'no template icon while closed');
+  assert.ok(d.getButton(/^Usar plantilla$/,pill));
+  assert.equal(editor(host).placeholder,'Escribe un borrador; se guarda');
+  await d.type(editor(host),'Lo dejo listo');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+  assert.match(d.textOf(host.querySelector('[data-ib-thread-head]')),/Ventana de 24 h cerrada/);
+});
+
+test('open WhatsApp window: one bar with channel, quick replies and template icon; Instagram has no template', async () => {
+  // The thread measures the window from its payload's asOf, not from the test clock.
+  const initial={...thread,header:{...thread.header,id:`bar-${seq++}`,mode:'human',lastUserMessageAt:new Date(new Date(thread.asOf).getTime()-3600000).toISOString()}};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  let host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  assert.equal(!!host.querySelector('[data-ib-window-pill]'),false);
+  assert.equal(editor(host).placeholder,'Responder por WhatsApp');
+  assert.ok(host.querySelector('[data-ib-field] button[aria-label="Respuestas rápidas"]'));
+  assert.ok(host.querySelector('[data-ib-field] button[aria-label="Usar plantilla"]'));
+  assert.match(d.textOf(host.querySelector('[data-ib-channel-name]')),/^WhatsApp$/);
+  await d.cleanup();
+  const ig={...initial,header:{...initial.header,id:`bar-ig-${seq++}`,channelAccount:{...initial.header.channelAccount,kind:'instagram',transport:'automation'}}};
+  globals.fetch=async()=>new Response(JSON.stringify(ig));
+  host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial:ig,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  assert.equal(editor(host).placeholder,'Responder por Instagram');
+  assert.equal(d.findButton(/Usar plantilla/,host),null);
+});
+
+test('channel row sits below the state row; choosing a channel names it, keeps counts and shows the account', async () => {
+  const ig={...conversations[1],channelAccount:{...conversations[1].channelAccount!,accountId:'test-ig-account',kind:'instagram' as const,address:'@prueba'}};
+  const data={...grid,conversations:[conversations[0],ig,conversations[2]]};
+  globals.fetch=async()=>new Response(JSON.stringify(data));
+  const host=await workspace(data);
+  const head=host.querySelector('[data-ib-list-head]')!;
+  const groups=[...head.querySelectorAll('[role="group"]')].map(g=>g.getAttribute('aria-label'));
+  assert.deepEqual(groups.slice(0,2),['Filtrar conversaciones','Filtrar por canal'],'state first, channel second');
+  assert.ok(d.getButton('Todos los canales, 3',head)); assert.ok(d.getButton('WhatsApp, 2',head));
+  await d.click(d.getButton('Instagram, 1',head));
+  assert.equal(d.getButton('Instagram, 1',head).getAttribute('aria-pressed'),'true');
+  assert.match(d.textOf(d.getButton('Instagram, 1',head)),/Instagram\s*1/,'the chosen channel shows its name and count');
+  assert.equal(host.querySelectorAll('[data-ib-row]').length,1);
+  assert.match(d.textOf(host.querySelector('[data-ib-row-channel]')),/Instagram · @prueba/);
+});
