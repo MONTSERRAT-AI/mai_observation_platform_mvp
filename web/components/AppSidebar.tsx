@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTrappedPanel } from "@/components/ui/Overlay";
 import { useSidebar } from "@/components/SidebarContext";
 import { useScope } from "@/components/ScopeProvider";
-import { InboxTabLink } from "@/components/InboxTabLink";
+import { InboxTabLink, usePendingCount } from "@/components/InboxTabLink";
 import { AccountMenu } from "@/components/AccountMenu";
 import { RAIL_ACTIVE, RAIL_H, RAIL_IDLE, RAIL_OPEN, RAIL_ROW, RAIL_SUB_H, RAIL_SUB_IDLE } from "@/components/railRow";
 import { buildSections, locate, type NavSection as ModelSection, type PageId, type SectionId } from "@/lib/sectionNav";
@@ -207,6 +207,8 @@ interface NavGroup {
   /** That home is the current page. */
   homeActive: boolean;
   pages: Array<{ key: string; label: string; href: string; active: boolean; badge?: number }>;
+  /** Inbox: the live pending count, shown on the group row itself (open or closed). */
+  countEndpoint?: string;
 }
 type NavEntry = ({ kind: "link" } & NavItem) | ({ kind: "group" } & NavGroup);
 interface NavSection {
@@ -253,7 +255,7 @@ const Chevron = ({ open }: { open: boolean }) => (
 );
 
 /** The small red count pill (white on the red current row, so it never vanishes into it). */
-function CountPill({ value, onActive, label }: { value: number; onActive: boolean; label: string }) {
+function CountPill({ value, onActive, label }: { value: number | string; onActive: boolean; label: string }) {
   return (
     <span
       aria-label={label}
@@ -331,6 +333,7 @@ function NavGroupRow({
   const holdsPill = group.active && !open;
   const state = holdsPill ? RAIL_ACTIVE : open ? RAIL_OPEN : RAIL_IDLE;
   const hiddenBadge = !open ? group.pages.reduce((n, p) => n + (p.badge ?? 0), 0) : 0;
+  const pending = usePendingCount(group.countEndpoint);
   const toggleLabel = `${open ? "Ocultar" : "Mostrar"} páginas de ${group.label}`;
   return (
     <div className="flex flex-col">
@@ -346,6 +349,7 @@ function NavGroupRow({
               {group.icon}
             </span>
             <span className="min-w-0 flex-1 truncate">{group.label}</span>
+            {pending > 0 ? <CountPill value={pending > 99 ? "99+" : pending} onActive={holdsPill} label={`${pending} conversaciones esperan respuesta`} /> : null}
           </Link>
           {/* The chevron sits on the same vertical as the other groups' (right edge − 11px);
               the 30px target grows leftwards so the glyph never moves. */}
@@ -377,6 +381,7 @@ function NavGroupRow({
           </span>
           <span className="min-w-0 flex-1 truncate">{group.label}</span>
           {hiddenBadge > 0 ? <CountPill value={hiddenBadge} onActive={holdsPill} label={`${hiddenBadge} anuncios sin configurar`} /> : null}
+          {pending > 0 ? <CountPill value={pending > 99 ? "99+" : pending} onActive={holdsPill} label={`${pending} conversaciones esperan respuesta`} /> : null}
           <span className="-ml-1.5 mr-0.5 flex w-3.5 shrink-0 items-center justify-center">
             <Chevron open={open} />
           </span>
@@ -1092,6 +1097,7 @@ export function AppSidebar({
             active: here?.section === sec.id && here.page === pg.id,
             badge: pg.id === "campaigns" ? ads : undefined,
           })),
+          countEndpoint: sec.id === "inbox" ? `/api/inbox/${clientId}/pending-count` : undefined,
         };
       }
       const lone = sec.pages[0];

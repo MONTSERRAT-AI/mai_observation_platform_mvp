@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChannelBadge, ChannelIcon, CHANNEL_LABEL } from "./inbox/ChannelBadge";
+import { ChannelBadge, ChannelMark, CHANNEL_LABEL } from "./inbox/ChannelBadge";
 import type { ChannelAccountDTO, ChannelKind } from "@worker/inboxChannels/types.js";
 import { InboxThread } from "./InboxThread";
 import { CustomerDetailsPanel } from "./CustomerDetailsPanel";
@@ -274,13 +274,15 @@ export function ClientInboxWorkspace({
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
           <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3.5 pb-3 pt-3 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
             <div className="flex min-h-[var(--topbar-height)] items-center gap-2">
-              <PageTitle title="Inbox">
-                {pending > 0 ? (
+              {/* Title and the pending chip share ONE line; the chip truncates before it wraps. */}
+              <span className="shrink-0"><PageTitle title="Inbox" /></span>
+              {pending > 0 ? (
+                <span data-ib-pending-chip="" className="flex min-w-0 [&>*]:min-w-0 [&>*]:max-w-full [&>*]:overflow-hidden [&>*]:text-ellipsis [&>*]:whitespace-nowrap">
                   <StateChip kind="pending" size="sm">
                     {capCount(pending)} {pending === 1 ? "necesita una persona" : "necesitan una persona"}
                   </StateChip>
-                ) : null}
-              </PageTitle>
+                </span>
+              ) : null}
               <span className="ml-auto" />
               {/* PHASE 2 §1 — the auditable "Escalados" view (open + past escalations). */}
               <Link
@@ -312,13 +314,15 @@ export function ClientInboxWorkspace({
               ) : null}
             </div>
             <p id={searchHelpId} className="sr-only">Por nombre, número o último mensaje. No busca en todo el historial.</p>
-            <div role="group" aria-label="Filtrar por canal" className="flex flex-wrap gap-1">
-              {(["all","whatsapp","instagram","messenger"] as const).map(kind=><button key={kind} type="button" aria-pressed={channel===kind} onClick={()=>{setChannel(kind);setAccount("all");setTab("all");}} className={`u-focus inline-flex min-h-9 items-center gap-1 rounded-lg border px-2 text-[11px] md:min-h-7 ${channel===kind?"border-line-strong bg-chip font-semibold":"border-transparent text-muted hover:bg-subtle"}`}>
-                {kind!=="all"?<ChannelIcon kind={kind} className="size-3.5"/>:null}{kind==="all"?"Todos los canales":CHANNEL_LABEL[kind]}
-              </button>)}
+            <InboxTabs tab={tab} counts={counts} onChange={setTab} />
+            {/* Channel row, below the approved state row and independent of it: «Todos los canales N»
+                plus one brand mark per channel; the chosen one shows its name and count. */}
+            <div role="group" aria-label="Filtrar por canal" data-ib-channels="" className="flex w-full gap-1.5">
+              {(["all","whatsapp","instagram","messenger"] as const).map(kind=>{const on=channel===kind;const n=kind==="all"?unfiltered.length:unfiltered.filter(v=>v.channelAccount?.kind===kind).length;const label=kind==="all"?"Todos los canales":CHANNEL_LABEL[kind];return <button key={kind} type="button" aria-pressed={on} aria-label={`${label}, ${n}`} title={label} onClick={()=>{setChannel(kind);setAccount("all");setTab("all");}} className={`u-focus inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[10px] border px-2.5 text-[13px] transition-colors md:h-8 md:min-w-9 ${on?"min-w-0 flex-1 border-foreground font-semibold text-foreground":"shrink-0 border-line-strong text-muted hover:bg-subtle"}`}>
+                {kind==="all"?<IconLayers/>:<ChannelMark kind={kind}/>}{on?<><span className="truncate">{label}</span><span className="font-normal tabular-nums text-faint">{capCount(n)}</span></>:null}
+              </button>;})}
             </div>
             {channel!=="all"&&channelAccounts.filter(a=>a.kind===channel).length>1?<label className="flex items-center gap-2 text-xs text-muted">Cuenta<select aria-label="Filtrar por cuenta" value={account} onChange={e=>{setAccount(e.target.value);setTab("all");}} className="u-focus min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2"><option value="all">Todas las cuentas</option>{channelAccounts.filter(a=>a.kind===channel).map(a=><option key={a.id} value={a.id}>{a.label} · {a.address??"Sin dirección verificada"}</option>)}</select></label>:null}
-            <InboxTabs tab={tab} counts={counts} onChange={setTab} />
             {scope !== "all" ? <ActiveWorkflowFilter clientId={clientId} name={workflows?.find((w) => w.id === scope)?.name ?? all.find((v) => v.workflowName)?.workflowName ?? null} /> : null}
             {stale && !threadReady ? (
               <p role="status" className="flex items-center justify-between gap-2 rounded-lg bg-chip px-2.5 py-1.5 text-xs text-muted">
@@ -610,6 +614,10 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
   );
 }
 
+function IconLayers() {
+  return <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>;
+}
+
 function GroupDot({ tone }: { tone: "attention" | "human" | "bot" }) {
   if (tone === "bot") return <span aria-hidden className="size-2 shrink-0 rounded-full border border-line-strong" />;
   return <span aria-hidden className={`size-2 shrink-0 rounded-full ${tone === "attention" ? "bg-chip-pending-fg" : "bg-chip-you-fg"}`} />;
@@ -650,21 +658,26 @@ function ConversationRow({
     >
       <span className="relative shrink-0"><InboxAvatar text={avatarText(view.contactName, view.conversationRef)} toneKey={view.conversationRef} />{view.channelAccount?<ChannelBadge kind={view.channelAccount.kind}/>:null}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {view.channelAccount?<span className="truncate text-[10px] text-muted">{CHANNEL_LABEL[view.channelAccount.kind]} · {view.channelAccount.address??view.channelAccount.label}{view.channelAccount.state!=="connected"?" · Desconectado":""}</span>:null}
         <span className="flex items-baseline justify-between gap-2">
           <span data-ib-row-name="" className={`truncate text-[0.9375rem] font-semibold leading-snug text-foreground md:text-[0.875rem] ${title.kind === "phone" ? "tabular-nums" : ""}`}>{title.text}</span>
           {view.lastMessageAt ? <span className="shrink-0 text-xs tabular-nums text-faint">{listStamp(new Date(view.lastMessageAt), now)}</span> : null}
         </span>
         <span className={`text-[0.8125rem] leading-snug text-muted md:text-[0.78125rem] ${lines === 2 ? "line-clamp-2" : "truncate"}`}>{conversationPreview(view)}</span>
-        {view.mode !== "bot" || expired ? (
-          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+        {view.mode !== "bot" || expired || view.channelAccount ? (
+          <span className={`mt-1 flex min-w-0 items-center gap-1.5 ${view.channelAccount ? "[&>*:not([data-ib-row-channel])]:shrink-0" : "flex-wrap"}`}>
+            {view.channelAccount ? (
+              <span data-ib-row-channel="" className="inline-flex h-[18px] min-w-0 items-center gap-1 rounded-md border border-line px-1.5 text-[11px] text-muted">
+                <ChannelMark kind={view.channelAccount.kind} size={12} />
+                <span className="truncate">{CHANNEL_LABEL[view.channelAccount.kind]} · {view.channelAccount.address??view.channelAccount.label}{view.channelAccount.state!=="connected"?" · Desconectado":""}</span>
+              </span>
+            ) : null}
             {view.mode !== "bot" ? (
               <StateChip kind={who.kind} size="sm">
                 {who.label}
               </StateChip>
             ) : null}
             {expired ? (
-              <span className="inline-flex items-center gap-1 text-[0.6875rem] text-faint">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap text-[0.6875rem] text-faint">
                 <IconLock /> Ventana vencida
               </span>
             ) : null}
