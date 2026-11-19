@@ -27,12 +27,12 @@ const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '
 const tagsWith = (html: string, attr: string, value: string) =>
   html.match(new RegExp(`<[a-z]+[^>]*\\b${attr}="${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>`, 'g')) ?? [];
 
-test('one name for the workflows module: «Flujos» in rail, H1, breadcrumb and tab', () => {
-  // The rail's built labels are asserted in sectionNav.test (labels.automations).
-  assert.equal(parseClientSurface('/clients/c1/workflows')?.label, 'Flujos', 'breadcrumb');
-  assert.equal(buildDocumentTitle(pageForTitle('/clients/c1/workflows').label, 'Gallery'), 'Flujos · Gallery · M_AI', 'tab');
-  assert.ok(read('app/clients/[clientId]/workflows/page.tsx').includes('title="Flujos"'), 'H1');
-  assert.ok(read('lib/sectionNav.ts').includes('{ id: "workflows", label: "Flujos", href: wf.executions }'), 'rail');
+test('one name for the workflows module: «Actividad de automatizaciones» in rail, H1, breadcrumb and tab', () => {
+  // The rail's built labels are asserted in sectionNav.test (labels.tools); «Flujos» stays an alias.
+  assert.equal(parseClientSurface('/clients/c1/workflows')?.label, 'Actividad de automatizaciones', 'breadcrumb');
+  assert.equal(buildDocumentTitle(pageForTitle('/clients/c1/workflows').label, 'Gallery'), 'Actividad de automatizaciones · Gallery · M_AI', 'tab');
+  assert.ok(read('app/clients/[clientId]/workflows/page.tsx').includes('title="Actividad de automatizaciones"'), 'H1');
+  assert.ok(read('lib/sectionNav.ts').includes('{ id: "workflows", label: "Actividad de automatizaciones", href: wf.executions, aliases: ["Flujos"'), 'rail');
 });
 
 test('the workflows list: shared search with a name, Spanish status, approved empty states', async () => {

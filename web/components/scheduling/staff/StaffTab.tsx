@@ -395,7 +395,7 @@ export function StaffTab(
       {/* Reference E1 (Equipo): the title, then ONE tool row — search, «Opciones» (presence,
           service, site) and «Añadir» — then the table, flush. Presence words describe the
           agenda (finding F). */}
-      <AgPageHeader title="Equipo" />
+      <AgPageHeader title="Profesionales" />
       <div className="relative flex shrink-0 items-center gap-2.5 px-6 pb-3.5">
         <label className="flex h-[40px] min-w-0 flex-1 items-center gap-2 rounded-[9px] bg-[var(--chip)] px-2.5 text-muted">
           <SearchIcon />

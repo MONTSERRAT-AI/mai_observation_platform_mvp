@@ -48,7 +48,7 @@ test('sidebar: exactly ONE active treatment, and it is the solid brand fill', ()
   assert.ok(rail.includes('export const RAIL_OPEN = "font-medium text-sidebar-fg hover:bg-sidebar-hover";'), 'open group ≠ current page');
   // Activity is always derived from the pathname (via the one section model) — never from
   // a second source that could light up two rows at once.
-  assert.ok(src.includes('active: here?.section === sec.id'), 'active state derives from the pathname');
+  assert.ok(src.includes('const holds = (sec: ModelSection) => sec.pages.some((pg) => pg.id === here?.page);') && src.includes('active: holds(sec)'), 'active state derives from the pathname (the section listing the current page)');
   // A closed group that holds the current page carries the pill instead, so there is
   // always exactly one red mark.
   assert.ok(src.includes('const holdsPill = group.active && !open;'), 'the pill moves to the closed parent');
@@ -147,7 +147,7 @@ test('shell: the four header strips all resolve to the SAME height token', () =>
   const chrome = read('components/scheduling/agenda/AgendaChrome.tsx');
   assert.ok(chrome.includes('export const AG_HEAD =') && chrome.includes('export const AG_H1 ='), 'the agenda header is one definition');
   assert.ok(read('components/scheduling/AgendaView.tsx').includes('AG_HEAD'), 'the calendar uses it');
-  assert.ok(read('components/scheduling/staff/StaffTab.tsx').includes('<AgPageHeader title="Equipo"'), 'Equipo uses it');
+  assert.ok(read('components/scheduling/staff/StaffTab.tsx').includes('<AgPageHeader title="Profesionales"'), 'Profesionales uses it');
   assert.ok(read('components/scheduling/schedule/HoursScreen.tsx').includes('<AgPageHeader'), 'Horarios uses it');
   assert.ok(
     read('components/ui/PageTitle.tsx').includes('export function PageHeading('),

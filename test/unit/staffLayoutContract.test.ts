@@ -29,7 +29,7 @@ test('Equipo is ONE surface flush to the frame, in the agenda tokens, with the s
   assert.ok(ws.includes('className={`u-ag '), 'the screen wears the agenda tokens');
   assert.ok(ws.includes('-m-[var(--content-pad)] flex min-h-0 flex-1 flex-col bg-[var(--surface)]'), 'one surface flush to the shell frame');
   const src = read(TAB);
-  assert.ok(src.includes('<AgPageHeader title="Equipo" />'), 'the same title place and size as Calendario and Horarios');
+  assert.ok(src.includes('<AgPageHeader title="Profesionales" />'), 'the same title place and size as Calendario and Horarios');
 });
 
 test('the roster is ONE table (reference E1): search, «Opciones», «Añadir», then the rows', () => {

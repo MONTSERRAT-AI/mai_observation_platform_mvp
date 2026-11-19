@@ -139,7 +139,7 @@ export function RolesPanel({
   return (
     <ModuleSurface label="Roles y permisos">
       <SurfaceTop
-        title="Usuarios y accesos"
+        title="Usuarios y permisos"
         summary={`${plural(systemRoles.length + roles.length, "rol", "roles")} · ${plural(roles.length, "personalizado", "personalizados")}`}
         primary={
           viewer.canManageRoles ? (

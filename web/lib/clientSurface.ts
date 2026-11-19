@@ -17,15 +17,15 @@
 const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
   // The bare Workflows LIST page only (…/workflows exactly) — a specific workflow
   // (…/workflows/<id>/…) is a workflow route, handled by parseWorkflowRoute, not here.
-  { pattern: /^\/clients\/([^/]+)\/workflows$/, label: "Flujos" },
+  { pattern: /^\/clients\/([^/]+)\/workflows$/, label: "Actividad de automatizaciones" },
   { pattern: /^\/clients\/([^/]+)\/inbox\/canales(?:\/|$)/, label: "Canales" },
   { pattern: /^\/clients\/([^/]+)\/inbox\/plantillas(?:\/|$)/, label: "Plantillas" },
   { pattern: /^\/clients\/([^/]+)\/inbox(?:\/|$)/, label: "Inbox" },
   // The client's Analytics: the value dashboard (workflow analytics live under Workflows).
-  { pattern: /^\/clients\/([^/]+)\/analytics(?:\/|$)/, label: "Dashboard de valor" },
-  // The route stays /team; only the label a person reads is "Usuarios y accesos".
-  { pattern: /^\/clients\/([^/]+)\/team(?:\/|$)/, label: "Usuarios y accesos" },
-  { pattern: /^\/clients\/([^/]+)\/modules(?:\/|$)/, label: "Módulos" },
+  { pattern: /^\/clients\/([^/]+)\/analytics(?:\/|$)/, label: "Valor de la automatización" },
+  // The route stays /team; only the label a person reads is "Usuarios y permisos".
+  { pattern: /^\/clients\/([^/]+)\/team(?:\/|$)/, label: "Usuarios y permisos" },
+  { pattern: /^\/clients\/([^/]+)\/modules(?:\/|$)/, label: "Módulos del negocio" },
   // Before «Contactos»: the first match wins, and /contacts/fields is its own page.
   { pattern: /^\/clients\/([^/]+)\/contacts\/fields(?:\/|$)/, label: "Campos personalizados" },
   { pattern: /^\/clients\/([^/]+)\/contacts(?:\/|$)/, label: "Contactos" },
@@ -40,7 +40,7 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   // la asociación de la reunión ni afloja ningún permiso.
   { pattern: /^\/clients\/([^/]+)\/reuniones(?:\/|$)/, label: "Reuniones" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/agenda(?:\/|$)/, label: "Agenda" },
-  { pattern: /^\/clients\/([^/]+)\/scheduling\/staff(?:\/|$)/, label: "Equipo" },
+  { pattern: /^\/clients\/([^/]+)\/scheduling\/staff(?:\/|$)/, label: "Profesionales" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/admin(?:\/|$)/, label: "Configuración de agenda" },
   // The scheduling settings pages that replaced «Configuración de agenda» (schedulingNav.ts).
   { pattern: /^\/clients\/([^/]+)\/scheduling\/hours(?:\/|$)/, label: "Horarios y ausencias" },
@@ -50,7 +50,7 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   { pattern: /^\/clients\/([^/]+)\/scheduling\/sites(?:\/|$)/, label: "Sedes" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/rules(?:\/|$)/, label: "Reglas de reserva" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/reviews(?:\/|$)/, label: "Reseñas" },
-  { pattern: /^\/clients\/([^/]+)\/campaigns(?:\/|$)/, label: "Campañas" },
+  { pattern: /^\/clients\/([^/]+)\/campaigns(?:\/|$)/, label: "Resultados de campañas" },
   { pattern: /^\/clients\/([^/]+)\/catalog(?:\/|$)/, label: "Productos" },
   // Faltaban (auditoría 2026-11-03, F02): sin patrón, la cabecera decía «Elige un cliente»
   // en páginas que ya pertenecen a uno. Mismo nombre que el rail (lib/sectionNav.ts).

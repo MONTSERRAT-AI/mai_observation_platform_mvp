@@ -1290,7 +1290,7 @@ function StaffAvailability({ clientId, sites, staff, exceptions }: { clientId: s
         <div className="rounded-xl border border-dashed border-line-strong px-5 py-10 text-center">
           <p className="text-sm font-semibold text-foreground">Aún no hay profesionales</p>
           <p className="mt-1 text-xs text-muted">
-            Agrégalos en <Link href={`/clients/${clientId}/scheduling/staff`} className="underline underline-offset-2">Equipo</Link>.
+            Agrégalos en <Link href={`/clients/${clientId}/scheduling/staff`} className="underline underline-offset-2">Profesionales</Link>.
           </p>
         </div>
       ) : (

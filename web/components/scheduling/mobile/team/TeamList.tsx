@@ -75,7 +75,7 @@ export function TeamList({
         <div className="flex min-h-[44px] items-center gap-[10px]">
           <MobileMenuButton />
           <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="m-0 text-[21px] font-semibold leading-[1.2] tracking-[-0.01em]">Equipo</h1>
+            <h1 className="m-0 text-[21px] font-semibold leading-[1.2] tracking-[-0.01em]">Profesionales</h1>
             <span className="text-[13px] leading-[1.3] text-m-tx3 [overflow-wrap:anywhere]">
               {clientName} · {siteName}
             </span>
