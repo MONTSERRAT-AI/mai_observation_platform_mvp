@@ -206,6 +206,7 @@ export function MaiAssistant({ clientId, conversationOpen = false, templateSelec
     setOpen(false);
   }
 
+  const pendingHref = `/clients/${encodeURIComponent(clientId)}/inbox?tab=pending`;
   const countLabel = feed ? `${feed.total} ${feed.total === 1 ? 'pendiente' : 'pendientes'}${stale ? ', últimos datos disponibles' : ''}` : loading ? 'Cargando pendientes' : 'Pendientes sin actualizar';
   const groups: { kind: MaiTaskKind; tasks: MaiTask[]; title: string; help: string; action: string }[] = feed ? [
     { kind: 'conversation', tasks: feed.conversations,
@@ -225,8 +226,9 @@ export function MaiAssistant({ clientId, conversationOpen = false, templateSelec
       <button className="mai-scrim" aria-label="Cerrar bandeja de MAI" tabIndex={-1} onClick={close} />
       <div ref={panel} id={id} className="mai-panel" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}>
         <header className="mai-header">
-          <div><h2 id={`${id}-title`}>Pendientes con MAI</h2><p>{feed ? `${feed.total} ${feed.total === 1 ? 'pendiente' : 'pendientes'}` : loading ? 'Consultando pendientes…' : 'Sin actualizar'}</p></div>
-          <button type="button" className="mai-close" aria-label="Cerrar MAI" onClick={close}>×</button>
+          <span aria-hidden="true" className="mai-body mai-mini"><span className="mai-eye" /><span className="mai-eye" /></span>
+          <div className="mai-heading"><h2 id={`${id}-title`}>{feed ? `${feed.total} ${feed.total === 1 ? 'pendiente' : 'pendientes'}` : 'Pendientes con MAI'}</h2><p>{feed ? summary(feed) : loading ? 'Consultando pendientes…' : 'Sin actualizar'}</p></div>
+          <button type="button" className="mai-close" aria-label="Cerrar MAI" onClick={close}><svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
         </header>
         <div className="mai-scroll" aria-busy={loading}>
           {loading && !feed && <p className="mai-state" role="status">Cargando pendientes…</p>}
@@ -234,13 +236,15 @@ export function MaiAssistant({ clientId, conversationOpen = false, templateSelec
           {feed && feed.total === 0 && <div className="mai-state"><strong>Sin pendientes</strong><p>Te avisamos aquí cuando algo necesite al equipo.</p></div>}
           {groups.filter((g) => g.tasks.length > 0).map((group) => <section className="mai-group" key={group.kind} aria-label={group.title}>
             <h3>{group.title}</h3><p>{group.help}</p>
-            <ul>{group.tasks.map((task) => <li key={task.id} className={task.snoozedUntil ? 'mai-snoozed' : undefined}>
+            {group.kind === 'conversation' && <div className="mai-actions"><a className="mai-action mai-primary" href={pendingHref} onClick={(e) => follow(e, pendingHref)}>Ver pendientes</a></div>}
+            <ul>{group.tasks.slice(0, VISIBLE_TASKS).map((task) => <li key={task.id} className={task.snoozedUntil ? 'mai-snoozed' : undefined}>
               <div className="mai-task"><strong>{task.title}</strong><span>{task.snoozedUntil ? 'Pospuesto 1 h · sigue en el contador' : task.detail}</span>{task.sendState === 'unknown' && <b className="mai-unknown">No pudimos confirmar el envío</b>}</div>
               <div className="mai-actions">
-                <a className="mai-action" href={task.href} onClick={(e) => follow(e, task.href)}>{group.action}</a>
+                <a className="mai-action" href={task.href} onClick={(e) => follow(e, task.href)}>{group.kind === 'conversation' ? 'Abrir' : group.action}</a>
                 {task.kind !== 'send_problem' && !task.snoozedUntil && <button type="button" className="mai-snooze" disabled={busyId !== null} onClick={() => void snooze(task)}>{busyId === `${task.kind}:${task.id}` ? 'Posponiendo…' : 'Posponer 1 h'}</button>}
               </div>
             </li>)}</ul>
+            {group.tasks.length > VISIBLE_TASKS && <p className="mai-more">y {group.tasks.length - VISIBLE_TASKS} más{group.kind === 'conversation' ? ' en «Escalado»' : ''}. Siguen en el contador.</p>}
           </section>)}
           {notice && <p className="mai-notice" role="status">{notice}</p>}
         </div>
@@ -252,6 +256,17 @@ export function MaiAssistant({ clientId, conversationOpen = false, templateSelec
       <span aria-hidden="true" className="mai-badge">{feed ? feed.total > 99 ? '99+' : feed.total : loading ? '…' : '!'}</span>
     </button>
   </div>;
+}
+
+/** Each group lists its first tasks; the rest stay counted (and reachable in Inbox). */
+const VISIBLE_TASKS = 3;
+function summary(feed: MaiFeed): string {
+  const parts = [
+    feed.conversations.length ? `${feed.conversations.length} ${feed.conversations.length === 1 ? 'conversación' : 'conversaciones'}` : '',
+    feed.sendProblems.length ? `${feed.sendProblems.length} ${feed.sendProblems.length === 1 ? 'envío' : 'envíos'}` : '',
+    feed.appointments.length ? `${feed.appointments.length} ${feed.appointments.length === 1 ? 'cita' : 'citas'}` : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' + ') : 'Nada espera al equipo';
 }
 
 // Shape and eyes follow the landing's MaiDemo; all motion here is purely decorative.
@@ -267,19 +282,26 @@ const STYLES = `
 .mai-pulse { animation:mai-pulse .8s ease-out 1; }
 .mai-scrim { position:fixed; inset:0; background:rgba(0,0,0,.22); border:0; z-index:-1; cursor:default; }
 .mai-panel { position:absolute; right:0; bottom:60px; width:360px; max-width:calc(100vw - 28px); max-height:calc(100dvh - var(--mai-bottom) - 60px - var(--mai-top)); display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line,#e1e4e9); border-radius:14px; background:var(--surface,#fff); box-shadow:0 12px 36px rgba(18,21,27,.2); }
-.mai-header { display:flex; flex:none; align-items:flex-start; justify-content:space-between; gap:10px; padding:16px 12px 12px 16px; border-bottom:1px solid var(--line,#e1e4e9); }
+.mai-header { display:flex; flex:none; align-items:center; gap:12px; padding:14px 12px 14px 14px; border-bottom:1px solid var(--line,#e1e4e9); }
+.mai-heading { flex:1; min-width:0; }
+.mai-mini { flex:none; width:32px; height:32px; gap:4px; }.mai-mini .mai-eye { width:3.5px; height:6px; }
 .mai-header h2 { margin:0; font-size:15px; font-weight:600; letter-spacing:-.02em; }
 .mai-header p,.mai-group p,.mai-state p { margin:4px 0 0; color:var(--muted,#6e7075); font-size:12px; line-height:1.5; }
-.mai-close { flex:none; width:32px; height:32px; margin-top:-4px; border:0; border-radius:8px; background:transparent; color:inherit; font-size:24px; cursor:pointer; }
+.mai-close { display:inline-flex; flex:none; align-items:center; justify-content:center; width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:var(--muted,#6e7075); cursor:pointer; }
 .mai-close:hover,.mai-snooze:hover { background:var(--subtle,#f1f2f4); }
 .mai-scroll { overflow:auto; overscroll-behavior:contain; }
 .mai-state { padding:22px 16px; line-height:1.5; }
 .mai-error { background:var(--subtle,#f1f2f4); }
 .mai-error .mai-action { margin-top:10px; }
-.mai-group { padding:16px; border-bottom:1px solid var(--line,#e1e4e9); }
+.mai-group { padding:14px 14px 16px; border-bottom:1px solid var(--line,#e1e4e9); }
+.mai-primary { font-weight:500; }
+.mai-more { padding-top:10px; }
 .mai-group h3 { margin:0; font-size:13px; font-weight:600; line-height:1.5; }
 .mai-group ul { list-style:none; margin:10px 0 0; padding:0; }
-.mai-group li + li { margin-top:12px; padding-top:12px; border-top:1px solid var(--line,#e1e4e9); }
+.mai-group li { display:flex; align-items:center; gap:10px; }
+.mai-group li .mai-task { flex:1; min-width:0; }
+.mai-group li .mai-actions { margin-top:0; flex:none; }
+.mai-group li + li { margin-top:10px; padding-top:10px; border-top:1px solid var(--line,#e1e4e9); }
 .mai-task { display:flex; flex-direction:column; gap:3px; line-height:1.5; overflow-wrap:anywhere; }
 .mai-task strong { font-size:12.5px; font-weight:500; }
 .mai-task span { font-size:12px; color:var(--muted,#6e7075); }
@@ -294,6 +316,6 @@ const STYLES = `
 .mai-notice { padding:0 16px 12px; font-size:12px; }
 @keyframes mai-shape { 0%,25%,100% { border-radius:50%; } 45%,60% { border-radius:44% 56% 54% 46% / 55% 43% 57% 45%; } 80% { border-radius:34%; } }
 @keyframes mai-pulse { 0%,100% { transform:scale(1); } 35% { transform:scale(1.14); } }
-@media (max-width:819px) { .mai-panel { position:fixed; width:auto; right:8px; left:8px; bottom:calc(var(--mai-bottom) + 60px); max-width:none; max-height:min(80dvh,calc(100dvh - var(--mai-bottom) - 60px - var(--mai-top))); } .mai-close { width:44px; height:44px; margin-top:-10px; margin-right:-4px; } .mai-action,.mai-snooze { min-height:44px; } }
+@media (max-width:819px) { .mai-group li { flex-wrap:wrap; } .mai-panel { position:fixed; width:auto; right:8px; left:8px; bottom:calc(var(--mai-bottom) + 60px); max-width:none; max-height:min(80dvh,calc(100dvh - var(--mai-bottom) - 60px - var(--mai-top))); } .mai-close { width:44px; height:44px; margin-right:-4px; } .mai-action,.mai-snooze { min-height:44px; } }
 @media (prefers-reduced-motion:reduce) { .mai-body,.mai-pulse { animation:none; } }
 `;
