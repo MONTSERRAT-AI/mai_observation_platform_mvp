@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Field, INPUT } from "@/components/ui/controls";
 import { useFocusTrap } from "@/components/ui/Overlay";
 import { loadTemplateSelectorAction, refreshTemplateCatalogAction, sendTemplateAction } from "@/lib/templateActions";
-import { templateDisabledReason, type OfficialTemplate, type TemplateCatalog } from "@worker/inboxTemplates/model.js";
+import { templateCategoryLabel, templateDisabledReason, type OfficialTemplate, type TemplateCatalog } from "@worker/inboxTemplates/model.js";
 import { TemplatePreview, TemplateStatus } from "./TemplatesPanel";
 import "./templates.css";
 
@@ -47,16 +47,16 @@ export function TemplateSelector({ clientId, conversationId, channelAccountId, o
     } finally { busy.current = false; if (mounted.current) setSending(false); }
   };
   return <div className="tpl-layer"><button type="button" className="tpl-scrim" aria-label="Cerrar selector de plantillas" onClick={onClose} /><div className="tpl-drawer tpl-selector" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tpl-selector-title">
-    <header><div><p className="tpl-eyebrow">WHATSAPP OFICIAL</p><h2 id="tpl-selector-title">Usar plantilla</h2></div><button ref={closeRef} className="tpl-close u-focus" type="button" aria-label="Cerrar plantillas" onClick={onClose}>×</button></header>
-    <ol className="tpl-steps" aria-label="Pasos del envío">{['Elegir', 'Completar datos', 'Revisar'].map((s, index) => <li key={s} aria-current={step === index + 1 ? 'step' : undefined}><span>{index + 1}</span>{s}</li>)}</ol>
+    <header><div><h2 id="tpl-selector-title">Usar plantilla</h2><p className="tpl-step-label" aria-hidden>Paso {step} de 3 · {['Elegir', 'Completar datos', 'Revisar'][step - 1]}</p></div><button ref={closeRef} className="tpl-close u-focus" type="button" aria-label="Cerrar plantillas" onClick={onClose}><svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
+    <ol className="tpl-steps sr-only" aria-label="Pasos del envío">{['Elegir', 'Completar datos', 'Revisar'].map((s, index) => <li key={s} aria-current={step === index + 1 ? 'step' : undefined}><span>{index + 1}</span>{s}</li>)}</ol>
     <div className="tpl-drawer-body">
       <p className="tpl-draft-note">Tu borrador de esta conversación queda guardado.</p>
       {error && <p className="tpl-notice tpl-error" role="alert">{error}</p>}
       {loading ? <p role="status" className="tpl-muted">Cargando plantillas verificadas…</p> : step === 1 ? <>
-        <p className="tpl-muted">Elegir una no la envía. Solo las aprobadas y compatibles se pueden usar.</p>
+        <p className="tpl-muted">Solo se pueden enviar las aprobadas por Meta y compatibles. Elegir una no la envía.</p>
         {catalog?.error && <p className="tpl-notice">No pudimos actualizar el catálogo. Se conserva la última versión verificada.</p>}
         {catalog && !catalog.canSend && <p className="tpl-notice">{catalog.unavailable ? 'La cuenta requiere una conexión de Meta verificada para enviar.' : 'Tu permiso es de consulta: puedes ver las plantillas, pero no enviarlas.'}</p>}
-        <div className="tpl-selector-list">{catalog?.templates.map(template => <button className="tpl-choice" type="button" key={template.id} disabled={!catalog.canSend || !!templateDisabledReason(template)} onClick={() => choose(template)}><div><strong>{template.name}</strong><TemplateStatus template={template} /></div><p>{template.body}</p><small>{templateDisabledReason(template) ?? `${template.language} · ${template.variables.length} datos a completar`}</small></button>)}</div>
+        {catalog?.templates.length ? <div className="tpl-selector-list">{catalog.templates.map(template => <button className="tpl-choice" type="button" key={template.id} disabled={!catalog.canSend || !!templateDisabledReason(template)} onClick={() => choose(template)}><div><strong>{template.name}</strong><TemplateStatus template={template} /></div><small>{templateDisabledReason(template) ?? `${template.language} · ${templateCategoryLabel(template.category)} · ${template.variables.length ? `pide: ${template.variables.map(v => v.label.toLocaleLowerCase('es')).join(', ')}` : 'sin datos'}`}</small></button>)}</div> : null}
         {!catalog?.templates.length && <p className="tpl-empty">No hay plantillas guardadas para esta cuenta.</p>}
         {catalog?.account && !catalog.unavailable && <Button size="sm" onClick={() => void refresh()}>Actualizar catálogo desde Meta</Button>}
       </> : selected && <>
