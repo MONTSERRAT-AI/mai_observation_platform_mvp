@@ -208,14 +208,14 @@ export function Composer({
         </div>
       ) : null}
       {windowNotice ? (
-        <div role="status" data-ib-window-pill="" title={windowNotice.kind === "closed" ? "Pasaron más de 24 horas desde su último mensaje. WhatsApp solo deja retomar la conversación con un mensaje aprobado." : "Enviar una plantilla no abre la ventana: se abre cuando el cliente responde."} className="mx-auto flex max-w-full items-center gap-2 rounded-[22px] border border-line bg-surface py-1 pl-3 pr-1 text-xs text-muted shadow-[0_6px_18px_rgba(18,21,27,0.10)]">
+        <div role="status" data-ib-window-pill="" title={windowNotice.kind === "closed" ? "Pasaron más de 24 horas desde su último mensaje. WhatsApp solo deja retomar la conversación con un mensaje aprobado." : "Enviar una plantilla no abre la ventana: se abre cuando el cliente responde."} className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-2xl border border-line bg-surface p-2 pl-3 text-xs text-muted shadow-[0_6px_18px_rgba(18,21,27,0.10)] md:mx-auto md:flex-nowrap md:rounded-[22px] md:py-1 md:pr-1">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-[#e8a317]" />
-          <span className="min-w-0 flex-1 truncate">
+          <span className="min-w-0 flex-1 md:truncate">
             <strong className="font-semibold text-foreground">{windowNotice.kind === "closed" ? "Ventana de 24 h cerrada" : `Esperando respuesta de ${windowNotice.contact}`}</strong>
             {windowNotice.kind === "closed" ? " · retómala con una plantilla" : " · el texto libre se habilita cuando responda"}
           </span>
           {blockedReason ? <span className="sr-only">{blockedReason}</span> : null}
-          {onOpenTemplate?<button type="button" onClick={()=>{setQuickOpen(false);onOpenTemplate();}} className="u-focus inline-flex h-11 shrink-0 items-center rounded-2xl bg-ink px-3 text-xs font-semibold text-ink-fg hover:bg-ink-hover md:h-[30px]">{windowNotice.kind === "closed" ? "Usar plantilla" : "Otra plantilla"}</button>:null}
+          {onOpenTemplate?<button type="button" onClick={()=>{setQuickOpen(false);onOpenTemplate();}} className="u-focus ml-auto inline-flex h-11 shrink-0 items-center rounded-2xl bg-ink px-3 text-xs font-semibold text-ink-fg hover:bg-ink-hover md:ml-0 md:h-[30px]">{windowNotice.kind === "closed" ? "Usar plantilla" : "Otra plantilla"}</button>:null}
         </div>
       ) : null}
       {(blockedReason && !windowNotice) || !canReply ? <p role="status" className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted"><span className="mt-0.5"><IconLock/></span>{!canReply?"Tienes permiso de consulta: puedes leer la conversación y ver plantillas, pero no enviar mensajes.":blockedReason}</p>:null}
