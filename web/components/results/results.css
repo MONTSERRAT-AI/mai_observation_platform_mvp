@@ -1,0 +1,19 @@
+/* Exact reference colors, scoped to Resultados. No application-wide token changes. */
+.rs-surface {--k12151B:#12151B;--k4A3000:#4A3000;--k4A4D54:#4A4D54;--k5C0A16:#5C0A16;--k6E7075:#6E7075;--k8A5A00:#8A5A00;--k8E8E93:#8E8E93;--kAEAEB2:#AEAEB2;--kB3261E:#B3261E;--kB9BCC2:#B9BCC2;--kBFE2EA:#BFE2EA;--kC7CAD0:#C7CAD0;--kC9CCD2:#C9CCD2;--kD5D8DE:#D5D8DE;--kDDE0E5:#DDE0E5;--kE1E3E8:#E1E3E8;--kE1E4E9:#E1E4E9;--kE3E5EA:#E3E5EA;--kE3F1E9:#E3F1E9;--kE4E6EB:#E4E6EB;--kE6E7EB:#E6E7EB;--kE8F1F4:#E8F1F4;--kE9EAEE:#E9EAEE;--kEAF6EF:#EAF6EF;--kEAF6F9:#EAF6F9;--kECEDF1:#ECEDF1;--kEEF0F3:#EEF0F3;--kEEF8F2:#EEF8F2;--kF1DDEB:#F1DDEB;--kF1F2F4:#F1F2F4;--kF3F4F6:#F3F4F6;--kF4F3FC:#F4F3FC;--kF4F5F7:#F4F5F7;--kF7F7FB:#F7F7FB;--kF7F8F9:#F7F8F9;--kFCE4E8:#FCE4E8;--kFCF1EA:#FCF1EA;--kFDF1DC:#FDF1DC;--kFFFFFF:#FFFFFF; font-family:var(--font-geist-sans),Geist,-apple-system,system-ui,sans-serif; color:var(--k12151B); line-height:normal; -webkit-font-smoothing:antialiased;}
+.dark .rs-surface {--kB3261E:#FF8A80;--k8A5A00:#F5C46B;--kFFFFFF:#18181B;--kF3F4F6:#0F0F11;--kE9EAEE:#09090A;--k12151B:#F2F2F3;--k4A4D54:#B0B0B5;--k6E7075:#8E8E93;--kE4E6EB:#2A2A2E;--kE1E4E9:#2A2A2E;--kD5D8DE:#3A3A3F;--kF1F2F4:#232326;--kEEF0F3:#26262A;--kF7F8F9:#1D1D20;--kF4F5F7:#1F1F22;--kE6E7EB:#232326;--kE1E3E8:#232326;--kDDE0E5:#2A2A2E;--kAEAEB2:#5A5A5F;--kF7F7FB:#1F1F25;--kE3E5EA:#2E2E32;--kECEDF1:#27272B;--kC9CCD2:#3A3A3F;--kC7CAD0:#3A3A3F;--k8E8E93:#7A7A80;--kF4F3FC:#262338;--kEEF8F2:#14271D;--kE3F1E9:#1D3327;--kFCF1EA:#2E2018;--kEAF6F9:#14272D;--kEAF6EF:#14271D;--kE8F1F4:#1C2A2E;--kBFE2EA:#2F5560;--kF1DDEB:#3A2434;--kFCE4E8:#3A1219;--k5C0A16:#FF9AA8;--kFDF1DC:#33270F;--k4A3000:#F5D9A0;--kB9BCC2:#3A3A3F;color-scheme:dark;}
+.rs-frame {display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;}
+.rs-slot {display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;}
+/* Preserve the content width of the supplied captures, which use overlay
+   scrollbars. Inner tables keep their horizontal scroll affordance. */
+.rs-slot > :is(.pipeline-results,.occ-results,.rs-sales){scrollbar-width:none;}
+.rs-slot > :is(.pipeline-results,.occ-results,.rs-sales)::-webkit-scrollbar{display:none;}
+.rs-mobile-nav {display:none;}
+@media(max-width:767.98px){
+ .rs-mobile-nav{display:flex;align-items:center;gap:6px;height:56px;min-height:56px;padding:0 8px;flex:none;margin:calc(-1 * var(--content-pad)) calc(-1 * var(--content-pad)) var(--content-pad);background:var(--kFFFFFF);border-bottom:1px solid var(--kE1E4E9);}
+ .rs-menu{display:flex;align-items:center;justify-content:center;width:40px;height:44px;flex:none;color:var(--k4A4D54);background:transparent;border:0;}
+ .rs-mobile-tabs{display:flex;flex:1;gap:2px;padding:2px;background:var(--kF1F2F4);border-radius:9px;}
+ .rs-mobile-tabs a{display:flex;align-items:center;justify-content:center;flex:1;min-width:0;height:40px;padding:0 4px;border:0;border-radius:7px;font-size:12.5px;font-weight:500;white-space:nowrap;text-decoration:none;color:var(--k4A4D54);}
+ .rs-mobile-tabs a[aria-current=page]{background:var(--kFFFFFF);font-weight:600;color:var(--k12151B);}
+}
+.rs-mobile-nav :is(button,a):focus-visible{outline:2px solid var(--k12151B);outline-offset:2px;}
+@media(prefers-reduced-motion:reduce){.rs-surface *{transition:none!important;animation:none!important;}}

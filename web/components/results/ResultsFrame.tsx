@@ -1,0 +1,24 @@
+import {can,getAccessScope} from '@/lib/access';
+import {isClientModuleEnabled} from '@worker/db/repositories/clientModules.js';
+import {ResultsMobileNav,type ResultsPage} from './ResultsMobileNav';
+import './results.css';
+
+/** The latest application sidebar stays intact. Only the content's mobile strip
+ * comes from the reference; links mirror the actual pages' server permissions. */
+export async function ResultsFrame({clientId,current,children}:{clientId:string;current:ResultsPage;children:React.ReactNode}) {
+  const scope=await getAccessScope();
+  // Navigation is optional once the page has authorized its own content. A
+  // failed module lookup must not replace its recoverable calculation error.
+  const modules=await Promise.allSettled([
+    isClientModuleEnabled(scope.tenantId,clientId,'crm'),
+    isClientModuleEnabled(scope.tenantId,clientId,'scheduling'),
+  ]);
+  const [crm,scheduling]=modules.map(r=>r.status==='fulfilled'&&r.value);
+  const pages:ResultsPage[]=[];
+  if(crm&&can(scope,'pipeline.view',clientId)) pages.push('pipeline');
+  if(scheduling&&can(scope,'agenda.view',clientId)) pages.push('occupancy','sales');
+  return <div className="rs-frame rs-surface" data-integrated-nav="">
+    <ResultsMobileNav clientId={clientId} current={current} pages={pages}/>
+    <div className="rs-slot">{children}</div>
+  </div>;
+}
