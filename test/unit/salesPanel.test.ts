@@ -40,6 +40,19 @@ test('the service blocks and table select the same detail, with zero recorded mo
   assert.ok(d.getButton('Descargar CSV', host));
 });
 
+test('all service ranks use a paired theme foreground instead of hard-coded black on dark fills', async () => {
+  const host = await render();
+  const blocks = [...host.querySelectorAll<HTMLElement>('.sales-block')];
+  assert.equal(blocks.length, 8);
+  for (const [i, button] of blocks.entries()) {
+    assert.equal(button.style.background, `var(--sales-series-${Math.min(i, 3)}-bg)`);
+    assert.equal(button.style.color, `var(--sales-series-${Math.min(i, 3)}-ink)`);
+  }
+  await d.click(d.getButton('Corte y barba Ritual de Toallas', host.querySelector('.sales-blocks')!));
+  assert.equal(blocks.at(-1)?.getAttribute('aria-pressed'), 'true');
+  assert.match(d.textOf(host.querySelector('.sales-detail')), /Corte y barba Ritual de Toallas.*\$0 registrado/);
+});
+
 test('count-only users have complete labelled tabs and count-based blocks without monetary scales, tooltips or columns', async () => {
   const host = await render('normal', false);
   assert.equal(host.querySelectorAll('[role="tab"]').length, 3);

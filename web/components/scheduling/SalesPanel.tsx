@@ -9,8 +9,10 @@ import type { SalesView } from "@/lib/salesData";
 import { salesAttendance, salesCsv, salesMetricValue, salesOtherStates, salesResultRows, salesRowsSorted, type SalesMetric, type SalesResultRow, type SalesTab } from "@/lib/salesResults";
 import "./sales-results.css";
 
-const COLORS = ["#8E3B78", "#B8619E", "#D9A3C8", "var(--kF1DDEB,#F1DDEB)"];
-const color = (i: number) => COLORS[Math.min(i, 3)];
+const series = (i: number) => Math.min(i, 3);
+const color = (i: number) => `var(--sales-series-${series(i)}-bg)`;
+const ink = (i: number) => `var(--sales-series-${series(i)}-ink)`;
+const plotColor = (i: number) => `var(--sales-plot-${series(i)})`;
 const metricName = (m: SalesMetric) => ({ cobrado: "Cobrado", attended: "Atendidas", bookings: "Reservas", quantity: "Unidades" })[m];
 const metricShort = (m: SalesMetric) => ({ cobrado: "cobrado registrado", attended: "citas atendidas", bookings: "reservas", quantity: "unidades" })[m];
 const metricFormat = (v: number, m: SalesMetric) => m === "cobrado" ? (v ? fmtMoney(v) : "$0 registrado") : String(v);
@@ -151,22 +153,22 @@ function ServiceBlocks({ rows, metric, selected, onSelect }: { rows: SalesResult
   const total = rows.reduce((n, r) => n + salesMetricValue(r, metric), 0) || 1;
   return <div className="sales-blocks">{rows.map((r, i) => {
     const value = salesMetricValue(r, metric), p = value / total * 100;
-    return <button type="button" key={r.key} aria-pressed={selected === r.key} aria-label={`${r.name}: ${metricFormat(value, metric)}, ${Math.round(p)} % del total`} onClick={() => onSelect(r.key)} className={`sales-block ${p > 30 ? "sales-block-major" : ""}`} style={{ flex: `${Math.max(p, 1).toFixed(1)} 1 ${Math.max(p, 8).toFixed(1)}%`, background: color(i), color: i < 2 ? "white" : "#111" }}><span>{r.name}</span><strong>{metricFormat(value, metric)}</strong><small>{Math.round(p)} % del total</small></button>;
+    return <button type="button" key={r.key} aria-pressed={selected === r.key} aria-label={`${r.name}: ${metricFormat(value, metric)}, ${Math.round(p)} % del total`} onClick={() => onSelect(r.key)} className={`sales-block ${p > 30 ? "sales-block-major" : ""}`} style={{ flex: `${Math.max(p, 1).toFixed(1)} 1 ${Math.max(p, 8).toFixed(1)}%`, background: color(i), color: ink(i) }}><span>{r.name}</span><strong>{metricFormat(value, metric)}</strong><small>{Math.round(p)} % del total</small></button>;
   })}</div>;
 }
 
 function RankBars({ rows, metric, selected, onSelect, reference }: { rows: SalesResultRow[]; metric: SalesMetric; selected?: string; onSelect: (key: string) => void; reference: boolean }) {
   const total = rows.reduce((n, r) => n + salesMetricValue(r, metric), 0) || 1, max = Math.max(...rows.map((r) => salesMetricValue(r, metric)), 1);
-  const legend = [...rows.slice(0, 3).map((r, i) => ({ name: r.name, value: salesMetricValue(r, metric), color: color(i) })), ...(rows.length > 3 ? [{ name: "Resto", value: rows.slice(3).reduce((s, r) => s + salesMetricValue(r, metric), 0), color: color(3) }] : [])];
+  const legend = [...rows.slice(0, 3).map((r, i) => ({ name: r.name, value: salesMetricValue(r, metric), color: plotColor(i) })), ...(rows.length > 3 ? [{ name: "Resto", value: rows.slice(3).reduce((s, r) => s + salesMetricValue(r, metric), 0), color: plotColor(3) }] : [])];
   return <>
     <div className="sales-share"><strong>Reparto del total · {metricShort(metric)}</strong><div className="sales-share-strip">{rows.map((r, i) => {
       const value = salesMetricValue(r, metric), label = `${r.name}: ${Math.round(value / total * 100)} % del total`;
-      return <button key={r.key} type="button" aria-label={label} title={label} onClick={() => onSelect(r.key)} style={{ width: `${value / total * 100}%`, minWidth: value ? 3 : 0, background: color(i), opacity: selected === r.key ? 1 : .55 }} />;
+      return <button key={r.key} type="button" aria-label={label} title={label} aria-pressed={selected === r.key} onClick={() => onSelect(r.key)} style={{ width: `${value / total * 100}%`, minWidth: value ? 3 : 0, background: plotColor(i) }} />;
     })}</div><div className="sales-share-legend">{legend.map((l) => <span key={l.name}><i style={{ background: l.color }} />{l.name} <strong>{Math.round(l.value / total * 100)} %</strong></span>)}</div></div>
     {reference ? <span className="sales-example">Cifras de ejemplo: la captura no trae el total por profesional</span> : null}
     <div className="sales-rank">{rows.map((r) => {
       const value = salesMetricValue(r, metric);
-      return <button className="sales-rank-row" type="button" key={r.key} aria-pressed={selected === r.key} aria-label={`${r.name}: ${metricFormat(value, metric)}`} onClick={() => onSelect(r.key)}><span className="sales-rank-name">{r.name}</span><span className="sales-rank-track"><i style={{ width: `${value / max * 100}%`, minWidth: value ? 6 : 0, background: selected === r.key ? "#8E3B78" : "#C98BB7" }} /></span><strong className="sales-rank-value">{metricFormat(value, metric)}<Icon name="right" /></strong></button>;
+      return <button className="sales-rank-row" type="button" key={r.key} aria-pressed={selected === r.key} aria-label={`${r.name}: ${metricFormat(value, metric)}`} onClick={() => onSelect(r.key)}><span className="sales-rank-name">{r.name}</span><span className="sales-rank-track"><i style={{ width: `${value / max * 100}%`, minWidth: value ? 6 : 0, background: selected === r.key ? "var(--sales-rank-active)" : "var(--sales-rank-rest)" }} /></span><strong className="sales-rank-value">{metricFormat(value, metric)}<Icon name="right" /></strong></button>;
     })}</div>
   </>;
 }
@@ -177,7 +179,7 @@ function SalesDetail({ row, tab, canMoney, reference }: { row?: SalesResultRow; 
   const subMax = Math.max(...sub.map((s) => canMoney ? s.money?.cobrado ?? 0 : s.attended), 1);
   return <aside className="sales-card sales-detail" aria-label="Detalle de la selección" aria-live="polite">{row ? <>
     <span className="sales-detail-kicker">{tab === "servicios" ? "SERVICIO" : tab === "productos" ? "PRODUCTO" : `PROFESIONAL${reference ? " · CIFRAS DE EJEMPLO" : ""}`}</span><h2>{row.name}</h2>
-    {tab !== "productos" ? <div className="sales-mix"><span>{row.bookings} reservas no canceladas</span><div className="sales-mix-bar" aria-hidden="true">{[row.attended, row.noShows, others].map((v, i) => <i key={i} style={{ width: `${row.bookings ? v / row.bookings * 100 : 0}%`, background: ["#8E3B78", "#E9C47A", "#D5D8DD"][i] }} />)}</div><div className="sales-mix-legend">{[["Atendidas", row.attended], ["No llegaron", row.noShows], ["Otros estados", others]].map(([label, value], i) => <span key={label}><i style={{ background: ["#8E3B78", "#E9C47A", "#D5D8DD"][i] }} /><span>{label}</span><strong>{value}</strong></span>)}</div></div> : null}
+    {tab !== "productos" ? <div className="sales-mix"><span>{row.bookings} reservas no canceladas</span><div className="sales-mix-bar" aria-hidden="true">{[row.attended, row.noShows, others].map((v, i) => <i key={i} style={{ width: `${row.bookings ? v / row.bookings * 100 : 0}%`, background: ["var(--sales-attended)", "var(--sales-no-show)", "var(--sales-other-state)"][i] }} />)}</div><div className="sales-mix-legend">{[["Atendidas", row.attended], ["No llegaron", row.noShows], ["Otros estados", others]].map(([label, value], i) => <span key={label}><i style={{ background: ["var(--sales-attended)", "var(--sales-no-show)", "var(--sales-other-state)"][i] }} /><span>{label}</span><strong>{value}</strong></span>)}</div></div> : null}
     <div className="sales-facts">
       {tab === "productos" ? <Fact label="Unidades" value={row.quantity} /> : <Fact label="Atendidas" value={`${salesAttendance(row)} de las reservas`} />}
       <Fact label={`Cobrado en ${tab === "productos" ? "productos" : "servicios"}`} value={canMoney ? metricFormat(row.money?.cobrado ?? 0, "cobrado") : "Sin permiso de importes"} help={canMoney && !row.money?.cobrado ? "No hay cobros registrados; no significa que fuera gratis." : undefined} />

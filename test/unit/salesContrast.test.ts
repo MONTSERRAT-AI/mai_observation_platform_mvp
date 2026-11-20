@@ -1,0 +1,52 @@
+import { strict as assert } from 'node:assert';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+
+const css = await readFile(new URL('../../web/components/scheduling/sales-results.css', import.meta.url), 'utf8');
+const surfaces = await readFile(new URL('../../web/components/results/results.css', import.meta.url), 'utf8');
+const block = (source: string, selector: string) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const value = source.match(new RegExp(`^${escaped}\\s*\\{([^}]+)\\}`, 'm'))?.[1];
+  assert.ok(value, `Missing actual CSS scope ${selector}`);
+  return value;
+};
+const variables = (source: string) => new Map([...source.matchAll(/(--[\w-]+)\s*:\s*(#[\da-f]{6})\b/gi)].map((m) => [m[1], m[2]]));
+const rgb = (value: string) => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16));
+const luminance = (channels: number[]) => channels.reduce((n, c, i) => {
+  const s = c / 255;
+  return n + (s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i];
+}, 0);
+const ratio = (a: number[], b: number[]) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+const color = (vars: Map<string, string>, key: string) => {
+  const value = vars.get(key); assert.ok(value, `Missing ${key}`); return rgb(value);
+};
+
+test('service text stays readable against every actual theme fill, including percentages and hover', () => {
+  const brightness = Number(css.match(/\.sales-block:hover\s*\{\s*filter:\s*brightness\(([\d.]+)\)/)?.[1] ?? 1);
+  const percentageOpacity = Number(css.match(/\.sales-block > small\s*\{[^}]*opacity:\s*([\d.]+)/)?.[1] ?? 1);
+  for (const theme of ['.rs-sales', '.dark .rs-sales']) {
+    const vars = variables(block(css, theme));
+    for (let i = 0; i < 4; i++) {
+      const fill = color(vars, `--sales-series-${i}-bg`), ink = color(vars, `--sales-series-${i}-ink`);
+      for (const hover of [1, brightness]) {
+        const bg = fill.map((v) => Math.min(255, v * hover));
+        const fg = ink.map((v) => Math.min(255, v * hover));
+        const percentage = fg.map((v, j) => v * percentageOpacity + bg[j] * (1 - percentageOpacity));
+        assert.ok(ratio(fg, bg) >= 4.5, `${theme} series ${i}, hover ${hover}: label contrast ${ratio(fg, bg)}`);
+        assert.ok(ratio(percentage, bg) >= 4.5, `${theme} series ${i}, hover ${hover}: percentage contrast ${ratio(percentage, bg)}`);
+      }
+      const selection = Math.max(ratio(color(vars, '--sales-selection-ring'), fill), ratio(color(vars, '--sales-selection-edge'), fill));
+      assert.ok(selection >= 3, `${theme} series ${i}: selection must remain visible`);
+    }
+  }
+});
+
+test('dark ranking, distribution and detail marks remain distinct from their real surfaces', () => {
+  const vars = variables(block(css, '.dark .rs-sales'));
+  const darkSurfaces = variables(block(surfaces, '.dark .rs-surface'));
+  const card = color(darkSurfaces, '--kFFFFFF'), track = color(darkSurfaces, '--kF1F2F4');
+  for (const key of ['--sales-plot-0', '--sales-plot-1', '--sales-plot-2', '--sales-plot-3', '--sales-rank-active', '--sales-rank-rest', '--sales-attended', '--sales-no-show', '--sales-other-state']) {
+    for (const surface of [card, track]) assert.ok(ratio(color(vars, key), surface) >= 3, `${key} contrast against chart surface`);
+  }
+  assert.doesNotMatch(css, /\.sales-share-strip > button\s*\{[^}]*opacity:/, 'unselected dark segments must not fade into their surface');
+});

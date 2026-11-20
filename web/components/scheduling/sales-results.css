@@ -1,4 +1,28 @@
-.rs-sales { min-width: 0; min-height: 0; flex: 1; overflow: auto; background: var(--kF3F4F6,#F3F4F6); color: var(--k12151B,#12151B); }
+.rs-sales {
+  --sales-series-0-bg: #8E3B78; --sales-series-0-ink: #FFFFFF;
+  --sales-series-1-bg: #B8619E; --sales-series-1-ink: #111111;
+  --sales-series-2-bg: #D9A3C8; --sales-series-2-ink: #111111;
+  --sales-series-3-bg: #F1DDEB; --sales-series-3-ink: #111111;
+  --sales-plot-0: #8E3B78; --sales-plot-1: #B8619E; --sales-plot-2: #D9A3C8; --sales-plot-3: #F1DDEB;
+  --sales-rank-active: #8E3B78; --sales-rank-rest: #C98BB7;
+  --sales-selection-ring: #12151B; --sales-selection-edge: #FFFFFF;
+  --sales-attended: #8E3B78; --sales-no-show: #E9C47A; --sales-other-state: #D5D8DD;
+  --sales-swatch-edge: #C6AABF;
+  min-width: 0; min-height: 0; flex: 1; overflow: auto; background: var(--kF3F4F6,#F3F4F6); color: var(--k12151B,#12151B);
+}
+/* Dark fills and their labels are paired. Pale light-theme fills must never
+   inherit a dark label after their surface changes with the theme. */
+.dark .rs-sales {
+  --sales-series-0-bg: #70315E; --sales-series-0-ink: #FBEAF6;
+  --sales-series-1-bg: #5A2E4F; --sales-series-1-ink: #FBEAF6;
+  --sales-series-2-bg: #45273E; --sales-series-2-ink: #FBEAF6;
+  --sales-series-3-bg: #34232F; --sales-series-3-ink: #FBEAF6;
+  --sales-plot-0: #D58BBC; --sales-plot-1: #B879A3; --sales-plot-2: #9F6B92; --sales-plot-3: #8C6081;
+  --sales-rank-active: #D58BBC; --sales-rank-rest: #A66B96;
+  --sales-selection-ring: #F0B7DA; --sales-selection-edge: #30212D;
+  --sales-attended: #D58BBC; --sales-no-show: #E9C47A; --sales-other-state: #96909B;
+  --sales-swatch-edge: #AA7A99;
+}
 .rs-sales .sales-content { display: flex; flex-direction: column; gap: 18px; padding: 28px 32px 40px; }
 .rs-sales button { font-family: inherit; cursor: pointer; }
 .rs-sales button:focus-visible { outline: 2px solid var(--k12151B,#12151B); outline-offset: 2px; }
@@ -52,11 +76,11 @@
 .rs-sales .sales-blocks { display: flex; flex-wrap: wrap; gap: 4px; min-height: 260px; align-content: stretch; }
 .rs-sales .sales-block { min-width: 96px; min-height: 84px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 0; border-radius: 10px; text-align: left; }
 .rs-sales .sales-block-major { min-height: 200px; }
-.rs-sales .sales-block[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--k12151B,#12151B); }
+.rs-sales .sales-block[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--sales-selection-ring), inset 0 0 0 5px var(--sales-selection-edge); }
 .rs-sales .sales-block:hover { filter: brightness(1.08); }
 .rs-sales .sales-block > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
 .rs-sales .sales-block > strong { font-size: 15px; font-variant-numeric: tabular-nums; }
-.rs-sales .sales-block > small { font-size: 11px; opacity: .85; }
+.rs-sales .sales-block > small { font-size: 11px; }
 .rs-sales .sales-chart-foot, .rs-sales .sales-chart-footer { font-size: 11.5px; color: var(--k6E7075,#6E7075); }
 .rs-sales .sales-chart-footer { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 12px; border-top: 1px solid var(--kEEF0F3,#EEF0F3); }
 .rs-sales .sales-share { display: flex; flex-direction: column; gap: 8px; }
@@ -64,9 +88,10 @@
 .rs-sales .sales-share-strip { display: flex; gap: 2px; height: 30px; border-radius: 8px; overflow: hidden; }
 .rs-sales .sales-share-strip > button { padding: 0; border: 0; transition: opacity 160ms; }
 .rs-sales .sales-share-strip > button:focus-visible { outline-offset: -2px; }
+.rs-sales .sales-share-strip > button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--sales-selection-ring); }
 .rs-sales .sales-share-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .rs-sales .sales-share-legend > span { display: flex; align-items: center; gap: 6px; }
-.rs-sales .sales-share-legend i, .rs-sales .sales-mix-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.rs-sales .sales-share-legend i, .rs-sales .sales-mix-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px var(--sales-swatch-edge); }
 .rs-sales .sales-example { align-self: flex-start; padding: 3px 9px; border-radius: 10px; background: var(--kF1F2F4,#F1F2F4); font-size: 11.5px; color: var(--k4A4D54,#4A4D54); }
 .rs-sales .sales-rank { display: flex; flex-direction: column; gap: 8px; }
 .rs-sales .sales-rank-row { display: grid; grid-template-columns: minmax(110px,190px) minmax(160px,1fr) minmax(100px,130px); align-items: center; gap: 6px 14px; width: 100%; padding: 6px 8px; margin: 0 -8px; box-sizing: content-box; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; }
@@ -100,7 +125,7 @@
 .rs-sales .sales-sub-service > span { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
 .rs-sales .sales-sub-service > span > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rs-sales .sales-sub-service > i { height: 6px; border-radius: 3px; background: var(--kF1F2F4,#F1F2F4); }
-.rs-sales .sales-sub-service > i > i { display: block; height: 6px; border-radius: 3px; background: #B8619E; }
+.rs-sales .sales-sub-service > i > i { display: block; height: 6px; border-radius: 3px; background: var(--sales-rank-active); }
 .rs-sales .sales-table-card { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; }
 .rs-sales .sales-download { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; border: 0; border-radius: 9px; background: var(--k12151B,#12151B); color: var(--kFFFFFF,#FFFFFF); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .rs-sales .sales-table-scroll { overflow-x: auto; border: 1px solid var(--kE4E6EB,#E4E6EB); border-radius: 10px; }
