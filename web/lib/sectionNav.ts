@@ -8,7 +8,7 @@
  *                   Agenda (Calendario, Profesionales, Horarios y ausencias)
  *   Gestión         Catálogo (Servicios, Productos, Promociones)
  *                   Marketing (Página de reservas, Reseñas, Resultados de campañas)
- *                   Resultados (Valor de la automatización, Ocupación, Qué se vende,
+ *                   Resultados (Valor de la automatización, Ocupación, Ventas,
  *                   Costos de IA — of THIS business)
  *   Bottom          Herramientas (Reuniones, Actividad de automatizaciones, Envíos a otras
  *                   apps) · Ajustes (Sedes, Reglas de reserva, Métodos de pago, Campos
@@ -210,7 +210,7 @@ export function buildSections(ctx: NavContext): NavSection[] {
       // Its real scope: what the automation is worth — not a summary of the whole business.
       p("analytics.view") && { id: "value", label: "Valor de la automatización", href: c("/analytics"), aliases: ["Dashboard de valor"] },
       p("agenda.view") && has("scheduling") && !isDefault && { id: "occupancy", label: "Ocupación", href: c("/scheduling/ocupacion") },
-      p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Qué se vende", href: c("/scheduling/ventas"), aliases: ["Ventas"] },
+      p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Ventas", href: c("/scheduling/ventas"), aliases: ["Qué se vende"] },
       // What THIS business's bots spend in AI (same gate as the value dashboard). The
       // cross-business view is «Costos globales», agency only.
       p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") },

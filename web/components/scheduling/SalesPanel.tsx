@@ -54,9 +54,9 @@ export function SalesPanel({ view }: { view: SalesView }) {
 
   const t = view.servicesTotal;
   return (
-    <ModuleSurface label="Qué se vende">
+    <ModuleSurface label="Ventas">
       <SurfaceHeader
-        title={view.isStaff ? "Lo que haces" : "Qué se vende"}
+        title={view.isStaff ? "Lo que haces" : "Ventas"}
         summary={
           view.isStaff
             ? "Tus citas del periodo, por servicio: cuántas se reservaron, cuántas se atendieron y cuántas no llegaron."

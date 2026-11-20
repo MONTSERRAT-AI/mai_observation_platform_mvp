@@ -11,7 +11,7 @@ Rama `codex/sidebar-categorias-mai`, cortada desde `codex/fidelidad-html-inbox`,
 | | Agenda | Calendario `/scheduling/agenda` · Profesionales `/scheduling/staff` · Horarios y ausencias `/scheduling/hours` |
 | GESTIÓN (rótulo) | Catálogo | Servicios · Productos · Promociones |
 | | Marketing | Página de reservas · Reseñas · Resultados de campañas `/campaigns` |
-| | Resultados | Valor de la automatización `/analytics` · Ocupación `/scheduling/ocupacion` · Qué se vende `/scheduling/ventas` · Costos de IA `/costos-ia` del negocio |
+| | Resultados | Valor de la automatización `/analytics` · Ocupación `/scheduling/ocupacion` · Ventas `/scheduling/ventas` · Costos de IA `/costos-ia` del negocio |
 | Parte inferior (sin rótulo) | Herramientas | Reuniones `/reuniones` · Actividad de automatizaciones `/workflows` · Envíos a otras apps `/webhooks` |
 | | Ajustes | Sedes · Reglas de reserva · Métodos de pago · Campos personalizados · Usuarios y permisos `/team` |
 | | Administración de MAI (solo agencia) | Módulos del negocio `/clients/…/modules` · Costos globales `/costos-ia` (vista de agencia, todos los negocios) |
@@ -28,7 +28,7 @@ Vista del profesional sin cambios: Agenda con Mi agenda, Mi ocupación y Mi acti
 | Presencia y marketing | Marketing | |
 | Campañas | Resultados de campañas | También en H1, migas, error y «Volver a» |
 | Dashboard de valor | Valor de la automatización, dentro de Resultados | Mismo alcance y mismos cálculos |
-| Agenda › Ocupación, Qué se vende | Resultados › Ocupación, Qué se vende | |
+| Agenda › Ocupación, Qué se vende | Resultados › Ocupación, Ventas | «Qué se vende» queda como alias del buscador |
 | Automatizaciones › Costos de IA | Resultados › Costos de IA (del negocio) | Distinto de «Costos globales» de la agencia |
 | Automatizaciones › Flujos | Herramientas › Actividad de automatizaciones | También en H1, migas y título de pestaña |
 | Automatizaciones › Reuniones, Envíos a otras apps | Herramientas › … | |

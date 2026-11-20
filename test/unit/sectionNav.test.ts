@@ -56,7 +56,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
   assert.deepEqual(labels.agenda, ['Calendario', 'Profesionales', 'Horarios y ausencias']);
   assert.deepEqual(labels.catalog, ['Servicios', 'Productos', 'Promociones']);
   assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Resultados de campañas']);
-  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Qué se vende', 'Costos de IA']);
+  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos de IA']);
   assert.deepEqual(labels.tools, ['Reuniones', 'Actividad de automatizaciones', 'Envíos a otras apps']);
   assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos']);
   assert.deepEqual(rail(agency(ALL)), [
@@ -99,7 +99,7 @@ test('groups vs direct links: Agenda is a group whose row opens the calendar; th
   }
   assert.equal(by.agency.kind, 'link', 'the business model holds only Módulos del negocio; the rail adds Costos globales');
   // Reception: Agenda is only Calendario now (a direct link that keeps the name «Agenda»);
-  // Ocupación and Qué se vende moved to Resultados.
+  // Ocupación and Ventas moved to Resultados.
   const setter = Object.fromEntries(buildSections(member('setter', ALL)).map((x) => [x.id, x]));
   assert.equal(setter.agenda.kind, 'link');
   assert.equal(setter.agenda.label, 'Agenda');
