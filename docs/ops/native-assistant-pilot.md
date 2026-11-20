@@ -57,7 +57,7 @@ Para sumar un segundo negocio se reutiliza el mismo motor/webhook; se conecta y 
 
 ## Evidencia de aceptación
 
-Las suites siguientes usan fixtures propios de PostgreSQL aislado y proveedores deterministas. **Ninguna constituye evidencia live de Meta, n8n u OpenAI.** Los resultados globales y CI se registran en el PR.
+Las suites siguientes usan fixtures propios de PostgreSQL aislado y proveedores deterministas. **Ninguna constituye evidencia live de Meta, n8n u OpenAI.** Los resultados globales, capturas y CI se registran en el [informe de validación](native-assistant-validation.md) y en el PR. Las migraciones nuevas 185040–185070 se validan desde cero; la última conserva los registros al borrar un usuario y no edita las anteriores.
 
 | Criterio | Pruebas locales principales | Pendiente real |
 | --- | --- | --- |

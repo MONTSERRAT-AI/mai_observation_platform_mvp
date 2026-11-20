@@ -7,15 +7,15 @@ const money=(groups:NativeAssistantCostSummary['whatsapp']['money'])=>groups.len
 
 /** Part of Costos: operational evidence, direct charges and shared costs stay distinct. */
 export function NativeAssistantCostsCard({data:d}:{data:NativeAssistantCostSummary}) {
-  return <section className={s.card} aria-labelledby="native-costs-title">
+  return <section className={`${s.card} ${a.nativeSummary}`} aria-labelledby="native-costs-title">
     <h2 id="native-costs-title" className={s.h2}>Asistente compartido · piloto</h2>
     <p className={s.sub}>Consumo atribuido al negocio y al número del trabajo original. Las reservas de seguridad no son consumo facturado.</p>
-    <div className={a.tableWrap}><table className={a.table}>
+    <div className={a.tableWrap}><table className={a.table} role="table">
       <thead><tr><th>Concepto</th><th>Uso del periodo</th><th>Importe y cobertura</th></tr></thead>
       <tbody>
-        <tr><td>IA</td><td>{n(d.ai.reportedCalls)} llamadas con identificador del proveedor<br/>{n(d.ai.unreportedCalls)} reservas sin resultado confirmado</td><td>{d.ai.estimatedUsd===null?'Sin estimación disponible':`USD ${d.ai.estimatedUsd.toLocaleString('es-CO',{maximumFractionDigits:6})} estimados a tarifa guardada`}{d.ai.unpricedCalls||d.ai.unreportedCalls?' · total incompleto':''}<br/>{n(d.ai.callsMissingQuantities)} llamadas sin tokens completos<br/>Conciliado: {money(d.ai.reconciledMoney)}</td></tr>
-        <tr><td>WhatsApp</td><td>{n(d.whatsapp.messages)} mensajes · {n(d.whatsapp.delivered)} entregados<br/>{n(d.whatsapp.free)} gratuitos confirmados · {n(d.whatsapp.billable)} con cobro indicado</td><td>Conciliado: {money(d.whatsapp.money)}<br/>Estimación aún no conciliada: {money(d.whatsapp.estimatedMoney)}<br/>{n(d.whatsapp.pricingUnknown)} sin condición de cobro · {n(d.whatsapp.unreconciled)} sin conciliación</td></tr>
-        <tr><td>n8n y operación</td><td>{n(d.n8n.executions)} ejecuciones principales · {n(d.n8n.subexecutions)} subejecuciones · {n(d.n8n.failed)} con fallos</td><td>{d.n8n.allocationConfigured?d.n8n.money.length?money(d.n8n.money):'La regla cubre un intervalo mayor; no se prorratea automáticamente.':'Costo compartido sin regla de reparto configurada'}</td></tr>
+        <tr><td>IA</td><td data-label="Uso del periodo">{n(d.ai.reportedCalls)} llamadas con identificador del proveedor<br/>{n(d.ai.unreportedCalls)} reservas sin resultado confirmado</td><td data-label="Importe y cobertura">{d.ai.estimatedUsd===null?'Sin estimación disponible':`USD ${d.ai.estimatedUsd.toLocaleString('es-CO',{maximumFractionDigits:6})} estimados a tarifa guardada`}{d.ai.unpricedCalls||d.ai.unreportedCalls?' · total incompleto':''}<br/>{n(d.ai.callsMissingQuantities)} llamadas sin tokens completos<br/>Conciliado: {money(d.ai.reconciledMoney)}</td></tr>
+        <tr><td>WhatsApp</td><td data-label="Uso del periodo">{n(d.whatsapp.messages)} mensajes · {n(d.whatsapp.delivered)} entregados<br/>{n(d.whatsapp.free)} gratuitos confirmados · {n(d.whatsapp.billable)} con cobro indicado</td><td data-label="Importe y cobertura">Conciliado: {money(d.whatsapp.money)}<br/>Estimación aún no conciliada: {money(d.whatsapp.estimatedMoney)}<br/>{n(d.whatsapp.pricingUnknown)} sin condición de cobro · {n(d.whatsapp.unreconciled)} sin conciliación</td></tr>
+        <tr><td>n8n y operación</td><td data-label="Uso del periodo">{n(d.n8n.executions)} ejecuciones principales · {n(d.n8n.subexecutions)} subejecuciones · {n(d.n8n.failed)} con fallos</td><td data-label="Importe y cobertura">{d.n8n.allocationConfigured?d.n8n.money.length?money(d.n8n.money):'La regla cubre un intervalo mayor; no se prorratea automáticamente.':'Costo compartido sin regla de reparto configurada'}</td></tr>
       </tbody>
     </table></div>
     <p className={s.sub}>Un mensaje enviado o un webhook no prueba un cargo. Los importes conciliados conservan su moneda; no se suman monedas distintas. Las subejecuciones no se cuentan como otra llamada a IA cuando repiten la misma solicitud.</p>
