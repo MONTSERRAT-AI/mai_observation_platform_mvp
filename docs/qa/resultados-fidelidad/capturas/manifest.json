@@ -1,0 +1,344 @@
+[
+  {
+    "file": "app-completa-leads.jpg",
+    "width": 1543,
+    "height": 984,
+    "sha256": "0edfcf083794886465dbc7c90796c2acf3a8da52258ea78d46dabdfad210bdc3"
+  },
+  {
+    "file": "app-occupancy-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "a562e561cfb38c2794fe9aaec5fbbd37d01b53f675311ccb76007d5f32d46413"
+  },
+  {
+    "file": "app-occupancy-mobile.jpg",
+    "width": 390,
+    "height": 844,
+    "sha256": "c966f7acd4e74b7524c402b15f756c3e43d71a3212cfae3b7c0e130646b6ce86"
+  },
+  {
+    "file": "app-pipeline-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "f802ba451287773ba9ee155ebe28f07c9c41a6c054b908e8e70a8681fb6c173e"
+  },
+  {
+    "file": "app-pipeline-mobile.jpg",
+    "width": 390,
+    "height": 844,
+    "sha256": "ce094578b607b9d8ff667b59b03206b55be0e35bc3d30f36c7137541cc9ef9e4"
+  },
+  {
+    "file": "app-sales-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "4d5f08a9a6fc1d812ed426e6de053b553b1794673eb30b5fafb7598aafda2d7e"
+  },
+  {
+    "file": "app-sales-mobile.jpg",
+    "width": 390,
+    "height": 844,
+    "sha256": "013b13c51ea28769696ed6e308eca3e1982690d997fefcbfba39326c22a00c85"
+  },
+  {
+    "file": "extra-occupancy-1024.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "9884848f05db0da60e526ffaf5d2d7c9203bf14d0d654d27e0b0c841222e5af6"
+  },
+  {
+    "file": "extra-occupancy-360.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "8691f14125b3ad0351229bcbc130283cd89428095792206e4d7f06a0e5094029"
+  },
+  {
+    "file": "extra-occupancy-dark.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "8f9b0883b5d9853de4a409247a4a6f88481c5e4fb9c78017f693a01e8b86c156"
+  },
+  {
+    "file": "extra-occupancy-empty.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "2b8db4b2bb87689a4d0b8c379ea4092c49e29216f9bcb0f41e610b03e8bb7dab"
+  },
+  {
+    "file": "extra-occupancy-error.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "859cec56d6d63a11b1978f26bcc2b7d94e86d13bc1f2e07379275975650b2d24"
+  },
+  {
+    "file": "extra-occupancy-loading.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "81df82ecf36d1ff00d3695741f6ac2d917f9d3421c5d56b0376a2cce8cdb8055"
+  },
+  {
+    "file": "extra-occupancy-mapa-teclado.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "2402169480dbb1599e46f301ad09cbdea00c1efee6b403fc352e4538a4ab5f5b"
+  },
+  {
+    "file": "extra-occupancy-partial.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "577de1a33cfdcaaf45af16d087342e8ad52123330970d0cf5be0a628ed05b5a5"
+  },
+  {
+    "file": "extra-occupancy-profesional-abierto.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "4aea3ab8e586f4a76fd2832015c5fe6c7d6c14a85cfb3f47b14919ae4f39a637"
+  },
+  {
+    "file": "extra-occupancy-real.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "f8d31ba7c4ff240f80eb9eda1c5762f04398cf12fce82a48efaf981f944d7165"
+  },
+  {
+    "file": "extra-occupancy-semanas.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "333be77ac8b8097af754f0dac0670bea917da29238ecc00516be9e5027676a1f"
+  },
+  {
+    "file": "extra-occupancy-sin-importes.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "8691f14125b3ad0351229bcbc130283cd89428095792206e4d7f06a0e5094029"
+  },
+  {
+    "file": "extra-occupancy-tabla.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "362b91701fea486cbed8975ed819686c4e00e230d29b4437ad0929ba31a507bb"
+  },
+  {
+    "file": "extra-pipeline-1024.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "54b033d2596173b131d4fc9a39a474439997dfa7170aaada1a0485cc2a72dd38"
+  },
+  {
+    "file": "extra-pipeline-360.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "f885a8208bf3b90c249cfc24304a88d3810e97ce9249a6aae60e359ff1d5cc68"
+  },
+  {
+    "file": "extra-pipeline-dark.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "95f6788d3c5652c995f5648d2f017a861f9b54a87c45c6f4af7f2c1def0a0fb4"
+  },
+  {
+    "file": "extra-pipeline-drawer-sin-importes.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "93186575453bed8dc1cf37a1dd9c163233a6403ff11bf684ca7eca30b4ac9946"
+  },
+  {
+    "file": "extra-pipeline-empty.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "f471b62ba6a6f806276af5bbcfb02b524ea3c76caa7df0086005761aea884815"
+  },
+  {
+    "file": "extra-pipeline-error-real.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "b2f3f1746bfb0805f561e12809e00e28efc5557ccb28149c50f5ede085921c1f"
+  },
+  {
+    "file": "extra-pipeline-error.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "d8fcae672b3fe1a9a7b239b31b0a8f47f8e7274df3ad1596b246e54db8ad7911"
+  },
+  {
+    "file": "extra-pipeline-filtro-real.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "dcc6825ab75dc47f6a46c0e55cc7f2c4e0f5bfa8873056c4b7359af88868e3d7"
+  },
+  {
+    "file": "extra-pipeline-loading.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "388268f3ecb2cb1097defac443c48550b3ae1075263db2f693f3a68418408005"
+  },
+  {
+    "file": "extra-pipeline-partial.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "d514f650eb01daf65fdd1b47d0bcf073070bafaa3b8edffdfda63c1f3c194b2c"
+  },
+  {
+    "file": "extra-pipeline-periodo-abierto.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "d24617b77b8b563670e81403d1e044c6c470fb93c9bac4ca242c7d835a121abd"
+  },
+  {
+    "file": "extra-pipeline-real.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "f459f600448c8587f5d6cb6b45b0c849241155b9b416a5765dfa02c4e349b6de"
+  },
+  {
+    "file": "extra-pipeline-recorrido.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "f6fbcdd47c26049a0e895ac399ddfcd56f6826d947577d7522de9e8f2514f18d"
+  },
+  {
+    "file": "extra-pipeline-sin-importes.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "5013496897beeb1a2dfa9dc6c57288355843fc3d7eca957ab8b192f9b14acb8a"
+  },
+  {
+    "file": "extra-pipeline-tablero.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "d87fabe74f99aa4641dfdc43efa293af2633d4415589abd38531a84e2e191eef"
+  },
+  {
+    "file": "extra-sales-1024.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "89d7fe671f0dbc196aa6fe3d0369f5c830c09d1c90161b02d8f239585e452ebb"
+  },
+  {
+    "file": "extra-sales-360.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "c5a8be776c1c5b88c38b4a308eefcbb80d32f33d79e37eb3f9ede45be70a94e0"
+  },
+  {
+    "file": "extra-sales-dark.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "67b1cac4fc754dd01331fd8eb45957ad715f4082c37b8b9983da5a2986975614"
+  },
+  {
+    "file": "extra-sales-empty.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "18bdcc6552c55943fc4ada86079baff584f49a1d5a844cbb84851b32f1c61a6b"
+  },
+  {
+    "file": "extra-sales-error.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "a98473948cda23f88e5485263e2bcecd12326764aa26346b69f09bc13bee9678"
+  },
+  {
+    "file": "extra-sales-loading.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "d54a9fb0fb60f5cb1e24cc4ace676cb3f98b3be4a0f3a0bf7b008a22f9314250"
+  },
+  {
+    "file": "extra-sales-partial.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "136cf60e82cff4ce19375c879495f0b01e8304c7d40e678bf1cc9d05fc309f19"
+  },
+  {
+    "file": "extra-sales-productos-teclado.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "c70adee1c1f40c5e7ee2918f800ee769e5847b26a05d6209895f73bc612e0ea9"
+  },
+  {
+    "file": "extra-sales-profesionales.jpg",
+    "width": 1024,
+    "height": 960,
+    "sha256": "473740c34dacdd63d8eecf08d8894a359ea97b0a173cb43cac045814aa9d4e0b"
+  },
+  {
+    "file": "extra-sales-real.jpg",
+    "width": 1543,
+    "height": 984,
+    "sha256": "5df11c0ad99a97d45fc0343834dd18de41e09ca26ad46f8b5bb0c3f5f074eefd"
+  },
+  {
+    "file": "extra-sales-sin-importes.jpg",
+    "width": 360,
+    "height": 844,
+    "sha256": "cb441f2dee2859d94c933b72915b19fbc2c009de6bc12d9599f61018473a7f88"
+  },
+  {
+    "file": "html-vivo-occupancy-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "e3abd08cea2a098bad8ee712b109de64b5b8dedd56a5c3cfa0e81ee52c1915af"
+  },
+  {
+    "file": "html-vivo-pipeline-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "64348e4dffbf1d70a52958efb3afe419807e70d4d57c9244eee79533f5fa9586"
+  },
+  {
+    "file": "html-vivo-pipeline-recorrido.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "2e2a713451933f6e6bc8d30d4236e1d0466f24a7cd6ec74cca8a9b77f7feb22c"
+  },
+  {
+    "file": "html-vivo-sales-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "c936afa6fa449f50a80094d8b71b8fe80074dd4d35e42a97246bb9483bc48a34"
+  },
+  {
+    "file": "pipeline-leads.jpg",
+    "width": 829,
+    "height": 652,
+    "sha256": "3406bf8e883b6f26b53b27a98bf18d9867f622c64e899a87eb1a1e0b6478840a"
+  },
+  {
+    "file": "referencia-occupancy-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "147208629030b120bd74363743eb8e9e05eb71335a7ae1656cced6ae464c7a19"
+  },
+  {
+    "file": "referencia-occupancy-mobile.jpg",
+    "width": 390,
+    "height": 844,
+    "sha256": "776c8c5fc743364660e421117e13fc93889b701172672d108a16d0dc4d9f08f2"
+  },
+  {
+    "file": "referencia-pipeline-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "ed7ad54b39250c1f23a15d98dd43f6778bd1dd668b954b5c0fd6de0fb1d26693"
+  },
+  {
+    "file": "referencia-pipeline-mobile.jpg",
+    "width": 390,
+    "height": 844,
+    "sha256": "ada59839da7eacb6f4bf499efbd61aa2b4e722eb55d04000d854f22ba1bf48e2"
+  },
+  {
+    "file": "referencia-sales-desktop.jpg",
+    "width": 1232,
+    "height": 944,
+    "sha256": "06cb4f454bde116fbfae60678e4ae4dc88c2ea914027c812d5d4a814827b944f"
+  },
+  {
+    "file": "referencia-sales-mobile.jpg",
+    "width": 390,
+    "height": 844,
+    "sha256": "d30ff4f1900627a9ec5982d01c86128213d8a81078e406c2ddbdaa6315816899"
+  }
+]

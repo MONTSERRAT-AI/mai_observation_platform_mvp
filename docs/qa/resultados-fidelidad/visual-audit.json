@@ -1,0 +1,318 @@
+[
+  {
+    "screen": "sales",
+    "state": "360",
+    "moneyVisible": true,
+    "overflow": false,
+    "status": [],
+    "title": "Ventas",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "sin-importes",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "title": "Ventas",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "empty",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "title": "Ventas",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "partial",
+    "moneyVisible": true,
+    "overflow": false,
+    "status": [
+      "Datos incompletos. Hay cobros sin servicio asignado; el cobrado por servicio es parcial."
+    ],
+    "title": "Ventas",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "error",
+    "moneyVisible": true,
+    "overflow": false,
+    "status": [
+      "No pudimos actualizar. Ves el último cálculo guardado (hoy, 08:40 (ejemplo)). Puede haber cambiado.Reintentar"
+    ],
+    "title": "Ventas",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "loading",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [
+      "Calculando con los datos del periodo…"
+    ],
+    "title": "Ventas",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "360",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "title": "Ocupación",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "sin-importes",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "title": "Ocupación",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "empty",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "title": "Ocupación",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "partial",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [
+      "Datos incompletos. Falta el horario de un profesional en dos días; esos días no cuentan en el porcentaje."
+    ],
+    "title": "Ocupación",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "error",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [
+      "No pudimos actualizar. Ves el último cálculo guardado (hoy, 08:40 · fecha de ejemplo). Puede haber cambiado.Reintentar"
+    ],
+    "title": "Ocupación",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "loading",
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [
+      "Calculando con los datos del periodo…"
+    ],
+    "title": "Ocupación",
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "1024",
+    "overflow": false,
+    "viewport": [
+      1024,
+      960
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "1024",
+    "overflow": false,
+    "viewport": [
+      1024,
+      960
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "dark",
+    "dark": true,
+    "overflow": false,
+    "viewport": [
+      1024,
+      960
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "dark",
+    "dark": true,
+    "overflow": false,
+    "viewport": [
+      1024,
+      960
+    ]
+  },
+  {
+    "screen": "occupancy",
+    "state": "real",
+    "hasExample": false,
+    "overflow": false,
+    "overview": "Ocupación\nAgenda del lun 16 al dom 22 nov 2026\n·\nhorario disponible del equipo, hora de Bogotá\n·\nSin fecha de cálculo disponible\nDatos incompletos. Falta el cálculo guardado de 2 profesional(es) en el periodo; sus cifras aparecen sin dato. El histórico no tiene cálculos guardados para todos los periodos. Sin dato no significa 0 %. El cálculo de los próximos siete días está incompleto; el tiempo mostrado incluye solo los cálculos disponibles.\nHorario ocupado por día\n\nLun 16 – dom 22 nov · toca un día\n\nEsta semana\nSemanas\nMeses\n16 – 22 nov 2026\n\n",
+    "title": "Ocupación",
+    "viewport": [
+      1024,
+      960
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "360",
+    "hasOldEntity": false,
+    "moneyVisible": true,
+    "overflow": false,
+    "status": [],
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "sin-importes",
+    "hasOldEntity": false,
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "empty",
+    "hasOldEntity": false,
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [],
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "partial",
+    "hasOldEntity": false,
+    "moneyVisible": true,
+    "overflow": false,
+    "status": [
+      "Datos incompletos. Algunas asistencias anteriores al seguimiento de cobros no tienen registro de pago; los importes de esas etapas son parciales."
+    ],
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "error",
+    "hasOldEntity": false,
+    "moneyVisible": true,
+    "overflow": false,
+    "status": [
+      "No pudimos actualizar. Ves el último cálculo guardado (hoy, 08:40 · fecha de ejemplo). Puede haber cambiado.Reintentar"
+    ],
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "loading",
+    "hasOldEntity": false,
+    "moneyVisible": false,
+    "overflow": false,
+    "status": [
+      "Calculando con los datos del periodo…"
+    ],
+    "viewport": [
+      360,
+      844
+    ]
+  },
+  {
+    "screen": "sales",
+    "state": "real",
+    "hasExample": false,
+    "overflow": false,
+    "partial": "Datos incompletos. Hay cobros registrados con importes sin desglosar en líneas. El cobrado por servicio es parcial; no se atribuyó el total del cobro a un servicio.",
+    "viewport": [
+      1543,
+      984
+    ]
+  },
+  {
+    "screen": "pipeline",
+    "state": "final-app",
+    "funnel": {
+      "bottom": 972.28125,
+      "height": 650.5,
+      "left": 243,
+      "right": 1071.65625,
+      "top": 321.78125,
+      "width": 828.65625,
+      "x": 243,
+      "y": 321.78125
+    },
+    "overflow": false,
+    "title": "Cómo avanzaron los 321 leads",
+    "url": "http://127.0.0.1:3010/clients/04c2de30-ebf2-48e9-b441-0bc23fa35964/pipeline",
+    "viewport": [
+      1543,
+      984
+    ]
+  }
+]
