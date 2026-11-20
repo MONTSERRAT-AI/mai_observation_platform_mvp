@@ -5,7 +5,7 @@
  * only ever populated when the caller passes `canMoney` (the server enforces this — §4).
  */
 
-export type OccupancyGranularity = 'day' | 'week' | 'month';
+export type OccupancyGranularity = 'day' | 'week' | 'month' | 'year';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 const toUTC = (day: string): Date => {
@@ -35,6 +35,7 @@ export interface Period {
 /** The inclusive [from, to] a granularity+anchor covers. Weeks start Monday; months are calendar. */
 export function periodRange(granularity: OccupancyGranularity, anchor: string): Period {
   if (granularity === 'day') return { granularity, anchor, from: anchor, to: anchor };
+  if (granularity === 'year') return { granularity, anchor, from: anchor.slice(0,4)+'-01-01', to: anchor.slice(0,4)+'-12-31' };
   if (granularity === 'week') {
     const from = addDays(anchor, -weekdayMon0(anchor));
     return { granularity, anchor, from, to: addDays(from, 6) };
@@ -49,6 +50,7 @@ export function shiftPeriod(granularity: OccupancyGranularity, anchor: string, d
   if (granularity === 'day') return addDays(anchor, dir);
   if (granularity === 'week') return addDays(anchor, dir * 7);
   const [y, m, d] = anchor.split('-').map(Number);
+  if (granularity === 'year') return `${y+dir}-${pad(m)}-${pad(Math.min(d,new Date(Date.UTC(y+dir,m,0)).getUTCDate()))}`;
   const nextFirst = new Date(Date.UTC(y, m - 1 + dir, 1, 12));
   // Keep the day-of-month where possible (clamped to the new month's length).
   const clampedDay = Math.min(d, new Date(Date.UTC(nextFirst.getUTCFullYear(), nextFirst.getUTCMonth() + 1, 0)).getUTCDate());

@@ -2,8 +2,11 @@ import { occupancyPct, periodRange, weekdayMon0, type OccupancyRow, type RawBuck
 import type { OccupancyHeatmap } from '@worker/occupancy/heatmap.js';
 
 export type OccupancyResultState = 'normal' | 'empty' | 'partial' | 'error' | 'loading';
-export interface OccupancyChartBucket { key: string; label: string; availableMin: number | null; bookedMin: number | null; percent: number | null; missing?: boolean }
+export interface OccupancyChartBucket { key: string; label: string; availableMin: number | null; bookedMin: number | null; percent: number | null; missing?: boolean; from?:string; to?:string; inScope?:boolean }
 export interface OccupancyResultsData {
+  level?: import('./occupancyNavigation').OccupancyLevel;
+  contextMonth?:string;
+  hourly?: Array<{hour:number;availableMin:number|null;bookedMin:number|null;percent:number|null;missing?:boolean}>;
   state: OccupancyResultState;
   timezone: string;
   calculatedAt: string | null;
@@ -38,13 +41,22 @@ export function occupancyRangeLabel(from: string, to: string, year = true): stri
 export function occupancyHeatColor(percent: number | null): string {
   return percent===null?'var(--occ-hatch)':percent===0?'var(--kFFFFFF,#FFFFFF)':percent<=25?'var(--occ-heat1,#DDF1E6)':percent<=50?'var(--occ-heat2,#A8DDBF)':percent<=75?'var(--occ-heat3,#5DBE85)':'var(--occ-green,#1E8E5A)';
 }
-export function occupancyDailyFromHeatmap(map: OccupancyHeatmap | null, from: string): OccupancyChartBucket[] {
+export function occupancyDailyFromHeatmap(map: OccupancyHeatmap | null, from: string, to?:string): OccupancyChartBucket[] {
   const monday=periodRange('week',from).from;
   return OCC_DAYS.map((label,i)=>{
     const row=map?.grid[i];
     const availableMin=row?.reduce((n,c)=>n+c.availableMin,0)??null;
     const bookedMin=row?.reduce((n,c)=>n+c.bookedMin,0)??null;
-    return {key:occupancyDayShift(monday,i),label,availableMin,bookedMin,percent:availableMin===null||bookedMin===null?null:occupancyPct(bookedMin,availableMin),missing:!row};
+    const key=occupancyDayShift(monday,i),inScope=to===undefined||(key>=from&&key<=to);
+    return {key,label,availableMin:inScope?availableMin:null,bookedMin:inScope?bookedMin:null,percent:!inScope||availableMin===null||bookedMin===null?null:occupancyPct(bookedMin,availableMin),missing:inScope&&!row,...(to!==undefined?{inScope}:{}),from:key,to:key};
+  });
+}
+/** A day map contains only that date. Never average its hours with other weekdays. */
+export function occupancyHoursForDay(map:OccupancyHeatmap|null,day:string):NonNullable<OccupancyResultsData['hourly']> {
+  const row=map?.grid[weekdayMon0(day)];
+  return Array.from({length:24},(_,hour)=>{
+    const c=row?.[hour];
+    return{hour,availableMin:c?.availableMin??null,bookedMin:c?.bookedMin??null,percent:c?occupancyPct(c.bookedMin,c.availableMin):null,missing:!c};
   });
 }
 export function occupancyBusyHours(map: OccupancyHeatmap | null): OccupancyResultsData['busyHours'] {

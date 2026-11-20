@@ -131,7 +131,14 @@ test('Métodos de pago keeps the shared surface and Ocupación uses the scoped r
   assert.match(css, /@media\(max-width:767\.98px\)\{[\s\S]*?\.occ-title h1\{font-size:24px;/, 'scoped mobile reference title');
   assert.match(css, /\.occ-results\{[^}]*min-height:0;[^}]*overflow:auto;/, 'the page owns one constrained vertical scroll');
   assert.ok(!/\.occ-content\{[^}]*(?:overflow|height):/.test(css), 'content does not create a second vertical scroll');
-  assert.ok(occ.includes('<Segments label="Qué ver">') && occ.includes('aria-pressed={mode===m}'), 'visible names and pressed state survive in the new controls');
+  assert.ok(!/occ-breadcrumb|occ-navigation|data-occ-level/.test(occ) && !/\.occ-breadcrumb|\.occ-navigation/.test(css), 'the row of level cards and its obsolete styles are removed');
+  assert.ok(occ.includes('<h2 id="occ-chart-title"') && occ.includes('{title}</h2><p>{rangeLabel} · {who}</p>'), 'the chart keeps the current level title, date range and professional scope');
+  assert.ok(occ.includes('<span aria-live="polite">{rangeLabel}</span>'), 'the current period remains visible and announced');
+  assert.ok(!/occ-back|Volver a /.test(occ) && !/\.occ-back/.test(css), 'the back link and its obsolete styles are removed');
+  assert.match(occ, /className="occ-period-row"[\s\S]*?<label[^>]*><span>Vista<\/span><select[^>]*aria-label="Vista de ocupación"/, 'the native view selector has a visible and accessible name beside the date');
+  assert.match(occ, /<select[^>]*value=\{level\}[^>]*onChange=/, 'the selector exposes its current level and changes it');
+  for(const [value,label] of [['months','Meses'],['weeks','Semanas'],['week','Semana'],['day','Día']])assert.ok(occ.includes(`<option value="${value}">${label}</option>`), `the ${value} option keeps its complete Spanish name`);
+  assert.match(css, /\.occ-results :is\(button,a,select\):focus-visible\{outline:2px/, 'the keyboard focus remains visible on navigation controls');
   assert.ok(occ.includes("label:'Inasistencias'") && !occ.includes('No-shows'), 'the new detail uses Spanish terminology');
 });
 

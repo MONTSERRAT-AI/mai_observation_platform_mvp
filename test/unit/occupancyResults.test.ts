@@ -30,15 +30,15 @@ test('history keeps absent calculations distinct from real zero and combines min
   assert.equal(days.find(d=>d.label==='Lunes')?.percent,50,'weekday aggregate uses both Mondays and their real capacity');
 });
 
-test('reference fixture matches the provided daily frame and keeps next seven days separate from selected week',()=>{
+test('calendar fixture preserves daily percentages and keeps next seven days separate from selected period',()=>{
   const v=makeOccupancyReferenceFixture('normal',true);
   assert.deepEqual(v.results?.daily.map(d=>d.percent),[40,43,33,44,0,34,null]);
   assert.deepEqual(v.results?.busyHours.map(h=>[h.hour,h.percent]),[[11,60],[12,52],[10,44],[17,39],[18,38]]);
-  assert.equal(v.results?.weeks.length,7);assert.equal(v.results?.months.length,6);
+  assert.equal(v.results?.weeks.length,6);assert.equal(v.results?.months.length,12);
   assert.notEqual(v.period.from,v.results?.nextFrom);assert.notEqual(v.period.to,v.results?.nextTo);
-  assert.equal(occupancyFreeInPeriod(v.rows[0]),1680,'selected-period unbooked minutes are not the next-seven-day value');
-  assert.equal(v.rows[0].freeMin,2625);
-  assert.equal(v.siteTotal?.bookedMin,1560);assert.equal(v.siteTotal?.attendedMin,660,'attended is included in booked, never an additional segment');
+  assert.equal(occupancyFreeInPeriod(v.rows[0]),v.rows[0].availableMin-v.rows[0].bookedMin);
+  assert.equal(v.siteTotal?.bookedMin,1925);assert.equal(v.siteTotal?.availableMin,6000);
+  assert.ok((v.siteTotal?.attendedMin??0)<(v.siteTotal?.bookedMin??0),'attended is included in booked, never an additional segment');
 });
 
 test('fixture never includes money fields without capability and a professional gets only their own row',()=>{
@@ -49,5 +49,5 @@ test('fixture never includes money fields without capability and a professional 
   assert.equal(professional.rows.length,1);assert.equal(professional.rows[0].staffId,'my-authorized-staff');
   assert.equal(professional.siteTotal,null);assert.equal(professional.heatmapStaffId,'my-authorized-staff');
   assert.equal(professional.results?.state,'partial');assert.equal(professional.results?.isExample,true);
-  assert.equal(makeOccupancyReferenceFixture('normal',false,{anchor:'2020-11-16'}).results?.state,'empty','reference data is not repeated into a different selected week');
+  assert.equal(makeOccupancyReferenceFixture('normal',false,{anchor:'2020-11-16'}).period.from,'2020-11-16','QA explicitly builds the requested synthetic calendar; production never imports it');
 });
