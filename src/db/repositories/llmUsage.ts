@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../client.js';
 import type { LlmUsageExtraction } from '../../analytics/llmUsage.js';
+import { NATIVE_EXECUTION_ALREADY_ATTRIBUTED, listNativeAssistantAiUsageRows, listNativeAssistantAiCoverage } from './nativeAssistantUsage.js';
 
 /**
  * COSTOS DE IA — persistence + reads for `execution_llm_scans` / `execution_llm_usage`
@@ -105,12 +106,18 @@ export interface AiUsageRow {
   n8n_workflow_id: string;
   workflow_name: string | null;
   model: string | null;
-  usage_source: 'provider' | 'estimate';
+  usage_source: 'provider' | 'estimate' | 'unknown';
   day: string;
   executions: number;
   calls: number;
   input_tokens: number;
   output_tokens: number;
+  /** Pilot rows use the immutable tariff snapshot, never today's catalog. */
+  cost_snapshot?: boolean;
+  snapshot_cost_usd?: number | null;
+  snapshot_partial?: boolean;
+  unknown_token_calls?: number;
+  unconfirmed_calls?: boolean;
 }
 
 /** Usage in the period, grouped by client × workflow × model × source × local day. */
@@ -132,10 +139,11 @@ export async function listAiUsageRows(p: AiCostPeriod): Promise<AiUsageRow[]> {
        LEFT JOIN clients c ON c.id = w.client_id AND c.tenant_id = u.tenant_id
       WHERE u.tenant_id = $1 AND u.started_at >= $2 AND u.started_at < $3
         AND ($5::uuid IS NULL OR w.client_id = $5)
+        AND ${NATIVE_EXECUTION_ALREADY_ATTRIBUTED}
       GROUP BY w.client_id, c.name, c.chart_color, u.n8n_workflow_id, w.name, u.model, u.usage_source, 8`,
     [p.tenantId, p.from, p.to, p.timeZone, p.clientId ?? null],
   );
-  return r.rows;
+  return [...r.rows, ...await listNativeAssistantAiUsageRows(p)];
 }
 
 export interface AiCoverageRow {
@@ -158,6 +166,7 @@ export async function listAiCoverage(p: AiCostPeriod): Promise<AiCoverageRow[]> 
        FROM executions e
        LEFT JOIN execution_llm_scans s ON s.execution_id = e.id
       WHERE e.tenant_id = $1 AND e.started_at >= $2 AND e.started_at < $3
+        AND ${NATIVE_EXECUTION_ALREADY_ATTRIBUTED}
         AND EXISTS (SELECT 1 FROM execution_llm_usage x
                      WHERE x.tenant_id = e.tenant_id AND x.n8n_workflow_id = e.n8n_workflow_id)
         AND ($4::uuid IS NULL OR EXISTS (
@@ -167,7 +176,7 @@ export async function listAiCoverage(p: AiCostPeriod): Promise<AiCoverageRow[]> 
       GROUP BY e.n8n_workflow_id`,
     [p.tenantId, p.from, p.to, p.clientId ?? null],
   );
-  return r.rows;
+  return [...r.rows, ...await listNativeAssistantAiCoverage(p)];
 }
 
 export interface AiClientActivityRow {

@@ -35,25 +35,33 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
   if(!policy.allowed)return reject(policy.code,policy.reason!);
   const config=readMetaConfiguration();
   if(!config)return reject('channel_unavailable','La conexión oficial con Meta no está habilitada.');
+  const result=await sendOfficialMetaText({credentials,recipient,messageId:input.messageId,text:input.text,appSecret:config.appSecret},fetcher);
+  if(result.kind==='rejected'&&result.code==='authorization_revoked'){
+    await query(`UPDATE inbox_channel_accounts SET state='attention',issue='Meta revocó o venció la autorización. Vuelve a conectar la cuenta.',updated_at=now()
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state='connected'`,[input.tenantId,input.clientId,input.channelAccountId]);
+  }
+  return result;
+}
+/** Transport only. Callers must persist their one-shot send claim and enforce their own actor policy.
+ * No retry: an interrupted HTTP call may already have been accepted by Meta. */
+export async function sendOfficialMetaText(input:{credentials:{graphVersion:string;phoneNumberId:string;accessToken:string};recipient:string;messageId:string;text:string;appSecret:string},fetcher:typeof fetch=fetch):Promise<ChannelTextResult>{
+  const {credentials,recipient}=input;
+  const reject=(code:string,error:string):ChannelTextResult=>({kind:'rejected',code,error});
   try{
     const url=new URL(`https://graph.facebook.com/${credentials.graphVersion}/${credentials.phoneNumberId}/messages`);
-    url.searchParams.set('appsecret_proof',createHmac('sha256',config.appSecret).update(credentials.accessToken).digest('hex'));
+    url.searchParams.set('appsecret_proof',createHmac('sha256',input.appSecret).update(credentials.accessToken).digest('hex'));
     const response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${credentials.accessToken}`,'Content-Type':'application/json'},
-      body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:input.text},biz_opaque_callback_data:input.messageId}),signal:AbortSignal.timeout(15_000)});
+      body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:input.text},biz_opaque_callback_data:input.messageId}),redirect:'error',signal:AbortSignal.timeout(15_000)});
     let body:Record<string,unknown>={};
     try{body=await response.json() as Record<string,unknown>;}catch{/* A malformed success has unknown outcome. */}
     const list=Array.isArray(body?.messages)?body.messages:[];
     const id=list[0]&&typeof list[0]==='object'?(list[0] as Record<string,unknown>).id:null;
-    if(response.ok&&typeof id==='string'&&id.length<=240)return {kind:'sent',externalId:id};
+    if(response.ok&&typeof id==='string'&&id.length>0&&id.length<=240)return {kind:'sent',externalId:id};
     const providerError=body?.error&&typeof body.error==='object'?body.error as Record<string,unknown>:null;
     // Only an explicit Graph client rejection proves this attempt was not accepted.
     if(response.status>=400&&response.status<500&&response.status!==408&&providerError){
       const code=typeof providerError.code==='number'?providerError.code:null;
-      if(code===190){
-        await query(`UPDATE inbox_channel_accounts SET state='attention',issue='Meta revocó o venció la autorización. Vuelve a conectar la cuenta.',updated_at=now()
-          WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state='connected'`,[input.tenantId,input.clientId,input.channelAccountId]);
-      }
-      return reject(code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
+      return reject(code===190?'authorization_revoked':code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
     }
     return {kind:'unknown',error:'No pudimos confirmar si Meta recibió el mensaje. Revisa el hilo antes de enviarlo otra vez para evitar duplicados.'};
   }catch{

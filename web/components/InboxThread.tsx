@@ -254,7 +254,7 @@ export function InboxThread({
             ? await dismissConversationAction(clientId, header.id)
             : await returnConversationToBotAction(clientId, header.id);
       setConfirm(null);
-      onActionResult(r, kind === "take" ? "Tomaste la conversación. Ahora respondes tú." : "La conversación volvió al bot.");
+      onActionResult(r, kind === "take" ? "Tomaste la conversación. Ahora respondes tú." : header.channelAccount?.transport==='meta'?"La conversación volvió al asistente. Responderá al próximo mensaje.":"La conversación volvió al bot.");
     });
 
   const win = windowState(header.lastUserMessageAt, now);
@@ -265,16 +265,19 @@ export function InboxThread({
   // After a template the window stays closed; the chip says what the team is waiting for.
   if (chip && awaitingReply && !chip.open) chip.label = "Plantilla enviada · esperando respuesta";
   const blockLine = awaitingReply && !sendPolicy.allowed && sendPolicy.code==="window_closed" ? "Plantilla enviada · esperando respuesta. El texto libre se habilita cuando el cliente responda." : sendPolicy.reason;
-  const who = responder(header.mode, header.assignedAgentUserId, header.assignedAgentName, viewerUserId);
-  const plan = threadActionPlan({
+  const nativeAssistant=header.channelAccount?.transport==='meta'&&header.channelAccount.assistantAvailable===true;
+  const baseWho = responder(header.mode, header.assignedAgentUserId, header.assignedAgentName, viewerUserId);
+  const who=header.channelAccount?.transport==='meta'&&header.mode==='bot'?{...baseWho,label:nativeAssistant?'Asistente responde':'Asistente no disponible'}:baseWho;
+  const basePlan = threadActionPlan({
     mode: header.mode,
     assignedUserId: header.assignedAgentUserId,
     assignedName: header.assignedAgentName,
     viewerUserId,
     viewerIsFullAccess,
     canReply,
-    botAvailable:header.channelAccount?.transport!=="meta",
+    botAvailable:header.channelAccount?.transport!=="meta"||header.channelAccount.assistantAvailable===true,
   });
+  const plan=nativeAssistant?{...basePlan,primary:basePlan.primary?{...basePlan.primary,label:basePlan.primary.kind==='return'?'Devolver al asistente':basePlan.primary.label,disabledReason:basePlan.primary.disabledReason?.replace(/al bot/g,'al asistente')??null}:null,secondary:basePlan.secondary?{...basePlan.secondary,label:'Devolver al asistente'}:null}:basePlan;
   const title = conversationTitle(header.contactName, header.conversationRef);
   // The channel's name leads the subtitle in its colour (the seal on the avatar repeats it).
   const sub = [
@@ -284,7 +287,7 @@ export function InboxThread({
     header.workflowName,
   ].filter(Boolean).join(" · ");
   const baseCopy = confirm ? confirmCopy(confirm, title.kind === "unknown" ? "este contacto" : title.text, header.assignedAgentName, header.assignedAgentUserId === viewerUserId) : null;
-  const copy = baseCopy && confirm === "take" && header.channelAccount?.transport === "meta" ? {...baseCopy,body:"Atenderás esta conversación desde Inbox hasta que termines de responder. Tu borrador se conserva."} : baseCopy;
+  const copy = baseCopy && header.channelAccount?.transport==='meta' ? confirm==='take'?{...baseCopy,body:header.channelAccount.assistantAvailable?"El asistente dejará de responder. Atenderás tú desde Inbox y tu borrador se conserva.":"Atenderás esta conversación desde Inbox hasta que termines de responder. Tu borrador se conserva."}:{...baseCopy,title:'¿Devolver al asistente?',confirm:'Devolver al asistente',body:'El asistente responderá al próximo mensaje del contacto. Tu borrador se conserva.'} : baseCopy;
 
   const handleSend = async (text: string): Promise<ReplyOutcome> => {
     const tempId = `optimistic-${tempCounter.current++}`;

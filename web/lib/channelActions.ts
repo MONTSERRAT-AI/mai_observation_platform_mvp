@@ -13,6 +13,11 @@ import {
 } from '@worker/db/repositories/inboxChannels.js';
 import { channelAvailability,readMetaConfiguration,exchangeMetaCode,verifyMetaPhone,verifyMetaToken,metaGraphRequest,MetaConnectionError } from '@worker/inboxChannels/meta.js';
 import { isChannelKind,isOnboardingSituation,type ChannelKind,type OnboardingSituation } from '@worker/inboxChannels/types.js';
+import { configuredSignupVersion,verifyCoexistenceReadiness,requestCoexistenceSync } from '@worker/inboxChannels/coexistence.js';
+import { embeddedSignupExtras } from '@worker/inboxChannels/signup.js';
+import { getChannelCatalogCredentials } from '@worker/inboxChannels/credentials.js';
+import { replaceOfficialCatalog,recordOfficialCatalogError } from '@worker/db/repositories/inboxTemplates.js';
+import { fetchTemplateCatalog } from '@worker/inboxTemplates/meta.js';
 
 export async function loadChannelSettings(clientId:string){
   const access=await resolveChannelAccess(clientId);
@@ -43,11 +48,9 @@ export async function beginMetaAuthorization(clientId:string,onboardingId:string
   if(!isUuid(onboardingId))return {ok:false as const,error:'No se encontró esta configuración.'};
   const session=await getChannelOnboarding(access.context.tenantId,clientId,onboardingId);
   if(!session)return {ok:false as const,error:'No se encontró esta configuración.'};
-  if(session.situation==='business_app'||session.situation==='other_platform'){
-    const code=session.situation==='business_app'?'coexistence_setup_required':'connection_review';
-    const error=session.situation==='business_app'
-      ?'Tu preparación está guardada. Para conservar WhatsApp Business en el celular, la agencia debe habilitar y comprobar la sincronización exigida por Meta. Esta instalación aún no la incorpora; no cambiamos tu cuenta del celular.'
-      :'Tu preparación está guardada. La agencia debe revisar la conexión anterior y acordar una transferencia segura antes de autorizar. No movemos el número ni cambiamos tu plataforma actual.';
+  if(session.situation==='other_platform'){
+    const code='connection_review';
+    const error='Tu preparación está guardada. La agencia debe revisar la conexión anterior y acordar una transferencia segura antes de autorizar. No movemos el número ni cambiamos tu plataforma actual.';
     await recordChannelOnboardingError(access.context.tenantId,clientId,onboardingId,error);
     return {ok:false as const,code,error};
   }
@@ -57,9 +60,17 @@ export async function beginMetaAuthorization(clientId:string,onboardingId:string
     await recordChannelOnboardingError(access.context.tenantId,clientId,onboardingId,error);
     return {ok:false as const,code:'meta_not_configured',error};
   }
+  if(session.situation==='business_app'){
+    try{await verifyCoexistenceReadiness(config);}catch(err){
+      const error=err instanceof MetaConnectionError?err.message:'No pudimos comprobar la preparación de coexistencia en Meta. La cuenta del celular se conserva; la agencia debe revisar el receptor.';
+      await recordChannelOnboardingError(access.context.tenantId,clientId,onboardingId,error);
+      return {ok:false as const,code:'coexistence_setup_required',error};
+    }
+  }
   const prepared=await prepareChannelAuthorization({...access.context,onboardingId});
   if(!prepared)return {ok:false as const,error:'Completa la preparación antes de autorizar en Meta.'};
-  return {ok:true as const,onboarding:prepared.onboarding,authorization:{appId:config.appId,configId:config.configId,graphVersion:config.graphVersion,version:'v4' as const,state:prepared.state}};
+  const version=configuredSignupVersion();
+  return {ok:true as const,onboarding:prepared.onboarding,authorization:{appId:config.appId,configId:config.configId,graphVersion:config.graphVersion,version,state:prepared.state,extras:embeddedSignupExtras(version,session.situation==='business_app')}};
 }
 export async function completeMetaAuthorization(clientId:string,onboardingId:string,input:{code:string;wabaId:string;phoneNumberId:string;state:string}){
   const access=await resolveChannelAccess(clientId,true);
@@ -72,16 +83,17 @@ export async function completeMetaAuthorization(clientId:string,onboardingId:str
   if(!session)return {ok:false as const,error:'La autorización venció o ya se procesó. Vuelve a abrir la ventana oficial; tu preparación sigue guardada.'};
   try{
     // Never transfer a number away from a previous provider as a side effect of this flow.
-    if(session.situation!=='new_number')throw new MetaConnectionError('connection_review','Esta forma de conexión necesita revisión de la agencia antes de autorizar. La preparación sigue guardada; no se cambió tu cuenta actual.');
+    if(session.situation!=='new_number'&&session.situation!=='business_app')throw new MetaConnectionError('connection_review','Esta forma de conexión necesita revisión de la agencia antes de autorizar. La preparación sigue guardada; no se cambió tu cuenta actual.');
+    if(session.situation==='business_app')await verifyCoexistenceReadiness(config);
     const account=await getChannelAccount(access.context.tenantId,clientId,session.account_id);
-    if(!account||account.external_account_id&&account.external_account_id!==input.phoneNumberId)throw new MetaConnectionError('account_mismatch','Esta cuenta corresponde a otro número. No reemplazamos su historial; inicia una conexión nueva para ese número.');
+    if(!account||account.external_account_id&&account.external_account_id!==input.phoneNumberId||account.waba_id&&account.waba_id!==input.wabaId)throw new MetaConnectionError('account_mismatch','Esta configuración corresponde a otra cuenta o número. No reemplazamos su historial; la agencia debe revisar la cuenta elegida.');
     const token=await exchangeMetaCode(config,input.code);
-    await verifyMetaToken(config,token);
-    let phone=await verifyMetaPhone(config,{token,wabaId:input.wabaId,phoneNumberId:input.phoneNumberId});
+    const permissions=await verifyMetaToken(config,token,fetch,input.wabaId,true);
+    let phone=await verifyMetaPhone(config,{token,wabaId:input.wabaId,phoneNumberId:input.phoneNumberId,businessApp:session.situation==='business_app'});
     const {encrypt,decrypt}=await import('@worker/crypto.js');
     let pinEncrypted:string|undefined=account.registration_pin_encrypted??undefined;
     let pin:string|undefined;
-    if(!phone.registered){
+    if(!phone.registered&&permissions.canSendMessages){
       if(session.situation!=='new_number')throw new MetaConnectionError('connection_review','Meta no confirmó que este número esté preparado para coexistencia. Revisa su compatibilidad; no se migró ni se eliminó la cuenta del celular.');
       pin=pinEncrypted?decrypt(pinEncrypted):String(randomInt(0,1_000_000)).padStart(6,'0');
       pinEncrypted=pinEncrypted??encrypt(pin);
@@ -93,10 +105,17 @@ export async function completeMetaAuthorization(clientId:string,onboardingId:str
       phone=await verifyMetaPhone(config,{token,wabaId:input.wabaId,phoneNumberId:input.phoneNumberId});
       if(!phone.registered)throw new MetaConnectionError('number_unverified','El registro del número sigue pendiente en Meta. Vuelve a comprobarlo antes de enviar.');
     }
-    await metaGraphRequest(config,`${input.wabaId}/subscribed_apps`,token,{method:'POST'});
+    if(permissions.canSendMessages)await metaGraphRequest(config,`${input.wabaId}/subscribed_apps`,token,{method:'POST'});
     const accountDTO=await persistVerifiedMetaAuthorization({...access.context,onboardingId,phoneNumberId:input.phoneNumberId,wabaId:input.wabaId,
-      label:phone.label,address:phone.address,tokenEncrypted:encrypt(token),pinEncrypted});
+      label:phone.label,address:phone.address,tokenEncrypted:encrypt(token),pinEncrypted,messagingAuthorized:permissions.canSendMessages});
     if(!accountDTO)throw new MetaConnectionError('connection_review','No pudimos guardar la cuenta en este negocio. Su conexión anterior y su historial siguen conservados.');
+    // Reading templates requires the authorization just verified, not a fabricated incoming message.
+    const key={tenantId:access.context.tenantId,clientId,accountId:accountDTO.id};
+    try{
+      const credentials=await getChannelCatalogCredentials(key.tenantId,clientId,accountDTO.id);
+      if(credentials){const startedAt=new Date().toISOString();await replaceOfficialCatalog(key,await fetchTemplateCatalog({...credentials,appSecret:config.appSecret}),startedAt);}
+    }catch{await recordOfficialCatalogError(key,'No pudimos descargar las plantillas desde Meta. La autorización se guardó; puedes actualizar el catálogo manualmente.');}
+    if(session.situation==='business_app'&&permissions.canSendMessages)await requestCoexistenceSync({...key,phoneNumberId:input.phoneNumberId,token,config});
     return {ok:true as const,account:accountDTO};
   }catch(err){
     const error=err instanceof MetaConnectionError?err.message:'No pudimos confirmar la conexión con Meta. El resultado de la autorización puede estar pendiente; tu preparación sigue guardada. Revisa la cuenta antes de volver a autorizar.';

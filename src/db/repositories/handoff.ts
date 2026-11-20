@@ -3,6 +3,7 @@ import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import { emitConversationEscalated } from '../../outbound/emit.js';
+import {lockNativeAssistantForReturn,NativeAssistantUnavailableError} from '../../nativeAssistant/handoff.js';
 
 /**
  * H-1a repository for the stateful handoff entities: conversations, their message
@@ -429,6 +430,9 @@ export interface TransitionOptions {
    * back, no mode change, no audit). Used by escalation + human-intervention edges.
    */
   inboxGate?: { clientId: string };
+  /** Only the native pilot return path. Account/configuration are locked before the
+   * conversation, then assignment is checked again under that lock. Legacy unchanged. */
+  nativeAssistantGate?: {clientId:string;canSupervise:boolean};
 }
 
 /** Thrown by a gated transition when the required client module is disabled. */
@@ -469,6 +473,9 @@ export async function transitionMode(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if(opts.nativeAssistantGate){
+      if(toMode!=='bot'||opts.source!=='agent'||!await lockNativeAssistantForReturn(client,tenantId,opts.nativeAssistantGate.clientId,conversationId))throw new NativeAssistantUnavailableError();
+    }
     // Inbox module gate (race-safe): FOR SHARE on the client_modules row serializes
     // with a concurrent disable. Disabled → abort with ModuleDisabledError (nothing
     // written). Runs BEFORE the conversation lock so a disabled module never mutates.
@@ -488,6 +495,9 @@ export async function transitionMode(
     }
 
     const from = conversation.mode;
+    if(opts.nativeAssistantGate&&from==='human'&&!opts.nativeAssistantGate.canSupervise&&conversation.assigned_agent_user_id!==opts.agentUserId){
+      await client.query('ROLLBACK');return {changed:false,conversation};
+    }
     // Precondition (optimistic concurrency): a caller can require the row still be in
     // a specific mode. If it moved on, this is a no-op (not an error) — no audit row.
     if (opts.expectedFrom && from !== opts.expectedFrom) {

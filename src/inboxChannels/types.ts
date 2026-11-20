@@ -30,6 +30,9 @@ export interface ChannelAccountDTO {
   lastVerifiedAt: string | null;
   issue: string | null;
   onboarding: ChannelOnboardingDTO | null;
+  /** Authorization, live reception and import progress are independent evidence. */
+  catalogAuthorizedAt?: string | null;
+  coexistence?: {contactsState:string;historyState:string;historyProgress:number;issue:string|null;updatedAt:string}|null;
 }
 export interface ConversationChannel {
   accountId: string;
@@ -38,6 +41,8 @@ export interface ConversationChannel {
   address: string | null;
   state: ChannelState;
   transport: ChannelTransport;
+  /** Safe capability read by MAI; Meta transport alone never implies a bot. */
+  assistantAvailable?: boolean;
 }
 export interface ChannelAvailability {
   kind: ChannelKind;

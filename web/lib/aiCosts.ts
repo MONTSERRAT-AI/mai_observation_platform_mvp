@@ -15,6 +15,7 @@ import {
 import { periodDays, resolvePeriod, type Period, type PeriodInput } from "@worker/analytics/valueDashboardModel.js";
 import { resolveBaseline, type Baseline, type BaselineInput } from "@worker/analytics/aiCostPeriods.js";
 import type { UsdCop } from "@worker/analytics/usdCop.js";
+import { listNativeAssistantCostSummary } from "@worker/db/repositories/nativeAssistantUsage.js";
 import {
   getOpenAiConnectionStatus,
   listBilledByDayProject,
@@ -224,13 +225,14 @@ export async function resolveAiCostsAccess(clientId?: string | null): Promise<Ac
 }
 
 async function loadDashboard(p: AiCostPeriod, days: string[]): Promise<AiCostDashboard> {
-  const [usage, coverage, activity, meetings] = await Promise.all([
+  const [usage, coverage, activity, meetings, nativeAssistant] = await Promise.all([
     listAiUsageRows(p),
     listAiCoverage(p),
     listAiClientActivity(p),
     listAiMeetingRows(p),
+    listNativeAssistantCostSummary(p),
   ]);
-  return buildAiCostDashboard({ days, usage, coverage, activity, meetings });
+  return buildAiCostDashboard({ days, usage, coverage, activity, meetings, nativeAssistant });
 }
 
 export async function buildAiCosts(

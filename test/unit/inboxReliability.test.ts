@@ -29,6 +29,20 @@ const composer = (send: (text: string) => Promise<any>, id = `conversation-${seq
   d.render(d.h(ui.Composer, { clientId, conversationId: id, mode: 'human', onSend: send }));
 const editor = (host: HTMLElement) => host.querySelector('textarea')!;
 
+test('native return control requires explicit capability, keeps draft and explains next-message behavior',async()=>{
+  const initial={...thread,header:{...thread.header,id:`native-pilot-${seq++}`,mode:'human',assignedAgentUserId:'reception',channelAccount:{...thread.header.channelAccount,transport:'meta',assistantAvailable:false}}};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  let host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false}));
+  assert.equal(d.findButton('Devolver al asistente',host),null);assert.equal(d.findButton('Devolver al bot',host),null);
+  await d.cleanup();initial.header.channelAccount.assistantAvailable=true;
+  host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false}));
+  await d.type(editor(host),'Borrador conservado');await d.click(d.getButton('Devolver al asistente',host));
+  const dialog=document.querySelector('[role="alertdialog"]');assert.ok(dialog);assert.match(d.textOf(dialog),/próximo mensaje/);assert.match(d.textOf(dialog),/borrador se conserva/);assert.equal(editor(host).value,'Borrador conservado');
+  await d.cleanup();initial.header.mode='bot';initial.header.channelAccount.assistantAvailable=false;
+  host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false}));
+  assert.match(d.textOf(host),/Asistente no disponible/);assert.ok(d.getButton('Tomar conversación',host));
+});
+
 test('rejected reply survives, recovery appends without overwriting later writing; one explicit send', async () => {
   let finish!: (r: unknown) => void;
   const sent: string[] = [];
