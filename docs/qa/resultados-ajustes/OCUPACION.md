@@ -12,8 +12,11 @@ Base: `origin/main` en `1231caa`. Rama: `codex/resultados-ocupacion-dia`.
 - Próximos 7 días conserva su ventana desde hoy aunque se cambie el período histórico. Tiene un rótulo separado y explica que la disponibilidad reservable se comprueba en Agenda.
 - El mapa de día sólo incluye su fecha. Los mapas de mes/año se identifican como patrones por día de la semana. El filtro profesional indica que afecta al gráfico y al mapa; el resumen conserva toda la sede.
 - Se mantienen los controles de sede, permisos propios de Staff, ausencia de importes para roles sin capacidad monetaria, error/reintento y distinción entre cero, cierre y cálculo ausente. Mes/año advierten cuando sólo hay cálculos guardados para parte de sus días.
+- La UI respeta el contexto mensual validado por el servidor. Un `mes` obsoleto en la URL no cambia las leyendas ni reaparece al navegar con el selector o las columnas.
 
 ## Pruebas
+
+Validación final del conjunto antes del PR: 1.922 unitarias y 1.013 integraciones completas correctas. La regresión adicional de contexto mensual obsoleto pasa junto a las 19 comprobaciones DOM/auditoría de Ocupación.
 
 - **1.920 unitarias**, **63 de autenticación**, todas correctas. Incluyen navegación, sumas ponderadas por minutos, fechas inválidas/bisiestas, límite de mes/año, independencia de próximos siete días, texto completo `34 h 45 min`, URL y foco de teclado, mapa/tabla y estados de error/cierre/parcial.
 - **7 integraciones de Ocupación**, correctas: `occupancyPermissions`, `occupancyReads`, `occupancyResultsFailure`. La regresión nueva usa reservas distintas en noviembre/diciembre y comprueba que cada nivel conserva su rango y sus permisos reales, incluido Staff propio y ausencia de dinero.

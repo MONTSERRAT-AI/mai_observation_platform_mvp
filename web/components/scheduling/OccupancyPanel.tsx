@@ -39,7 +39,7 @@ export function OccupancyPanel({clientId,canSites=false,view}:{clientId:string;c
   const rootRef=useRef<HTMLElement>(null),chartTitleRef=useRef<HTMLHeadingElement>(null),focusChart=useRef(false);
   const {period}=view,results=view.results,example=!!results?.isExample;
   const level:OccupancyLevel=results?.level??(view.granularity==='year'?'months':view.granularity==='month'?'weeks':view.granularity==='day'?'day':'week');
-  const contextMonth=results?.contextMonth??(isOccupancyMonth(searchParams.get('mes'))?searchParams.get('mes')!:undefined);
+  const contextMonth=results?results.contextMonth:(isOccupancyMonth(searchParams.get('mes'))?searchParams.get('mes')!:undefined);
   const anchor=period.anchor>=period.from&&period.anchor<=period.to?period.anchor:period.from;
   const focusDay=view.today>=period.from&&view.today<=period.to?view.today:anchor;
   const parentMonth=contextMonth??anchor.slice(0,7);

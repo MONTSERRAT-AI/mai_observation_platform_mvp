@@ -97,6 +97,16 @@ test('the compact view select changes between all levels while preserving anchor
   globals.__occupancyQuery='qaData=fixture&vista=semana&d='+anchor;
   const host=await renderView(view);await d.type(d.getField('Vista de ocupación',host),'day');
   assert.equal(lastUrl().searchParams.get('d'),anchor,'choosing Día keeps the selected date even when the week includes today');
+  await d.cleanup();
+  globals.__occupancyQuery='qaData=fixture&vista=semana&d=2020-11-30&mes=2020-10';
+  const stale=fixture({vista:'semana',anchor:'2020-11-30',month:'2020-10'}),staleHost=await renderView(stale);
+  assert.equal(stale.results?.contextMonth,undefined,'the backend discards a month that does not intersect the requested week');
+  assert.equal(stale.period.from,'2020-11-30');assert.equal(stale.period.to,'2020-12-06');assertCalendarContext(staleHost,stale);
+  assert.equal(d.textOf(staleHost).includes('octubre de 2020'),false);
+  assert.equal(d.textOf(staleHost).includes('Se muestran sólo los días que pertenecen'),false);
+  const columns=staleHost.querySelectorAll<HTMLButtonElement>('.occ-column');assert.equal(columns.length,7);assert.ok(Array.from(columns).every(column=>!column.disabled));
+  await d.click(columns[6]);assert.equal(lastUrl().searchParams.get('d'),'2020-12-06');assert.equal(lastUrl().searchParams.get('mes'),null,'day columns never revive a discarded month');
+  await d.type(d.getField('Vista de ocupación',staleHost),'day');assert.equal(lastUrl().searchParams.get('d'),'2020-11-30');assert.equal(lastUrl().searchParams.get('mes'),null,'the view selector never revives a discarded month');
 });
 
 test('period arrows cross month boundaries without dropping site, professional or QA scope; next seven days remain independent',async()=>{
