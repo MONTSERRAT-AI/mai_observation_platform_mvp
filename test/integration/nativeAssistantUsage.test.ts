@@ -107,3 +107,31 @@ test('Meta usage is not a charge: verified dated rate, invoice reconciliation an
   await allocateNativeAssistantSharedCost(allocation);await assert.rejects(allocateNativeAssistantSharedCost({...allocation,ruleVersion:'weights-v2'}),/native_usage_conflict/,'another rule version cannot double-charge the same pool');
   summary=await listNativeAssistantCostSummary({...p,clientId:s.clientId});assert.equal(summary.whatsapp.money[0].currency,'COP');assert.equal(summary.whatsapp.money[0].amount,456.7);assert.equal(summary.whatsapp.estimatedMoney.length,0,'reconciled charge replaces estimate in pending section, never summed twice');assert.equal(summary.n8n.money[0].amount,2.5);assert.equal(summary.n8n.money[0].currency,'USD');assert.equal(summary.sharedRules.length,1);
 });
+
+test('deleting the recording user preserves tariff, invoice and allocation; manual actor/amount updates stay immutable',async()=>{
+  const {s,actor,identity:i}=await setup(),replacement=await seedMember(s.tenantId);
+  const messageId=(await query<{id:string}>(`INSERT INTO handoff_messages(tenant_id,conversation_id,sender,text,status,occurred_at,metadata) VALUES($1,$2,'bot','Prueba de retención sin enviar','sent',$3,$4::jsonb) RETURNING id`,[i.tenantId,i.conversationId,at,JSON.stringify({native_assistant_job_id:i.jobId})])).rows[0].id;
+  await recordNativeAssistantDeliveryUsage(i,{messageId,providerMessageId:null,status:'delivered',occurredAt:at});
+  const day=at.slice(0,10);
+  await registerNativeAssistantMetaTariff({tenantId:s.tenantId,actorUserId:actor,version:'actor-retention-test',recipientMarket:'TEST_MARKET',category:'utility',currency:'COP',amount:'123',effectiveFrom:day,effectiveTo:day,sourceRef:'test-only-not-a-provider-tariff'});
+  await reconcileNativeAssistantCharge({tenantId:s.tenantId,clientId:s.clientId,channelAccountId:i.channelAccountId,provider:'meta',messageId,providerLineId:'actor-retention-invoice-line',sourceRef:'test-invoice',currency:'COP',amount:'456',occurredAt:at,actorUserId:actor});
+  await allocateNativeAssistantSharedCost({tenantId:s.tenantId,poolKey:'actor-retention-pool',ruleVersion:'v1',description:'Fondo sintético para verificar retención',resource:'n8n',fromDay:day,toDay:day,currency:'COP',poolAmount:'789',actorUserId:actor,shares:[{clientId:s.clientId,weight:'1'}]});
+  const tables=['native_assistant_meta_tariffs','native_assistant_charge_reconciliations','native_assistant_shared_allocations'] as const;
+  const before=new Map<string,Record<string,unknown>>();
+  for(const table of tables){
+    const row=(await query<{data:Record<string,unknown>}>(`SELECT to_jsonb(t) data FROM ${table} t WHERE tenant_id=$1`,[s.tenantId])).rows[0].data;
+    assert.equal(row.recorded_by,actor);before.set(table,row);
+    await assert.rejects(query(`UPDATE ${table} SET recorded_by=NULL WHERE tenant_id=$1`,[s.tenantId]),/immutable/,'direct actor unlink is never an allowed accounting update');
+    await assert.rejects(query(`UPDATE ${table} SET recorded_by=$2 WHERE tenant_id=$1`,[s.tenantId,replacement]),/immutable/,'a known valid actor cannot replace the original actor');
+  }
+  await query(`DELETE FROM "user" WHERE id=$1`,[actor]);
+  assert.equal((await query(`SELECT id FROM "user" WHERE id=$1`,[actor])).rowCount,0);
+  for(const table of tables){
+    const row=(await query<{data:Record<string,unknown>}>(`SELECT to_jsonb(t) data FROM ${table} t WHERE tenant_id=$1`,[s.tenantId])).rows[0].data;
+    assert.deepEqual(row,{...before.get(table),recorded_by:null},'only the deleted actor reference changes; scope, source, date and amounts survive');
+    const amountColumn=table==='native_assistant_shared_allocations'?'allocated_amount':'amount';
+    await assert.rejects(query(`UPDATE ${table} SET ${amountColumn}=${amountColumn}+1 WHERE tenant_id=$1`,[s.tenantId]),/immutable/);
+    await assert.rejects(query(`UPDATE ${table} SET recorded_by=$2 WHERE tenant_id=$1`,[s.tenantId,replacement]),/immutable/,'an orphaned actor cannot be reassigned manually');
+    await assert.rejects(query(`UPDATE ${table} SET recorded_by=NULL WHERE tenant_id=$1`,[s.tenantId]),/immutable/,'even a direct no-op stays forbidden');
+  }
+});
