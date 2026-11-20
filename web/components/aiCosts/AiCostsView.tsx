@@ -335,7 +335,7 @@ export function AiCostsView({
       {/* ---------------------------------------------------------- header -- */}
       <header className={a.head}>
         <div>
-          <h1 className={a.title}>Costos de IA</h1>
+          <h1 className={a.title}>{data.client ? "Costos" : "Costos globales"}</h1>
           <p className={a.subtitle}>{data.client ? data.client.name : "Todos los negocios"} · {loading ? "actualizando…" : updatedLabel(data.generatedAt, data.tz).replace(/^Actualizado/, "actualizado")}</p>
         </div>
         <div className={a.headActions} ref={actionsRef}>

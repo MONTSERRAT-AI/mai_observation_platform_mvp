@@ -75,7 +75,7 @@ test('sidebar: Herramientas = Reuniones + Actividad de automatizaciones + Envío
   assert.ok(model.includes('const p = (key: string) => forOwnClient && permissions.includes(key);'), 'pages read the login\'s permissions on its own client');
   assert.ok(model.includes('p("automations.view") && { id: "workflows", label: "Actividad de automatizaciones", href: wf.executions'), 'the workflows activity is automations.view, scope-aware');
   assert.ok(!model.includes('"tech-analytics"'), 'Analíticas técnicas is gone (folded into Costos de IA → Ejecuciones)');
-  assert.ok(model.includes('p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") }'), 'Costos de IA (and its Ejecuciones view) is analytics.view');
+  assert.ok(model.includes('p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos", href: c("/costos-ia"), aliases: ["Costos de IA"'), 'Costos de IA (and its Ejecuciones view) is analytics.view');
   assert.ok(model.includes('p("analytics.view") && { id: "value", label: "Valor de la automatización", href: c("/analytics")'), 'the value dashboard is analytics.view');
   assert.ok(src.includes('workflowScope: scopeFor(clientId)'), 'the remembered workflow scope rides the rail link');
   // No duplicate destination: there is no all-workflows execution screen besides Workflows.

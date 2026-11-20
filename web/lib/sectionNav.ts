@@ -9,7 +9,7 @@
  *   Gestión         Catálogo (Servicios, Productos, Promociones)
  *                   Marketing (Página de reservas, Reseñas, Resultados de campañas)
  *                   Resultados (Valor de la automatización, Ocupación, Ventas,
- *                   Costos de IA — of THIS business)
+ *                   Costos — the AI spend of THIS business)
  *   Bottom          Herramientas (Reuniones, Actividad de automatizaciones, Envíos a otras
  *                   apps) · Ajustes (Sedes, Reglas de reserva, Métodos de pago, Campos
  *                   personalizados, Usuarios y permisos)
@@ -213,7 +213,7 @@ export function buildSections(ctx: NavContext): NavSection[] {
       p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Ventas", href: c("/scheduling/ventas"), aliases: ["Qué se vende"] },
       // What THIS business's bots spend in AI (same gate as the value dashboard). The
       // cross-business view is «Costos globales», agency only.
-      p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") },
+      p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos", href: c("/costos-ia"), aliases: ["Costos de IA", "IA"] },
     ],
     tools: [
       p("meetings.view") && has("meetings") && { id: "meetings", label: "Reuniones", href: c("/reuniones") },

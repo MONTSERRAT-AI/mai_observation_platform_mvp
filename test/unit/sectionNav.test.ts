@@ -56,7 +56,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
   assert.deepEqual(labels.agenda, ['Calendario', 'Profesionales', 'Horarios y ausencias']);
   assert.deepEqual(labels.catalog, ['Servicios', 'Productos', 'Promociones']);
   assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Resultados de campañas']);
-  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos de IA']);
+  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos']);
   assert.deepEqual(labels.tools, ['Reuniones', 'Actividad de automatizaciones', 'Envíos a otras apps']);
   assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos']);
   assert.deepEqual(rail(agency(ALL)), [

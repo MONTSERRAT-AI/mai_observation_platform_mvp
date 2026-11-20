@@ -190,7 +190,7 @@ export function ScreenToggle({ current, qs }: { current: CostsScreen; qs: URLSea
     return `?${q}`;
   };
   const items: Array<[CostsScreen, string]> = [
-    ["costos", "Costos de IA"],
+    ["costos", "Costos"],
     ["ejecuciones", "Ejecuciones"],
   ];
   return (
