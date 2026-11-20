@@ -7,6 +7,7 @@ import { after, before, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { zonedPartsToUtc } from '../../src/scheduling/timezone.js';
+import { hasUnallocatedRecordedPayments, productSalesSummary, salesByServiceStaff } from '../../src/db/repositories/salesByService.js';
 import { cleanupTenant, closeDb, seedContact, seedMember, seedProduct, seedScenario, type Scenario } from './fixtures.js';
 
 /**
@@ -124,16 +125,67 @@ test('§3 per service: bookings / attended / no-shows / cobrado / ticket (owner)
 
   const products = v.products.map((p) => ({ seller: p.sellerId, q: p.quantity, s: p.sales, c: p.money?.cobrado })).sort((a, b) => b.q - a.q);
   assert.deepEqual(products, [{ seller: fx.staffA, q: 2, s: 1, c: 30000 }, { seller: fx.staffB, q: 1, s: 1, c: 15000 }]);
+  assert.equal(v.productSummary.length, 1);
+  assert.deepEqual({ quantity: v.productSummary[0].quantity, sales: v.productSummary[0].sales, money: v.productSummary[0].money }, { quantity: 3, sales: 2, money: { cobrado: 45000 } });
+  assert.equal(v.productPaymentCount, 2);
+  assert.equal(v.asOf, NOW.toISOString());
+  assert.equal(v.timezone, TZ);
 
   // The professional filter narrows every table.
   const onlyBeto = await loadSalesView(fx.clientId, { ...OCT, pro: fx.staffB }, NOW);
   assert.ok(onlyBeto.ok);
   assert.deepEqual(onlyBeto.ok && onlyBeto.byProfessional.map((r) => r.staffId).filter((x, i, a) => a.indexOf(x) === i), [fx.staffB]);
   assert.equal(onlyBeto.ok && onlyBeto.products.length, 1);
+  assert.equal(onlyBeto.ok && onlyBeto.productSummary[0].quantity, 1);
+  assert.equal(onlyBeto.ok && onlyBeto.productPaymentCount, 1);
 
   // Default = the last closed month.
   const def = await loadSalesView(fx.clientId, {}, NOW);
   assert.ok(def.ok && def.period.key === '2026-10');
+});
+
+test('product payment counts are distinct at product and overall grain, even with multiple products and sellers in one payment', async () => {
+  const s = await seedScenario({ enableScheduling: true, enableCatalog: true });
+  tenants.push(s.tenantId);
+  const cera = await seedProduct(s.tenantId, s.clientId, { name: 'Cera compartida', price: 15000 });
+  const muss = await seedProduct(s.tenantId, s.clientId, { name: 'Muss compartido', price: 20000 });
+  const add = async (day: number, lines: Array<{ product: string; seller: string; qty: number; total: number }>, status = 'completed', service = s.serviceHaircut) => {
+    const appointment = await one<{ id: string }>(
+      `INSERT INTO appointments (tenant_id,client_id,site_id,staff_id,service_id,start_at,service_end_at,blocked_from,blocked_until,service_name_snapshot,duration_min_snapshot,price_snapshot,buffer_before_min_snapshot,buffer_after_min_snapshot,status,origin,created_by_type)
+       VALUES ($1,$2,$3,$4,$5,$6,$6::timestamptz+interval '30 minutes',$6,$6::timestamptz+interval '30 minutes','Corte',30,'50000',0,0,$7,'internal','system') RETURNING id`,
+      [s.tenantId, s.clientId, s.siteId, s.staffA, service, bog(10, day, 10), status],
+    );
+    if (!lines.length) return appointment.id;
+    const payment = await one<{ id: string }>(
+      `INSERT INTO payments (tenant_id,client_id,appointment_id,method_key,total,recorded_by,status) VALUES ($1,$2,$3,'efectivo',$4,'test','recorded') RETURNING id`,
+      [s.tenantId, s.clientId, appointment.id, lines.reduce((sum, l) => sum + l.total, 0)],
+    );
+    for (const l of lines) await query(
+      `INSERT INTO payment_lines (tenant_id,client_id,payment_id,kind,product_id,staff_id,description,quantity,unit_list_price,unit_charged,line_total)
+       VALUES ($1,$2,$3,'product',$4,$5,'Producto',$6,$7,$7,$8)`,
+      [s.tenantId, s.clientId, payment.id, l.product, l.seller, l.qty, l.total / l.qty, l.total],
+    );
+    return appointment.id;
+  };
+  await add(20, [{ product: cera, seller: s.staffA, qty: 2, total: 30000 }, { product: cera, seller: s.staffB, qty: 1, total: 15000 }, { product: muss, seller: s.staffA, qty: 1, total: 20000 }]);
+  await add(21, [{ product: cera, seller: s.staffA, qty: 1, total: 15000 }]);
+  const window = { fromIso: bog(10, 1, 0).toISOString(), toIso: bog(11, 1, 0).toISOString() };
+  const cancelled = await add(22, [], 'cancelled', s.serviceColor);
+  assert.equal((await salesByServiceStaff(s.tenantId, s.clientId, window)).some((r) => r.service_id === s.serviceColor), false, 'a cancelled-only service without payment is an empty result, not a zero block');
+  const cancellationPayment = await one<{ id: string }>(`INSERT INTO payments (tenant_id,client_id,appointment_id,method_key,total,recorded_by,status) VALUES ($1,$2,$3,'efectivo',50000,'test','recorded') RETURNING id`, [s.tenantId, s.clientId, cancelled]);
+  await query(`INSERT INTO payment_lines (tenant_id,client_id,payment_id,kind,service_id,staff_id,description,quantity,unit_list_price,unit_charged,line_total) VALUES ($1,$2,$3,'service',$4,$5,'Color',1,50000,50000,50000)`, [s.tenantId, s.clientId, cancellationPayment.id, s.serviceColor, s.staffA]);
+  const cancellationRow = (await salesByServiceStaff(s.tenantId, s.clientId, window)).find((r) => r.service_id === s.serviceColor)!;
+  assert.deepEqual({ bookings: cancellationRow.bookings, paid: cancellationRow.paid, cobrado: Number(cancellationRow.cobrado) }, { bookings: 0, paid: 1, cobrado: 50000 }, 'recorded service money remains included even if the visit was cancelled');
+  const summary = await productSalesSummary(s.tenantId, s.clientId, window);
+  assert.equal(summary.payments, 2, 'one payment with two products counts once overall');
+  const c = summary.rows.find((r) => r.product_id === cera)!;
+  assert.deepEqual({ quantity: c.quantity, sales: c.sales, cobrado: Number(c.cobrado) }, { quantity: 4, sales: 2, cobrado: 60000 }, 'the same product under two sellers in one payment counts once');
+  assert.equal(summary.rows.find((r) => r.product_id === muss)!.sales, 1);
+  const onlyB = await productSalesSummary(s.tenantId, s.clientId, window, s.staffB);
+  assert.equal(onlyB.payments, 1);
+  assert.equal(onlyB.rows.length, 1);
+  assert.equal(onlyB.rows[0].quantity, 1);
+  assert.equal((await productSalesSummary(s.tenantId, s.otherClientId, window)).payments, 0, 'client scope is not widened');
 });
 
 test('§3/§4 matrix: agency money; setter counts only; staff only its own rows, no money; isolation', async () => {
@@ -174,4 +226,53 @@ test('§3/§4 matrix: agency money; setter counts only; staff only its own rows,
   } finally {
     await setClientModuleEnabled({ tenantId: fx.tenantId, clientId: fx.clientId, moduleKey: 'scheduling', enabled: true });
   }
+});
+
+test('legacy recorded totals without complete lines mark real sales partial, while fully allocated product-only payments remain complete', async () => {
+  const product = await seedProduct(fx.tenantId, fx.clientId, { name: 'Producto asignado', price: 30000 });
+  const addPayment = async (staff: string, month: number, day: number, total: number, contact: string | null = null) => {
+    const a = await one<{ id: string }>(
+      `INSERT INTO appointments (tenant_id,client_id,site_id,staff_id,service_id,contact_id,start_at,service_end_at,blocked_from,blocked_until,service_name_snapshot,duration_min_snapshot,price_snapshot,buffer_before_min_snapshot,buffer_after_min_snapshot,status,origin,created_by_type)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7::timestamptz+interval '30 minutes',$7,$7::timestamptz+interval '30 minutes','Haircut',30,'50000',0,0,'completed','internal','system') RETURNING id`,
+      [fx.tenantId, fx.clientId, fx.siteId, staff, fx.serviceHaircut, contact, bog(month, day, 10)],
+    );
+    return (await one<{ id: string }>(`INSERT INTO payments (tenant_id,client_id,appointment_id,method_key,total,recorded_by,status) VALUES ($1,$2,$3,'efectivo',$4,'legacy-test','recorded') RETURNING id`, [fx.tenantId, fx.clientId, a.id, total])).id;
+  };
+  const productLine = async (payment: string, staff: string, amount: number) => query(
+    `INSERT INTO payment_lines (tenant_id,client_id,payment_id,kind,product_id,staff_id,description,quantity,unit_list_price,unit_charged,line_total) VALUES ($1,$2,$3,'product',$4,$5,'Producto asignado',1,$6,$6,$6)`,
+    [fx.tenantId, fx.clientId, payment, product, staff, amount],
+  );
+  const window = { fromIso: bog(10, 1, 0).toISOString(), toIso: bog(11, 1, 0).toISOString() };
+  const productOnly = await addPayment(fx.staffB, 10, 24, 30000);
+  await productLine(productOnly, fx.staffB, 30000);
+  await addPayment(fx.staffB, 11, 24, 9000); // outside appointment period
+  const testContact = await seedContact(fx.tenantId, fx.clientId, { name: 'TEST' });
+  await addPayment(fx.staffA, 10, 27, 12000, testContact);
+  assert.equal(await hasUnallocatedRecordedPayments(fx.tenantId, fx.clientId, window), false, 'product-only lines fully explain the payment; outside-period and TEST appointments do not count');
+
+  const legacy = await addPayment(fx.staffA, 10, 25, 60000);
+  assert.equal(await hasUnallocatedRecordedPayments(fx.tenantId, fx.clientId, window), true);
+  assert.equal(await hasUnallocatedRecordedPayments(fx.tenantId, fx.clientId, window, fx.staffB), false, 'professional scope excludes the other professional’s legacy payment');
+  assert.equal(await hasUnallocatedRecordedPayments(fx.tenantId, fx.otherClientId, window), false, 'client scope is preserved');
+  asUser(fx.owner);
+  const owner = await loadSalesView(fx.clientId, OCT, NOW);
+  assert.ok(owner.ok); if (!owner.ok) return;
+  assert.equal(owner.state, 'partial'); assert.match(owner.partialReason!, /sin desglosar.*no se atribuyó el total/);
+  assert.equal(owner.servicesTotal.money?.cobrado, 195000, 'legacy total is not blindly attributed to the service');
+  const onlyBeto = await loadSalesView(fx.clientId, { ...OCT, pro: fx.staffB }, NOW);
+  assert.ok(onlyBeto.ok && onlyBeto.state !== 'partial');
+
+  for (const user of [fx.setter, fx.staffAna]) {
+    asUser(user);
+    const counts = await loadSalesView(fx.clientId, OCT, NOW);
+    assert.ok(counts.ok && counts.state === 'partial');
+    for (const forbidden of ['"money"', '"cobrado"', '"ticket"', '60000', '195000']) assert.equal(JSON.stringify(counts).includes(forbidden), false, forbidden);
+  }
+  await productLine(legacy, fx.staffA, 30000);
+  assert.equal(await hasUnallocatedRecordedPayments(fx.tenantId, fx.clientId, window), true, 'a partial allocation is still incomplete');
+  await productLine(legacy, fx.staffA, 30000);
+  assert.equal(await hasUnallocatedRecordedPayments(fx.tenantId, fx.clientId, window), false, 'fully allocated product-only legacy payment is complete again');
+  asUser(fx.owner);
+  const recovered = await loadSalesView(fx.clientId, OCT, NOW);
+  assert.ok(recovered.ok && recovered.state !== 'partial');
 });

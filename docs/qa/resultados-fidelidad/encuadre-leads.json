@@ -1,0 +1,19 @@
+{
+  "funnel": {
+    "bottom": 972.28125,
+    "height": 650.5,
+    "left": 243,
+    "right": 1071.65625,
+    "top": 321.78125,
+    "width": 828.65625,
+    "x": 243,
+    "y": 321.78125
+  },
+  "overflow": false,
+  "title": "Cómo avanzaron los 321 leads",
+  "url": "http://127.0.0.1:3010/clients/04c2de30-ebf2-48e9-b441-0bc23fa35964/pipeline",
+  "viewport": [
+    1543,
+    984
+  ]
+}

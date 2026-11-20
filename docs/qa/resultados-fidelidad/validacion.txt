@@ -1,0 +1,27 @@
+VALIDACIÓN DE RESULTADOS TRAS ACTUALIZAR MAIN
+2026-11-20T02:13:41.099045+00:00
+
+Rama codex/resultados-fidelidad-html. Base original d1f99e9; integrada origin/main ec4fd51 (PR #86) sin conflictos. Datos de prueba aislados.
+unit: 1907/1907 aprobadas; 0 fallos y 0 canceladas.
+auth: 63/63 aprobadas; 0 fallos y 0 canceladas.
+integration: 1012/1012 aprobadas; 0 fallos y 0 canceladas.
+Worker: npm run build, exit 0.
+Web: npm --prefix web run build (Next production), exit 0; incluye TypeScript.
+ESLint de los 22 archivos web modificados, exit 0.
+git diff --check, limpio.
+
+Comandos (el runner verifica identidad del clúster descartable e inyecta sus variables sin exponerlas):
+python3 scripts/local-ui.py run STATE env NODE_ENV=test npm run test:unit
+python3 scripts/local-ui.py run STATE env NODE_ENV=test npm run test:auth
+python3 scripts/local-ui.py run STATE env -u TEST_N8N_BASE_URL -u TEST_N8N_API_KEY NODE_ENV=test R2_ACCOUNT_ID=ci-only-not-a-real-account R2_ACCESS_KEY_ID=ci-only-not-a-real-key R2_SECRET_ACCESS_KEY=ci-only-not-a-real-secret R2_BUCKET_NAME=ci-only-bucket R2_PUBLIC_URL=https://ci.invalid npm run test:integration
+python3 scripts/local-ui.py run STATE env NODE_ENV=production BETTER_AUTH_URL=http://127.0.0.1:3010 npm --prefix web run build
+npm run build
+
+Límite del lint global: npm --prefix web run lint devuelve 13 errores y 15 avisos anteriores. Los archivos con errores (AutoRefresh, ColumnsMenu, EnableHandoffCallout, FieldPicker, ScopeProvider, SidePane, AudioDock, MeetingWorkspace, AdminPanel, AgendaView, BookingLinkCard) y la configuración ESLint no tienen diff respecto a d1f99e9 (git diff --quiet comprobado). No se modificaron para ampliar esta entrega. El lint del cambio está limpio.
+
+QA visual: seis parejas JPG originales/app y seis overlays, mismo contenido de 1232x944 desktop o encuadre 390x844 móvil. Revisados además 360/1024, oscuro, sin importes, vacío, parcial, error, carga, Recorrido, tablero, filtro real, selector de periodo, drawer real sin dinero, mapa con flechas, tabla y profesional abierto, Productos/Profesional con teclado. Ver capturas/manifest.json y visual-audit.json.
+Orden posterior: textos de Pipeline cambiados de ventas a leads. Las capturas originales se conservan sin reescritura.
+Fuentes reales verificadas con base sintética, sin ejemplos en qaData=real. Legacy sin líneas activa parcial real; ausencia de rollups no se presenta como 0.
+No hubo envíos ni cobros reales, despliegues, merge a main o migraciones de esta actualización. El usuario autorizó publicar la rama y abrir PR después de la validación inicial. El esquema existente se aplicó sólo a una base descartable nueva autorizada expresamente.
+
+Revisión del merge: los 20 archivos incorporados coinciden con origin/main ec4fd51 y los 130 archivos de Resultados conservan b5f3334; las actualizaciones de documentación posteriores registran esta integración. El único ajuste de HeaderBar afecta a Inbox; no cambia la composición de Resultados ni sus capturas. Checkout original y archivos locales protegidos conservados.

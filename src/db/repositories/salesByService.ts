@@ -52,7 +52,8 @@ function windowWhere(w: SalesWindow, params: unknown[], col: string): string[] {
   return out;
 }
 
-/** One row per (service, professional) with any appointment in the window. `staffId` narrows to one. */
+/** One row per active (service, professional): a non-cancelled visit or recorded service payment.
+ * Cancelled-only groups without payment are absence of activity, not a zero-valued chart row. */
 export async function salesByServiceStaff(tenantId: string, clientId: string, w: SalesWindow, staffId?: string): Promise<ServiceStaffSalesRow[]> {
   const params: unknown[] = [tenantId, clientId];
   const where = ['a.tenant_id = $1', 'a.client_id = $2', NOT_TEST_CONTACT, ...windowWhere(w, params, 'a.start_at')];
@@ -79,7 +80,8 @@ export async function salesByServiceStaff(tenantId: string, clientId: string, w:
           WHERE p.tenant_id = a.tenant_id AND p.appointment_id = a.id AND p.status = 'recorded'
        ) pl ON true
       WHERE ${where.join(' AND ')}
-      GROUP BY a.service_id, a.staff_id`,
+      GROUP BY a.service_id, a.staff_id
+     HAVING count(*) FILTER (WHERE a.status <> 'cancelled') > 0 OR count(pl.svc_total) > 0`,
     params,
   );
   return r.rows;
@@ -122,6 +124,72 @@ export async function productSales(tenantId: string, clientId: string, w: SalesW
     params,
   );
   return r.rows;
+}
+
+export interface ProductSalesSummaryRow {
+  product_id: string | null;
+  product_name: string;
+  quantity: number;
+  sales: number;
+  cobrado: string;
+}
+
+/** A product can occur under several sellers, or alongside another product in one payment.
+ * Count distinct payments at each requested grain; neither count can be summed from seller rows. */
+export async function productSalesSummary(tenantId: string, clientId: string, w: SalesWindow, sellerId?: string): Promise<{ rows: ProductSalesSummaryRow[]; payments: number }> {
+  const params: unknown[] = [tenantId, clientId];
+  const where = ["l.tenant_id = $1", "l.client_id = $2", "l.kind = 'product'", NOT_TEST_CONTACT, ...windowWhere(w, params, 'a.start_at')];
+  if (sellerId) {
+    params.push(sellerId);
+    where.push(`l.staff_id = $${params.length}`);
+  }
+  const r = await query<ProductSalesSummaryRow & { payments: number }>(
+    `WITH scoped AS (
+       SELECT l.product_id, COALESCE(pr.name, l.description) AS product_name,
+              l.quantity, l.line_total, p.id AS payment_id
+         FROM payment_lines l
+         JOIN payments p ON p.id = l.payment_id AND p.tenant_id = l.tenant_id AND p.status = 'recorded'
+         JOIN appointments a ON a.id = p.appointment_id AND a.tenant_id = p.tenant_id
+         LEFT JOIN contacts ct ON ct.id = a.contact_id AND ct.tenant_id = a.tenant_id
+         LEFT JOIN products pr ON pr.id = l.product_id AND pr.tenant_id = l.tenant_id
+        WHERE ${where.join(' AND ')}
+     )
+     SELECT product_id, max(product_name) AS product_name, SUM(quantity)::int AS quantity,
+            count(DISTINCT payment_id)::int AS sales, SUM(line_total)::text AS cobrado,
+            (SELECT count(DISTINCT payment_id)::int FROM scoped) AS payments
+       FROM scoped
+      GROUP BY product_id, CASE WHEN product_id IS NULL THEN product_name END`,
+    params,
+  );
+  return { rows: r.rows.map(({ payments: _payments, ...row }) => row), payments: r.rows[0]?.payments ?? 0 };
+}
+
+/** Legacy recorded payments can have a total without its complete service/product breakdown.
+ * Return only a quality signal: never guess which service owns the unallocated amount. A fully
+ * allocated product-only payment is complete, even though it has no service line. */
+export async function hasUnallocatedRecordedPayments(tenantId: string, clientId: string, w: SalesWindow, staffId?: string): Promise<boolean> {
+  const params: unknown[] = [tenantId, clientId];
+  const where = ["p.tenant_id = $1", "p.client_id = $2", "a.client_id = $2", "p.status = 'recorded'", NOT_TEST_CONTACT, ...windowWhere(w, params, 'a.start_at')];
+  if (staffId) {
+    params.push(staffId);
+    where.push(`a.staff_id = $${params.length}`);
+  }
+  const r = await query<{ incomplete: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+         FROM payments p
+         JOIN appointments a ON a.id = p.appointment_id AND a.tenant_id = p.tenant_id
+         LEFT JOIN contacts ct ON ct.id = a.contact_id AND ct.tenant_id = a.tenant_id
+         LEFT JOIN LATERAL (
+           SELECT SUM(l.line_total) AS allocated
+             FROM payment_lines l
+            WHERE l.payment_id = p.id AND l.tenant_id = p.tenant_id AND l.client_id = p.client_id
+         ) lines ON true
+        WHERE ${where.join(' AND ')} AND p.total > COALESCE(lines.allocated, 0)
+     ) AS incomplete`,
+    params,
+  );
+  return r.rows[0]?.incomplete ?? false;
 }
 
 /** The first appointment of the client (the period menu's earliest month). */

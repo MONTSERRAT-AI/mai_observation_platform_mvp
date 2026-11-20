@@ -29,7 +29,10 @@ test('§6 the pipeline page validates ?opp= and hands it to the board', () => {
   const page = read('app/clients/[clientId]/pipeline/page.tsx');
   assert.match(page, /sp\.opp && isUuid\(sp\.opp\)/, '?opp= is validated as a UUID (unknown → no open)');
   assert.ok(page.includes('getPipelineBoardDetail(scope.tenantId, client.id, openOppId)'), 'detail is authorized independently of the visible page');
-  assert.ok(page.includes('initialCard={initialCard}'), 'the gated detail card is passed to the panel');
+  assert.match(page,/const initialCard = detail \? toBoardCard\(detail, canViewPayments/,'the separately authorized detail is money-redacted before serialization');
+  assert.match(page,/let panel = \{ cards, initialCard, summary:/,'the gated detail enters the server panel data');
+  assert.match(page,/panelProps = \{\s*clientId: client\.id, \.\.\.panel/,'the panel contract preserves the authorized detail');
+  assert.ok(page.includes('<PipelinePanel {...panelProps}/>'), 'the gated panel data is handed to the component');
 });
 
 test('§6 the board initializes the separately loaded detail without a set-state effect', () => {

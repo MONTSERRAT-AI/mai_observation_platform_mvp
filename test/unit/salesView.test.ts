@@ -24,3 +24,16 @@ test('without the money permission no row carries money', () => {
   const p = productRows([{ product_id: 'p', product_name: 'Cera', seller_id: null, seller_name: null, quantity: 2, sales: 1, cobrado: '30000' }], false);
   assert.deepEqual(p, [{ key: 'p:none', product: 'Cera', sellerId: null, seller: 'Sin vendedor', quantity: 2, sales: 1 }]);
 });
+
+test('cancelled-only groups have no sales activity, while a recorded service payment on a cancellation is preserved', () => {
+  const rows = [row('cancelled', 'ana', {}), row('paid-cancellation', 'ana', { paid: 1, cobrado: '25000' })];
+  for (const canMoney of [true, false]) {
+    const services = serviceRows(rows, canMoney);
+    assert.deepEqual(services.map((r) => r.serviceId), ['paid-cancellation']);
+    assert.deepEqual(serviceProRows(rows, canMoney).map((r) => r.serviceId), ['paid-cancellation']);
+    assert.equal(services[0].paid, 1);
+    assert.equal(services[0].bookings, 0);
+    assert.deepEqual(services[0].money, canMoney ? { cobrado: 25000, ticket: 25000 } : undefined);
+  }
+  assert.deepEqual(serviceRows([row('cancelled', 'ana', {})], false), [], 'the resulting panel can display its completed-empty state');
+});

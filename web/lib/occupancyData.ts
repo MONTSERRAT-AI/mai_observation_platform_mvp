@@ -6,6 +6,7 @@ import {
   freeMinutesByStaff,
   occupancySeriesByStaff,
   occupancyTotalsByStaff,
+  occupancyCalculatedAt,
 } from "@worker/db/repositories/scheduling/occupancyReads.js";
 import { buildOccupancyHeatmap, type OccupancyHeatmap } from "@worker/occupancy/heatmap.js";
 import { localDayKey } from "@worker/occupancy/compute.js";
@@ -20,6 +21,7 @@ import {
   type RawBucket,
   type RawTotals,
 } from "./occupancyView";
+import { occupancyBusyDays, occupancyBusyHours, occupancyDailyFromHeatmap, type OccupancyResultsData, occupancyHistoryBuckets } from './occupancyResults';
 
 /**
  * JP-8 §3/§4 — the server loader for the Ocupación screen. ALL permission enforcement lives here
@@ -50,6 +52,7 @@ export interface OccupancyView {
   heatmap: OccupancyHeatmap | null;
   /** The professional the heatmap is focused on, or null for the whole site. */
   heatmapStaffId: string | null;
+  results?: OccupancyResultsData;
 }
 
 export type OccupancyResult =
@@ -61,6 +64,8 @@ export interface OccupancyParams {
   d?: string; // anchor day YYYY-MM-DD (site-local)
   site?: string;
   staff?: string; // heatmap focus
+  /** Server-only QA may reduce a capability, never grant it. */
+  hideMoney?: boolean;
 }
 
 export async function loadOccupancyView(clientId: string, params: OccupancyParams): Promise<OccupancyResult> {
@@ -69,7 +74,7 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
   const { scope, client } = res.context;
   const tenantId = scope.tenantId;
 
-  const canMoney = can(scope, "analytics.view", client.id);
+  const canMoney = can(scope, "analytics.view", client.id) && !params.hideMoney;
   const staffLogin = isSchedulingStaff(scope);
 
   // Sites this login may see (a professional is pinned to their own site).
@@ -118,11 +123,22 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
 
   const trendStarts = trendBucketStarts(granularity, anchor, TREND_PERIODS);
   const freeTo = addDaysStr(today, FREE_WINDOW_DAYS - 1);
-  const [totals, free, buckets] = await Promise.all([
-    occupancyTotalsByStaff(tenantId, client.id, period.from, period.to),
-    freeMinutesByStaff(tenantId, client.id, today, freeTo),
-    occupancySeriesByStaff(tenantId, client.id, trendStarts[0] ?? period.from, period.to, granularity),
+  const weekStarts = trendBucketStarts('week', anchor, 7);
+  const monthStarts = trendBucketStarts('month', anchor, 6);
+  // Keep historical buckets separate from the chosen period and next-seven-day
+  // window. A missing historical calculation must not become a fabricated zero.
+  const reads = await Promise.allSettled([
+    occupancyTotalsByStaff(tenantId, client.id, period.from, period.to, selectedSite.id),
+    freeMinutesByStaff(tenantId, client.id, today, freeTo, selectedSite.id),
+    occupancySeriesByStaff(tenantId, client.id, trendStarts[0] ?? period.from, period.to, granularity, selectedSite.id),
+    occupancySeriesByStaff(tenantId, client.id, monthStarts[0], period.to, 'day', selectedSite.id),
+    occupancyCalculatedAt(tenantId, client.id, selectedSite.id, staffList.map(s=>s.id), period.from, period.to),
   ]);
+  const totals = reads[0].status === 'fulfilled' ? reads[0].value as RawTotals[] : [];
+  const free = reads[1].status === 'fulfilled' ? reads[1].value as Array<{staff_id:string;free_min:number}> : [];
+  const buckets = reads[2].status === 'fulfilled' ? reads[2].value as RawBucket[] : [];
+  const historical = reads[3].status === 'fulfilled' ? reads[3].value as RawBucket[] : [];
+  const calculatedAt = reads[4].status === 'fulfilled' ? reads[4].value as string | null : null;
 
   const allowedIds = new Set(staffList.map((s) => s.id));
   const totalsMap = new Map<string, RawTotals>(totals.filter((t) => allowedIds.has(t.staff_id)).map((t) => [t.staff_id, t]));
@@ -143,9 +159,31 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
       ? params.staff
       : null;
   const heatmapStaffIds = heatmapStaffId ? [heatmapStaffId] : staffList.map((s) => s.id);
-  const heatmap = heatmapStaffIds.length
-    ? await buildOccupancyHeatmap({ tenantId, clientId: client.id, siteId: selectedSite.id, staffIds: heatmapStaffIds, fromDay: period.from, toDay: period.to })
-    : null;
+  let heatmap: OccupancyHeatmap | null = null;
+  let heatmapFailed = false;
+  try {
+    heatmap = heatmapStaffIds.length
+      ? await buildOccupancyHeatmap({ tenantId, clientId: client.id, siteId: selectedSite.id, staffIds: heatmapStaffIds, fromDay: period.from, toDay: period.to })
+      : null;
+  } catch { heatmapFailed = true; }
+  const scopedHistory = historical.filter(b=>allowedIds.has(b.staff_id) && (!heatmapStaffId || b.staff_id===heatmapStaffId));
+  const missingStaffIds = staffList.filter(s=>!totalsMap.has(s.id)).map(s=>s.id);
+  const nextMissingStaffIds = staffList.filter(s=>!freeMap.has(s.id)).map(s=>s.id);
+  const failed = reads.some(r=>r.status==='rejected') || heatmapFailed;
+  const weeks = occupancyHistoryBuckets(scopedHistory, weekStarts, 'week');
+  const months = occupancyHistoryBuckets(scopedHistory, monthStarts, 'month');
+  const notes: string[] = [];
+  if(missingStaffIds.length) notes.push('Falta el cálculo guardado de '+missingStaffIds.length+' profesional(es) en el periodo; sus cifras aparecen sin dato.');
+  if(weeks.some(w=>w.missing)||months.some(m=>m.missing)) notes.push('El histórico no tiene cálculos guardados para todos los periodos. Sin dato no significa 0 %.');
+  if(nextMissingStaffIds.length) notes.push('El cálculo de los próximos siete días está incompleto; el tiempo mostrado incluye solo los cálculos disponibles.');
+  // Changing only the map's focus must not empty an otherwise populated site.
+  const noCapacity = !failed && (staffList.length===0 || (rows.every(r=>r.availableMin===0) && !!heatmap && heatmap.grid.every(row=>row.every(c=>c.availableMin===0))));
+  const results: OccupancyResultsData = {
+    state: failed ? 'error' : noCapacity ? 'empty' : notes.length ? 'partial' : 'normal', timezone: tz, calculatedAt,
+    daily: occupancyDailyFromHeatmap(heatmap, period.from), weeks, months,
+    weekBusyDays: occupancyBusyDays(scopedHistory,weekStarts[0],period.to), monthBusyDays: occupancyBusyDays(scopedHistory,monthStarts[0],period.to),
+    busyHours: occupancyBusyHours(heatmap), missingStaffIds, nextMissingStaffIds, notes, nextFrom: today, nextTo: freeTo,
+  };
 
   return {
     ok: true,
@@ -165,6 +203,7 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
       trendStarts,
       heatmap,
       heatmapStaffId,
+      results,
     },
   };
 }
