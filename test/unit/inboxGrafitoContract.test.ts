@@ -35,11 +35,13 @@ test('every Inbox function is kept (history shown in full, search, filters, fich
   // pre-handoff history inline at the top — nothing folded behind a button.
   assert.ok(thread.includes('<HistoryInline turns={history} />') && !thread.includes('Historial antes del escalado ·'), 'history: shown in full, reconstructed history inline');
   assert.ok(thread.includes('<ThreadActions plan={plan} busy={busy} onRequest={setConfirm} />') && thread.includes('<InboxConfirm'), 'take / return with confirmation');
-  assert.ok(thread.includes('blockedReason={windowClosedLine(win, now)}') && thread.includes('{chip ? <StateChip kind={chip.open ? "open" : "closed"}>{chip.label}</StateChip> : null}'), 'the 24 h window');
+  assert.ok(thread.includes('channelSendPolicy({channel:header.channelAccount??null,lastCustomerMessageAt:header.lastUserMessageAt,now})') && thread.includes('blockedReason={blockLine}'), 'send limitation comes from the channel and last inbound customer message');
+  assert.ok(thread.includes('const whatsapp = header.channelAccount?.kind === "whatsapp";') && thread.includes('const chip = whatsapp ? windowChip(win) : null;'), 'the WhatsApp window is shown only for WhatsApp');
+  assert.ok(thread.includes('{chip ? <StateChip kind={chip.open ? "open" : "closed"}>{chip.label}</StateChip> : null}'), 'the window has a visible textual chip');
   assert.ok(thread.includes('aria-label="Ficha del cliente"'), 'the ficha');
   // Who answers: an icon chip from md in Grafito, still named (aria-label + title); the text chip elsewhere.
   assert.ok(thread.includes('<span data-ib-who-icon="" data-kind={who.kind} role="img" aria-label={who.label} title={who.label}>'));
   const list = r('web/components/ClientInboxWorkspace.tsx');
   assert.ok(list.includes('aria-label="Buscar conversaciones"') && list.includes('<InboxTabs tab={tab} counts={counts} onChange={setTab} />') && list.includes('<WorkflowSelector'), 'search, tabs, workflow filter');
-  assert.ok(r('web/components/Composer.tsx').includes('title="Las plantillas de WhatsApp aún no están conectadas" data-ib-template=""'), 'templates stay not connected');
+  assert.ok(thread.includes('onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}') && thread.includes('<TemplateSelector'), 'the real selector is wired only on WhatsApp conversations');
 });

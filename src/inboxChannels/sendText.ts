@@ -1,0 +1,62 @@
+import { createHmac } from 'node:crypto';
+import { query } from '../db/client.js';
+import { getConversationChannel,getConversationRecipient } from '../db/repositories/inboxChannels.js';
+import { getChannelCredentials } from './credentials.js';
+import { readMetaConfiguration } from './meta.js';
+import { channelSendPolicy } from './policy.js';
+
+export type ChannelTextResult=
+  |{kind:'sent';externalId:string}
+  |{kind:'rejected';code:string;error:string}
+  |{kind:'unknown';error:string};
+/** ONE official send attempt. The caller claims/persists the message before calling.
+ * Meta has no general idempotent POST guarantee: opaque callback data is correlation only. */
+export async function sendChannelText(input:{tenantId:string;clientId:string;conversationId:string;channelAccountId:string;messageId:string;text:string},fetcher:typeof fetch=fetch):Promise<ChannelTextResult>{
+  const reject=(code:string,error:string):ChannelTextResult=>({kind:'rejected',code,error});
+  if(!input.text.trim()||input.text.length>4096)return reject('invalid_text','El mensaje debe tener entre 1 y 4096 caracteres.');
+  const [channel,recipient,credentials]=await Promise.all([
+    getConversationChannel(input.tenantId,input.clientId,input.conversationId),
+    getConversationRecipient(input.tenantId,input.clientId,input.conversationId,input.channelAccountId),
+    getChannelCredentials(input.tenantId,input.clientId,input.channelAccountId),
+  ]);
+  if(!channel||channel.accountId!==input.channelAccountId||channel.transport!=='meta'||channel.kind!=='whatsapp'||!credentials||!recipient||!/^[1-9]\d{6,14}$/.test(recipient)){
+    return reject('channel_unavailable','La cuenta o el destinatario no están verificados para este hilo. Tu borrador se conserva.');
+  }
+  const message=await query<{last_user_message_at:Date|null}>(`SELECT c.last_user_message_at
+    FROM handoff_messages m JOIN conversations c ON c.id=m.conversation_id AND c.tenant_id=m.tenant_id
+    JOIN inbox_channel_conversations cc ON cc.conversation_id=c.id AND cc.tenant_id=c.tenant_id
+    JOIN inbox_channel_accounts a ON a.id=cc.account_id AND a.tenant_id=cc.tenant_id AND a.client_id=cc.client_id
+    JOIN client_modules cm ON cm.tenant_id=cc.tenant_id AND cm.client_id=cc.client_id AND cm.module_key='inbox' AND cm.enabled
+    WHERE m.tenant_id=$1 AND cc.client_id=$2 AND c.id=$3 AND cc.account_id=$4 AND m.id=$5
+      AND m.status='sending' AND m.sender='human_agent' AND m.text=$6 AND c.mode='human' AND a.state='connected'`,
+    [input.tenantId,input.clientId,input.conversationId,input.channelAccountId,input.messageId,input.text]);
+  if(!message.rows[0])return reject('message_unavailable','El mensaje ya no está preparado para este hilo o la cuenta cambió. Actualiza antes de intentar enviarlo.');
+  const policy=channelSendPolicy({channel,lastCustomerMessageAt:message.rows[0].last_user_message_at});
+  if(!policy.allowed)return reject(policy.code,policy.reason!);
+  const config=readMetaConfiguration();
+  if(!config)return reject('channel_unavailable','La conexión oficial con Meta no está habilitada.');
+  try{
+    const url=new URL(`https://graph.facebook.com/${credentials.graphVersion}/${credentials.phoneNumberId}/messages`);
+    url.searchParams.set('appsecret_proof',createHmac('sha256',config.appSecret).update(credentials.accessToken).digest('hex'));
+    const response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${credentials.accessToken}`,'Content-Type':'application/json'},
+      body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:input.text},biz_opaque_callback_data:input.messageId}),signal:AbortSignal.timeout(15_000)});
+    let body:Record<string,unknown>={};
+    try{body=await response.json() as Record<string,unknown>;}catch{/* A malformed success has unknown outcome. */}
+    const list=Array.isArray(body?.messages)?body.messages:[];
+    const id=list[0]&&typeof list[0]==='object'?(list[0] as Record<string,unknown>).id:null;
+    if(response.ok&&typeof id==='string'&&id.length<=240)return {kind:'sent',externalId:id};
+    const providerError=body?.error&&typeof body.error==='object'?body.error as Record<string,unknown>:null;
+    // Only an explicit Graph client rejection proves this attempt was not accepted.
+    if(response.status>=400&&response.status<500&&response.status!==408&&providerError){
+      const code=typeof providerError.code==='number'?providerError.code:null;
+      if(code===190){
+        await query(`UPDATE inbox_channel_accounts SET state='attention',issue='Meta revocó o venció la autorización. Vuelve a conectar la cuenta.',updated_at=now()
+          WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state='connected'`,[input.tenantId,input.clientId,input.channelAccountId]);
+      }
+      return reject(code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
+    }
+    return {kind:'unknown',error:'No pudimos confirmar si Meta recibió el mensaje. Revisa el hilo antes de enviarlo otra vez para evitar duplicados.'};
+  }catch{
+    return {kind:'unknown',error:'Se perdió la conexión al enviar. El resultado es desconocido; revisa el hilo antes de enviar otra vez para evitar duplicados.'};
+  }
+}

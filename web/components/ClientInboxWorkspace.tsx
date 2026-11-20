@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ChannelBadge, ChannelMark, CHANNEL_LABEL } from "./inbox/ChannelBadge";
+import type { ChannelAccountDTO, ChannelKind } from "@worker/inboxChannels/types.js";
 import { InboxThread } from "./InboxThread";
 import { CustomerDetailsPanel } from "./CustomerDetailsPanel";
 import { PageShell } from "@/components/ui/PageShell";
@@ -17,7 +19,7 @@ import {
   type InboxMessageView,
   type ThreadEventView,
 } from "@/lib/inboxView";
-import { groupConversations, pendingCount } from "@/lib/inboxGroups";
+import { groupConversations } from "@/lib/inboxGroups";
 import {
   avatarText,
   capCount,
@@ -63,7 +65,7 @@ const POLL_MS = 5000;
  * The unified client inbox — redesign "Inbox de Gallery": in seconds, know which
  * conversation needs attention, who answers, what happened and what to do next.
  *
- *   LIST   (left)   "Inbox" + "N necesitan una persona", the workflow selector, search,
+ *   LIST   (left)   "Inbox" (the pending count lives on the «Escalado» button), the workflow selector, search,
  *                   tabs Todas · Escalado · Persona · Bot (with counts), and the three
  *                   groups — Necesitan una persona / Atiende una persona / Atiende el bot —
  *                   each split into Hoy · Ayer · Anteriores. Light-polls `endpoint`.
@@ -88,8 +90,12 @@ export function ClientInboxWorkspace({
   viewerName,
   viewerIsFullAccess,
   workflows,
+  channelAccounts = [],
+  canReply = true,
 }: {
   clientId: string;
+  channelAccounts?: ChannelAccountDTO[];
+  canReply?: boolean;
   initial: GridPayload;
   /** The active workflow scope: 'all' or a workflow id (resolved by the page). */
   scope: "all" | string;
@@ -107,6 +113,7 @@ export function ClientInboxWorkspace({
   const router = useRouter();
   const pathname = usePathname();
   const selectedId = searchParams.get("c");
+  const requestedTab = searchParams.get("tab");
 
   const endpoint =
     scope === "all"
@@ -115,11 +122,23 @@ export function ClientInboxWorkspace({
   const [data, setData] = useState<GridPayload>(initial);
   const [stale, setStale] = useState(false);
   const [search, setSearch] = useState("");
-  const [tab, setTab] = useState<InboxTab>(DEFAULT_INBOX_TAB);
+  const [tab, setTab] = useState<InboxTab>(() => INBOX_TABS.find((candidate) => candidate.key === requestedTab)?.key ?? DEFAULT_INBOX_TAB);
+  const [channel,setChannel] = useState<"all"|"none"|ChannelKind>(()=>{const kind=searchParams.get("channel");return kind==="whatsapp"||kind==="instagram"||kind==="messenger"||kind==="none"?kind:"all";});
+  const [account,setAccount] = useState("all");
 
+  // MAI and other deep links may select a state without losing the saved drafts.
+  useEffect(() => {
+    const requested = INBOX_TABS.find((candidate) => candidate.key === requestedTab);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronize an explicit navigation request from MAI with the local filter
+    if (requested) setTab(requested.key);
+  }, [requestedTab, selectedId, clientId]);
+
+  const listLoading = useRef(false);
   const load = useCallback(async () => {
+    if(listLoading.current)return;
+    listLoading.current=true;
     try {
-      const res = await fetch(endpoint, { cache: "no-store" });
+      const res = await fetch(endpoint, { cache: "no-store", signal:AbortSignal.timeout(15_000) });
       if (!res.ok) {
         setStale(true);
         return;
@@ -128,7 +147,7 @@ export function ClientInboxWorkspace({
       setStale(false);
     } catch {
       setStale(true);
-    }
+    } finally {listLoading.current=false;}
   }, [endpoint]);
 
   useEffect(() => {
@@ -158,14 +177,29 @@ export function ClientInboxWorkspace({
   }, [load]);
 
   const now = new Date(data.asOf);
-  const all = data.conversations;
+  const unfiltered = data.conversations;
+  const all = useMemo(()=>unfiltered.filter(v=>(channel==="all"||(channel==="none"?!v.channelAccount:v.channelAccount?.kind===channel))&&(account==="all"||v.channelAccount?.accountId===account)),[unfiltered,channel,account]);
   // Workflow-scoped at the data layer; here only the search and the tab narrow it.
   const searched = useMemo(() => all.filter((v) => matchesSearch(v, search)), [all, search]);
   const counts = tabCounts(searched);
   const inView = useMemo(() => searched.filter((v) => inTab(v.mode, tab)), [searched, tab]);
   const groups = useMemo(() => groupConversations(inView), [inView]);
-  const pending = pendingCount(all);
-  const selectedView = selectedId ? all.find((v) => v.id === selectedId) ?? null : null;
+  const selectedView = selectedId ? unfiltered.find((v) => v.id === selectedId) ?? null : null;
+
+  // A conversation opened from outside the list (MAI, a link, «Ver historial») must be visible
+  // in it: when it falls outside the current filters, widen ONLY the filters that hide it, once
+  // per opened conversation — a later change (taking it leaves «Escalado») never moves the list.
+  const revealedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedView || revealedFor.current === selectedView.id) return;
+    revealedFor.current = selectedView.id;
+    const inChannel = (channel === "all" || (channel === "none" ? !selectedView.channelAccount : selectedView.channelAccount?.kind === channel)) && (account === "all" || selectedView.channelAccount?.accountId === account);
+    /* eslint-disable react-hooks/set-state-in-effect -- one-off reveal of an externally opened conversation */
+    if (!inChannel) { setChannel("all"); setAccount("all"); }
+    if (!matchesSearch(selectedView, search)) setSearch("");
+    if (!inTab(selectedView.mode, tab)) setTab("all");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [selectedView, channel, account, search, tab]);
 
   const hrefFor = useCallback(
     (id: string) => {
@@ -249,25 +283,26 @@ export function ClientInboxWorkspace({
       {/* ── LIST ── */}
       <aside
         aria-label="Conversations"
-        className={`min-h-0 w-full shrink-0 border-r border-line md:flex md:w-[300px] lg:w-[320px] xl:w-[360px] ${selectedId ? "hidden md:flex" : "flex"}`}
+        className={`min-h-0 w-full shrink-0 border-r border-line min-[820px]:flex min-[820px]:w-[324px] lg:w-[340px] xl:w-[360px] ${selectedId ? "hidden min-[820px]:flex" : "flex"}`}
       >
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
-          <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3.5 pb-3 pt-3 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
+          <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3 pb-3 pt-3 min-[380px]:px-3.5 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
             <div className="flex min-h-[var(--topbar-height)] items-center gap-2">
-              <PageTitle title="Inbox">
-                {pending > 0 ? (
-                  <StateChip kind="pending" size="sm">
-                    {capCount(pending)} {pending === 1 ? "necesita una persona" : "necesitan una persona"}
-                  </StateChip>
-                ) : null}
-              </PageTitle>
+              {/* No pending chip beside the title: the «Escalado N» state button right below
+                  already carries that count (the sidebar row and MAI repeat it elsewhere). */}
+              <span className="shrink-0"><PageTitle title="Inbox" /></span>
               <span className="ml-auto" />
-              {/* PHASE 2 §1 — the auditable "Escalados" view (open + past escalations). */}
+              {/* PHASE 2 §1 — the auditable escalation HISTORY (open + past). Named «Historial» and
+                  drawn as a control so it is not read as plain text nor confused with the
+                  «Escalado» state button, which filters the conversations waiting now. */}
               <Link
                 href={`/clients/${clientId}/inbox/escalations`}
-                className="u-th inline-flex h-9 items-center rounded-lg px-2.5 text-[13px] font-medium transition-colors hover:text-foreground"
+                title="Historial de escalados"
+                aria-label="Historial de escalados"
+                className="u-focus inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-subtle hover:text-foreground md:h-8"
               >
-                Escalados
+                <IconHistory />
+                Historial
               </Link>
               {/* The in-list workflow selector writes the SAME scope as the header switcher. */}
               {workflows && workflows.length > 0 ? <WorkflowSelector clientId={clientId} scope={scope} workflows={workflows} /> : null}
@@ -291,10 +326,18 @@ export function ClientInboxWorkspace({
                 </button>
               ) : null}
             </div>
-            <p id={searchHelpId} className="text-xs text-muted">Por nombre, número o último mensaje. No busca en todo el historial.</p>
+            <p id={searchHelpId} className="sr-only">Por nombre, número o último mensaje. No busca en todo el historial.</p>
             <InboxTabs tab={tab} counts={counts} onChange={setTab} />
+            {/* Channel row, below the approved state row and independent of it: «Todos los canales N»
+                plus one brand mark per channel; the chosen one shows its name and count. */}
+            <div role="group" aria-label="Filtrar por canal" data-ib-channels="" className="flex w-full gap-1.5">
+              {(["all","whatsapp","instagram","messenger","none"] as const).filter(kind=>kind!=="none"||channel==="none"||unfiltered.some(v=>!v.channelAccount)).map(kind=>{const on=channel===kind;const n=kind==="all"?unfiltered.length:kind==="none"?unfiltered.filter(v=>!v.channelAccount).length:unfiltered.filter(v=>v.channelAccount?.kind===kind).length;const label=kind==="all"?"Todos los canales":kind==="none"?"Otras":CHANNEL_LABEL[kind];return <button key={kind} type="button" aria-pressed={on} aria-label={kind==="none"?`Otras (sin cuenta de canal conectada), ${n}`:`${label}, ${n}`} title={kind==="none"?"Conversaciones del asistente sin una cuenta de canal conectada":label} onClick={()=>{setChannel(kind);setAccount("all");setTab("all");}} className={`u-focus inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[10px] border px-2.5 text-[13px] transition-colors md:h-8 md:min-w-9 ${on?"min-w-0 flex-1 border-foreground font-semibold text-foreground":"shrink-0 border-line-strong text-muted hover:bg-subtle"}`}>
+                {kind==="all"?<IconLayers/>:kind==="none"?<IconChat/>:<ChannelMark kind={kind}/>}{on?<><span className="truncate">{kind==="all"?"Todos":label}</span><span className="font-normal tabular-nums text-faint">{capCount(n)}</span></>:null}
+              </button>;})}
+            </div>
+            {channel!=="all"&&channelAccounts.filter(a=>a.kind===channel).length>1?<label className="flex items-center gap-2 text-xs text-muted">Cuenta<select aria-label="Filtrar por cuenta" value={account} onChange={e=>{setAccount(e.target.value);setTab("all");}} className="u-focus min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2"><option value="all">Todas las cuentas</option>{channelAccounts.filter(a=>a.kind===channel).map(a=><option key={a.id} value={a.id}>{a.label} · {a.address??"Sin dirección verificada"}</option>)}</select></label>:null}
             {scope !== "all" ? <ActiveWorkflowFilter clientId={clientId} name={workflows?.find((w) => w.id === scope)?.name ?? all.find((v) => v.workflowName)?.workflowName ?? null} /> : null}
-            {stale ? (
+            {stale && !threadReady ? (
               <p role="status" className="flex items-center justify-between gap-2 rounded-lg bg-chip px-2.5 py-1.5 text-xs text-muted">
                 No pudimos actualizar la bandeja. La información puede estar desactualizada.
                 <button type="button" onClick={() => void load()} className="u-focus shrink-0 font-semibold text-foreground underline underline-offset-2">
@@ -304,12 +347,13 @@ export function ClientInboxWorkspace({
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+          {/* pb-20: the last row can scroll clear of the floating MAI button (bottom-right). */}
+          <div className="min-h-0 flex-1 overflow-y-auto pb-20">
             {all.length === 0 ? (
               scope !== "all" && workflowHandoffActive === false ? (
                 <WorkflowNotSetUp settingsHref={viewerIsFullAccess ? scopeHref(clientId, "settings", scope) : null} />
               ) : (
-                <EmptyNote title="Todavía no hay conversaciones" body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
+                <EmptyNote title={channel==="all"?"Todavía no hay conversaciones":channel==="none"?"Todas las conversaciones tienen un canal conectado":`Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
               )
             ) : search.trim() && searched.length === 0 ? (
               <div className="flex flex-col items-start gap-2 px-4 py-6">
@@ -371,7 +415,7 @@ export function ClientInboxWorkspace({
       </aside>
 
       {/* ── THREAD ── */}
-      <section aria-label="Conversation" className={`min-h-0 min-w-0 flex-1 flex-col ${selectedId ? "flex" : "hidden md:flex"}`}>
+      <section aria-label="Conversation" className={`min-h-0 min-w-0 flex-1 flex-col ${selectedId ? "flex" : "hidden min-[820px]:flex"}`}>
         {!selectedId ? (
           <EmptyChat />
         ) : threadError ? (
@@ -395,6 +439,9 @@ export function ClientInboxWorkspace({
             viewerUserId={viewerUserId}
             viewerName={viewerName}
             viewerIsFullAccess={viewerIsFullAccess}
+            canReply={canReply}
+            inboxStale={stale}
+            onRetryInbox={()=>void load()}
             onBack={close}
             onOpenDetails={selectedView ? openDetails : undefined}
             detailsOpen={detailsInline || detailsDrawer}
@@ -468,7 +515,7 @@ export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Re
             title={t.name}
             aria-label={`${t.label && t.label !== t.name ? `${t.label}: ` : ""}${t.name}, ${counts[t.key]}`}
             onClick={() => onChange(t.key)}
-            className={`u-focus inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-sm transition-colors md:h-8 md:gap-1 md:px-2 md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
+            className={`u-focus inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-sm transition-colors min-[380px]:px-2.5 md:h-8 md:gap-1 md:px-2 md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
           >
             {icon}
             {t.label ? <span>{t.label}</span> : null}
@@ -581,6 +628,18 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
   );
 }
 
+function IconHistory() {
+  return <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>;
+}
+
+function IconChat() {
+  return <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>;
+}
+
+function IconLayers() {
+  return <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>;
+}
+
 function GroupDot({ tone }: { tone: "attention" | "human" | "bot" }) {
   if (tone === "bot") return <span aria-hidden className="size-2 shrink-0 rounded-full border border-line-strong" />;
   return <span aria-hidden className={`size-2 shrink-0 rounded-full ${tone === "attention" ? "bg-chip-pending-fg" : "bg-chip-you-fg"}`} />;
@@ -606,7 +665,7 @@ function ConversationRow({
 }) {
   const title = conversationTitle(view.contactName, view.conversationRef);
   const who = responder(view.mode, view.assignedAgentUserId, view.assignedAgentName, viewerUserId);
-  const expired = view.mode !== "bot" && windowState(view.lastUserMessageAt, now).state === "closed";
+  const expired = view.channelAccount?.kind === "whatsapp" && view.mode !== "bot" && windowState(view.lastUserMessageAt, now).state === "closed";
   const lines = previewLines(view.mode);
   return (
     <Link
@@ -614,28 +673,34 @@ function ConversationRow({
       scroll={false}
       aria-current={selected ? "page" : undefined}
       data-ib-row=""
-      aria-label={`${title.text} — ${who.label}${expired ? ", ventana vencida" : ""}`}
+      aria-label={`${title.text}${view.channelAccount?` · ${CHANNEL_LABEL[view.channelAccount.kind]} · ${view.channelAccount.address??view.channelAccount.label}`:""} — ${who.label}${expired ? ", ventana vencida" : ""}`}
       className={`mx-1.5 my-px flex items-start gap-3 rounded-xl border px-2.5 py-2.5 transition-colors md:gap-2.5 md:py-2 ${
         selected ? "border-transparent bg-queue-row-active" : "border-transparent hover:bg-queue-row-active/50"
       }`}
     >
-      <InboxAvatar text={avatarText(view.contactName, view.conversationRef)} toneKey={view.conversationRef} />
+      <span className="relative shrink-0"><InboxAvatar text={avatarText(view.contactName, view.conversationRef)} toneKey={view.conversationRef} />{view.channelAccount?<ChannelBadge kind={view.channelAccount.kind}/>:null}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline justify-between gap-2">
           <span data-ib-row-name="" className={`truncate text-[0.9375rem] font-semibold leading-snug text-foreground md:text-[0.875rem] ${title.kind === "phone" ? "tabular-nums" : ""}`}>{title.text}</span>
           {view.lastMessageAt ? <span className="shrink-0 text-xs tabular-nums text-faint">{listStamp(new Date(view.lastMessageAt), now)}</span> : null}
         </span>
         <span className={`text-[0.8125rem] leading-snug text-muted md:text-[0.78125rem] ${lines === 2 ? "line-clamp-2" : "truncate"}`}>{conversationPreview(view)}</span>
-        {view.mode !== "bot" || expired ? (
-          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+        {view.mode !== "bot" || expired || view.channelAccount ? (
+          <span className={`mt-1 flex min-w-0 items-center gap-1.5 ${view.channelAccount ? "overflow-hidden [&>*:not([data-ib-row-channel]):not([data-ib-row-expired])]:shrink-0" : "flex-wrap"}`}>
+            {view.channelAccount ? (
+              <span data-ib-row-channel="" className="inline-flex h-[18px] min-w-[5.75rem] items-center gap-1 rounded-md border border-line px-1.5 text-[11px] text-muted">
+                <ChannelMark kind={view.channelAccount.kind} size={12} />
+                <span className="truncate">{CHANNEL_LABEL[view.channelAccount.kind]} · {view.channelAccount.address??view.channelAccount.label}{view.channelAccount.state!=="connected"?" · Desconectado":""}</span>
+              </span>
+            ) : null}
             {view.mode !== "bot" ? (
               <StateChip kind={who.kind} size="sm">
                 {who.label}
               </StateChip>
             ) : null}
             {expired ? (
-              <span className="inline-flex items-center gap-1 text-[0.6875rem] text-faint">
-                <IconLock /> Ventana vencida
+              <span data-ib-row-expired="" className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-[0.6875rem] text-faint">
+                <IconLock /> <span className="truncate">Ventana vencida</span>
               </span>
             ) : null}
           </span>

@@ -9,8 +9,8 @@ import { parseClientSurface } from '../../web/lib/clientSurface.js';
 const CID = '5f0c3d54-1234-4abc-9def-0123456789ab';
 
 test('recognizes every client-level surface', () => {
-  assert.deepEqual(parseClientSurface(`/clients/${CID}/team`), { clientId: CID, label: 'Usuarios y accesos' });
-  assert.deepEqual(parseClientSurface(`/clients/${CID}/modules`), { clientId: CID, label: 'Módulos' });
+  assert.deepEqual(parseClientSurface(`/clients/${CID}/team`), { clientId: CID, label: 'Usuarios y permisos' });
+  assert.deepEqual(parseClientSurface(`/clients/${CID}/modules`), { clientId: CID, label: 'Módulos del negocio' });
   assert.deepEqual(parseClientSurface(`/clients/${CID}/contacts`), { clientId: CID, label: 'Contactos' });
   // Detail routes still resolve to the same surface.
   assert.deepEqual(parseClientSurface(`/clients/${CID}/contacts/abc-123`), { clientId: CID, label: 'Contactos' });
@@ -23,7 +23,7 @@ test('recognizes every client-level surface', () => {
     label: 'Configuración de agenda',
   });
   // Final design: the Workflows LIST page + the client-level Inbox (incl. its thread).
-  assert.deepEqual(parseClientSurface(`/clients/${CID}/workflows`), { clientId: CID, label: 'Flujos' });
+  assert.deepEqual(parseClientSurface(`/clients/${CID}/workflows`), { clientId: CID, label: 'Actividad de automatizaciones' });
   assert.deepEqual(parseClientSurface(`/clients/${CID}/inbox`), { clientId: CID, label: 'Inbox' });
   assert.deepEqual(parseClientSurface(`/clients/${CID}/inbox/abc-123`), { clientId: CID, label: 'Inbox' });
 });
@@ -99,7 +99,7 @@ test('every client page under app/clients/[clientId] names its client (F02)', ()
 
 test('client id is URL-decoded', () => {
   const parsed = parseClientSurface('/clients/a%20b/team');
-  assert.deepEqual(parsed, { clientId: 'a b', label: 'Usuarios y accesos' });
+  assert.deepEqual(parsed, { clientId: 'a b', label: 'Usuarios y permisos' });
 });
 
 test('reuniones es una superficie de cliente, y también la ficha de una reunión', () => {

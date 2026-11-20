@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-19",
+  "branch": "codex/inbox-canales-plantillas-mai",
+  "base": "f00f14d",
+  "code_head": "e8f9642",
+  "unit": {
+    "passed": 1861,
+    "failed": 0
+  },
+  "full_integration": {
+    "passed": 1005,
+    "failed": 0
+  },
+  "final_feature_integration": {
+    "passed": 26,
+    "failed": 0
+  },
+  "final_ui_regression": {
+    "passed": 45,
+    "failed": 0
+  },
+  "worker_build": "passed",
+  "web_build_typescript": "passed",
+  "changed_web_eslint": "passed-no-warnings",
+  "diff_check": "passed",
+  "screenshots": 19,
+  "disposable_database_removed": true,
+  "production_modified": false,
+  "real_messages_sent": false,
+  "pushed": false
+}

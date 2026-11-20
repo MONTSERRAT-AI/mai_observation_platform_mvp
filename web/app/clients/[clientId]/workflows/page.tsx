@@ -52,12 +52,11 @@ export default async function ClientWorkflowsPage({
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 px-6 py-8">
       <ModuleHeader
-        title="Flujos"
+        title="Actividad de automatizaciones"
         count={workflows.length}
         center={
-          <p className="truncate text-sm text-muted">
-          Elige un flujo para ver sus ejecuciones y su analítica, o usa el selector de la barra superior.
-          </p>
+          // Short enough to fit beside the long title; the top bar's flow selector speaks for itself.
+          <p className="truncate text-sm text-muted">Elige un flujo para ver sus ejecuciones y su analítica.</p>
         }
       />
       <ClientWorkflowsList clientId={client.id} workflows={workflows} />

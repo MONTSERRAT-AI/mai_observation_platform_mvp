@@ -153,7 +153,7 @@ function sinceShort(ms: number): string {
 /** The header chip. Null when the customer never wrote (no window to speak of yet). */
 export function windowChip(w: WindowState): { open: boolean; label: string } | null {
   if (w.state === "open") return { open: true, label: `Ventana abierta · quedan ${w.hoursLeft} h` };
-  if (w.state === "closed") return { open: false, label: "Ventana de 24 h vencida" };
+  if (w.state === "closed") return { open: false, label: "Ventana de 24 h cerrada" };
   return null;
 }
 
@@ -265,7 +265,11 @@ export function threadActionPlan(input: {
   assignedName: string | null;
   viewerUserId: string;
   viewerIsFullAccess: boolean;
+  canReply?: boolean;
+  botAvailable?: boolean;
 }): ThreadActionPlan {
+  if (input.canReply === false) return {primary:null,secondary:null};
+  if (input.botAvailable === false) return input.mode === "human" ? {primary:null,secondary:null} : {primary:{kind:"take",label:"Tomar conversación",disabledReason:null},secondary:null};
   if (input.mode === "bot") return { primary: { kind: "take", label: "Tomar conversación", disabledReason: null }, secondary: null };
   if (input.mode === "pending") {
     return {

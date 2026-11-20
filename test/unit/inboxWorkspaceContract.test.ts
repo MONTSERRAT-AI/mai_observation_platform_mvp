@@ -25,7 +25,8 @@ test('workspace: three columns — conversations, conversation (chat), customer 
 test('workspace: grouped by real state + pending counter (pure mapping)', () => {
   const src = read('components/ClientInboxWorkspace.tsx');
   assert.ok(src.includes('groupConversations('), 'groups via the pure state mapping');
-  assert.ok(src.includes('pendingCount('), 'shows a pending counter');
+  // The pending counter is the «Escalado N» state button (tabCounts), shown once in the list.
+  assert.ok(src.includes('tabCounts('), 'shows a pending counter');
   assert.ok(src.includes('pending'), 'pending counter is surfaced');
 });
 
@@ -57,6 +58,7 @@ test('workspace: reuses the REAL chat + handoff actions (InboxThread), client-sc
   const thread = read('components/InboxThread.tsx');
   assert.ok(thread.includes('<ThreadActions'), 'Take / Dismiss / Return-to-bot actions preserved');
   assert.ok(thread.includes('<Composer'), 'the manual composer is preserved (read-only unless human)');
+  for (const client of [src, thread]) assert.ok(!client.includes('@worker/db'), 'browser components use authorized routes/actions, never import the DB');
 });
 
 test('workspace: keyboard + a11y — aria-current selection, Escape closes the details drawer', () => {
@@ -96,7 +98,7 @@ test('customer panel: assembled from SHARED contact components, loads the linked
   // Contact data loads from the session-authed, client-scoped route (re-validated
   // server-side) — the client panel imports NO worker/db module directly.
   assert.ok(src.includes('conversations/${conversationId}/contact'), 'fetches the contact payload route');
-  assert.ok(!src.includes('@worker'), 'no worker/db import in the client panel');
+  assert.ok(!src.includes('@worker/db'), 'no worker/db import in the client panel (pure worker helpers and types are allowed)');
   // When the conversation has no linked contact, it offers to link through C-2's
   // identity chokepoint (no duplicate created).
   assert.ok(src.includes('linkConversationContactAction'), 'offers to link/create when unlinked');

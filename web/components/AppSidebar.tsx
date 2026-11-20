@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTrappedPanel } from "@/components/ui/Overlay";
 import { useSidebar } from "@/components/SidebarContext";
 import { useScope } from "@/components/ScopeProvider";
-import { InboxTabLink } from "@/components/InboxTabLink";
+import { InboxTabLink, usePendingCount } from "@/components/InboxTabLink";
 import { AccountMenu } from "@/components/AccountMenu";
 import { RAIL_ACTIVE, RAIL_H, RAIL_IDLE, RAIL_OPEN, RAIL_ROW, RAIL_SUB_H, RAIL_SUB_IDLE } from "@/components/railRow";
 import { buildSections, locate, type NavSection as ModelSection, type PageId, type SectionId } from "@/lib/sectionNav";
@@ -194,6 +194,8 @@ interface NavItem {
   badge?: number;
   /** A quiet tag after the label (Módulos → AGENCIA). */
   tag?: string;
+  /** Former names the rail search also matches. */
+  aliases?: readonly string[];
 }
 /** A section with 2+ pages: its row unfolds them (one group open at a time). */
 interface NavGroup {
@@ -206,13 +208,19 @@ interface NavGroup {
   homeHref: string | null;
   /** That home is the current page. */
   homeActive: boolean;
-  pages: Array<{ key: string; label: string; href: string; active: boolean; badge?: number }>;
+  pages: Array<{ key: string; label: string; href: string; active: boolean; badge?: number; aliases?: readonly string[] }>;
+  /** Former names of the group itself, for the search. */
+  aliases?: readonly string[];
+  /** Inbox: the live pending count, shown on the group row itself (open or closed). */
+  countEndpoint?: string;
 }
 type NavEntry = ({ kind: "link" } & NavItem) | ({ kind: "group" } & NavGroup);
 interface NavSection {
-  /** The block's accessible name (Operación, Negocio, Herramientas…). */
+  /** The block's accessible name (Trabajo diario, Gestión…). */
   label: string;
   entries: NavEntry[];
+  /** Rendered at the foot of the nav (Herramientas, Ajustes, Administración de MAI). */
+  bottom?: boolean;
   /** Blocks are separated by a hairline, not titled; the tenant/member lists keep a title. */
   divider?: boolean;
 }
@@ -225,8 +233,8 @@ const SECTION_ICON: Record<SectionId, ReactNode> = {
   catalog: Icon.catalog,
   presence: Icon.bookingPage,
   results: Icon.overview,
-  settings: Icon.rules,
-  automations: Icon.workflows,
+  settings: Icon.settings,
+  tools: Icon.workflows,
   agency: Icon.modules,
 };
 const PAGE_ICON: Partial<Record<PageId, ReactNode>> = {
@@ -244,6 +252,8 @@ const PAGE_ICON: Partial<Record<PageId, ReactNode>> = {
   meetings: Icon.meetings,
   team: Icon.team,
   workflows: Icon.workflows,
+  value: Icon.overview,
+  "booking-page": Icon.bookingPage,
 };
 
 const Chevron = ({ open }: { open: boolean }) => (
@@ -253,7 +263,7 @@ const Chevron = ({ open }: { open: boolean }) => (
 );
 
 /** The small red count pill (white on the red current row, so it never vanishes into it). */
-function CountPill({ value, onActive, label }: { value: number; onActive: boolean; label: string }) {
+function CountPill({ value, onActive, label }: { value: number | string; onActive: boolean; label: string }) {
   return (
     <span
       aria-label={label}
@@ -296,7 +306,7 @@ function NavLink({
       <span className="shrink-0" aria-hidden>
         {item.icon}
       </span>
-      {collapsed ? null : <span className="min-w-0 flex-1 truncate">{item.label}</span>}
+      {collapsed ? null : <span className="min-w-0 flex-1 py-1 leading-tight [overflow-wrap:anywhere]">{item.label}</span>}
       {!collapsed && item.tag ? (
         <span className={`shrink-0 pr-1 text-[10px] font-semibold tracking-[0.08em] ${item.active ? "text-white/80" : "text-sidebar-section"}`}>{item.tag}</span>
       ) : null}
@@ -331,6 +341,7 @@ function NavGroupRow({
   const holdsPill = group.active && !open;
   const state = holdsPill ? RAIL_ACTIVE : open ? RAIL_OPEN : RAIL_IDLE;
   const hiddenBadge = !open ? group.pages.reduce((n, p) => n + (p.badge ?? 0), 0) : 0;
+  const pending = usePendingCount(group.countEndpoint);
   const toggleLabel = `${open ? "Ocultar" : "Mostrar"} páginas de ${group.label}`;
   return (
     <div className="flex flex-col">
@@ -345,7 +356,8 @@ function NavGroupRow({
             <span className="shrink-0" aria-hidden>
               {group.icon}
             </span>
-            <span className="min-w-0 flex-1 truncate">{group.label}</span>
+            <span className="min-w-0 flex-1 py-1 leading-tight [overflow-wrap:anywhere]">{group.label}</span>
+            {pending > 0 ? <CountPill value={pending > 99 ? "99+" : pending} onActive={holdsPill} label={`${pending} conversaciones esperan respuesta`} /> : null}
           </Link>
           {/* The chevron sits on the same vertical as the other groups' (right edge − 11px);
               the 30px target grows leftwards so the glyph never moves. */}
@@ -375,8 +387,9 @@ function NavGroupRow({
           <span className="shrink-0" aria-hidden>
             {group.icon}
           </span>
-          <span className="min-w-0 flex-1 truncate">{group.label}</span>
+          <span className="min-w-0 flex-1 py-1 leading-tight [overflow-wrap:anywhere]">{group.label}</span>
           {hiddenBadge > 0 ? <CountPill value={hiddenBadge} onActive={holdsPill} label={`${hiddenBadge} anuncios sin configurar`} /> : null}
+          {pending > 0 ? <CountPill value={pending > 99 ? "99+" : pending} onActive={holdsPill} label={`${pending} conversaciones esperan respuesta`} /> : null}
           <span className="-ml-1.5 mr-0.5 flex w-3.5 shrink-0 items-center justify-center">
             <Chevron open={open} />
           </span>
@@ -394,7 +407,7 @@ function NavGroupRow({
                 aria-current={pg.active ? "page" : undefined}
                 className={`${RAIL_ROW} ${RAIL_SUB_H} pl-[37px] pr-1.5 ${pg.active ? RAIL_ACTIVE : RAIL_SUB_IDLE}`}
               >
-                <span className="min-w-0 flex-1 truncate">{pg.label}</span>
+                <span className="min-w-0 flex-1 py-1 leading-tight [overflow-wrap:anywhere]">{pg.label}</span>
                 {pg.badge ? <CountPill value={pg.badge} onActive={pg.active} label={`${pg.badge} anuncios sin configurar`} /> : null}
               </Link>
             ))}
@@ -479,7 +492,7 @@ function CollapsedGroup({
                 pg.active ? "bg-nav-active font-semibold text-white" : "text-foreground hover:bg-subtle"
               }`}
             >
-              <span className="min-w-0 flex-1 truncate">{pg.label}</span>
+              <span className="min-w-0 flex-1 py-1 leading-tight [overflow-wrap:anywhere]">{pg.label}</span>
               {pg.badge ? <CountPill value={pg.badge} onActive={pg.active} label={`${pg.badge} anuncios sin configurar`} /> : null}
             </Link>
           ))}
@@ -670,6 +683,10 @@ const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
  * what the rail already shows this person (the same permission-filtered model), nothing
  * more. Enter opens the first result; Escape clears.
  */
+/** Does the label — or one of its former names — contain the query? */
+const matches = (label: string, aliases: readonly string[] | undefined, nq: string) =>
+  fold(label).includes(nq) || (aliases ?? []).some((a) => fold(a).includes(nq));
+
 function filterSections(sections: NavSection[], agency: NavItem[], q: string) {
   const nq = fold(q.trim());
   if (!nq) return { sections, agency, first: null as string | null, count: -1 };
@@ -680,12 +697,12 @@ function filterSections(sections: NavSection[], agency: NavItem[], q: string) {
       ...sec,
       entries: sec.entries.flatMap((e): NavEntry[] => {
         if (e.kind === "link") {
-          if (!fold(e.label).includes(nq)) return [];
+          if (!matches(e.label, e.aliases, nq)) return [];
           first ??= e.href;
           count += 1;
           return [e];
         }
-        const pages = fold(e.label).includes(nq) ? e.pages : e.pages.filter((pg) => fold(pg.label).includes(nq));
+        const pages = matches(e.label, e.aliases, nq) ? e.pages : e.pages.filter((pg) => matches(pg.label, pg.aliases, nq));
         if (pages.length === 0) return [];
         first ??= pages[0].href;
         count += pages.length;
@@ -693,7 +710,7 @@ function filterSections(sections: NavSection[], agency: NavItem[], q: string) {
       }),
     }))
     .filter((sec) => sec.entries.length > 0);
-  const ag = agency.filter((a) => fold(a.label).includes(nq));
+  const ag = agency.filter((a) => matches(a.label, a.aliases, nq));
   for (const a of ag) {
     first ??= a.href;
     count += 1;
@@ -868,12 +885,24 @@ function RailBody({
           </button>
         ) : null}
         {searching && shown.count === 0 ? <p className="px-[18px] py-2 text-[13px] text-sidebar-section">Sin resultados</p> : null}
-        {shown.sections.map((section, i) => (
+        {shown.sections.filter((section) => !section.bottom).map((section, i) => (
           <div key={section.label} role="group" aria-label={section.label} className="flex flex-col gap-px">
             <SectionHeader label={section.label} collapsed={collapsed} first={i === 0} divider={section.divider} />
             {section.entries.map(renderEntry)}
           </div>
         ))}
+        {/* The foot of the nav: Herramientas, Ajustes and (agency) Administración de MAI —
+            no block title, so «Herramientas» is never a title AND the category under it. */}
+        {shown.sections.some((section) => section.bottom) ? (
+          <div className="mt-auto flex flex-col gap-px pt-3">
+            {shown.sections.filter((section) => section.bottom).map((section, i) => (
+              <div key={section.label} role="group" aria-label={section.label} className="flex flex-col gap-px">
+                {i > 0 ? <BlockDivider collapsed={collapsed} /> : null}
+                {section.entries.map(renderEntry)}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {shown.agency.length > 0 ? (
           // Apart, at the foot of the nav: the agency's tools, never the business's.
           <div role="group" aria-label="Agencia" className="mt-auto flex flex-col gap-px pt-3">
@@ -950,14 +979,15 @@ function RailBody({
 /**
  * Left navigation, below the full-width header.
  *
- * INSIDE A CLIENT (proposal "Mismo sidebar, tres bloques", lib/sectionNav.ts) — three
- * blocks split by a hairline, no headings:
- *   Operación     Inbox (live pending count), Contactos, Agenda ▸ Calendario · Equipo ·
- *                 Horarios y ausencias (pressing «Agenda» opens the calendar; its chevron
- *                 unfolds the pages)
- *   Negocio       Catálogo ▸, Presencia y marketing ▸, Dashboard de valor
- *   Herramientas  Configuración ▸, Automatizaciones ▸
- *   Módulos       apart at the foot, AGENCIA — agency-only plumbing.
+ * INSIDE A CLIENT (lib/sectionNav.ts, reorganised 2026-11-19) — two labelled blocks and
+ * a foot; at most two levels (category ▸ page):
+ *   TRABAJO DIARIO  Inbox ▸ (live pending count) · Clientes ▸ · Agenda ▸ (pressing
+ *                   «Agenda» opens the calendar; its chevron unfolds the pages)
+ *   GESTIÓN         Catálogo ▸ · Marketing ▸ · Resultados ▸
+ *   foot            Herramientas ▸ · Ajustes ▸ · Administración de MAI ▸ (agency only:
+ *                   Módulos del negocio, Costos globales)
+ * The block labels are quiet captions, never dropdowns; the foot has none, so
+ * «Herramientas» is never a title over a category of the same name.
  * One group open at a time; the open group follows the URL (a direct link opens its
  * section). The current page is the red pill; if its group is closed the pill moves to
  * the group, so "where am I" never disappears. Every row keeps its own module key and
@@ -965,7 +995,7 @@ function RailBody({
  * workflow names appear in the rail — switching workflows is the header's job.
  *
  * OUTSIDE A CLIENT: owner/admin get Inicio (the home, where every business is managed); a member gets a short list back
- * into their client. Members never see Usuarios y accesos of another client.
+ * into their client. Members never see Usuarios y permisos of another client.
  *
  * Three responsive states: full rail (≥md), collapsed icon-only rail (≥md, toggled),
  * and an off-canvas drawer (<md). A fixed footer opens the shared account menu.
@@ -1054,8 +1084,9 @@ export function AppSidebar({
   // Build the section model for the current context.
   let sections: NavSection[];
   const agency: NavItem[] = [];
-  // COSTOS DE IA — cross-business, agency only (the page re-checks on the server).
-  const aiCostsItem: NavItem = { key: "ai-costs", label: "Costos de IA", href: "/costos-ia", icon: Icon.overview, active: pathname.startsWith("/costos-ia"), tag: "AGENCIA" };
+  // COSTOS GLOBALES — every business's AI spend, agency only (the page re-checks on the
+  // server). Distinct from a business's own «Costos de IA» under Resultados.
+  const aiCostsItem: NavItem = { key: "ai-costs", label: "Costos globales", href: "/costos-ia", icon: Icon.overview, active: pathname.startsWith("/costos-ia"), tag: "AGENCIA", aliases: ["Costos de IA", "Agencia"] };
   const links = (items: NavItem[]): NavEntry[] => items.map((it) => ({ kind: "link" as const, ...it }));
   if (clientId) {
     // The proposal's three blocks — Operación · Negocio · Herramientas — split by a
@@ -1075,6 +1106,10 @@ export function AppSidebar({
       workflowScope: scopeFor(clientId),
     });
     const ads = adCounts[clientId] ?? 0;
+    // ONE location per page: the section that lists the current page is the active one —
+    // by page id, so the professional's own Agenda (Mi ocupación, Mi actividad) and the
+    // owner's Resultados both light up for /scheduling/ocupacion.
+    const holds = (sec: ModelSection) => sec.pages.some((pg) => pg.id === here?.page);
     const toEntry = (sec: ModelSection): NavEntry => {
       if (sec.kind === "group") {
         return {
@@ -1082,16 +1117,19 @@ export function AppSidebar({
           key: sec.id,
           label: sec.label,
           icon: SECTION_ICON[sec.id],
-          active: here?.section === sec.id,
+          active: holds(sec),
+          aliases: sec.aliases,
           homeHref: sec.homeHref,
-          homeActive: here?.section === sec.id && sec.pages.some((pg) => pg.href === sec.homeHref && pg.id === here.page),
+          homeActive: sec.pages.some((pg) => pg.href === sec.homeHref && pg.id === here?.page),
           pages: sec.pages.map((pg) => ({
             key: pg.id,
             label: pg.label,
             href: pg.href,
-            active: here?.section === sec.id && here.page === pg.id,
+            active: here?.page === pg.id,
             badge: pg.id === "campaigns" ? ads : undefined,
+            aliases: pg.aliases,
           })),
+          countEndpoint: sec.id === "inbox" ? `/api/inbox/${clientId}/pending-count` : undefined,
         };
       }
       const lone = sec.pages[0];
@@ -1101,20 +1139,38 @@ export function AppSidebar({
         label: sec.label,
         href: sec.href,
         icon: PAGE_ICON[lone.id] ?? SECTION_ICON[sec.id],
-        active: here?.section === sec.id,
+        active: holds(sec),
+        // A lone link answers to its section's names AND its page's.
+        aliases: [...sec.aliases, ...(lone.aliases ?? []), ...(lone.label !== sec.label ? [lone.label] : [])],
         countEndpoint: sec.id === "inbox" ? `/api/inbox/${clientId}/pending-count` : undefined,
         badge: lone.id === "campaigns" ? ads : undefined,
       };
     };
-    const BLOCK_LABEL = { 1: "Operación", 2: "Negocio", 3: "Herramientas" } as const;
+    // Trabajo diario · Gestión carry a discreet label (not a dropdown); the bottom block
+    // (Herramientas, Ajustes) and the agency's Administración de MAI sit at the foot.
+    const BLOCK_LABEL = { 1: "Trabajo diario", 2: "Gestión", 3: "Herramientas y ajustes" } as const;
     sections = ([1, 2, 3] as const)
-      .map((block) => ({ label: BLOCK_LABEL[block], entries: model.filter((x) => x.block === block).map(toEntry), divider: true }))
+      .map((block) => ({ label: BLOCK_LABEL[block], entries: model.filter((x) => x.block === block).map(toEntry), divider: block === 3, bottom: block === 3 }))
       .filter((g) => g.entries.length > 0);
-    const modules = model.find((x) => x.id === "agency");
-    if (modules) {
-      agency.push({ key: "modules", label: "Módulos", href: modules.href, icon: Icon.modules, active: here?.section === "agency", tag: "AGENCIA" });
+    if (!isMember) {
+      // Agency only: this business's modules (never on the default client) and the
+      // cross-business AI costs — «Costos globales», not this business's «Costos de IA».
+      const modules = model.find((x) => x.id === "agency");
+      const pages = [
+        ...(modules ? [{ key: "modules", label: modules.pages[0].label, href: modules.href, active: here?.page === "modules", aliases: modules.pages[0].aliases }] : []),
+        { key: "global-ai-costs", label: aiCostsItem.label, href: aiCostsItem.href, active: aiCostsItem.active, aliases: aiCostsItem.aliases },
+      ];
+      sections.push({
+        label: "Administración de MAI",
+        bottom: true,
+        divider: true,
+        entries: [
+          pages.length > 1
+            ? { kind: "group", key: "agency", label: "Administración de MAI", icon: Icon.modules, active: pages.some((pg) => pg.active), homeHref: null, homeActive: false, pages, aliases: ["Agencia", "Módulos", "Costos globales"] }
+            : { kind: "link", ...aiCostsItem },
+        ],
+      });
     }
-    if (!isMember) agency.push(aiCostsItem);
   } else if (isMember) {
     // A member landed OFF their client path (e.g. root) — a small stand-in until they
     // navigate in: the pages its permissions open (a professional login: its agenda only).
@@ -1125,7 +1181,7 @@ export function AppSidebar({
     if (staffBound) {
       if (may("agenda.view")) items.push({ key: "agenda", label: "Mi agenda", href: m("/scheduling/agenda"), icon: Icon.agenda, active: pathname.startsWith(m("/scheduling")) });
     } else {
-      if (may("analytics.view")) items.push({ key: "analytics", label: "Dashboard de valor", href: m("/analytics"), icon: Icon.overview, active: false });
+      if (may("analytics.view")) items.push({ key: "analytics", label: "Valor de la automatización", href: m("/analytics"), icon: Icon.overview, active: false });
       if (may("inbox.view") && memberModules.includes("inbox")) {
         items.push({ key: "inbox", label: "Inbox", href: m("/inbox"), icon: Icon.inbox, active: pathname.startsWith(m("/inbox")), countEndpoint: `/api/inbox/${memberClientId}/pending-count` });
       }

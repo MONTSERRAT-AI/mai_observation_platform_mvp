@@ -1,0 +1,177 @@
+import { randomBytes, createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { query, withTransaction } from '../client.js';
+import { validateOnboardingProgress } from '../../inboxChannels/lifecycle.js';
+import type { ChannelAccountDTO, ChannelKind, ChannelOnboardingDTO, ChannelState, ChannelTransport, ConversationChannel, OnboardingSituation, OnboardingStatus, OnboardingStep } from '../../inboxChannels/types.js';
+
+export interface ChannelAccountRow {
+  id: string; tenant_id: string; client_id: string; kind: ChannelKind; transport: ChannelTransport;
+  label: string; address: string | null; state: ChannelState; external_account_id: string | null;
+  waba_id: string | null; access_token_encrypted: string | null; registration_pin_encrypted: string | null;
+  connected_at: Date | null; disconnected_at: Date | null; last_verified_at: Date | null;
+  webhook_verified_at: Date | null; issue: string | null;
+}
+interface OnboardingRow {
+  id: string; tenant_id: string; client_id: string; account_id: string; situation: OnboardingSituation | null;
+  step: OnboardingStep; status: OnboardingStatus; readiness_confirmed: boolean;
+  error: string | null; updated_at: Date; created_by: string | null;
+  authorization_claimed_at: Date | null;
+}
+const iso = (d: Date | string | null): string | null => d ? new Date(d).toISOString() : null;
+export function toOnboardingDTO(row: OnboardingRow): ChannelOnboardingDTO {
+  return { id: row.id, situation: row.situation, step: row.step, status: row.status, readinessConfirmed: row.readiness_confirmed, error: row.error, updatedAt: iso(row.updated_at)! };
+}
+export function toChannelAccountDTO(row: ChannelAccountRow, onboarding: ChannelOnboardingDTO | null = null): ChannelAccountDTO {
+  return { id: row.id, kind: row.kind, label: row.label, address: row.address, state: row.state, transport: row.transport,
+    connectedAt: iso(row.connected_at), disconnectedAt: iso(row.disconnected_at), lastVerifiedAt: iso(row.last_verified_at), issue: row.issue, onboarding };
+}
+export async function listChannelAccounts(tenantId: string, clientId: string): Promise<ChannelAccountDTO[]> {
+  const r = await query<ChannelAccountRow & { onboarding_row: OnboardingRow | null }>(
+    `SELECT a.id,a.tenant_id,a.client_id,a.kind,a.transport,a.label,a.address,a.state,
+      a.connected_at,a.disconnected_at,a.last_verified_at,a.issue,row_to_json(o) AS onboarding_row
+     FROM inbox_channel_accounts a
+     LEFT JOIN LATERAL (SELECT id,situation,step,status,readiness_confirmed,error,updated_at
+       FROM inbox_channel_onboarding WHERE account_id=a.id AND tenant_id=$1 AND client_id=$2
+       ORDER BY created_at DESC LIMIT 1) o ON true
+     WHERE a.tenant_id=$1 AND a.client_id=$2 ORDER BY a.created_at,a.id`, [tenantId,clientId]);
+  return r.rows.map((row) => toChannelAccountDTO(row, row.onboarding_row ? toOnboardingDTO(row.onboarding_row) : null));
+}
+/** Private repository primitive: never return this row through an action/route. */
+export async function getChannelAccount(tenantId: string, clientId: string, accountId: string): Promise<ChannelAccountRow | null> {
+  return (await query<ChannelAccountRow>('SELECT * FROM inbox_channel_accounts WHERE tenant_id=$1 AND client_id=$2 AND id=$3', [tenantId,clientId,accountId])).rows[0] ?? null;
+}
+export async function getChannelOnboarding(tenantId: string, clientId: string, onboardingId: string): Promise<OnboardingRow | null> {
+  return (await query<OnboardingRow>('SELECT * FROM inbox_channel_onboarding WHERE tenant_id=$1 AND client_id=$2 AND id=$3', [tenantId,clientId,onboardingId])).rows[0] ?? null;
+}
+export async function startChannelOnboarding(input: { tenantId: string; clientId: string; actorUserId: string; kind: ChannelKind; situation?: OnboardingSituation; accountId?: string }): Promise<ChannelAccountDTO | null> {
+  return withTransaction(async (db) => {
+    // A client lock serializes repeated clicks before an account exists; no duplicate wizard rows.
+    const owner = await db.query('SELECT id FROM clients WHERE tenant_id=$1 AND id=$2 AND is_default=false FOR UPDATE', [input.tenantId,input.clientId]);
+    if (!owner.rows.length) return null;
+    const existing = await db.query<ChannelAccountRow>(`SELECT * FROM inbox_channel_accounts
+      WHERE tenant_id=$1 AND client_id=$2 AND kind=$3
+        AND ($4::uuid IS NULL AND state <> 'connected' OR id=$4::uuid)
+      ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, [input.tenantId,input.clientId,input.kind,input.accountId ?? null]);
+    let account = existing.rows[0];
+    if (input.accountId && !account) return null;
+    if (account?.state === 'connected') return toChannelAccountDTO(account);
+    if (!account) {
+      account = (await db.query<ChannelAccountRow>(`INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,label,state,created_by)
+        VALUES($1,$2,$3,$4,'configuring',$5) RETURNING *`, [input.tenantId,input.clientId,input.kind,
+        input.kind === 'whatsapp' ? 'WhatsApp del negocio' : input.kind === 'instagram' ? 'Instagram del negocio' : 'Messenger del negocio',input.actorUserId])).rows[0];
+    }
+    const current = (await db.query<OnboardingRow>(`SELECT * FROM inbox_channel_onboarding WHERE account_id=$1 AND status <> 'completed' FOR UPDATE`, [account.id])).rows[0];
+    let onboarding = current;
+    if (!onboarding) onboarding = (await db.query<OnboardingRow>(`INSERT INTO inbox_channel_onboarding(tenant_id,client_id,account_id,situation,created_by)
+      VALUES($1,$2,$3,$4,$5) RETURNING *`, [input.tenantId,input.clientId,account.id,input.situation ?? null,input.actorUserId])).rows[0];
+    // Resume preserves saved step and evidence; a disconnected account's historical identity stays.
+    if (account.state === 'never_connected') {
+      account = (await db.query<ChannelAccountRow>(`UPDATE inbox_channel_accounts SET state='configuring',updated_at=now() WHERE id=$1 RETURNING *`, [account.id])).rows[0];
+    }
+    return toChannelAccountDTO(account,toOnboardingDTO(onboarding));
+  });
+}
+export async function saveChannelOnboarding(input: {tenantId:string;clientId:string;onboardingId:string;step:number;situation?:OnboardingSituation;readinessConfirmed?:boolean}): Promise<{ok:true;onboarding:ChannelOnboardingDTO}|{ok:false;error:string}> {
+  return withTransaction(async (db) => {
+    const row = (await db.query<OnboardingRow>('SELECT * FROM inbox_channel_onboarding WHERE tenant_id=$1 AND client_id=$2 AND id=$3 FOR UPDATE',[input.tenantId,input.clientId,input.onboardingId])).rows[0];
+    if (!row) return {ok:false,error:'No se encontró esta configuración.'};
+    if(row.authorization_claimed_at&&row.status==='awaiting_meta')return {ok:false,error:'La autorización se está comprobando. Espera el resultado antes de cambiar este paso.'};
+    const valid = validateOnboardingProgress(toOnboardingDTO(row),input);
+    if (!valid.ok) return valid;
+    const saved = (await db.query<OnboardingRow>(`UPDATE inbox_channel_onboarding SET step=$4,situation=$5,readiness_confirmed=$6,status='in_progress',error=NULL,updated_at=now()
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3 RETURNING *`, [input.tenantId,input.clientId,input.onboardingId,valid.step,valid.situation,valid.readinessConfirmed])).rows[0];
+    return {ok:true,onboarding:toOnboardingDTO(saved)};
+  });
+}
+export async function prepareChannelAuthorization(input: {tenantId:string;clientId:string;onboardingId:string;actorUserId:string}): Promise<{state:string;onboarding:ChannelOnboardingDTO}|null> {
+  const state=randomBytes(32).toString('base64url');
+  const hash=createHash('sha256').update(state).digest('hex');
+  const r=await query<OnboardingRow>(`UPDATE inbox_channel_onboarding SET oauth_state_hash=$4,oauth_expires_at=now()+interval '15 minutes',authorization_claimed_at=NULL,
+    created_by=$5,status='awaiting_meta',error=NULL,updated_at=now()
+    WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND step=3 AND readiness_confirmed AND situation IS NOT NULL
+      AND status IN ('in_progress','awaiting_meta','cancelled') AND authorization_claimed_at IS NULL RETURNING *`,[input.tenantId,input.clientId,input.onboardingId,hash,input.actorUserId]);
+  return r.rows[0]?{state,onboarding:toOnboardingDTO(r.rows[0])}:null;
+}
+/** Atomic one-use OAuth claim, bound to the current tenant/client/admin and a short expiry. */
+export async function claimChannelAuthorization(input: {tenantId:string;clientId:string;onboardingId:string;actorUserId:string;state:string}): Promise<OnboardingRow|null> {
+  const hash=createHash('sha256').update(input.state).digest('hex');
+  const r=await query<OnboardingRow>(`UPDATE inbox_channel_onboarding SET authorization_claimed_at=now(),updated_at=now()
+    WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND created_by=$4 AND status='awaiting_meta'
+      AND oauth_state_hash=$5 AND oauth_expires_at>now() AND authorization_claimed_at IS NULL RETURNING *`,
+  [input.tenantId,input.clientId,input.onboardingId,input.actorUserId,hash]);
+  return r.rows[0]??null;
+}
+export async function recordChannelOnboardingError(tenantId:string,clientId:string,onboardingId:string,error:string):Promise<void>{
+  await query(`UPDATE inbox_channel_onboarding SET error=$4,
+    status=CASE WHEN status='awaiting_meta' AND authorization_claimed_at IS NOT NULL THEN 'in_progress' ELSE status END,
+    authorization_claimed_at=NULL,oauth_state_hash=NULL,oauth_expires_at=NULL,updated_at=now()
+    WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND status NOT IN ('verification_pending','completed')`,[tenantId,clientId,onboardingId,error.slice(0,500)]);
+}
+export async function cancelChannelAuthorization(tenantId:string,clientId:string,onboardingId:string,error:string):Promise<void>{
+  await query(`UPDATE inbox_channel_onboarding SET status='cancelled',oauth_state_hash=NULL,oauth_expires_at=NULL,error=$4,updated_at=now()
+    WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND status='awaiting_meta' AND authorization_claimed_at IS NULL`,[tenantId,clientId,onboardingId,error.slice(0,500)]);
+}
+/** Reserve the verified identity and encrypted setup secrets BEFORE mutating Meta.
+ * A network timeout during phone registration must not lose its generated 2FA PIN.
+ * This does not confirm registration, delivery or connected state. */
+export async function reservePendingMetaIdentity(input:{tenantId:string;clientId:string;onboardingId:string;phoneNumberId:string;wabaId:string;tokenEncrypted:string;pinEncrypted?:string}):Promise<boolean>{
+  const r=await query(`UPDATE inbox_channel_accounts a SET external_account_id=$4,waba_id=$5,access_token_encrypted=$6,
+    registration_pin_encrypted=COALESCE($7,registration_pin_encrypted),updated_at=now()
+    FROM inbox_channel_onboarding o WHERE o.account_id=a.id AND o.tenant_id=a.tenant_id AND o.client_id=a.client_id
+      AND a.tenant_id=$1 AND a.client_id=$2 AND o.id=$3 AND o.status='awaiting_meta' AND o.authorization_claimed_at IS NOT NULL
+      AND a.state<>'connected' AND (a.external_account_id IS NULL OR a.external_account_id=$4)`,
+    [input.tenantId,input.clientId,input.onboardingId,input.phoneNumberId,input.wabaId,input.tokenEncrypted,input.pinEncrypted??null]);
+  return !!r.rowCount;
+}
+export async function persistVerifiedMetaAuthorization(input:{tenantId:string;clientId:string;onboardingId:string;phoneNumberId:string;wabaId:string;label:string;address:string;tokenEncrypted:string;pinEncrypted?:string}):Promise<ChannelAccountDTO|null>{
+  return withTransaction(async(db)=>{
+    const session=(await db.query<OnboardingRow>(`SELECT * FROM inbox_channel_onboarding WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND authorization_claimed_at IS NOT NULL AND status='awaiting_meta' FOR UPDATE`,[input.tenantId,input.clientId,input.onboardingId])).rows[0];
+    if(!session)return null;
+    // A reconnect cannot silently replace a previously connected phone number.
+    const r=await db.query<ChannelAccountRow>(`UPDATE inbox_channel_accounts SET external_account_id=$4,waba_id=$5,label=$6,address=$7,
+      access_token_encrypted=$8,registration_pin_encrypted=$9,state='verification_pending',last_verified_at=now(),webhook_verified_at=NULL,
+      issue='Falta recibir un mensaje de prueba en el webhook oficial para comprobar la recepción.',updated_at=now()
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state <> 'connected'
+        AND (external_account_id IS NULL OR external_account_id=$4) RETURNING *`,[input.tenantId,input.clientId,session.account_id,input.phoneNumberId,input.wabaId,input.label,input.address,input.tokenEncrypted,input.pinEncrypted??null]);
+    if(!r.rows[0])return null;
+    const o=(await db.query<OnboardingRow>(`UPDATE inbox_channel_onboarding SET step=4,status='verification_pending',oauth_state_hash=NULL,error=NULL,updated_at=now() WHERE id=$1 RETURNING *`,[session.id])).rows[0];
+    return toChannelAccountDTO(r.rows[0],toOnboardingDTO(o));
+  });
+}
+export async function disconnectChannelAccount(tenantId:string,clientId:string,accountId:string):Promise<boolean>{
+  return withTransaction(async(db)=>{
+    const r=await db.query(`UPDATE inbox_channel_accounts SET state=CASE WHEN connected_at IS NULL THEN 'never_connected' ELSE 'disconnected' END,
+      access_token_encrypted=NULL,registration_pin_encrypted=NULL,disconnected_at=now(),issue=NULL,updated_at=now()
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3`,[tenantId,clientId,accountId]);
+    if(!r.rowCount)return false;
+    await db.query(`UPDATE inbox_channel_onboarding SET status='cancelled',step=LEAST(step,3),authorization_claimed_at=NULL,oauth_state_hash=NULL,oauth_expires_at=NULL,error=NULL,updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND status <> 'completed'`,[tenantId,clientId,accountId]);
+    return true;
+  });
+}
+const safeChannelSelect=`a.id AS "accountId",a.kind,a.label,a.address,a.state,a.transport`;
+export async function listConversationChannels(tenantId:string,clientId:string,conversationIds:readonly string[]):Promise<Map<string,ConversationChannel>>{
+  if(!conversationIds.length)return new Map();
+  const r=await query<ConversationChannel & {conversation_id:string}>(`SELECT cc.conversation_id,${safeChannelSelect}
+    FROM inbox_channel_conversations cc JOIN inbox_channel_accounts a ON a.id=cc.account_id AND a.tenant_id=cc.tenant_id AND a.client_id=cc.client_id
+    WHERE cc.tenant_id=$1 AND cc.client_id=$2 AND cc.conversation_id=ANY($3::uuid[])`,[tenantId,clientId,conversationIds]);
+  return new Map(r.rows.map(({conversation_id,...channel})=>[conversation_id,channel]));
+}
+export async function getConversationChannel(tenantId:string,clientId:string,conversationId:string):Promise<ConversationChannel|null>{
+  return (await listConversationChannels(tenantId,clientId,[conversationId])).get(conversationId)??null;
+}
+export async function getConversationRecipient(tenantId:string,clientId:string,conversationId:string,accountId:string):Promise<string|null>{
+  const r=await query<{recipient_address:string}>(`SELECT recipient_address FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND conversation_id=$3 AND account_id=$4`,[tenantId,clientId,conversationId,accountId]);
+  return r.rows[0]?.recipient_address??null;
+}
+
+/** Only called from the authenticated ingress transaction. Explicit association, never contact metadata. */
+export async function associateChannelConversation(db:PoolClient,input:{tenantId:string;clientId:string;accountId:string;conversationId:string;recipientAddress:string}):Promise<boolean>{
+  const r=await db.query(`INSERT INTO inbox_channel_conversations(tenant_id,client_id,account_id,conversation_id,recipient_address)
+    SELECT $1,$2,$3,c.id,$5 FROM conversations c
+    JOIN inbox_channel_accounts a ON a.id=$3 AND a.tenant_id=$1 AND a.client_id=$2
+    WHERE c.id=$4 AND c.tenant_id=$1 AND c.n8n_workflow_id='inbox-channel:'||a.id::text
+    ON CONFLICT (conversation_id) DO NOTHING RETURNING conversation_id`,[input.tenantId,input.clientId,input.accountId,input.conversationId,input.recipientAddress]);
+  if(r.rowCount)return true;
+  const same=await db.query(`SELECT 1 FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND conversation_id=$4 AND recipient_address=$5`,[input.tenantId,input.clientId,input.accountId,input.conversationId,input.recipientAddress]);
+  return !!same.rowCount;
+}

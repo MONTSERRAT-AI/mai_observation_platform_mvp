@@ -26,6 +26,13 @@ const urlOf = (spec: string) => pathToFileURL(reqFromWeb.resolve(spec)).href;
 mock.module(urlOf('next/navigation'), { namedExports: { redirect: () => { throw new Error('redirect'); }, notFound: () => { throw new Error('notFound'); } } });
 mock.module(urlOf('next/headers'), { namedExports: { headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, getAll: () => [] }) } });
 mock.module(urlOf('next/cache'), { namedExports: { revalidatePath: () => {}, revalidateTag: () => {} } });
+// This suite verifies authorization before storage; it must never depend on real
+// object-store configuration or perform an upload while probing an unknown ad.
+mock.module('../../web/lib/r2.ts', { namedExports: {
+  isR2Configured: true,
+  deleteObjectKey: async () => { throw new Error('unexpected storage deletion'); },
+  uploadServiceImage: async () => { throw new Error('unexpected storage upload'); },
+} });
 const asUser = (id: string) => { CURRENT = { id, email: `${id.slice(0, 8)}@test.local` }; };
 
 const { createCampaignAction, updateCampaignAction, endCampaignAction, assignAdsToCampaignAction, createAdAction, updateAdAction, uploadAdCoverAction, removeAdCoverAction, listAdLeadsAction } = await import('../../web/lib/campaignsActions.js');

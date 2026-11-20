@@ -79,7 +79,8 @@
 /* Thread header and composer band: the #16171A surface over the #0E0F11 thread. */
 .dark .u-ib [data-ib-thread-head] { background: #16171a; }
 .dark .u-ib [data-ib-thread-head] [data-ib-title] { font-weight: 590; }
-.dark .u-ib [data-ib-composer-band] { background: #16171a; }
+/* The composer floats on the thread (one bar, no band): the handoff's floating editor. */
+.dark .u-ib [data-ib-composer-band] { background: #0e0f11; }
 
 /* Who answers: from md, a round icon chip beside the action (the text chip steps aside). On a
    phone the header has no room for both it and the round «Ficha» button, so the text chip stays. */

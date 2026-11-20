@@ -10,6 +10,7 @@ export const conversations: InboxConversationView[] = [
   lastMessageSender: 'user', lastMessageContentType: 'text', lastMessageAt: asOf, lastUserMessageAt: asOf,
   createdAt: asOf, pendingSince: mode === 'pending' ? asOf : null, escalationReasonCode: null,
   escalationDetail: null, contactVisitCount: 0, channel: 'WhatsApp',
+  channelAccount: {accountId:'test-wa-account',kind:'whatsapp',label:'Cuenta de prueba',address:'+573000000000',state:'connected',transport:'meta'},
 }));
 export const header: InboxHeaderView = {
   ...conversations[1], whatsappUsername: null, lastUserMessageAt: asOf,

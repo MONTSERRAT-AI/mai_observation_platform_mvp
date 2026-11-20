@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { TemplateSelector } from "./inbox/TemplateSelector";
+import { ChannelBadge,CHANNEL_LABEL,CHANNEL_TEXT } from "./inbox/ChannelBadge";
+import { channelSendPolicy } from "@worker/inboxChannels/policy.js";
 import { ThreadActions } from "./ThreadActions";
 import { Composer } from "./Composer";
 import { MessageTranscript } from "./MessageTranscript";
@@ -22,7 +25,6 @@ import {
   responder,
   threadActionPlan,
   windowChip,
-  windowClosedLine,
   windowState,
   type ThreadActionKind,
 } from "@/lib/inboxPresent";
@@ -84,9 +86,15 @@ export function InboxThread({
   onBack,
   onOpenDetails,
   detailsOpen = false,
+  canReply = true,
+  inboxStale = false,
+  onRetryInbox,
   onModeChanged,
 }: {
   clientId: string;
+  canReply?: boolean;
+  inboxStale?: boolean;
+  onRetryInbox?: () => void;
   initial: ThreadPayload;
   viewerUserId: string;
   viewerName: string | null;
@@ -99,6 +107,7 @@ export function InboxThread({
   /** Take / return changed who answers — the list refreshes now, not on its next poll. */
   onModeChanged?: () => void;
 }) {
+  const [templateOpen,setTemplateOpen]=useState(false);
   const [header, setHeader] = useState(initial.header);
   const [serverMessages, setServerMessages] = useState(initial.messages);
   const [events, setEvents] = useState<ThreadEventView[]>(initial.events ?? []);
@@ -223,7 +232,7 @@ export function InboxThread({
   };
 
   const onActionResult = (r: InboxActionResult, done: string) => {
-    if (r.header) setHeader(r.header);
+    if (r.header) setHeader(previous=>({...r.header!,channelAccount:r.header!.channelAccount??previous.channelAccount}));
     if (r.ok) {
       setNotice(null);
       setAnnounce(done);
@@ -249,7 +258,13 @@ export function InboxThread({
     });
 
   const win = windowState(header.lastUserMessageAt, now);
-  const chip = windowChip(win);
+  const whatsapp = header.channelAccount?.kind === "whatsapp";
+  const chip = whatsapp ? windowChip(win) : null;
+  const sendPolicy = channelSendPolicy({channel:header.channelAccount??null,lastCustomerMessageAt:header.lastUserMessageAt,now});
+  const awaitingReply = whatsapp && serverMessages.some(m=>m.officialTemplate&&m.status==="sent"&&(!header.lastUserMessageAt||m.occurredAt>header.lastUserMessageAt));
+  // After a template the window stays closed; the chip says what the team is waiting for.
+  if (chip && awaitingReply && !chip.open) chip.label = "Plantilla enviada · esperando respuesta";
+  const blockLine = awaitingReply && !sendPolicy.allowed && sendPolicy.code==="window_closed" ? "Plantilla enviada · esperando respuesta. El texto libre se habilita cuando el cliente responda." : sendPolicy.reason;
   const who = responder(header.mode, header.assignedAgentUserId, header.assignedAgentName, viewerUserId);
   const plan = threadActionPlan({
     mode: header.mode,
@@ -257,19 +272,19 @@ export function InboxThread({
     assignedName: header.assignedAgentName,
     viewerUserId,
     viewerIsFullAccess,
+    canReply,
+    botAvailable:header.channelAccount?.transport!=="meta",
   });
   const title = conversationTitle(header.contactName, header.conversationRef);
-  const whatsapp = /whats\s*app/i.test(header.channel ?? "");
+  // The channel's name leads the subtitle in its colour (the seal on the avatar repeats it).
   const sub = [
-    isPhoneRef(header.conversationRef) ? formatConversationRef(header.conversationRef) : `Sin número visible${whatsapp ? "" : " · WhatsApp"}`,
-    // JP-3: the customer's visible WhatsApp handle, beside the number (or "Sin número visible").
-    header.whatsappUsername ? `@${header.whatsappUsername}` : null,
+    header.channelAccount ? (header.channelAccount.address??header.channelAccount.label) : null,
+    isPhoneRef(header.conversationRef) ? formatConversationRef(header.conversationRef) : null,
+    header.whatsappUsername && whatsapp ? `@${header.whatsappUsername}` : null,
     header.workflowName,
-    whatsapp ? "WhatsApp" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const copy = confirm ? confirmCopy(confirm, title.kind === "unknown" ? "este contacto" : title.text, header.assignedAgentName, header.assignedAgentUserId === viewerUserId) : null;
+  ].filter(Boolean).join(" · ");
+  const baseCopy = confirm ? confirmCopy(confirm, title.kind === "unknown" ? "este contacto" : title.text, header.assignedAgentName, header.assignedAgentUserId === viewerUserId) : null;
+  const copy = baseCopy && confirm === "take" && header.channelAccount?.transport === "meta" ? {...baseCopy,body:"Atenderás esta conversación desde Inbox hasta que termines de responder. Tu borrador se conserva."} : baseCopy;
 
   const handleSend = async (text: string): Promise<ReplyOutcome> => {
     const tempId = `optimistic-${tempCounter.current++}`;
@@ -296,7 +311,7 @@ export function InboxThread({
         return { kind: "saved" }; // Includes persisted failed rows: use their existing retry.
       } else {
         setPending((prev) => prev.filter((p) => p.tempId !== tempId));
-        if (r.code === "mode_changed" && r.header) setHeader(r.header);
+        if (r.code === "mode_changed" && r.header) setHeader(previous=>({...r.header!,channelAccount:r.header!.channelAccount??previous.channelAccount}));
         setNotice(null); // The recoverable reply shows the rejection beside its text.
         setAnnounce(r.error);
         return { kind: "rejected", error: r.error };
@@ -318,7 +333,7 @@ export function InboxThread({
         await load();
         if (r.ok) setPending((prev) => prev.map((p) => (p.realId === messageId ? { ...p, view: r.message } : p)));
         else {
-          if (r.code === "mode_changed" && r.header) setHeader(r.header);
+          if (r.code === "mode_changed" && r.header) setHeader(previous=>({...r.header!,channelAccount:r.header!.channelAccount??previous.channelAccount}));
           setNotice({ kind: r.code === "mode_changed" ? "info" : "error", text: r.error });
           setAnnounce(r.error);
         }
@@ -371,17 +386,20 @@ export function InboxThread({
               type="button"
               onClick={onBack}
               aria-label="Volver a las conversaciones"
-              className="-ml-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-subtle md:hidden"
+              className="-ml-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-subtle min-[820px]:hidden"
             >
               <IconBack />
             </button>
           ) : null}
-          <InboxAvatar text={avatarText(header.contactName, header.conversationRef)} toneKey={header.conversationRef} />
+          <span className="relative shrink-0"><InboxAvatar text={avatarText(header.contactName, header.conversationRef)} toneKey={header.conversationRef} />{header.channelAccount?<ChannelBadge kind={header.channelAccount.kind}/>:null}</span>
           <div className="flex min-w-0 flex-1 flex-col">
             <h2 data-ib-title="" className={`truncate text-[1.0625rem] font-semibold leading-tight tracking-[-0.01em] text-foreground md:text-[0.9375rem] ${title.kind === "phone" ? "tabular-nums" : ""}`}>
               {title.text}
             </h2>
-            <span className="truncate text-xs text-muted">{sub}</span>
+            <span className="truncate text-xs text-muted">
+              <span data-ib-channel-name="" className={`font-medium ${header.channelAccount ? CHANNEL_TEXT[header.channelAccount.kind] : ""}`}>{header.channelAccount ? CHANNEL_LABEL[header.channelAccount.kind] : "Canal de automatización"}</span>
+              {sub ? ` · ${sub}` : ""}
+            </span>
           </div>
           {/* Grafito: who answers as a round icon chip (the text chip steps aside there). */}
           <span data-ib-who-icon="" data-kind={who.kind} role="img" aria-label={who.label} title={who.label}>
@@ -418,10 +436,10 @@ export function InboxThread({
         {plan.primary?.disabledReason ? <p className="text-xs text-faint">{plan.primary.disabledReason}</p> : null}
       </header>
 
-      {stale ? (
+      {stale || inboxStale ? (
         <p role="status" className="flex shrink-0 items-center justify-between gap-2 bg-chip px-4 py-2 text-sm text-muted">
-          No pudimos actualizar la conversación. La información puede estar desactualizada.
-          <button type="button" onClick={() => void load()} disabled={refreshing} className="u-focus shrink-0 font-semibold text-foreground underline underline-offset-2">
+          {stale && inboxStale ? "No pudimos actualizar la bandeja ni la conversación." : inboxStale ? "No pudimos actualizar la bandeja." : "No pudimos actualizar la conversación."} La información puede estar desactualizada.
+          <button type="button" onClick={() => {void load();onRetryInbox?.();}} disabled={refreshing} className="u-focus shrink-0 font-semibold text-foreground underline underline-offset-2">
             {refreshing ? "Actualizando…" : "Reintentar"}
           </button>
         </p>
@@ -433,12 +451,13 @@ export function InboxThread({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-3 pt-4 md:px-5 md:pt-3">
+        {/* pb-16: the newest message can scroll clear of the floating MAI button above the composer. */}
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-16 pt-4 md:px-5 md:pt-3">
           {history.length > 0 ? <HistoryInline turns={history} /> : null}
           <MessageTranscript
             messages={visible}
             now={now}
-            onRetry={handleRetry}
+            onRetry={canReply ? handleRetry : undefined}
             events={visibleEvents}
             schedulingEvents={schedulingEvents}
             agendaHref={(appointmentId) => `/clients/${clientId}/scheduling/agenda?appt=${appointmentId}`}
@@ -457,18 +476,23 @@ export function InboxThread({
         ) : null}
       </div>
 
-      <div data-ib-composer-band="" className="shrink-0 border-t border-line bg-[var(--thread-bg)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 md:px-4">
+      <div data-ib-composer-band="" data-mai-composer="" className="shrink-0 bg-[var(--thread-bg)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5">
         <Composer
           key={header.id}
           clientId={clientId}
           conversationId={header.id}
           mode={header.mode}
           onSend={handleSend}
-          blockedReason={windowClosedLine(win, now)}
-          onTake={plan.primary?.kind === "take" ? () => setConfirm("take") : undefined}
+          blockedReason={blockLine}
+          canReply={canReply}
+          onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}
+          channel={header.channelAccount?.kind ?? null}
+          windowNotice={whatsapp && !sendPolicy.allowed && sendPolicy.code === "window_closed" ? { kind: awaitingReply ? "awaiting" : "closed", contact: title.kind === "unknown" ? "el cliente" : title.text } : null}
+          onTake={canReply && plan.primary?.kind === "take" ? () => setConfirm("take") : undefined}
         />
       </div>
 
+      {templateOpen?<TemplateSelector clientId={clientId} conversationId={header.id} channelAccountId={header.channelAccount?.accountId} onClose={()=>setTemplateOpen(false)} onSent={result=>{setTemplateOpen(false);setNotice({kind:"info",text:result.kind==="sent"?"Plantilla enviada · esperando respuesta. El borrador se conserva.":"No pudimos confirmar el envío de la plantilla. Revisa el hilo; no la reenviamos automáticamente."});void load();}}/>:null}
       <InboxConfirm
         open={copy !== null}
         title={copy?.title ?? ""}

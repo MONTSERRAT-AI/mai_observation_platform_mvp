@@ -84,6 +84,7 @@ export const PERMISSIONS = [
   { key: "inbox.view", area: "inbox", module: "inbox", requires: [], label: "Ver conversaciones", help: "Ver la bandeja y el contador de pendientes." },
   { key: "inbox.reply", area: "inbox", module: "inbox", requires: ["inbox.view"], label: "Atender conversaciones", help: "Tomar una conversación, responder, devolverla al bot, descartarla y vincular el contacto." },
   { key: "inbox.supervise", area: "inbox", module: "inbox", requires: ["inbox.reply"], sensitive: true, label: "Supervisar conversaciones de otros", help: "Devolver al bot una conversación que atiende otra persona." },
+  { key: "inbox.channels.manage", area: "inbox", module: "inbox", requires: ["inbox.view"], sensitive: true, ownerOnly: true, label: "Administrar canales", help: "Conectar, revisar y desconectar las cuentas del negocio. Solo el Dueño y la agencia." },
   // ── Contactos ──────────────────────────────────────────────────────────────────
   { key: "contacts.view", area: "contacts", module: "crm", requires: [], label: "Ver contactos", help: "Ver la lista, la ficha y el historial de cada contacto." },
   { key: "contacts.edit", area: "contacts", module: "crm", requires: ["contacts.view"], label: "Crear y editar contactos", help: "Crear y editar contactos, escribir notas, crear tareas propias y poner o quitar etiquetas." },

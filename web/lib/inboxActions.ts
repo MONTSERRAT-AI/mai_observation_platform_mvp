@@ -1,5 +1,6 @@
 "use server";
 
+import { getConversationChannel } from "@worker/db/repositories/inboxChannels.js";
 import { revalidatePath } from "next/cache";
 import { NO_PERMISSION, can, getAccessScope, type AccessScope } from "./access";
 import { checkInboxAccess, toHeaderView } from "./inboxData";
@@ -94,6 +95,7 @@ export async function dismissConversationAction(
 
   const conv = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!conv) return { ok: false, error: NOT_FOUND };
+  if ((await getConversationChannel(scope.tenantId,clientId,conv.id))?.transport === "meta") return {ok:false,error:"Esta cuenta se atiende desde Inbox y no tiene un asistente conectado al que devolverla."};
   if (conv.mode !== "pending") {
     return {
       ok: false,
@@ -137,6 +139,7 @@ export async function returnConversationToBotAction(
 
   const conv = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!conv) return { ok: false, error: NOT_FOUND };
+  if ((await getConversationChannel(scope.tenantId,clientId,conv.id))?.transport === "meta") return {ok:false,error:"Esta cuenta se atiende desde Inbox y no tiene un asistente conectado al que devolverla."};
   if (conv.mode !== "human") {
     return {
       ok: false,

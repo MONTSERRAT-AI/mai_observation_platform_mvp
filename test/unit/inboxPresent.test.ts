@@ -86,7 +86,7 @@ test('the 24 h window: open with hours left, closed with its age, never opened',
   assert.deepEqual(windowState(lastAt(23.5), NOW), { state: 'open', hoursLeft: 1 }, 'never "quedan 0 h"');
   const closed = windowState(lastAt(24 + 72), NOW);
   assert.equal(closed.state, 'closed');
-  assert.deepEqual(windowChip(closed), { open: false, label: 'Ventana de 24 h vencida' });
+  assert.deepEqual(windowChip(closed), { open: false, label: 'Ventana de 24 h cerrada' });
   assert.equal(
     windowClosedLine(closed, NOW),
     'El cliente escribió por última vez hace 4 d (Dom 14:30). WhatsApp solo permite responder dentro de 24 h; ahora solo se puede enviar una plantilla aprobada.',

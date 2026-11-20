@@ -6,35 +6,13 @@ import { RAIL_ACTIVE, RAIL_H, RAIL_IDLE, RAIL_ROW } from "@/components/railRow";
 
 const POLL_MS = 5000;
 
-/**
- * A sidebar nav item with a live pending-count badge (the client-level aggregated
- * pending count). Polls on mount and every ~5s, paused while the tab is hidden.
- *
- * Renders to match the sidebar's other nav items and supports the rail's two states:
- *   - expanded: icon + label, the pending count as a small red pill on the right;
- *   - collapsed (`collapsed`): icon only, centered, with a tooltip on hover/focus, the
- *     count folded into the accessible name and a compact pill over the icon.
- */
-export function InboxTabLink({
-  href,
-  active,
-  countEndpoint,
-  label = "Inbox",
-  icon,
-  collapsed = false,
-  onNavigate,
-}: {
-  href: string;
-  active: boolean;
-  countEndpoint: string;
-  label?: string;
-  icon?: ReactNode;
-  collapsed?: boolean;
-  onNavigate?: () => void;
-}) {
+/** The client's live pending count (the same number as Inbox's «Escalado»), polled every ~5s
+ *  while the tab is visible. Shared by the Inbox link and the Inbox group row of the rail. */
+export function usePendingCount(countEndpoint: string | undefined): number {
   const [count, setCount] = useState(0);
 
   const load = useCallback(async () => {
+    if (!countEndpoint) return;
     try {
       const res = await fetch(countEndpoint, { cache: "no-store" });
       if (!res.ok) return;
@@ -46,6 +24,7 @@ export function InboxTabLink({
   }, [countEndpoint]);
 
   useEffect(() => {
+    if (!countEndpoint) return;
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
       if (!timer) timer = setInterval(() => void load(), POLL_MS);
@@ -75,7 +54,38 @@ export function InboxTabLink({
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [load]);
+  }, [load, countEndpoint]);
+
+  return count;
+}
+
+/**
+ * A sidebar nav item with a live pending-count badge (the client-level aggregated
+ * pending count). Polls on mount and every ~5s, paused while the tab is hidden.
+ *
+ * Renders to match the sidebar's other nav items and supports the rail's two states:
+ *   - expanded: icon + label, the pending count as a small red pill on the right;
+ *   - collapsed (`collapsed`): icon only, centered, with a tooltip on hover/focus, the
+ *     count folded into the accessible name and a compact pill over the icon.
+ */
+export function InboxTabLink({
+  href,
+  active,
+  countEndpoint,
+  label = "Inbox",
+  icon,
+  collapsed = false,
+  onNavigate,
+}: {
+  href: string;
+  active: boolean;
+  countEndpoint: string;
+  label?: string;
+  icon?: ReactNode;
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
+  const count = usePendingCount(countEndpoint);
 
   // The SAME row as every other rail row, from the SAME constant — see the note on
   // RAIL_ROW in components/railRow.ts. Imported rather than re-typed: the row height is

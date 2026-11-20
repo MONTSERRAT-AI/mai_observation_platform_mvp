@@ -50,6 +50,21 @@ const ageTransition = (id: string, toMode: string, minutes: number) =>
   );
 const modeOf = (s: S, c: { wf: string; ref: string }) => getMode(s.tenantId, c.wf, c.ref);
 
+test('direct Meta histories never return to an unconfigured bot merely because time passed', async () => {
+  const s=await scenario();
+  await setClientModuleEnabled({tenantId:s.tenantId,clientId:s.clientId,moduleKey:'inbox',enabled:true});
+  const account=(await query<{id:string}>(`INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,label,state) VALUES($1,$2,'whatsapp','Prueba local','disconnected') RETURNING id`,[s.tenantId,s.clientId])).rows[0].id;
+  for(const mode of ['pending','human'] as const){
+    const ref=`native-${mode}`;const wf=`inbox-channel:${account}`;
+    const cv=await getOrCreateConversation(s.tenantId,wf,ref);
+    await query(`INSERT INTO inbox_channel_conversations(tenant_id,client_id,account_id,conversation_id,recipient_address) VALUES($1,$2,$3,$4,$5)`,[s.tenantId,s.clientId,account,cv.id,ref]);
+    await escalate(s,cv.id);if(mode==='human')await take(s,cv.id);
+    await ageTransition(cv.id,mode,2*24*60);
+    assert.equal((await runAutoReturnOnce({tenantId:s.tenantId})).returned,0);
+    assert.equal(await getMode(s.tenantId,wf,ref),mode);
+  }
+});
+
 test('PENDING returns to the bot after the threshold, never before; the event is written once (idempotent)', async () => {
   const s = await scenario();
   const c = await conv(s);

@@ -40,8 +40,8 @@ test('nav item absent for Setter and Staff (and present for Dueño and agency)',
     assert.equal(owner.label, PAGE_LABEL);
     assert.ok(page(agency({ modules: mods })), `agency (${mods.length} modules)`);
   }
-  // In the Automatizaciones section, after the existing pages.
-  const sec = buildSections(role('owner', ALL)).find((s) => s.id === 'automations')!;
+  // In Herramientas, after Reuniones and Actividad de automatizaciones.
+  const sec = buildSections(role('owner', ALL)).find((s) => s.id === 'tools')!;
   assert.equal(sec.pages.at(-1)!.id, 'webhooks');
 });
 
@@ -59,9 +59,9 @@ test('never on the default client, never on another client, never for a custom r
 
 test('the inlined label equals PAGE_LABEL; breadcrumb + locate cover every sub-route', () => {
   const src = readFileSync(fileURLToPath(new URL('../../web/lib/sectionNav.ts', import.meta.url)), 'utf8');
-  assert.ok(src.includes(`p("automations.outbound.manage") && !isDefault && { id: "webhooks", label: "${PAGE_LABEL}", href: c("/webhooks") }`));
+  assert.ok(src.includes(`p("automations.outbound.manage") && !isDefault && { id: "webhooks", label: "${PAGE_LABEL}", href: c("/webhooks"), aliases: ["Webhooks"] }`));
   for (const sub of ['', '/nueva', `/editar/${U1}`]) {
-    assert.deepEqual(locate(A, `/clients/${A}/webhooks${sub}`), { section: 'automations', page: 'webhooks' });
+    assert.deepEqual(locate(A, `/clients/${A}/webhooks${sub}`), { section: 'tools', page: 'webhooks' });
     assert.deepEqual(parseClientSurface(`/clients/${A}/webhooks${sub}`), { clientId: A, label: PAGE_LABEL });
   }
 });

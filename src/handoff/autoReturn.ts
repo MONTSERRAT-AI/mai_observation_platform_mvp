@@ -40,6 +40,13 @@ export interface AutoReturnResult {
  */
 const STALE_WHERE = `
   c.mode IN ('pending', 'human')
+  -- Direct Meta accounts have no automation receiver/bot. Their work must stay
+  -- pending/human until a real operator attends it; elapsed time cannot invent one.
+  AND NOT EXISTS (
+    SELECT 1 FROM inbox_channel_conversations cc
+    JOIN inbox_channel_accounts ca ON ca.id=cc.account_id AND ca.tenant_id=cc.tenant_id AND ca.client_id=cc.client_id
+    WHERE cc.conversation_id=c.id AND cc.tenant_id=c.tenant_id AND ca.transport='meta'
+  )
   AND COALESCE(s.auto_return_minutes, ${DEFAULT_MINUTES}) > 0
   AND (
     (c.mode = 'pending' AND (

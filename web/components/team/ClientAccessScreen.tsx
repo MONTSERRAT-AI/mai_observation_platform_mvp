@@ -311,7 +311,7 @@ export function ClientAccessScreen({
   return (
     <ModuleSurface label="Usuarios y accesos">
       <SurfaceTop
-        title="Usuarios y accesos"
+        title="Usuarios y permisos"
         summary={`Cuentas que entran a M_AI en ${clientLabel} · ${members.length} con acceso${pendingInvites.length ? ` · ${pendingInvites.length} invitación${pendingInvites.length === 1 ? "" : "es"} pendiente${pendingInvites.length === 1 ? "" : "s"}` : ""}`}
         actions={
           <Link href={`/clients/${clientId}/scheduling/staff`} className={buttonClass()}>

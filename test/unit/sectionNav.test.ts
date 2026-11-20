@@ -38,26 +38,54 @@ const member = (clientRole: SystemRoleKey, modules: string[], over: Partial<NavC
 const shape = (ctx: NavContext) => Object.fromEntries(buildSections(ctx).map((s) => [s.id, s.pages.map((p) => p.id)]));
 const rail = (ctx: NavContext) => buildSections(ctx).map((s) => s.label);
 
-test('agency on a client with every module: the three blocks of the proposal + Módulos, each page once', () => {
+test('agency on a client with every module: Trabajo diario · Gestión · foot · Administración, each page once', () => {
   assert.deepEqual(shape(agency(ALL)), {
-    inbox: ['inbox'],
+    inbox: ['inbox', 'inbox-channels', 'inbox-templates'],
     contacts: ['contacts', 'pipeline'],
-    agenda: ['calendar', 'occupancy', 'sales', 'team', 'hours'],
+    agenda: ['calendar', 'team', 'hours'],
     catalog: ['services', 'products', 'promotions'],
     presence: ['booking-page', 'reviews', 'campaigns'],
-    results: ['value'],
+    results: ['value', 'occupancy', 'sales', 'ai-costs'],
+    tools: ['meetings', 'workflows', 'webhooks'],
     settings: ['sites', 'rules', 'payment-methods', 'fields', 'users'],
-    automations: ['workflows', 'ai-costs', 'meetings', 'webhooks'],
     agency: ['modules'],
   });
   const labels = Object.fromEntries(buildSections(agency(ALL)).map((x) => [x.id, x.pages.map((p) => p.label)]));
-  assert.deepEqual(labels.agenda, ['Calendario', 'Ocupación', 'Qué se vende', 'Equipo', 'Horarios y ausencias']);
-  assert.deepEqual(labels.automations, ['Flujos', 'Costos de IA', 'Reuniones', 'Envíos a otras apps']);
+  assert.deepEqual(labels.inbox, ['Conversaciones', 'Canales', 'Plantillas']);
+  assert.deepEqual(labels.contacts, ['Contactos', 'Pipeline']);
+  assert.deepEqual(labels.agenda, ['Calendario', 'Profesionales', 'Horarios y ausencias']);
+  assert.deepEqual(labels.catalog, ['Servicios', 'Productos', 'Promociones']);
+  assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Campañas']);
+  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos']);
+  assert.deepEqual(labels.tools, ['Reuniones', 'Actividad de automatizaciones', 'Envíos a otras apps']);
+  assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos']);
   assert.deepEqual(rail(agency(ALL)), [
-    'Inbox', 'Contactos', 'Agenda', 'Catálogo', 'Presencia y marketing', 'Dashboard de valor', 'Configuración', 'Automatizaciones', 'Módulos',
+    'Inbox', 'Clientes', 'Agenda', 'Catálogo', 'Marketing', 'Resultados', 'Herramientas', 'Ajustes', 'Módulos del negocio',
   ]);
   const blocks = buildSections(agency(ALL)).map((s) => s.block);
-  assert.deepEqual(blocks, [1, 1, 1, 2, 2, 2, 3, 3, 4], 'Operación · Negocio · Herramientas · agency apart');
+  assert.deepEqual(blocks, [1, 1, 1, 2, 2, 2, 3, 3, 4], 'Trabajo diario · Gestión · foot · agency apart');
+  // Inbox and Pipeline keep their names (never «Mensajes» / «Seguimiento de ventas»).
+  const all = buildSections(agency(ALL)).flatMap((x) => [x.label, ...x.pages.map((p) => p.label)]);
+  for (const kept of ['Inbox', 'Pipeline']) assert.ok(all.includes(kept), kept);
+  for (const gone of ['Mensajes', 'Seguimiento de ventas']) assert.ok(!all.includes(gone), gone);
+  // ONE location per page: no page id appears in two sections.
+  const ids = buildSections(agency(ALL)).flatMap((x) => x.pages.map((p) => p.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test('former names stay searchable as aliases (Equipo, Campañas, Dashboard de valor, Usuarios y accesos…)', () => {
+  const secs = buildSections(agency(ALL));
+  const aliasOf = (page: string) => secs.flatMap((x) => x.pages).find((p) => p.id === page)?.aliases ?? [];
+  assert.ok(aliasOf('team').includes('Equipo'));
+  assert.ok(aliasOf('campaigns').includes('Resultados de campañas'));
+  assert.ok(aliasOf('value').includes('Dashboard de valor'));
+  assert.ok(aliasOf('users').includes('Usuarios y accesos'));
+  assert.ok(aliasOf('workflows').includes('Flujos'));
+  const sec = (id: string) => secs.find((x) => x.id === id)!;
+  assert.ok(sec('settings').aliases.includes('Configuración'));
+  assert.ok(sec('presence').aliases.includes('Presencia y marketing'));
+  assert.ok(sec('tools').aliases.includes('Automatizaciones'));
+  assert.ok(sec('contacts').aliases.includes('Contactos'));
 });
 
 test('groups vs direct links: Agenda is a group whose row opens the calendar; the others only unfold', () => {
@@ -65,15 +93,18 @@ test('groups vs direct links: Agenda is a group whose row opens the calendar; th
   assert.equal(by.agenda.kind, 'group');
   assert.equal(by.agenda.homeHref, `/clients/${A}/scheduling/agenda`, 'pressing «Agenda» opens Calendario');
   assert.equal(by.agenda.href, `/clients/${A}/scheduling/agenda`);
-  for (const id of ['contacts', 'catalog', 'presence', 'settings', 'automations']) {
+  for (const id of ['inbox', 'contacts', 'catalog', 'presence', 'results', 'tools', 'settings']) {
     assert.equal(by[id].kind, 'group', id);
     assert.equal(by[id].homeHref, null, `${id} has no page of its own — its row only unfolds`);
   }
-  for (const id of ['inbox', 'results', 'agency']) assert.equal(by[id].kind, 'link', id);
-  // Reception: Agenda is a group (Calendario + Ocupación); its row opens the calendar.
+  assert.equal(by.agency.kind, 'link', 'the business model holds only Módulos del negocio; the rail adds Costos globales');
+  // Reception: Agenda is only Calendario now (a direct link that keeps the name «Agenda»);
+  // Ocupación and Ventas moved to Resultados.
   const setter = Object.fromEntries(buildSections(member('setter', ALL)).map((x) => [x.id, x]));
-  assert.equal(setter.agenda.kind, 'group');
-  assert.equal(setter.agenda.homeHref, `/clients/${A}/scheduling/agenda`);
+  assert.equal(setter.agenda.kind, 'link');
+  assert.equal(setter.agenda.label, 'Agenda');
+  assert.equal(setter.agenda.href, `/clients/${A}/scheduling/agenda`);
+  assert.equal(setter.results.kind, 'group');
   assert.equal(setter.catalog.kind, 'link');
 });
 
@@ -81,8 +112,8 @@ test('owner of their own client: everything but Módulos (agency-only)', () => {
   const s = shape(member('owner', ALL));
   assert.equal(s.agency, undefined, 'Módulos is never shown to a business');
   assert.deepEqual(s.settings, ['sites', 'rules', 'payment-methods', 'fields', 'users']);
-  assert.deepEqual(s.automations, ['workflows', 'ai-costs', 'meetings', 'webhooks']);
-  assert.deepEqual(s.results, ['value']);
+  assert.deepEqual(s.tools, ['meetings', 'workflows', 'webhooks']);
+  assert.deepEqual(s.results, ['value', 'occupancy', 'sales', 'ai-costs'], 'this business\'s Costos de IA, under Resultados');
 });
 
 test('services WITHOUT products: Catálogo holds Servicios + Promociones — Productos is not implied', () => {
@@ -122,28 +153,32 @@ test('campaigns alone: «Campañas» is a direct link (lone non-home page)', () 
   assert.equal(sec?.href, `/clients/${A}/campaigns`);
 });
 
-test('Agenda keeps the section name and its row opens the calendar (reception login)', () => {
-  const sec = buildSections(member('setter', ['scheduling'])).find((x) => x.id === 'agenda');
-  assert.deepEqual(sec?.pages.map((p) => p.id), ['calendar', 'occupancy', 'sales']);
+test('Agenda keeps the section name and opens the calendar; its reports are under Resultados (reception login)', () => {
+  const secs = buildSections(member('setter', ['scheduling']));
+  const sec = secs.find((x) => x.id === 'agenda');
+  assert.deepEqual(sec?.pages.map((p) => p.id), ['calendar']);
   assert.equal(sec?.label, 'Agenda');
-  assert.equal(sec?.homeHref, `/clients/${A}/scheduling/agenda`, 'the row opens Calendario');
+  assert.equal(sec?.href, `/clients/${A}/scheduling/agenda`, 'the row opens Calendario');
+  assert.deepEqual(secs.find((x) => x.id === 'results')?.pages.map((p) => p.id), ['occupancy', 'sales']);
 });
 
 test('setter (reception): operations only — no settings, roster, results or automations', () => {
   const s = shape(member('setter', ALL));
   assert.deepEqual(s, {
-    inbox: ['inbox'],
+    inbox: ['inbox', 'inbox-channels', 'inbox-templates'],
     contacts: ['contacts', 'pipeline'],
-    agenda: ['calendar', 'occupancy', 'sales'],
+    agenda: ['calendar'],
     catalog: ['products'],
     presence: ['campaigns'],
+    results: ['occupancy', 'sales'],
   });
-  assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Contactos', 'Agenda', 'Productos', 'Campañas']);
+  assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Clientes', 'Agenda', 'Productos', 'Campañas', 'Resultados']);
 });
 
 test('staff: their own agenda + their own occupancy + their own sales, and nothing else; never on another client', () => {
   assert.deepEqual(shape(member('staff', ALL)), { agenda: ['calendar', 'occupancy', 'sales'] });
   assert.deepEqual(rail(member('staff', ALL)), ['Agenda']);
+  assert.deepEqual(buildSections(member('staff', ALL))[0].pages.map((p) => p.label), ['Mi agenda', 'Mi ocupación', 'Mi actividad'], 'the simplified professional view');
   assert.deepEqual(buildSections(member('staff', ['crm'])), [], 'no scheduling → nothing');
   assert.deepEqual(buildSections(member('staff', ALL, { clientId: OTHER })), [], 'another client → nothing');
 });
@@ -163,11 +198,12 @@ test('the default ("Unassigned") client: no scheduling settings and no Módulos,
   }
 });
 
-test('Automatizaciones keeps the workflow scope on Workflows; execution metrics live in Costos de IA → Ejecuciones', () => {
-  const all = buildSections(agency(ALL)).find((x) => x.id === 'automations')!;
-  assert.deepEqual(all.pages.slice(0, 2).map((p) => p.href), [`/clients/${A}/workflows`, `/clients/${A}/costos-ia`]);
-  const one = buildSections(agency(ALL, { workflowScope: 'wf 1' })).find((x) => x.id === 'automations')!;
-  assert.equal(one.pages[0].href, `/clients/${A}/workflows/wf%201/executions`);
+test('Herramientas keeps the workflow scope on Actividad de automatizaciones; Costos de IA is under Resultados', () => {
+  const tools = buildSections(agency(ALL)).find((x) => x.id === 'tools')!;
+  assert.equal(tools.pages.find((p) => p.id === 'workflows')?.href, `/clients/${A}/workflows`);
+  assert.equal(buildSections(agency(ALL)).find((x) => x.id === 'results')!.pages.find((p) => p.id === 'ai-costs')?.href, `/clients/${A}/costos-ia`);
+  const one = buildSections(agency(ALL, { workflowScope: 'wf 1' })).find((x) => x.id === 'tools')!;
+  assert.equal(one.pages.find((p) => p.id === 'workflows')?.href, `/clients/${A}/workflows/wf%201/executions`);
 });
 
 test('every visible label is Spanish (no leftover English rail names)', () => {
@@ -180,6 +216,9 @@ test('every visible label is Spanish (no leftover English rail names)', () => {
 
 test('locate marks section + page on a direct link, including the legacy routes', () => {
   const at = (p: string) => locate(A, `/clients/${A}${p}`);
+  assert.deepEqual(at('/inbox'), { section: 'inbox', page: 'inbox' });
+  assert.deepEqual(at('/inbox/canales'), { section: 'inbox', page: 'inbox-channels' });
+  assert.deepEqual(at('/inbox/plantillas'), { section: 'inbox', page: 'inbox-templates' });
   assert.deepEqual(at('/scheduling/hours'), { section: 'agenda', page: 'hours' });
   assert.deepEqual(at('/scheduling/availability'), { section: 'agenda', page: 'hours' });
   assert.deepEqual(at('/scheduling/exceptions'), { section: 'agenda', page: 'hours' });
@@ -190,14 +229,19 @@ test('locate marks section + page on a direct link, including the legacy routes'
   assert.deepEqual(at('/contacts/fields'), { section: 'settings', page: 'fields' }, 'fields before contacts');
   assert.deepEqual(at('/contacts/123'), { section: 'contacts', page: 'contacts' });
   assert.deepEqual(at('/catalog'), { section: 'catalog', page: 'products' });
-  assert.deepEqual(at('/workflows'), { section: 'automations', page: 'workflows' });
-  assert.deepEqual(at('/workflows/w1/executions'), { section: 'automations', page: 'workflows' });
-  assert.deepEqual(at('/workflows/w1/inbox'), { section: 'automations', page: 'workflows' });
+  assert.deepEqual(at('/workflows'), { section: 'tools', page: 'workflows' });
+  assert.deepEqual(at('/workflows/w1/executions'), { section: 'tools', page: 'workflows' });
+  assert.deepEqual(at('/workflows/w1/inbox'), { section: 'tools', page: 'workflows' });
+  assert.deepEqual(at('/reuniones/m1'), { section: 'tools', page: 'meetings' });
   assert.deepEqual(at('/analytics'), { section: 'results', page: 'value' });
-  assert.deepEqual(at('/costos-ia'), { section: 'automations', page: 'ai-costs' });
-  assert.deepEqual(at('/webhooks'), { section: 'automations', page: 'webhooks' });
-  assert.deepEqual(at('/webhooks/nueva'), { section: 'automations', page: 'webhooks' });
-  assert.deepEqual(at('/webhooks/editar/123'), { section: 'automations', page: 'webhooks' });
+  assert.deepEqual(at('/scheduling/ocupacion'), { section: 'results', page: 'occupancy' });
+  assert.deepEqual(at('/scheduling/ventas'), { section: 'results', page: 'sales' });
+  assert.deepEqual(at('/costos-ia'), { section: 'results', page: 'ai-costs' });
+  assert.deepEqual(at('/pipeline'), { section: 'contacts', page: 'pipeline' });
+  assert.deepEqual(at('/webhooks'), { section: 'tools', page: 'webhooks' });
+  assert.deepEqual(at('/webhooks/nueva'), { section: 'tools', page: 'webhooks' });
+  assert.deepEqual(at('/webhooks/editar/123'), { section: 'tools', page: 'webhooks' });
+  assert.equal(locate(A, '/costos-ia'), null, 'the agency-wide Costos globales is not a page of this business');
   assert.equal(locate(A, `/clients/${OTHER}/inbox`), null, 'another client path is not this client');
 });
 
@@ -248,12 +292,12 @@ test('a CUSTOM role sees exactly the pages its permissions open — the name pla
   // «Marketing»: campaigns + results, nothing operational.
   assert.deepEqual(shape(custom(['campaigns.view', 'campaigns.manage', 'analytics.view'])), {
     presence: ['campaigns'],
-    results: ['value'],
-    automations: ['ai-costs'],
+    results: ['value', 'ai-costs'],
   });
-  // «Encargado de sede»: agenda (calendar + occupancy) + team + hours, no inbox/contacts/settings.
+  // «Encargado de sede»: agenda (calendar) + team + hours, its reports under Resultados.
   assert.deepEqual(shape(custom(['agenda.view', 'agenda.book', 'team.manage', 'hours.manage'])), {
-    agenda: ['calendar', 'occupancy', 'sales', 'team', 'hours'],
+    agenda: ['calendar', 'team', 'hours'],
+    results: ['occupancy', 'sales'],
   });
   // A permission whose module is NOT contracted shows nothing.
   assert.deepEqual(shape(custom(['inbox.view', 'products.view'], ['crm'])), {});

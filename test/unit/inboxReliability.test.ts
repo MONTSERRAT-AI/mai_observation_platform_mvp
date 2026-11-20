@@ -154,7 +154,11 @@ test('thread refresh failure keeps messages/draft, one persistent warning, retry
   const interval = globalThis.setInterval;
   globalThis.setInterval = ((callback: () => void) => { timers.push(callback); return 123; }) as any;
   let host!: HTMLElement;
-  try { host = await d.render(d.h(ui.InboxThread, { clientId: 'test', initial: thread, viewerUserId: 'reception', viewerName: 'Recepción', viewerIsFullAccess: false })); }
+  function ConnectedThread(){
+    const [inboxStale,setInboxStale]=d.React.useState(true);
+    return d.h(ui.InboxThread,{clientId:'test',initial:thread,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false,inboxStale,onRetryInbox:()=>setInboxStale(fails)});
+  }
+  try { host = await d.render(d.h(ConnectedThread)); }
   finally { globalThis.setInterval = interval; }
   await d.type(editor(host), 'Conservar borrador');
   // hidden happy-dom documents don't schedule polling; trigger visibility like a returning tab.
@@ -166,6 +170,7 @@ test('thread refresh failure keeps messages/draft, one persistent warning, retry
   await d.flush();
   assert.match(d.textOf(host), /La información puede estar desactualizada/);
   assert.equal(editor(host).value, 'Conservar borrador');
+  assert.match(d.textOf(host), /bandeja ni la conversación/);
   assert.match(d.textOf(host), /Hola, ¿puedo consultar un horario/);
   await d.click(d.getButton('Reintentar', host));
   assert.equal(d.textOf(host).match(/La información puede estar desactualizada/g)?.length, 1);
@@ -243,4 +248,140 @@ test('original filter row switches states with one selection and capped visible 
     assert.equal(button.getAttribute('aria-pressed'), 'true');
     assert.equal(host.querySelectorAll('[aria-pressed="true"]').length, 1);
   }
+});
+
+test('quick reply inserts at the caret without losing current text or unresolved attempts; replacement cancel preserves draft', async () => {
+  const id=`quick-${seq++}`, key=ui.draftKey('test-client',id);
+  globals.__inboxQA={quickReplies:async()=>({ok:true,replies:[{id:'hello',title:'Saludo del equipo',body:'buen día'}],canManage:false})};
+  const host=await composer(async()=>({kind:'saved'}),id);
+  await d.type(editor(host),'Hola cliente');
+  editor(host).setSelectionRange(4,4);
+  await d.click(d.getButton(/^Respuestas rápidas$/,host));
+  await d.click(d.getButton(/^Insertar$/,host));
+  assert.equal(editor(host).value,'Hola buen día cliente');
+  await d.click(d.getButton(/^Respuestas rápidas$/,host));
+  await d.click(d.getButton('Reemplazar borrador',host));
+  await d.click(d.getButton(/^Cancelar$/,host));
+  assert.equal(editor(host).value,'Hola buen día cliente');
+  const attempt=ui.beginReply(key);
+  ui.finishReply(key,attempt.id,{kind:'unknown'});
+  ui.updateReplyDraft(key,'Texto posterior');
+  ui.insertQuickReply(key,'insertado',5);
+  assert.equal(ui.readReplyDraft(key).text,'Texto insertado posterior');
+  assert.equal(ui.readReplyDraft(key).replies[0].state,'unknown');
+});
+
+test('sent official template keeps WhatsApp closed and draft editable; cancelling template selector keeps the draft', async () => {
+  const old=new Date(Date.now()-2*86400000).toISOString();
+  const initial={...thread,header:{...thread.header,id:`window-${seq++}`,lastUserMessageAt:old},messages:[{...thread.messages[0],id:'official-sent',sender:'human_agent',status:'sent',officialTemplate:{id:'t',name:'recordatorio',language:'es',accountId:'test-wa-account'}}]};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  const host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false}));
+  assert.match(d.textOf(host),/Plantilla enviada · esperando respuesta/);
+  await d.type(editor(host),'Borrador mientras espero');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+  // Waiting for the reply, the pill offers «Otra plantilla» (the handoff copy) — same selector.
+  await d.click(d.getButton(/^Otra plantilla$/,host));
+  await d.click(d.getButton('Cerrar plantillas',host));
+  assert.equal(editor(host).value,'Borrador mientras espero');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+});
+
+test('a valid WhatsApp inbound opens free text while a disconnected account keeps history and blocks sending', async () => {
+  const make=(state:string)=>({...thread,header:{...thread.header,id:`state-${seq++}`,channelAccount:{...thread.header.channelAccount,state}}});
+  let initial=make('connected');
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  let host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  await d.type(editor(host),'Puedo responder');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,false);
+  await d.cleanup();initial=make('disconnected');
+  host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  assert.match(d.textOf(host),/Hola, ¿puedo consultar un horario/);
+  await d.type(editor(host),'No perder este borrador');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+  assert.match(d.textOf(host),/no está conectada/);
+});
+
+test('Instagram does not inherit WhatsApp window and uncertain native/template sends have no retry button', async () => {
+  const initial={...thread,header:{...thread.header,id:`ig-${seq++}`,lastUserMessageAt:null,channelAccount:{...thread.header.channelAccount,kind:'instagram',transport:'automation'}},messages:[{...thread.messages[0],sender:'human_agent',status:'failed',failureCode:'TEMPLATE_DELIVERY_UNKNOWN',officialTemplate:{id:'t',name:'aviso',language:'es',accountId:'test-wa-account'}}]};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  const host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  await d.type(editor(host),'Consulta de Instagram');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,false);
+  assert.equal(d.findButton('Reintentar',host),null);
+  assert.doesNotMatch(d.textOf(host),/Ventana vencida/);
+  assert.match(d.textOf(host),/No pudimos confirmar el envío/);
+});
+
+test('taking a native thread preserves authenticated account/window when an action returns a legacy-shaped header', async () => {
+  const initial={...thread,header:{...thread.header,id:`take-window-${seq++}`,mode:'pending',lastUserMessageAt:new Date(Date.now()-2*86400000).toISOString()}};
+  globals.fetch=()=>new Promise(()=>{});
+  globals.__inboxQA={take:async()=>({ok:true,header:{...initial.header,mode:'human',channelAccount:undefined}})};
+  const host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:true}));
+  await d.click(d.getButton('Tomar conversación',host));
+  await d.click(d.getButton('Tomar conversación',document.querySelector('[role="alertdialog"]')!));
+  await d.type(editor(host),'Mi borrador sigue bloqueado');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+  assert.match(d.textOf(host),/24 horas/);
+  assert.equal(d.findButton('Devolver al bot',host),null,'there is no bot behind the native account');
+});
+
+test('view-only thread exposes reading/templates without take, return, retry or send mutations', async () => {
+  const initial={...thread,header:{...thread.header,id:`readonly-${seq++}`,mode:'pending'},messages:[{...thread.messages[0],sender:'human_agent',status:'failed'}]};
+  const host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,canReply:false,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  assert.equal(d.findButton('Tomar conversación',host),null);
+  assert.equal(d.findButton('Devolver al bot',host),null);
+  assert.equal(d.findButton('Reintentar',host),null);
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+  assert.equal(editor(host).readOnly,true);
+  assert.ok(d.getButton('Usar plantilla',host));
+  assert.match(d.textOf(host),/permiso de consulta/);
+});
+
+test('closed WhatsApp window: centered pill offers a template, the bar hides its template icon, the draft stays', async () => {
+  const initial={...thread,header:{...thread.header,id:`pill-${seq++}`,mode:'human',lastUserMessageAt:new Date(new Date(thread.asOf).getTime()-2*86400000).toISOString()}};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  const host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  const pill=host.querySelector('[data-ib-window-pill]')!;
+  assert.match(d.textOf(pill),/Ventana de 24 h cerrada · retómala con una plantilla/);
+  assert.match(d.textOf(pill),/24 horas/,'the policy reason stays readable');
+  assert.equal(host.querySelectorAll('button[aria-label="Usar plantilla"]').length,0,'no template icon while closed');
+  assert.ok(d.getButton(/^Usar plantilla$/,pill));
+  assert.equal(editor(host).placeholder,'Escribe un borrador; se guarda');
+  await d.type(editor(host),'Lo dejo listo');
+  assert.equal(d.getButton('Enviar mensaje',host).disabled,true);
+  assert.match(d.textOf(host.querySelector('[data-ib-thread-head]')),/Ventana de 24 h cerrada/);
+});
+
+test('open WhatsApp window: one bar with channel, quick replies and template icon; Instagram has no template', async () => {
+  // The thread measures the window from its payload's asOf, not from the test clock.
+  const initial={...thread,header:{...thread.header,id:`bar-${seq++}`,mode:'human',lastUserMessageAt:new Date(new Date(thread.asOf).getTime()-3600000).toISOString()}};
+  globals.fetch=async()=>new Response(JSON.stringify(initial));
+  let host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  assert.equal(!!host.querySelector('[data-ib-window-pill]'),false);
+  assert.equal(editor(host).placeholder,'Responder por WhatsApp');
+  assert.ok(host.querySelector('[data-ib-field] button[aria-label="Respuestas rápidas"]'));
+  assert.ok(host.querySelector('[data-ib-field] button[aria-label="Usar plantilla"]'));
+  assert.match(d.textOf(host.querySelector('[data-ib-channel-name]')),/^WhatsApp$/);
+  await d.cleanup();
+  const ig={...initial,header:{...initial.header,id:`bar-ig-${seq++}`,channelAccount:{...initial.header.channelAccount,kind:'instagram',transport:'automation'}}};
+  globals.fetch=async()=>new Response(JSON.stringify(ig));
+  host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial:ig,viewerUserId:'reception',viewerName:null,viewerIsFullAccess:false}));
+  assert.equal(editor(host).placeholder,'Responder por Instagram');
+  assert.equal(d.findButton(/Usar plantilla/,host),null);
+});
+
+test('channel row sits below the state row; choosing a channel names it, keeps counts and shows the account', async () => {
+  const ig={...conversations[1],channelAccount:{...conversations[1].channelAccount!,accountId:'test-ig-account',kind:'instagram' as const,address:'@prueba'}};
+  const data={...grid,conversations:[conversations[0],ig,conversations[2]]};
+  globals.fetch=async()=>new Response(JSON.stringify(data));
+  const host=await workspace(data);
+  const head=host.querySelector('[data-ib-list-head]')!;
+  const groups=[...head.querySelectorAll('[role="group"]')].map(g=>g.getAttribute('aria-label'));
+  assert.deepEqual(groups.slice(0,2),['Filtrar conversaciones','Filtrar por canal'],'state first, channel second');
+  assert.ok(d.getButton('Todos los canales, 3',head)); assert.ok(d.getButton('WhatsApp, 2',head));
+  await d.click(d.getButton('Instagram, 1',head));
+  assert.equal(d.getButton('Instagram, 1',head).getAttribute('aria-pressed'),'true');
+  assert.match(d.textOf(d.getButton('Instagram, 1',head)),/Instagram\s*1/,'the chosen channel shows its name and count');
+  assert.equal(host.querySelectorAll('[data-ib-row]').length,1);
+  assert.match(d.textOf(host.querySelector('[data-ib-row-channel]')),/Instagram · @prueba/);
 });

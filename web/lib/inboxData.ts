@@ -1,4 +1,5 @@
 import "server-only";
+import { getConversationChannel, listConversationChannels } from "@worker/db/repositories/inboxChannels.js";
 import { getSessionScope, can, inClientScope, type AccessScope } from "./access";
 import { getClientById } from "@worker/db/repositories/clients.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
@@ -111,6 +112,13 @@ function toConversationView(
   };
 }
 
+function parseOfficialTemplate(metadata: unknown): InboxMessageView['officialTemplate'] {
+  if (!metadata || typeof metadata !== 'object' || !('official_template' in metadata)) return null;
+  const t = metadata.official_template;
+  if (!t || typeof t !== 'object' || !('id' in t) || !('name' in t) || !('language' in t) || !('accountId' in t)) return null;
+  return [t.id,t.name,t.language,t.accountId].every(v=>typeof v==='string') ? t as NonNullable<InboxMessageView['officialTemplate']> : null;
+}
+
 export function toMessageView(m: ThreadMessageRow): InboxMessageView {
   return {
     id: m.id,
@@ -125,6 +133,7 @@ export function toMessageView(m: ThreadMessageRow): InboxMessageView {
     occurredAt: m.occurred_at.toISOString(),
     // Defensive by construction — `metadata` is an unknown jsonb column and a malformed
     // payload must degrade to a plain text message, never break the thread.
+    officialTemplate: parseOfficialTemplate(m.metadata),
     payload: parseMessagePayload(m.metadata),
     authorLabel: parseAutomatedAuthor(m.sender, m.metadata),
   };
@@ -214,9 +223,9 @@ export async function loadScopedClientInbox(
   clientId: string,
   scope: "all" | string,
 ): Promise<WorkflowInboxPayload> {
-  return scope === "all"
-    ? loadClientInboxList(tenantId, clientId)
-    : loadWorkflowInboxList(tenantId, scope);
+  const payload = await (scope === "all" ? loadClientInboxList(tenantId, clientId) : loadWorkflowInboxList(tenantId, scope));
+  const channels = await listConversationChannels(tenantId,clientId,payload.conversations.map(v=>v.id));
+  return { ...payload, conversations:payload.conversations.map(v=>({...v,channelAccount:channels.get(v.id)??null})) };
 }
 
 /**
@@ -304,7 +313,7 @@ export async function loadInboxThread(
   }
 
   return {
-    header: toHeaderView(conversation),
+    header: { ...toHeaderView(conversation), channelAccount:await getConversationChannel(tenantId,clientId,conversationId) },
     pipeline,
     messages: messages.map(toMessageView),
     events: transitions.map((t) => ({

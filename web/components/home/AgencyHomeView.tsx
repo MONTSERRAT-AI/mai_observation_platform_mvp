@@ -123,7 +123,7 @@ export function AgencyHomeView({ home, firstName, today }: { home: AgencyHome; f
           <Link href="/costos-ia" className={`${h.tool} u-focus`}>
             <span className={h.toolIcon}>{I.money}</span>
             <span>
-              <span className={h.toolName}>Costos de IA</span>
+              <span className={h.toolName}>Costos globales</span>
               <span className={h.toolLine}>
                 {home.agency.billedMonthUsd === null ? "Tokens y dinero de los bots" : `${usd(home.agency.billedMonthUsd)} facturado este mes`}
               </span>

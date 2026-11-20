@@ -35,11 +35,20 @@ test('admin actions stay inside the URL client', () => {
   assert.match(read('src/db/repositories/scheduling/staffCertifications.ts'), /WHERE id = \$1 AND tenant_id = \$2 AND staff_id = \$3/);
 });
 
-test('retry goes through the atomic claim, after the webhook guard', () => {
+test('retry uses an atomic failed-only claim after each transport guard', () => {
   const s = read('web/lib/sendActions.ts');
-  const body = s.slice(s.indexOf('export async function retrySendAction'));
-  assert.ok(body.indexOf('resolveEnabledWebhook(') < body.indexOf('claimFailedMessageForRetry('), 'guard first, then claim');
-  assert.doesNotMatch(body.slice(0, body.indexOf('// ── private helpers')), /getHandoffMessage\(/);
+  const body = s.slice(s.indexOf('export async function retrySendAction'), s.indexOf('async function deliverNativeMessage'));
+  const nativeStart = body.indexOf('if (channel?.transport === "meta")');
+  const legacyStart = body.indexOf('const guard = await resolveEnabledWebhook(');
+  assert.ok(nativeStart > body.indexOf('if (!policy.allowed) return'), 'channel policy is checked before either transport can claim');
+  assert.ok(nativeStart >= 0 && legacyStart > nativeStart, 'both transport branches are covered');
+  const native = body.slice(nativeStart, legacyStart);
+  assert.ok(native.indexOf('claimFailedMessageForRetry(') < native.indexOf('deliverNativeMessage('), 'native sends claim the original failed row first');
+  assert.ok(native.includes('if(!msg) return {ok:false'), 'a native duplicate/uncertain/non-failed row cannot be sent');
+  const legacy = body.slice(legacyStart);
+  assert.ok(legacy.indexOf('resolveEnabledWebhook(') < legacy.indexOf('claimFailedMessageForRetry('), 'legacy webhook guard first, then claim');
+  assert.ok(legacy.indexOf('if (!guard.ok) return guard.result;') < legacy.indexOf('claimFailedMessageForRetry('), 'disabled webhook cannot strand the row in sending');
+  assert.doesNotMatch(body, /getHandoffMessage\(/, 'neither branch bypasses the atomic retry claim with a read');
   assert.match(read('src/db/repositories/handoff.ts'), /AND sender = 'human_agent' AND status = 'failed'/);
 });
 

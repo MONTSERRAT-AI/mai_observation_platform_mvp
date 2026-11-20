@@ -22,7 +22,7 @@ const SCOPE_LABELS: Record<ScopeSection, string> = {
 // Tenant-level screens (outside /clients/<id>): the label the rail and the page use.
 const TENANT_PAGES: ReadonlyArray<{ pattern: RegExp; label: string }> = [
   { pattern: /^\/(?:clients)?$/, label: "Inicio" },
-  { pattern: /^\/costos-ia(?:\/|$)/, label: "Costos de IA" },
+  { pattern: /^\/costos-ia(?:\/|$)/, label: "Costos globales" },
   { pattern: /^\/settings\/security\/sessions(?:\/|$)/, label: "Sesiones" },
   { pattern: /^\/settings\/security(?:\/|$)/, label: "Cuenta" },
   { pattern: /^\/settings\/connections(?:\/|$)/, label: "Conexiones" },

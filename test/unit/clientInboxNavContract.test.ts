@@ -40,17 +40,18 @@ test('sidebar: the client rail is the proposal\'s three blocks, built from ONE s
   const ctx = slice(src, 'if (clientId) {', '} else if (isMember) {');
   assert.ok(ctx.includes('buildSections({'), 'the client rail comes from buildSections');
   assert.ok(ctx.includes('const here = locate(clientId, pathname);'), 'the current page comes from locate (direct links too)');
-  assert.ok(ctx.includes('const BLOCK_LABEL = { 1: "Operación", 2: "Negocio", 3: "Herramientas" } as const;'), 'the three blocks');
-  assert.ok(ctx.includes('divider: true'), 'split by a hairline, not titled');
-  assert.ok(ctx.includes('agency.push({ key: "modules", label: "Módulos"') && ctx.includes('tag: "AGENCIA"'), 'Módulos is apart, tagged AGENCIA');
-  // Costos de IA sits beside it, for the agency only (the page re-checks hasFullAccess).
-  assert.ok(ctx.includes('if (!isMember) agency.push(aiCostsItem);'), 'Costos de IA is apart, agency only');
-  assert.ok(src.includes('label: "Costos de IA", href: "/costos-ia"'), 'Costos de IA links to /costos-ia');
+  // 2026-11-19: Trabajo diario · Gestión as quiet captions; the foot (Herramientas, Ajustes)
+  // has no caption so «Herramientas» is never a title over a category of the same name.
+  assert.ok(ctx.includes('const BLOCK_LABEL = { 1: "Trabajo diario", 2: "Gestión", 3: "Herramientas y ajustes" } as const;'), 'the blocks');
+  assert.ok(ctx.includes('divider: block === 3, bottom: block === 3'), 'only the foot is untitled, split by a hairline');
+  // Administración de MAI: agency only — Módulos del negocio + the cross-business Costos globales.
+  assert.ok(ctx.includes('if (!isMember) {') && ctx.includes('label: "Administración de MAI"'), 'Administración de MAI is agency only');
+  assert.ok(src.includes('label: "Costos globales", href: "/costos-ia"') && src.includes('tag: "AGENCIA"'), 'Costos globales links to the agency-wide /costos-ia');
   for (const gone of ['label: "Workspace"', 'label: "CRM"', 'label: "Scheduling"', 'label: "Administration"']) {
     assert.ok(!ctx.includes(gone), `${gone} heading is gone`);
   }
   const model = read('lib/sectionNav.ts');
-  const order = ['inbox: [', 'contacts: [', 'agenda: [', 'catalog: [', 'presence: [', 'results: [', 'settings: [', 'automations: [', 'agency: ['];
+  const order = ['inbox: [', 'contacts: [', 'agenda: [', 'catalog: [', 'presence: [', 'results: [', 'tools: [', 'settings: [', 'agency: ['];
   const pages = slice(model, 'const pages: Record<SectionId', 'return (Object.keys(pages)');
   let prev = -1;
   for (const marker of order) {
@@ -65,17 +66,17 @@ test('sidebar: the client rail is the proposal\'s three blocks, built from ONE s
   assert.ok(!src.includes('⌘K') && !/key(\.toLowerCase\(\))? === ["']k["']/.test(src), 'no ⌘K shortcut');
 });
 
-test('sidebar: Automatizaciones = Workflows + Costos de IA + Reuniones; the Dashboard de valor is Negocio', () => {
+test('sidebar: Herramientas = Reuniones + Actividad de automatizaciones + Envíos; Resultados holds the value dashboard and Costos de IA', () => {
   const src = read('components/AppSidebar.tsx');
   assert.ok(!src.includes('key: "hub"'), 'Hub is no longer a rail item — the brand wordmark links home instead');
   const model = read('lib/sectionNav.ts');
   // Workflows (their executions) and the value dashboard are INSIGHTS (agency/owner) —
   // a Setter never sees them. Both workflow entries follow the remembered scope.
   assert.ok(model.includes('const p = (key: string) => forOwnClient && permissions.includes(key);'), 'pages read the login\'s permissions on its own client');
-  assert.ok(model.includes('p("automations.view") && { id: "workflows", label: "Flujos", href: wf.executions }'), 'Flujos is automations.view, scope-aware');
+  assert.ok(model.includes('p("automations.view") && { id: "workflows", label: "Actividad de automatizaciones", href: wf.executions'), 'the workflows activity is automations.view, scope-aware');
   assert.ok(!model.includes('"tech-analytics"'), 'Analíticas técnicas is gone (folded into Costos de IA → Ejecuciones)');
-  assert.ok(model.includes('p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos de IA", href: c("/costos-ia") }'), 'Costos de IA (and its Ejecuciones view) is analytics.view');
-  assert.ok(model.includes('results: [p("analytics.view") && { id: "value", label: "Dashboard de valor", href: c("/analytics") }]'), 'the value dashboard is analytics.view');
+  assert.ok(model.includes('p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos", href: c("/costos-ia"), aliases: ["Costos de IA"'), 'Costos de IA (and its Ejecuciones view) is analytics.view');
+  assert.ok(model.includes('p("analytics.view") && { id: "value", label: "Valor de la automatización", href: c("/analytics")'), 'the value dashboard is analytics.view');
   assert.ok(src.includes('workflowScope: scopeFor(clientId)'), 'the remembered workflow scope rides the rail link');
   // No duplicate destination: there is no all-workflows execution screen besides Workflows.
   assert.ok(!model.includes('label: "Ejecuciones"'), 'no second entry for the same screen');
@@ -111,7 +112,10 @@ test('sidebar: NO full workflow list — no workflows prop, no workflow query', 
 
 test('sidebar: Inbox uses the unified client-level route + aggregated pending badge', () => {
   const model = read('lib/sectionNav.ts');
-  assert.ok(model.includes('inbox: [p("inbox.view") && has("inbox") && { id: "inbox", label: "Inbox", href: c("/inbox") }]'), 'Inbox → the unified /clients/{id}/inbox route, inbox-gated');
+  const inbox = slice(model, 'inbox: [', 'contacts: [');
+  for (const [id, label, route] of [['inbox', 'Conversaciones', '/inbox'], ['inbox-channels', 'Canales', '/inbox/canales'], ['inbox-templates', 'Plantillas', '/inbox/plantillas']]) {
+    assert.ok(inbox.includes(`p("inbox.view") && has("inbox") && { id: "${id}", label: "${label}", href: c("${route}") }`), `${label} stays inside the same client Inbox and read permission`);
+  }
   const src = read('components/AppSidebar.tsx');
   assert.ok(
     src.includes('countEndpoint: sec.id === "inbox" ? `/api/inbox/${clientId}/pending-count` : undefined'),
@@ -126,7 +130,7 @@ test('sidebar: modules + roles still gate the entries', () => {
   assert.ok(model.includes('const sched = (key: string) => p(key) && has("scheduling") && !isDefault;'), 'scheduling settings: permission + module + non-default');
   // Usuarios y accesos is behind access.users.view; Módulos stays agency-only and hidden
   // for the default client.
-  assert.ok(model.includes('p("access.users.view") && { id: "users", label: "Usuarios y accesos"'), 'Usuarios y accesos gated by access.users.view');
+  assert.ok(model.includes('p("access.users.view") && { id: "users", label: "Usuarios y permisos"'), 'Usuarios y permisos gated by access.users.view');
   assert.ok(model.includes('agency: [isAgency && !isDefault && { id: "modules"'), 'Módulos is agency-only + non-default');
 });
 
@@ -260,7 +264,7 @@ test('client Inbox page (unified): inbox-gated, resolves W-2 scope, loads the sc
   assert.ok(src.includes('loadScopedClientInbox('), 'loads the already-scoped unified list');
   // The workspace is keyed by the scope so a scope change re-seeds it.
   const ws = slice(src, '<ClientInboxWorkspace', '/>');
-  assert.ok(ws.includes('key={effective}') && ws.includes('scope={effective}'), 'the workspace is keyed by + given the scope');
+  assert.ok(ws.includes('key={`${client.id}:${effective}`}') && ws.includes('scope={effective}'), 'the workspace is keyed by + given the scope');
   // The client-level poll lives in the workspace (a serializable prop crossing; the page
   // itself no longer polls).
   const wsSrc = read('components/ClientInboxWorkspace.tsx');
