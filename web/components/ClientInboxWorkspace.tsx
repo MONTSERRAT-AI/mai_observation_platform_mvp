@@ -186,6 +186,21 @@ export function ClientInboxWorkspace({
   const groups = useMemo(() => groupConversations(inView), [inView]);
   const selectedView = selectedId ? unfiltered.find((v) => v.id === selectedId) ?? null : null;
 
+  // A conversation opened from outside the list (MAI, a link, «Ver historial») must be visible
+  // in it: when it falls outside the current filters, widen ONLY the filters that hide it, once
+  // per opened conversation — a later change (taking it leaves «Escalado») never moves the list.
+  const revealedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedView || revealedFor.current === selectedView.id) return;
+    revealedFor.current = selectedView.id;
+    const inChannel = (channel === "all" || (channel === "none" ? !selectedView.channelAccount : selectedView.channelAccount?.kind === channel)) && (account === "all" || selectedView.channelAccount?.accountId === account);
+    /* eslint-disable react-hooks/set-state-in-effect -- one-off reveal of an externally opened conversation */
+    if (!inChannel) { setChannel("all"); setAccount("all"); }
+    if (!matchesSearch(selectedView, search)) setSearch("");
+    if (!inTab(selectedView.mode, tab)) setTab("all");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [selectedView, channel, account, search, tab]);
+
   const hrefFor = useCallback(
     (id: string) => {
       const p = new URLSearchParams(searchParams.toString());
@@ -277,12 +292,17 @@ export function ClientInboxWorkspace({
                   already carries that count (the sidebar row and MAI repeat it elsewhere). */}
               <span className="shrink-0"><PageTitle title="Inbox" /></span>
               <span className="ml-auto" />
-              {/* PHASE 2 §1 — the auditable "Escalados" view (open + past escalations). */}
+              {/* PHASE 2 §1 — the auditable escalation HISTORY (open + past). Named «Historial» and
+                  drawn as a control so it is not read as plain text nor confused with the
+                  «Escalado» state button, which filters the conversations waiting now. */}
               <Link
                 href={`/clients/${clientId}/inbox/escalations`}
-                className="u-th inline-flex h-9 items-center rounded-lg px-2.5 text-[13px] font-medium transition-colors hover:text-foreground"
+                title="Historial de escalados"
+                aria-label="Historial de escalados"
+                className="u-focus inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-subtle hover:text-foreground md:h-8"
               >
-                Escalados
+                <IconHistory />
+                Historial
               </Link>
               {/* The in-list workflow selector writes the SAME scope as the header switcher. */}
               {workflows && workflows.length > 0 ? <WorkflowSelector clientId={clientId} scope={scope} workflows={workflows} /> : null}
@@ -605,6 +625,10 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
       ) : null}
     </div>
   );
+}
+
+function IconHistory() {
+  return <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>;
 }
 
 function IconChat() {
