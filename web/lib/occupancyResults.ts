@@ -1,0 +1,73 @@
+import { occupancyPct, periodRange, weekdayMon0, type OccupancyRow, type RawBucket } from './occupancyView';
+import type { OccupancyHeatmap } from '@worker/occupancy/heatmap.js';
+
+export type OccupancyResultState = 'normal' | 'empty' | 'partial' | 'error' | 'loading';
+export interface OccupancyChartBucket { key: string; label: string; availableMin: number | null; bookedMin: number | null; percent: number | null; missing?: boolean }
+export interface OccupancyResultsData {
+  state: OccupancyResultState;
+  timezone: string;
+  calculatedAt: string | null;
+  calculatedLabel?: string;
+  daily: OccupancyChartBucket[];
+  weeks: OccupancyChartBucket[];
+  months: OccupancyChartBucket[];
+  weekBusyDays: OccupancyChartBucket[];
+  monthBusyDays: OccupancyChartBucket[];
+  busyHours: Array<{ hour: number; percent: number; availableMin: number; bookedMin: number }>;
+  missingStaffIds: string[];
+  nextMissingStaffIds?: string[];
+  notes: string[];
+  nextFrom: string;
+  nextTo: string;
+  isExample?: boolean;
+}
+const MONTHS = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+export const OCC_DAYS = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+export const OCC_DAY_NAMES = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+export function occupancyDayShift(day: string, n: number): string {
+  const [y,m,d] = day.split('-').map(Number);
+  const date = new Date(Date.UTC(y,m-1,d+n,12));
+  return date.getUTCFullYear()+'-'+String(date.getUTCMonth()+1).padStart(2,'0')+'-'+String(date.getUTCDate()).padStart(2,'0');
+}
+export function occupancyShortDay(day: string): string { const [,m,d]=day.split('-').map(Number); return d+' '+MONTHS[m-1]; }
+export function occupancyRangeLabel(from: string, to: string, year = true): string {
+  const [y,m,d]=from.split('-').map(Number),[,m2,d2]=to.split('-').map(Number);
+  if(from===to)return d+' '+MONTHS[m-1]+(year?' '+y:'');
+  return d+(m===m2?'':' '+MONTHS[m-1])+' – '+d2+' '+MONTHS[m2-1]+(year?' '+to.slice(0,4):'');
+}
+export function occupancyHeatColor(percent: number | null): string {
+  return percent===null?'var(--occ-hatch)':percent===0?'var(--kFFFFFF,#FFFFFF)':percent<=25?'var(--occ-heat1,#DDF1E6)':percent<=50?'var(--occ-heat2,#A8DDBF)':percent<=75?'var(--occ-heat3,#5DBE85)':'var(--occ-green,#1E8E5A)';
+}
+export function occupancyDailyFromHeatmap(map: OccupancyHeatmap | null, from: string): OccupancyChartBucket[] {
+  const monday=periodRange('week',from).from;
+  return OCC_DAYS.map((label,i)=>{
+    const row=map?.grid[i];
+    const availableMin=row?.reduce((n,c)=>n+c.availableMin,0)??null;
+    const bookedMin=row?.reduce((n,c)=>n+c.bookedMin,0)??null;
+    return {key:occupancyDayShift(monday,i),label,availableMin,bookedMin,percent:availableMin===null||bookedMin===null?null:occupancyPct(bookedMin,availableMin),missing:!row};
+  });
+}
+export function occupancyBusyHours(map: OccupancyHeatmap | null): OccupancyResultsData['busyHours'] {
+  if(!map)return [];
+  return Array.from({length:24},(_,hour)=>{
+    const availableMin=map.grid.reduce((n,r)=>n+(r[hour]?.availableMin??0),0);
+    const bookedMin=map.grid.reduce((n,r)=>n+(r[hour]?.bookedMin??0),0);
+    return {hour,availableMin,bookedMin,percent:occupancyPct(bookedMin,availableMin)};
+  }).filter((x):x is {hour:number;availableMin:number;bookedMin:number;percent:number}=>x.percent!==null)
+    .sort((a,b)=>b.percent-a.percent||a.hour-b.hour).slice(0,5);
+}
+export function occupancyHistoryBuckets(raw: RawBucket[], starts: string[], granularity: 'week'|'month'): OccupancyChartBucket[] {
+  const buckets=new Map<string,{availableMin:number;bookedMin:number}>();
+  for(const row of raw){
+    const key=periodRange(granularity,row.bucket).from;
+    const current=buckets.get(key)??{availableMin:0,bookedMin:0};
+    current.availableMin+=row.available_min;current.bookedMin+=row.booked_min;buckets.set(key,current);
+  }
+  return starts.map(key=>{const b=buckets.get(key);return {key,label:granularity==='week'?'Sem '+occupancyShortDay(key):MONTHS[Number(key.slice(5,7))-1],availableMin:b?.availableMin??null,bookedMin:b?.bookedMin??null,percent:b?occupancyPct(b.bookedMin,b.availableMin):null,missing:!b};});
+}
+export function occupancyBusyDays(raw: RawBucket[], from: string, to: string): OccupancyChartBucket[] {
+  const days=new Map<number,{availableMin:number;bookedMin:number}>();
+  for(const r of raw){if(r.bucket<from||r.bucket>to)continue;const day=weekdayMon0(r.bucket),v=days.get(day)??{availableMin:0,bookedMin:0};v.availableMin+=r.available_min;v.bookedMin+=r.booked_min;days.set(day,v);}
+  return [...days].map(([day,r])=>({key:String(day),label:OCC_DAY_NAMES[day],...r,percent:occupancyPct(r.bookedMin,r.availableMin)})).filter(x=>x.percent!==null).sort((a,b)=>(b.percent??0)-(a.percent??0)||Number(a.key)-Number(b.key));
+}
+export function occupancyFreeInPeriod(row: OccupancyRow): number { return Math.max(0,row.availableMin-row.bookedMin); }

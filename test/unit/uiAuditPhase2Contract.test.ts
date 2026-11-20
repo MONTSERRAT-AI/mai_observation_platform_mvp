@@ -53,7 +53,12 @@ test('the permission comes from the server, per page', () => {
 
 test('no controls for a frame that cannot fill', () => {
   const occ = read('components/scheduling/OccupancyPanel.tsx');
-  assert.ok(occ.includes('const controls = noSites ? null : (') && occ.includes('actions={controls}'), 'Ocupación hides Día/Semana/Mes and ‹ › without a site');
+  // The reference layout places controls inside the data branch rather than a
+  // SurfaceHeader action slot. Keep the functional no-site rule, not that slot.
+  const noSitesBranch = occ.slice(occ.indexOf('{noSites?<section'), occ.indexOf(":state==='loading'?"));
+  assert.ok(noSitesBranch.includes('<NoSitesState') && noSitesBranch.includes('canManageSites={canSites}'), 'Ocupación uses the shared permission-aware no-site state');
+  assert.ok(!/occ-chart-controls|occ-period|<Segments|<select/.test(noSitesBranch), 'Ocupación offers no period, map or site controls without a site');
+  assert.ok(occ.indexOf('occ-chart-controls') > occ.indexOf(":state==='empty'?"), 'period controls belong to the data branch');
   const bp = read('components/scheduling/settings/BookingPageScreen.tsx');
   assert.match(bp, /\{preview \? \(\s*<button[\s\S]*?Ocultar vista previa/, 'no preview toggle without a preview');
 });

@@ -114,20 +114,25 @@ test('the phone menu has a visible, named close and the scrim is not a second on
   assert.ok(!rail.includes('Toggle sidebar') && !read('components/HeaderBar.tsx').includes('Open menu'), 'Spanish names');
 });
 
-test('Métodos de pago and Ocupación sit on the approved surface with one 24px title (F07)', () => {
-  for (const [file, title] of [['components/scheduling/PaymentMethodsPanel.tsx', 'Métodos de pago'], ['components/scheduling/OccupancyPanel.tsx', 'Ocupación']]) {
-    const src = read(file);
-    assert.ok(src.includes(`<ModuleSurface label="${title}">`), `${title}: one surface`);
-    assert.ok(src.includes(`title="${title}"`) && src.includes('<SurfaceHeader'), `${title}: the shared title band (u-page-title)`);
-    assert.ok(!src.includes('<PageShell'), `${title}: no card-in-card`);
-    assert.ok(!src.includes('<h1'), `${title}: no private h1`);
-  }
-  const occ = read('components/scheduling/OccupancyPanel.tsx');
-  assert.ok(occ.includes('label="No asistió"') && !occ.includes('No-shows'), 'same word as the rest of the app');
-  assert.ok(occ.includes('<Segmented') && occ.includes('label="Periodo"'), 'the shared segmented control');
+test('Métodos de pago keeps the shared surface and Ocupación uses the scoped reference title and one page scroll (F07)', () => {
   const pm = read('components/scheduling/PaymentMethodsPanel.tsx');
+  assert.ok(pm.includes('<ModuleSurface label="Métodos de pago">'), 'Métodos de pago: one shared surface');
+  assert.ok(pm.includes('title="Métodos de pago"') && pm.includes('<SurfaceHeader'), 'Métodos de pago keeps its shared title');
+  assert.ok(!pm.includes('<PageShell') && !pm.includes('<h1'), 'Métodos de pago has no nested/private surface');
   assert.ok(pm.includes('aria-label={`Subir ${m.label}`}') && pm.includes('aria-label={`Renombrar ${m.label}`}'), 'row actions name their method');
   assert.ok(!pm.includes('truncate text-sm text-foreground'), 'method names wrap instead of «Davipl…»');
+
+  const occ = read('components/scheduling/OccupancyPanel.tsx');
+  const css = read('components/scheduling/occupancy.css');
+  assert.equal((occ.match(/<main\b/g) ?? []).length, 1, 'Ocupación has one content surface');
+  assert.equal((occ.match(/<h1>Ocupación<\/h1>/g) ?? []).length, 1, 'one named page title');
+  assert.ok(!/<ModuleSurface|<PageShell|<SurfaceHeader/.test(occ), 'no extra surface or title band around the reference');
+  assert.match(css, /\.occ-title h1\{[^}]*font-size:30px/, 'scoped desktop reference title');
+  assert.match(css, /@media\(max-width:767\.98px\)\{[\s\S]*?\.occ-title h1\{font-size:24px;/, 'scoped mobile reference title');
+  assert.match(css, /\.occ-results\{[^}]*min-height:0;[^}]*overflow:auto;/, 'the page owns one constrained vertical scroll');
+  assert.ok(!/\.occ-content\{[^}]*(?:overflow|height):/.test(css), 'content does not create a second vertical scroll');
+  assert.ok(occ.includes('<Segments label="Qué ver">') && occ.includes('aria-pressed={mode===m}'), 'visible names and pressed state survive in the new controls');
+  assert.ok(occ.includes("label:'Inasistencias'") && !occ.includes('No-shows'), 'the new detail uses Spanish terminology');
 });
 
 test('searches: contacts never overflows its slot; campaigns gets a full row on a phone (F08)', () => {
