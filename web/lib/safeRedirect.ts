@@ -45,7 +45,7 @@ export function destinationLabel(path: string): string | null {
   if (/\/contacts(\/|$)/.test(p)) return "Contactos";
   if (/\/analytics(\/|$)/.test(p)) return "Valor de la automatización";
   if (/\/catalog(\/|$)/.test(p)) return "Productos";
-  if (/\/campaigns(\/|$)/.test(p)) return "Resultados de campañas";
+  if (/\/campaigns(\/|$)/.test(p)) return "Campañas";
   if (/\/team(\/|$)/.test(p)) return "Usuarios y permisos";
   if (/^\/settings\/security/.test(p)) return "Seguridad";
   return null;

@@ -1197,7 +1197,7 @@ export function AppSidebar({
       if (may("campaigns.view") && memberModules.includes("campaigns")) {
         items.push({
           key: "campaigns",
-          label: "Resultados de campañas",
+          label: "Campañas",
           href: m("/campaigns"),
           icon: Icon.campaigns,
           active: pathname.startsWith(m("/campaigns")),

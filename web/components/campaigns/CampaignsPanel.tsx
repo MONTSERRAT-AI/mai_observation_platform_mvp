@@ -170,7 +170,7 @@ export function CampaignsPanel({
   return (
     <ModuleSurface label="Campañas">
       <SurfaceTop
-        title="Resultados de campañas"
+        title="Campañas"
         summary="Los anuncios de Meta que detectamos, agrupados en campañas que el asistente entiende. Desde aquí no se envía ningún mensaje."
         actions={
           isAgency ? (

@@ -50,7 +50,7 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   { pattern: /^\/clients\/([^/]+)\/scheduling\/sites(?:\/|$)/, label: "Sedes" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/rules(?:\/|$)/, label: "Reglas de reserva" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/reviews(?:\/|$)/, label: "Reseñas" },
-  { pattern: /^\/clients\/([^/]+)\/campaigns(?:\/|$)/, label: "Resultados de campañas" },
+  { pattern: /^\/clients\/([^/]+)\/campaigns(?:\/|$)/, label: "Campañas" },
   { pattern: /^\/clients\/([^/]+)\/catalog(?:\/|$)/, label: "Productos" },
   // Faltaban (auditoría 2026-11-03, F02): sin patrón, la cabecera decía «Elige un cliente»
   // en páginas que ya pertenecen a uno. Mismo nombre que el rail (lib/sectionNav.ts).

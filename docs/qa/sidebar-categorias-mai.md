@@ -10,7 +10,7 @@ Rama `codex/sidebar-categorias-mai`, cortada desde `codex/fidelidad-html-inbox`,
 | | Clientes | Contactos `/contacts` · Pipeline `/pipeline` |
 | | Agenda | Calendario `/scheduling/agenda` · Profesionales `/scheduling/staff` · Horarios y ausencias `/scheduling/hours` |
 | GESTIÓN (rótulo) | Catálogo | Servicios · Productos · Promociones |
-| | Marketing | Página de reservas · Reseñas · Resultados de campañas `/campaigns` |
+| | Marketing | Página de reservas · Reseñas · Campañas `/campaigns` |
 | | Resultados | Valor de la automatización `/analytics` · Ocupación `/scheduling/ocupacion` · Ventas `/scheduling/ventas` · Costos `/costos-ia` del negocio |
 | Parte inferior (sin rótulo) | Herramientas | Reuniones `/reuniones` · Actividad de automatizaciones `/workflows` · Envíos a otras apps `/webhooks` |
 | | Ajustes | Sedes · Reglas de reserva · Métodos de pago · Campos personalizados · Usuarios y permisos `/team` |
@@ -26,7 +26,7 @@ Vista del profesional sin cambios: Agenda con Mi agenda, Mi ocupación y Mi acti
 | Contactos (categoría) | Clientes | Dentro siguen Contactos y Pipeline |
 | Equipo | Profesionales | También en H1, migas y el enlace de Agenda |
 | Presencia y marketing | Marketing | |
-| Campañas | Resultados de campañas | También en H1, migas, error y «Volver a» |
+| Campañas | Campañas (sin cambio, dentro de Marketing) | |
 | Dashboard de valor | Valor de la automatización, dentro de Resultados | Mismo alcance y mismos cálculos |
 | Agenda › Ocupación, Qué se vende | Resultados › Ocupación, Ventas | «Qué se vende» queda como alias del buscador |
 | Automatizaciones › Costos de IA | Resultados › Costos (del negocio) | Distinto de «Costos globales» de la agencia; «Costos de IA» queda como alias |
@@ -42,7 +42,7 @@ El buscador del menú conserva los nombres anteriores como alias: Equipo, Campa�
 ## Reglas aplicadas
 
 - Hay dos niveles como máximo. Las categorías vacías se ocultan.
-- Una categoría con una sola página visible es un enlace directo que lleva el nombre de esa página («Productos», «Resultados de campañas»). Las excepciones son Inbox y Agenda, que conservan su nombre.
+- Una categoría con una sola página visible es un enlace directo que lleva el nombre de esa página («Productos», «Campañas»). Las excepciones son Inbox y Agenda, que conservan su nombre.
 - Cada página tiene una sola ubicación (se comprueba por prueba). La categoría activa es la que contiene la página actual, así que un enlace directo abre y marca su categoría.
 - Las etiquetas largas pasan a dos líneas en lugar de recortarse.
 - No se creó ninguna página nueva y todos los enlaces apuntan a rutas existentes.

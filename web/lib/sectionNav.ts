@@ -7,7 +7,7 @@
  *                   Clientes (Contactos, Pipeline)
  *                   Agenda (Calendario, Profesionales, Horarios y ausencias)
  *   Gestión         Catálogo (Servicios, Productos, Promociones)
- *                   Marketing (Página de reservas, Reseñas, Resultados de campañas)
+ *                   Marketing (Página de reservas, Reseñas, Campañas)
  *                   Resultados (Valor de la automatización, Ocupación, Ventas,
  *                   Costos — the AI spend of THIS business)
  *   Bottom          Herramientas (Reuniones, Actividad de automatizaciones, Envíos a otras
@@ -202,8 +202,7 @@ export function buildSections(ctx: NavContext): NavSection[] {
     presence: [
       sched("booking_page.manage") && { id: "booking-page", label: "Página de reservas", href: c("/scheduling/booking-page") },
       sched("reviews.moderate") && { id: "reviews", label: "Reseñas", href: c("/scheduling/reviews") },
-      // It analyses campaigns; the name must not promise publishing ads.
-      p("campaigns.view") && has("campaigns") && { id: "campaigns", label: "Resultados de campañas", href: c("/campaigns"), aliases: ["Campañas", "Anuncios"] },
+      p("campaigns.view") && has("campaigns") && { id: "campaigns", label: "Campañas", href: c("/campaigns"), aliases: ["Resultados de campañas", "Anuncios"] },
     ],
     // Reports, grouped only: each screen keeps its own dates, filters and definitions.
     results: [

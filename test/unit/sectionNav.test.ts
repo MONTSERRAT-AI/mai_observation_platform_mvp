@@ -55,7 +55,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
   assert.deepEqual(labels.contacts, ['Contactos', 'Pipeline']);
   assert.deepEqual(labels.agenda, ['Calendario', 'Profesionales', 'Horarios y ausencias']);
   assert.deepEqual(labels.catalog, ['Servicios', 'Productos', 'Promociones']);
-  assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Resultados de campañas']);
+  assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Campañas']);
   assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos']);
   assert.deepEqual(labels.tools, ['Reuniones', 'Actividad de automatizaciones', 'Envíos a otras apps']);
   assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos']);
@@ -77,7 +77,7 @@ test('former names stay searchable as aliases (Equipo, Campañas, Dashboard de v
   const secs = buildSections(agency(ALL));
   const aliasOf = (page: string) => secs.flatMap((x) => x.pages).find((p) => p.id === page)?.aliases ?? [];
   assert.ok(aliasOf('team').includes('Equipo'));
-  assert.ok(aliasOf('campaigns').includes('Campañas'));
+  assert.ok(aliasOf('campaigns').includes('Resultados de campañas'));
   assert.ok(aliasOf('value').includes('Dashboard de valor'));
   assert.ok(aliasOf('users').includes('Usuarios y accesos'));
   assert.ok(aliasOf('workflows').includes('Flujos'));
@@ -147,9 +147,9 @@ test('a module set with nothing behind a section never shows an empty group', ()
   }
 });
 
-test('campaigns alone: «Resultados de campañas» is a direct link (lone non-home page)', () => {
+test('campaigns alone: «Campañas» is a direct link (lone non-home page)', () => {
   const sec = buildSections(agency(['campaigns'])).find((x) => x.id === 'presence');
-  assert.equal(sec?.label, 'Resultados de campañas');
+  assert.equal(sec?.label, 'Campañas');
   assert.equal(sec?.href, `/clients/${A}/campaigns`);
 });
 
@@ -172,7 +172,7 @@ test('setter (reception): operations only — no settings, roster, results or au
     presence: ['campaigns'],
     results: ['occupancy', 'sales'],
   });
-  assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Clientes', 'Agenda', 'Productos', 'Resultados de campañas', 'Resultados']);
+  assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Clientes', 'Agenda', 'Productos', 'Campañas', 'Resultados']);
 });
 
 test('staff: their own agenda + their own occupancy + their own sales, and nothing else; never on another client', () => {
