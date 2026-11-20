@@ -451,7 +451,8 @@ export function InboxThread({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-3 pt-4 md:px-5 md:pt-3">
+        {/* pb-16: the newest message can scroll clear of the floating MAI button above the composer. */}
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-16 pt-4 md:px-5 md:pt-3">
           {history.length > 0 ? <HistoryInline turns={history} /> : null}
           <MessageTranscript
             messages={visible}

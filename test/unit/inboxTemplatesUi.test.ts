@@ -40,8 +40,8 @@ test('selector keeps draft intact, does not send on selection/variables/review, 
   const host = await d.render(d.h(ui.TemplateSelector, { clientId: 'client-test', conversationId: 'conversation-test', channelAccountId: 'account-1', onClose: () => close++, onSent: (result: unknown) => { sent = result; } }));
   await d.flush();
   assert.equal(document.activeElement?.getAttribute('aria-label'), 'Cerrar plantillas');
-  assert.equal(d.getButton('en_revision', host).disabled, true);
-  await d.click(d.getButton('retomar_atencion', host));
+  assert.equal(d.getButton('En revision', host).disabled, true);
+  await d.click(d.getButton('Retomar atencion', host));
   assert.equal((host.querySelector('input') as HTMLInputElement).value, 'Andrea');
   assert.equal(attempts.length, 0); assert.equal(d.findButton('Enviar plantilla', host), null);
   await d.click(d.getButton('Revisar envío', host));
@@ -56,24 +56,24 @@ test('selector keeps draft intact, does not send on selection/variables/review, 
 test('consultation can inspect catalog details but cannot select or send; closing restores the untouched draft', async () => {
   prepare({ ...catalog, canSend: false }); let calls = 0; globals.__templateQA.send = async () => { calls++; };
   const host = await d.render(d.h(ui.TemplateSelector, { clientId: 'c', conversationId: 'v', onClose: () => {}, onSent: () => {} })); await d.flush();
-  assert.match(d.textOf(host), /Tu permiso es de consulta/); assert.equal(d.getButton('retomar_atencion', host).disabled, true); assert.equal(d.findButton('Enviar plantilla', host), null);
+  assert.match(d.textOf(host), /Tu permiso es de consulta/); assert.equal(d.getButton('Retomar atencion', host).disabled, true); assert.equal(d.findButton('Enviar plantilla', host), null);
   assert.equal(calls, 0);
   await d.cleanup();
   const library = await d.render(d.h(ui.TemplatesPanel, { clientId: 'c', initialCatalog: { ...catalog, canSend: false } }));
-  await d.click(d.getButton('Ver retomar_atencion', library)); assert.match(d.textOf(library), /Nombre en Meta/); assert.match(d.textOf(library), /Crear, editar o aprobar plantillas se hace en Meta/); assert.equal(calls, 0);
+  await d.click(d.getButton('Ver Retomar atencion', library)); assert.match(d.textOf(library), /Nombre en Meta/); assert.match(d.textOf(library), /Crear, editar o aprobar plantillas se hace en Meta/); assert.equal(calls, 0);
 });
 test('uncertain network outcome removes all send controls and never automatically retries', async () => {
   prepare(); let calls = 0; globals.__templateQA.send = async () => { calls++; throw new Error('network loss'); };
   const host = await d.render(d.h(ui.TemplateSelector, { clientId: 'c', conversationId: 'v', onClose: () => {}, onSent: () => {} })); await d.flush();
-  await d.click(d.getButton('retomar_atencion', host)); await d.click(d.getButton('Revisar envío', host)); await d.click(d.getButton('Enviar plantilla', host));
+  await d.click(d.getButton('Retomar atencion', host)); await d.click(d.getButton('Revisar envío', host)); await d.click(d.getButton('Enviar plantilla', host));
   assert.match(d.textOf(host), /La plantilla puede haber llegado/); assert.equal(d.findButton('Enviar plantilla', host), null); assert.equal(d.findButton('Atrás', host), null); assert.ok(d.getButton('Ver conversación', host));
   await d.flush(); assert.equal(calls, 1);
 });
 test('catalog refresh error keeps last verified cards and offers retry; quick replies remain a separate tab', async () => {
   prepare(); globals.__templateQA.refresh = async () => ({ ok: true, catalog: { ...catalog, error: 'test failure' } });
   const host = await d.render(d.h(ui.TemplatesPanel, { clientId: 'c', initialCatalog: catalog, quickRepliesContent: d.h('p', null, 'Respuesta del equipo') }));
-  await d.click(d.getButton('Actualizar catálogo desde Meta', host)); assert.match(d.textOf(host), /No pudimos actualizar el catálogo/); assert.ok(d.getButton('Reintentar', host)); assert.ok(d.getButton('Ver retomar_atencion', host));
-  await d.click(d.getButton('Respuestas rápidas', host)); assert.match(d.textOf(host), /Respuesta del equipo/); assert.equal(d.findButton('Ver retomar_atencion', host), null);
+  await d.click(d.getButton('Actualizar catálogo desde Meta', host)); assert.match(d.textOf(host), /No pudimos actualizar el catálogo/); assert.ok(d.getButton('Reintentar', host)); assert.ok(d.getButton('Ver Retomar atencion', host));
+  await d.click(d.getButton('Respuestas rápidas', host)); assert.match(d.textOf(host), /Respuesta del equipo/); assert.equal(d.findButton('Ver Retomar atencion', host), null);
 });
 test('one Estado menu filters by state with counts and closes on choosing or Escape', async () => {
   prepare();
@@ -83,7 +83,7 @@ test('one Estado menu filters by state with counts and closes on choosing or Esc
   assert.match(d.textOf(menu), /Aprobadas\s*1/); assert.match(d.textOf(menu), /Pendientes\s*1/);
   await d.click(d.getButton('Pendientes', menu));
   assert.equal(host.querySelector('[role="menu"]'), null, 'choosing closes the menu');
-  assert.ok(d.getButton('Ver en_revision', host)); assert.equal(d.findButton('Ver retomar_atencion', host), null);
+  assert.ok(d.getButton('Ver En revision', host)); assert.equal(d.findButton('Ver Retomar atencion', host), null);
   await d.click(d.getButton('Estado de la plantilla', host));
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await d.flush();
   assert.equal(host.querySelector('[role="menu"]'), null, 'Escape closes it');

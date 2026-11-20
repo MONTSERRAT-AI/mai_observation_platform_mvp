@@ -1211,10 +1211,10 @@ test('inbox: three columns + the details collapse and drawer are intact', () => 
 test('inbox: the real groups and the real pending count still drive the queue', () => {
   const src = read(WORKSPACE);
   assert.ok(src.includes('groupConversations('), 'grouping comes from the pure state mapping');
-  assert.ok(src.includes('pendingCount('), 'the counter is computed from the real list');
-  // Spanish, and sentence case (§3.1): it was a mono uppercase badge, which on the pane's
-  // own title read as a status chip rather than as a count.
-  assert.ok(src.includes('{pending === 1 ? "necesita una persona" : "necesitan una persona"}'), 'and is rendered, pluralised');
+  // The pending count is shown ONCE in the list: on the «Escalado» state button (tabCounts),
+  // not again as a chip beside the title (UX audit: the same number appeared in four places).
+  assert.ok(src.includes('tabCounts('), 'the state buttons count the real list');
+  assert.ok(!src.includes('data-ib-pending-chip'), 'no duplicate pending chip beside the title');
 });
 
 test('inbox: the selected row is marked by a fill AND a shape, and never shifts', () => {

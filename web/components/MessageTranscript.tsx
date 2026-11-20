@@ -6,6 +6,7 @@ import type {
   ThreadSchedulingEventView,
 } from "@/lib/inboxView";
 import { clock24, daySeam, firstName, localDayKey } from "@/lib/inboxPresent";
+import { templateDisplayName } from "@worker/inboxTemplates/model.js";
 
 const GROUP_GAP_MS = 3 * 60_000; // same sender within 3min stacks into one group
 
@@ -349,7 +350,7 @@ function Bubble({
           sending ? "opacity-70" : ""
         } ${highlighted ? "ring-2 ring-[var(--warn-rule)]" : ""}`}
       >
-        {msg.officialTemplate?<span className="mb-1 block text-[10px] font-semibold opacity-75">Plantilla · {msg.officialTemplate.name} · {msg.officialTemplate.language}</span>:null}
+        {msg.officialTemplate?<span className="mb-1 block text-[10px] font-semibold opacity-75">Plantilla · {templateDisplayName(msg.officialTemplate.name)}</span>:null}
         <span className="block whitespace-pre-wrap break-words [text-wrap:pretty]">{body}</span>
         {msg.payload ? <PayloadBlock payload={msg.payload} onDark={!isUser && !isAgent} /> : null}
         <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${timeColor}`}>{time}</span>

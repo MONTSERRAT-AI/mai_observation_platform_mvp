@@ -211,7 +211,7 @@ export function MaiAssistant({ clientId, conversationOpen = false, templateSelec
   const groups: { kind: MaiTaskKind; tasks: MaiTask[]; title: string; help: string; action: string }[] = feed ? [
     { kind: 'conversation', tasks: feed.conversations,
       title: feed.pendingConversations === 1 ? '1 cliente espera que alguien del equipo le responda' : `${feed.pendingConversations} clientes esperan que alguien del equipo les responda`,
-      help: 'Es la misma cifra de conversaciones pendientes de Inbox. Abrirlas o posponerlas no cambia su estado.', action: 'Ver pendientes' },
+      help: 'Posponer solo la oculta aquí durante 1 h; sigue pendiente en Inbox.', action: 'Ver pendientes' },
     { kind: 'send_problem', tasks: feed.sendProblems,
       title: feed.sendProblems.some((t) => t.sendState === 'unknown') ? 'Hay envíos sin confirmar' : feed.sendProblems.length === 1 ? 'Un mensaje no se pudo enviar' : `${feed.sendProblems.length} mensajes no se pudieron enviar`,
       help: 'Revisa el resultado antes de volver a escribir. MAI no reenvía mensajes.', action: 'Revisar mensaje' },
@@ -248,7 +248,6 @@ export function MaiAssistant({ clientId, conversationOpen = false, templateSelec
           </section>)}
           {notice && <p className="mai-notice" role="status">{notice}</p>}
         </div>
-        <footer className="mai-footer">Abrir o posponer no resuelve un pendiente.</footer>
       </div>
     </>}
     <button ref={button} type="button" className={`mai-trigger${pulse ? ' mai-pulse' : ''}`} aria-label={`MAI. ${countLabel}. ${visibleOpen ? 'Cerrar' : 'Abrir'} bandeja`} aria-controls={id} aria-expanded={visibleOpen} aria-haspopup="dialog" onClick={() => visibleOpen ? close() : setOpen(true)}>
@@ -312,7 +311,6 @@ const STYLES = `
 .mai-action:hover { background:var(--subtle,#f1f2f4); }
 .mai-snooze { border-color:transparent; background:transparent; color:var(--muted,#6e7075); }
 .mai-snooze:disabled { opacity:.55; cursor:wait; }
-.mai-footer { flex:none; padding:10px 16px; color:var(--muted,#6e7075); font-size:11px; background:var(--subtle,#f1f2f4); line-height:1.5; }
 .mai-notice { padding:0 16px 12px; font-size:12px; }
 @keyframes mai-shape { 0%,25%,100% { border-radius:50%; } 45%,60% { border-radius:44% 56% 54% 46% / 55% 43% 57% 45%; } 80% { border-radius:34%; } }
 @keyframes mai-pulse { 0%,100% { transform:scale(1); } 35% { transform:scale(1.14); } }

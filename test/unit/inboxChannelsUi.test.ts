@@ -87,7 +87,7 @@ test('disconnected history remains reachable and Instagram availability cannot c
   const calls=prepare(),account={...makeAccount(),state:'disconnected' as const,address:'+573005550142',connectedAt:new Date(0).toISOString(),disconnectedAt:new Date(1).toISOString()},host=await mount(true,[account]);
   assert.match(d.textOf(host),/El historial sigue en Inbox/);
   assert.match(d.getButton('Ver historial',host).getAttribute('href')??'',/inbox\?channel=whatsapp$/);
-  await d.click(d.getButton('Ver disponibilidad',host));
+  await d.click(d.getButton('Más información',host));
   assert.match(d.textOf(host.querySelector('[role="dialog"]')),/Instagram aún no está habilitado/);
   assert.equal(calls.starts(),0);
 });

@@ -57,8 +57,12 @@ export function ClientWorkflowsList({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* The shared search (Servicios, Productos…): same field, label and clear button. */}
-      <SearchField value={search} onChange={setSearch} label="Buscar flujos" placeholder="Buscar por nombre o ID…" className="max-w-sm" />
+      {/* The shared search (Servicios, Productos…): same field, label and clear button. It is
+          built for a toolbar ROW (flex-1); directly in this column its 0 basis collapsed it to
+          its 2px border, so it sits in a plain block wrapper. */}
+      <div className="max-w-sm">
+        <SearchField value={search} onChange={setSearch} label="Buscar flujos" placeholder="Buscar por nombre o ID…" />
+      </div>
 
       {visible.length === 0 ? (
         <div className="rounded-2xl border border-line bg-surface">

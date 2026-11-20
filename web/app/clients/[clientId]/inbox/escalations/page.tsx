@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import Link from "next/link";
+import { EscalationFilters } from "@/components/inbox/EscalationFilters";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import { displayContactName } from "@/lib/contactName";
 import {
@@ -22,9 +23,9 @@ const OUTCOME_LABEL: Record<ClientEscalationRow["outcome"], string> = {
   pending: "Esperando",
 };
 const OUTCOME_CLASS: Record<ClientEscalationRow["outcome"], string> = {
-  taken: "text-emerald-700",
+  taken: "text-chip-open-fg",
   dismissed: "text-foreground",
-  auto_return: "text-amber-700",
+  auto_return: "text-chip-pending-fg",
   pending: "text-danger",
 };
 const OUTCOMES = ["taken", "dismissed", "auto_return", "pending"] as const;
@@ -75,50 +76,25 @@ export default async function EscalationsPage({
         href={`/clients/${client.id}/inbox`}
         className="u-th inline-flex w-fit items-center gap-1.5 rounded-md py-1 transition-colors hover:text-foreground"
       >
-        ← Inbox
+        ← Conversaciones
       </Link>
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Escalados</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Historial de escalados</h1>
         <p className="text-sm text-muted">
-          Cada vez que el bot pidió ayuda: cuándo, por qué, quién la atendió, cómo terminó y cuánto
-          esperó el cliente.
+          Cada vez que el asistente pidió ayuda a una persona: cuándo, por qué, quién atendió, cómo
+          terminó y cuánto esperó el cliente. Las que esperan ahora están en Conversaciones › Escalado.
         </p>
       </div>
 
-      <form method="get" className="flex flex-wrap items-end gap-3 rounded-xl border border-line p-4">
-        <label className="flex flex-col gap-1 text-[13px]">
-          <span className="font-medium">Desde</span>
-          <input type="date" name="from" defaultValue={from} className="u-focus h-[36px] rounded-[9px] border border-line-strong bg-transparent px-2 outline-none" />
-        </label>
-        <label className="flex flex-col gap-1 text-[13px]">
-          <span className="font-medium">Hasta</span>
-          <input type="date" name="to" defaultValue={to} className="u-focus h-[36px] rounded-[9px] border border-line-strong bg-transparent px-2 outline-none" />
-        </label>
-        <label className="flex flex-col gap-1 text-[13px]">
-          <span className="font-medium">Resultado</span>
-          <select name="outcome" defaultValue={outcome ?? ""} className="u-focus h-[36px] rounded-[9px] border border-line-strong bg-transparent px-2 outline-none">
-            <option value="">Todos</option>
-            {OUTCOMES.map((o) => (
-              <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-[13px]">
-          <span className="font-medium">Persona</span>
-          <select name="person" defaultValue={person ?? ""} className="u-focus h-[36px] rounded-[9px] border border-line-strong bg-transparent px-2 outline-none">
-            <option value="">Todas</option>
-            {handlers.map((h) => (
-              <option key={h.user_id} value={h.user_id}>{h.name ?? "—"}</option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className="h-[36px] rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-500">
-          Filtrar
-        </button>
-        <Link href={`/clients/${client.id}/inbox/escalations`} className="u-th h-[36px] rounded-lg px-3 text-sm leading-[36px] transition-colors hover:text-foreground">
-          Limpiar
-        </Link>
-      </form>
+      <EscalationFilters
+        clearHref={`/clients/${client.id}/inbox/escalations`}
+        from={from}
+        to={to}
+        outcome={outcome ?? ""}
+        person={person ?? ""}
+        outcomes={OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABEL[o] }))}
+        people={handlers.map((h) => ({ value: h.user_id, label: h.name ?? "—" }))}
+      />
 
       <p className="text-[13px] text-muted">{rows.length} escalado{rows.length === 1 ? "" : "s"}</p>
 

@@ -19,7 +19,7 @@ import {
   type InboxMessageView,
   type ThreadEventView,
 } from "@/lib/inboxView";
-import { groupConversations, pendingCount } from "@/lib/inboxGroups";
+import { groupConversations } from "@/lib/inboxGroups";
 import {
   avatarText,
   capCount,
@@ -65,7 +65,7 @@ const POLL_MS = 5000;
  * The unified client inbox — redesign "Inbox de Gallery": in seconds, know which
  * conversation needs attention, who answers, what happened and what to do next.
  *
- *   LIST   (left)   "Inbox" + "N necesitan una persona", the workflow selector, search,
+ *   LIST   (left)   "Inbox" (the pending count lives on the «Escalado» button), the workflow selector, search,
  *                   tabs Todas · Escalado · Persona · Bot (with counts), and the three
  *                   groups — Necesitan una persona / Atiende una persona / Atiende el bot —
  *                   each split into Hoy · Ayer · Anteriores. Light-polls `endpoint`.
@@ -123,7 +123,7 @@ export function ClientInboxWorkspace({
   const [stale, setStale] = useState(false);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<InboxTab>(() => INBOX_TABS.find((candidate) => candidate.key === requestedTab)?.key ?? DEFAULT_INBOX_TAB);
-  const [channel,setChannel] = useState<"all"|ChannelKind>(()=>{const kind=searchParams.get("channel");return kind==="whatsapp"||kind==="instagram"||kind==="messenger"?kind:"all";});
+  const [channel,setChannel] = useState<"all"|"none"|ChannelKind>(()=>{const kind=searchParams.get("channel");return kind==="whatsapp"||kind==="instagram"||kind==="messenger"||kind==="none"?kind:"all";});
   const [account,setAccount] = useState("all");
 
   // MAI and other deep links may select a state without losing the saved drafts.
@@ -178,14 +178,28 @@ export function ClientInboxWorkspace({
 
   const now = new Date(data.asOf);
   const unfiltered = data.conversations;
-  const all = useMemo(()=>unfiltered.filter(v=>(channel==="all"||v.channelAccount?.kind===channel)&&(account==="all"||v.channelAccount?.accountId===account)),[unfiltered,channel,account]);
+  const all = useMemo(()=>unfiltered.filter(v=>(channel==="all"||(channel==="none"?!v.channelAccount:v.channelAccount?.kind===channel))&&(account==="all"||v.channelAccount?.accountId===account)),[unfiltered,channel,account]);
   // Workflow-scoped at the data layer; here only the search and the tab narrow it.
   const searched = useMemo(() => all.filter((v) => matchesSearch(v, search)), [all, search]);
   const counts = tabCounts(searched);
   const inView = useMemo(() => searched.filter((v) => inTab(v.mode, tab)), [searched, tab]);
   const groups = useMemo(() => groupConversations(inView), [inView]);
-  const pending = pendingCount(all);
   const selectedView = selectedId ? unfiltered.find((v) => v.id === selectedId) ?? null : null;
+
+  // A conversation opened from outside the list (MAI, a link, «Ver historial») must be visible
+  // in it: when it falls outside the current filters, widen ONLY the filters that hide it, once
+  // per opened conversation — a later change (taking it leaves «Escalado») never moves the list.
+  const revealedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedView || revealedFor.current === selectedView.id) return;
+    revealedFor.current = selectedView.id;
+    const inChannel = (channel === "all" || (channel === "none" ? !selectedView.channelAccount : selectedView.channelAccount?.kind === channel)) && (account === "all" || selectedView.channelAccount?.accountId === account);
+    /* eslint-disable react-hooks/set-state-in-effect -- one-off reveal of an externally opened conversation */
+    if (!inChannel) { setChannel("all"); setAccount("all"); }
+    if (!matchesSearch(selectedView, search)) setSearch("");
+    if (!inTab(selectedView.mode, tab)) setTab("all");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [selectedView, channel, account, search, tab]);
 
   const hrefFor = useCallback(
     (id: string) => {
@@ -274,22 +288,21 @@ export function ClientInboxWorkspace({
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
           <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3 pb-3 pt-3 min-[380px]:px-3.5 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
             <div className="flex min-h-[var(--topbar-height)] items-center gap-2">
-              {/* Title and the pending chip share ONE line; the chip truncates before it wraps. */}
+              {/* No pending chip beside the title: the «Escalado N» state button right below
+                  already carries that count (the sidebar row and MAI repeat it elsewhere). */}
               <span className="shrink-0"><PageTitle title="Inbox" /></span>
-              {pending > 0 ? (
-                <span data-ib-pending-chip="" className="flex min-w-0 [&>*]:min-w-0 [&>*]:max-w-full [&>*]:overflow-hidden [&>*]:text-ellipsis [&>*]:whitespace-nowrap">
-                  <StateChip kind="pending" size="sm">
-                    {capCount(pending)} {pending === 1 ? "necesita una persona" : "necesitan una persona"}
-                  </StateChip>
-                </span>
-              ) : null}
               <span className="ml-auto" />
-              {/* PHASE 2 §1 — the auditable "Escalados" view (open + past escalations). */}
+              {/* PHASE 2 §1 — the auditable escalation HISTORY (open + past). Named «Historial» and
+                  drawn as a control so it is not read as plain text nor confused with the
+                  «Escalado» state button, which filters the conversations waiting now. */}
               <Link
                 href={`/clients/${clientId}/inbox/escalations`}
-                className="u-th inline-flex h-9 items-center rounded-lg px-2.5 text-[13px] font-medium transition-colors hover:text-foreground"
+                title="Historial de escalados"
+                aria-label="Historial de escalados"
+                className="u-focus inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-subtle hover:text-foreground md:h-8"
               >
-                Escalados
+                <IconHistory />
+                Historial
               </Link>
               {/* The in-list workflow selector writes the SAME scope as the header switcher. */}
               {workflows && workflows.length > 0 ? <WorkflowSelector clientId={clientId} scope={scope} workflows={workflows} /> : null}
@@ -318,8 +331,8 @@ export function ClientInboxWorkspace({
             {/* Channel row, below the approved state row and independent of it: «Todos los canales N»
                 plus one brand mark per channel; the chosen one shows its name and count. */}
             <div role="group" aria-label="Filtrar por canal" data-ib-channels="" className="flex w-full gap-1.5">
-              {(["all","whatsapp","instagram","messenger"] as const).map(kind=>{const on=channel===kind;const n=kind==="all"?unfiltered.length:unfiltered.filter(v=>v.channelAccount?.kind===kind).length;const label=kind==="all"?"Todos los canales":CHANNEL_LABEL[kind];return <button key={kind} type="button" aria-pressed={on} aria-label={`${label}, ${n}`} title={label} onClick={()=>{setChannel(kind);setAccount("all");setTab("all");}} className={`u-focus inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[10px] border px-2.5 text-[13px] transition-colors md:h-8 md:min-w-9 ${on?"min-w-0 flex-1 border-foreground font-semibold text-foreground":"shrink-0 border-line-strong text-muted hover:bg-subtle"}`}>
-                {kind==="all"?<IconLayers/>:<ChannelMark kind={kind}/>}{on?<><span className="truncate">{label}</span><span className="font-normal tabular-nums text-faint">{capCount(n)}</span></>:null}
+              {(["all","whatsapp","instagram","messenger","none"] as const).filter(kind=>kind!=="none"||channel==="none"||unfiltered.some(v=>!v.channelAccount)).map(kind=>{const on=channel===kind;const n=kind==="all"?unfiltered.length:kind==="none"?unfiltered.filter(v=>!v.channelAccount).length:unfiltered.filter(v=>v.channelAccount?.kind===kind).length;const label=kind==="all"?"Todos los canales":kind==="none"?"Otras":CHANNEL_LABEL[kind];return <button key={kind} type="button" aria-pressed={on} aria-label={kind==="none"?`Otras (sin cuenta de canal conectada), ${n}`:`${label}, ${n}`} title={kind==="none"?"Conversaciones del asistente sin una cuenta de canal conectada":label} onClick={()=>{setChannel(kind);setAccount("all");setTab("all");}} className={`u-focus inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[10px] border px-2.5 text-[13px] transition-colors md:h-8 md:min-w-9 ${on?"min-w-0 flex-1 border-foreground font-semibold text-foreground":"shrink-0 border-line-strong text-muted hover:bg-subtle"}`}>
+                {kind==="all"?<IconLayers/>:kind==="none"?<IconChat/>:<ChannelMark kind={kind}/>}{on?<><span className="truncate">{kind==="all"?"Todos":label}</span><span className="font-normal tabular-nums text-faint">{capCount(n)}</span></>:null}
               </button>;})}
             </div>
             {channel!=="all"&&channelAccounts.filter(a=>a.kind===channel).length>1?<label className="flex items-center gap-2 text-xs text-muted">Cuenta<select aria-label="Filtrar por cuenta" value={account} onChange={e=>{setAccount(e.target.value);setTab("all");}} className="u-focus min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2"><option value="all">Todas las cuentas</option>{channelAccounts.filter(a=>a.kind===channel).map(a=><option key={a.id} value={a.id}>{a.label} · {a.address??"Sin dirección verificada"}</option>)}</select></label>:null}
@@ -334,12 +347,13 @@ export function ClientInboxWorkspace({
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+          {/* pb-20: the last row can scroll clear of the floating MAI button (bottom-right). */}
+          <div className="min-h-0 flex-1 overflow-y-auto pb-20">
             {all.length === 0 ? (
               scope !== "all" && workflowHandoffActive === false ? (
                 <WorkflowNotSetUp settingsHref={viewerIsFullAccess ? scopeHref(clientId, "settings", scope) : null} />
               ) : (
-                <EmptyNote title={channel==="all"?"Todavía no hay conversaciones":`Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
+                <EmptyNote title={channel==="all"?"Todavía no hay conversaciones":channel==="none"?"Todas las conversaciones tienen un canal conectado":`Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
               )
             ) : search.trim() && searched.length === 0 ? (
               <div className="flex flex-col items-start gap-2 px-4 py-6">
@@ -612,6 +626,14 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
       ) : null}
     </div>
   );
+}
+
+function IconHistory() {
+  return <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>;
+}
+
+function IconChat() {
+  return <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>;
 }
 
 function IconLayers() {

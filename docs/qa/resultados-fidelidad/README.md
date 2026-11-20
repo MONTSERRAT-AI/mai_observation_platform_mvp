@@ -1,6 +1,6 @@
 # Resultados: implementación de la referencia fija
 
-Rama: `codex/resultados-fidelidad-html`, basada en `d1f99e9` (sidebar más reciente, descendiente de `origin/main f00f14d`). Worktree aislado para conservar el trabajo simultáneo de Inbox. No se cambió el checkout original ni se incluyeron `.claude/`, sus worktrees, `.design-preview/` o `AUDITORIA-DATOS-GALLERY.md`.
+Rama: `codex/resultados-fidelidad-html`. La entrega partió de `d1f99e9` y se actualizó con `origin/main ec4fd51` (PR #86) mediante un merge sin conflictos. Conserva los últimos ajustes de Inbox, Canales, Plantillas, MAI y navegación. Se verificó que los archivos incorporados coinciden con main y que el código de Resultados conserva la entrega revisada. Worktree aislado: no se cambió el checkout original ni se incluyeron `.claude/`, sus worktrees, `.design-preview/` o `AUDITORIA-DATOS-GALLERY.md`.
 
 Referencia: `Resultados-Final.html`, SHA256 verificado `4461ee997bf2fd72ba9d86f983616d0354387a421e100fcced8f3995667350dd`. Se inspeccionó el HTML ejecutado en navegador, su marcado y los seis JPG del ZIP. No se incorporó el runtime del exportador ni bibliotecas nuevas.
 
@@ -61,7 +61,7 @@ El fixture exige simultáneamente `RESULTS_QA=1`, URL de aplicación de loopback
 
 Los estados locales son `qaState=empty|partial|error|loading`; `qaData=real` conserva los adaptadores reales. No existen controles de demostración en la interfaz. El modo sin importes elimina dinero antes de enviarlo al cliente y evita orden, proporciones, ayudas y CSV basados en dinero. En Pipeline también se protegen las tarjetas y la consulta posterior del drawer.
 
-La validación usa `scripts/local-ui.py` y datos sintéticos. No se ejecutaron migraciones nuevas ni se tocaron bases existentes: únicamente se aplicó el esquema existente al clúster nuevo autorizado por el usuario. Sin envíos, cobros reales, despliegue, push o merge a main.
+La validación usa `scripts/local-ui.py` y datos sintéticos. No se ejecutaron migraciones nuevas ni se tocaron bases existentes: únicamente se aplicó el esquema existente al clúster nuevo autorizado por el usuario. Sin envíos, cobros reales, despliegue o merge a main. La publicación de esta rama y apertura de PR fueron autorizadas por el usuario después de la validación inicial.
 
 ## Comprobaciones
 
