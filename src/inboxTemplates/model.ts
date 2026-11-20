@@ -14,6 +14,19 @@ export interface TemplateCatalog {
 }
 export const TEMPLATE_STATUS: Record<string, string> = { APPROVED: 'Aprobada', PENDING: 'Pendiente', REJECTED: 'Rechazada', PAUSED: 'Pausada', DISABLED: 'Deshabilitada', DELETED: 'Eliminada', ARCHIVED: 'Archivada', IN_APPEAL: 'En revisión' };
 export const templateStatusLabel = (status: string): string => TEMPLATE_STATUS[status] ?? 'No disponible';
+/** The name people read: Meta's `confirmacion_cita` becomes «Confirmacion cita». The exact
+ *  Meta name stays visible only where it is needed to find it in Meta (the detail panel). */
+export function templateDisplayName(name: string): string {
+  const words = name.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return words ? words.charAt(0).toLocaleUpperCase('es') + words.slice(1) : name;
+}
+/** `es_CO` → «Español (Colombia)»; an unknown code is shown as it is. */
+export function templateLanguageLabel(code: string): string {
+  try {
+    const label = new Intl.DisplayNames(['es'], { type: 'language' }).of(code.replace('_', '-'));
+    return label && label !== code ? label.charAt(0).toLocaleUpperCase('es') + label.slice(1) : code;
+  } catch { return code; }
+}
 export const templateCategoryLabel = (category: string): string => ({ UTILITY: 'Utilidad', MARKETING: 'Marketing', AUTHENTICATION: 'Autenticación' }[category] ?? category);
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => typeof v === 'string' ? v : '';
