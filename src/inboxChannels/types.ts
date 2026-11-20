@@ -49,6 +49,11 @@ export interface ChannelAvailability {
   enabled: boolean;
   reason: string | null;
 }
+/** A declaration for Canales. It has no account ID or messaging capabilities. */
+export interface LegacyWhatsAppLine {
+  receiverNumber: string;
+  state: 'confirmed' | 'review';
+}
 export function isChannelKind(value: unknown): value is ChannelKind {
   return CHANNEL_KINDS.includes(value as ChannelKind);
 }

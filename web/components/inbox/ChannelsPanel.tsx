@@ -7,7 +7,8 @@ import {Button,IconButton,buttonClass} from '@/components/ui/controls';
 import {useFocusTrap} from '@/components/ui/Overlay';
 import {ChannelIcon,ChannelMark,CHANNEL_LABEL} from './ChannelBadge';
 import {loadChannelSettings,startChannelOnboarding,saveChannelOnboarding,beginMetaAuthorization,completeMetaAuthorization,cancelMetaAuthorization,disconnectChannel} from '@/lib/channelActions';
-import {CHANNEL_KINDS,type ChannelAccountDTO,type ChannelAvailability,type ChannelKind,type ChannelState,type OnboardingSituation} from '@worker/inboxChannels/types.js';
+import {CHANNEL_KINDS,type ChannelAccountDTO,type ChannelAvailability,type ChannelKind,type LegacyWhatsAppLine,type ChannelState,type OnboardingSituation} from '@worker/inboxChannels/types.js';
+import {LegacyWhatsAppRow, LegacyWhatsAppEditor} from './LegacyWhatsAppLines';
 import './channels.css';
 import {parseEmbeddedSignupAssets} from '@worker/inboxChannels/signup.js';
 import {NativeAssistantAccountPanel} from '@/components/NativeAssistantAccountPanel';
@@ -140,26 +141,60 @@ function ChannelWizard({clientId,account,availability,onUpdate,onClose}:{clientI
   </div></div>;
 }
 
-export function ChannelsPanel({clientId,initialAccounts,initialAvailability,canManage}:{clientId:string;initialAccounts:ChannelAccountDTO[];initialAvailability:ChannelAvailability[];canManage:boolean}){
+type ChannelsPanelProps = {
+  clientId: string;
+  clientName: string;
+  initialAccounts: ChannelAccountDTO[];
+  initialAvailability: ChannelAvailability[];
+  initialLegacyLines: LegacyWhatsAppLine[];
+  canManage: boolean;
+  canDeclareLegacy: boolean;
+};
+
+export function ChannelsPanel({clientId,clientName,initialAccounts,initialAvailability,initialLegacyLines,canManage:initialManage,canDeclareLegacy:initialDeclare}:ChannelsPanelProps){
+  const [legacyLines,setLegacyLines]=useState(initialLegacyLines);
+  const [canManage,setCanManage]=useState(initialManage),[canDeclareLegacy,setCanDeclareLegacy]=useState(initialDeclare);
   const [accounts,setAccounts]=useState(initialAccounts),[availability,setAvailability]=useState(initialAvailability),[wizard,setWizard]=useState<ChannelAccountDTO|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [help,setHelp]=useState<ChannelKind|null>(null),[disconnecting,setDisconnecting]=useState<ChannelAccountDTO|null>(null),[copied,setCopied]=useState(false);
   const dialog=useRef<HTMLDivElement>(null);useFocusTrap(dialog,{active:!!help||!!disconnecting,onClose:()=>{setHelp(null);setDisconnecting(null);}});
   const update=useCallback((account:ChannelAccountDTO)=>setAccounts(previous=>previous.some(a=>a.id===account.id)?previous.map(a=>a.id===account.id?account:a):[...previous,account]),[]);
-  const refresh=async()=>{setBusy(true);try{const r=await loadChannelSettings(clientId);if(r.ok){setAccounts(r.accounts);setAvailability(r.availability);setError('');}else setError(r.error);}catch{setError('No pudimos actualizar los canales. Sigues viendo el último estado disponible.');}finally{setBusy(false);}};
+  const refreshVersion=useRef(0);
+  const refresh=async()=>{
+    const version=++refreshVersion.current;
+    setBusy(true);
+    try {
+      const r=await loadChannelSettings(clientId);
+      if(version!==refreshVersion.current)return false;
+      if(!r.ok){setError(r.error);return false;}
+      setAccounts(r.accounts);
+      setLegacyLines(r.legacyLines);
+      setCanManage(r.canManage);
+      setCanDeclareLegacy(r.canDeclareLegacy);
+      setAvailability(r.availability);
+      setError('');
+      return true;
+    } catch {
+      if(version===refreshVersion.current)setError('No pudimos actualizar los canales. Sigues viendo el último estado disponible.');
+      return false;
+    } finally {if(version===refreshVersion.current)setBusy(false);}
+  };
   const open=async(kind:ChannelKind,account?:ChannelAccountDTO)=>{
     setError('');if(!canManage){setHelp(kind);return;}
     if(kind!=='whatsapp'){setHelp(kind);return;}
     setBusy(true);try{const r=await startChannelOnboarding(clientId,{kind,accountId:account?.id});if(r.ok){update(r.account);setWizard(r.account);}else setError(r.error);}catch{setError('No pudimos abrir la configuración. No cambiamos ninguna cuenta; vuelve a intentarlo.');}finally{setBusy(false);}
   };
-  const rows=CHANNEL_KINDS.flatMap<{kind:ChannelKind;account:ChannelAccountDTO|null}>(kind=>{const found=accounts.filter(a=>a.kind===kind);return found.length?found.map(account=>({kind,account})):[{kind,account:null}];});
-  return <ModuleSurface label="Canales de Inbox"><SurfaceHeader title="Canales" summary="Las cuentas por las que tus clientes te escriben. Por ahora solo mensajes directos: comentarios, publicaciones y anuncios no entran aquí." primary={canManage&&accounts.some(a=>a.kind==='whatsapp'&&a.state==='connected')?<Button size="sm" onClick={()=>void open('whatsapp')}>Conectar otro WhatsApp</Button>:undefined} actions={<IconButton label="Actualizar estado de canales" disabled={busy} onClick={()=>void refresh()}><path d="M13 5a5 5 0 1 0 0 6M13 2v3H10"/></IconButton>}/><div className="channels-page">
+  const rows=CHANNEL_KINDS.flatMap<{kind:ChannelKind;account:ChannelAccountDTO|null}>(kind=>{const found=accounts.filter(a=>a.kind===kind);if(found.length)return found.map(account=>({kind,account}));return kind==='whatsapp'&&legacyLines.length?[]:[{kind,account:null}];});
+  return <ModuleSurface label="Canales de Inbox"><SurfaceHeader title="Canales" summary="Las cuentas por las que tus clientes te escriben. Por ahora solo mensajes directos: comentarios, publicaciones y anuncios no entran aquí." primary={canManage&&(legacyLines.length>0||accounts.some(a=>a.kind==='whatsapp'&&a.state==='connected'))?<Button size="sm" onClick={()=>void open('whatsapp')}>Conectar otro WhatsApp</Button>:undefined} actions={<IconButton label="Actualizar estado de canales" disabled={busy} onClick={()=>void refresh()}><path d="M13 5a5 5 0 1 0 0 6M13 2v3H10"/></IconButton>}/><div className="channels-page">
     {!canManage&&<div className="channels-notice"><p>Puedes ver el estado de cada canal. Conectar o cambiar una cuenta le corresponde al Dueño del negocio o a la agencia.</p></div>}
     {error&&<div className="channels-notice channels-warning" role="alert"><p>{error}</p><Button size="sm" onClick={()=>void refresh()} loading={busy}>Reintentar</Button></div>}
     <div className="channels-table" aria-label="Cuentas y estado de conexión">
+      {legacyLines.map(line=><LegacyWhatsAppRow key={line.receiverNumber} line={line} clientId={clientId}/>)}
       {rows.map(({kind,account})=>{const state=account?.state??'never_connected',support=availability.find(a=>a.kind===kind)!;
         return <article key={account?.id??kind} className="channels-row"><ChannelMark kind={kind} size={40} className="channels-brand"/><div className="channels-identity"><h2>{CHANNEL_LABEL[kind]}</h2><p>{account?.address?`${account.label} · ${account.address}`:(account?.connectedAt?account.label:kind==='instagram'?'Cuenta profesional del negocio':kind==='messenger'?'Página del negocio':'Número del negocio')}</p><AccountState account={account}/><p className="channels-detail">{state==='connected'?account?.issue??'Los mensajes de esta cuenta llegan a Inbox.':state==='disconnected'?`Estuvo conectado${account?.disconnectedAt?` hasta el ${date(account.disconnectedAt)}`:''}. El historial sigue en Inbox; no llegan mensajes nuevos ni se puede enviar.${kind!=='whatsapp'?' Volver a conectarlo aún no está disponible aquí.':''}`:state==='attention'?account?.issue??'El envío está pausado. Revisa la conexión; el historial y los borradores se conservan.':state==='verification_pending'?account?.issue??'Esperamos la comprobación oficial de la cuenta.':kind!=='whatsapp'?support?.reason:account?.onboarding?'Tu avance está guardado. Continúa desde donde lo dejaste.':'Responde desde Inbox y consulta las plantillas oficiales de tu cuenta.'}</p>{account&&<CoexistenceProgress account={account}/>}</div><div className="channels-row-actions">{state==='connected'?canManage?<Button size="sm" onClick={()=>setDisconnecting(account)}>Desconectar</Button>:<span className="channels-readonly">Solo consulta</span>:<Button size="sm" disabled={busy} onClick={()=>void open(kind,account??undefined)}>{!canManage?'Pedir al administrador':kind!=='whatsapp'?'Más información':state==='disconnected'?'Volver a conectar':state==='attention'?'Revisar conexión':account?.onboarding?'Continuar configuración':'Conectar WhatsApp'}</Button>}{['disconnected','attention'].includes(state)&&<Link className={buttonClass({size:'sm',variant:'tertiary'})} href={`/clients/${clientId}/inbox?channel=${kind}`}>Ver historial</Link>}</div>{account&&account.transport==='meta'&&kind==='whatsapp'&&<NativeAssistantAccountPanel clientId={clientId} accountId={account.id}/>}</article>;})}
-    </div><details className="channels-legend"><summary>Qué significa cada estado</summary><div className="channels-legend-items">{LEGEND.map(state=><span key={state} className="channels-legend-item"><StateIcon state={state}/>{stateLabel[state]}</span>)}</div><p>El historial se conserva al desconectar o cuando una cuenta requiere atención; el envío queda pausado.</p></details>
-    {wizard&&<ChannelWizard clientId={clientId} account={wizard} availability={availability.find(a=>a.kind===wizard.kind)!} onUpdate={update} onClose={()=>setWizard(null)}/>}
+    </div>
+    {canDeclareLegacy&&<LegacyWhatsAppEditor clientId={clientId} clientName={clientName} lines={legacyLines} onChange={refresh}/>}
+    <details className="channels-legend"><summary>Qué significa cada estado</summary><div className="channels-legend-items">{LEGEND.map(state=><span key={state} className="channels-legend-item"><StateIcon state={state}/>{stateLabel[state]}</span>)}</div><p>El historial se conserva al desconectar o cuando una cuenta requiere atención; el envío queda pausado.</p></details>
+    {wizard&&<ChannelWizard clientId={clientId} account={wizard} availability={availability.find(a=>a.kind===wizard.kind)!} onUpdate={update} onClose={()=>{setWizard(null);if(legacyLines.length)void refresh();}}/>}
     {(help||disconnecting)&&<div className="channels-layer"><button className="channels-scrim" aria-label="Cerrar aviso" onClick={()=>{setHelp(null);setDisconnecting(null);}}/><div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="channels-help-title" className="channels-confirm" tabIndex={-1}><header><h2 id="channels-help-title">{disconnecting?'¿Desconectar esta cuenta?':canManage?`${CHANNEL_LABEL[help!]} aún no está habilitado`:'Comparte esto con el administrador'}</h2><IconButton label="Cerrar aviso" onClick={()=>{setHelp(null);setDisconnecting(null);}}><path d="m4 4 8 8m0-8-8 8"/></IconButton></header>{disconnecting?<><p>Dejarán de entrar mensajes y se pausará el envío desde esta conexión. Su historial y tus borradores se conservan. Otras integraciones del negocio siguen administrándose por separado.</p><footer><Button onClick={()=>setDisconnecting(null)}>Mantener conectada</Button><Button variant="destructive" loading={busy} onClick={()=>{setBusy(true);void disconnectChannel(clientId,disconnecting.id).then(async r=>{if(r.ok){setDisconnecting(null);await refresh();}else setError(r.error);}).catch(()=>setError('No pudimos confirmar la desconexión. Actualiza el estado antes de volver a intentarlo.')).finally(()=>setBusy(false));}}>Desconectar</Button></footer></>:<><p>{canManage?availability.find(a=>a.kind===help)?.reason:`Necesitamos revisar la cuenta de ${CHANNEL_LABEL[help!]} de este negocio. Entra con un acceso de Dueño o Agencia y abre Inbox > Canales para completar la configuración.`}</p>{canManage&&<p>Lo mostraremos como conectado cuando exista una integración operativa y comprobada.</p>}<footer><Button onClick={()=>{setHelp(null);setCopied(false);}}>Entendido</Button>{!canManage&&<Button variant="primary" onClick={()=>void navigator.clipboard.writeText(`Revisa la cuenta de ${CHANNEL_LABEL[help!]} de nuestro negocio. Entra con un acceso de Dueño o Agencia y abre Inbox > Canales.`).then(()=>setCopied(true)).catch(()=>setCopied(false))}>{copied?'Instrucciones copiadas':'Copiar instrucciones'}</Button>}</footer></>}</div></div>}
   </div></ModuleSurface>;
 }

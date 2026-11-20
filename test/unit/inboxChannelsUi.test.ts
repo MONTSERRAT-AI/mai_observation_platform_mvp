@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import {dom} from './support/dom.js';
-import type {ChannelAccountDTO} from '../../src/inboxChannels/types.js';
+import type {ChannelAccountDTO,LegacyWhatsAppLine} from '../../src/inboxChannels/types.js';
 
 const d=await dom(),temp=await mkdtemp(join(tmpdir(),'channels-ui-')),output=join(temp,'ui.cjs'),root=resolve(process.cwd());
 await build({stdin:{contents:`export {ChannelsPanel} from './web/components/inbox/ChannelsPanel.tsx'`,resolveDir:root,loader:'tsx'},
@@ -14,7 +14,7 @@ await build({stdin:{contents:`export {ChannelsPanel} from './web/components/inbo
   plugins:[{name:'channel-boundaries',setup(b){
     b.onResolve({filter:/^(?:@\/lib\/channelActions|@\/lib\/nativeAssistantActions|next\/link)$/},args=>({path:args.path,namespace:'channel-test'}));
     b.onLoad({filter:/.*/,namespace:'channel-test'},args=>({loader:'tsx',contents:args.path==='next/link'?`import React from 'react';export default function Link(props){return <a {...props}/>} `:args.path.endsWith('nativeAssistantActions')?`export const loadNativeAssistantAccount=async()=>({ok:false,error:'El piloto aún no está configurado.'});export const configureNativeAssistantAction=async()=>({ok:false,error:'No se activa nada en esta prueba.'});export const recoverNativeAssistantJobAction=async()=>({ok:false,error:'No se repite nada en esta prueba.'});`:
-      ['loadChannelSettings','startChannelOnboarding','saveChannelOnboarding','beginMetaAuthorization','completeMetaAuthorization','cancelMetaAuthorization','disconnectChannel'].map(name=>`export const ${name}=(...args)=>globalThis.__channelsQA.${name}(...args);`).join('\n')}));
+      ['loadChannelSettings','startChannelOnboarding','saveChannelOnboarding','beginMetaAuthorization','completeMetaAuthorization','cancelMetaAuthorization','disconnectChannel','saveLegacyWhatsAppLine','removeLegacyWhatsAppLine'].map(name=>`export const ${name}=(...args)=>globalThis.__channelsQA.${name}(...args);`).join('\n')}));
   }}]});
 const web=createRequire(new URL('../../web/package.json',import.meta.url));
 await writeFile(output,(await readFile(output,'utf8')).replace(/require\("(react(?:\/[^" ]+)?)"\)/g,(_,id:string)=>`require(${JSON.stringify(web.resolve(id))})`));
@@ -28,14 +28,15 @@ function prepare(){
     startChannelOnboarding:async()=>{starts++;return {ok:true,account:structuredClone(account)};},
     saveChannelOnboarding:async(_client:string,_id:string,patch:Record<string,unknown>)=>{account={...account,onboarding:{...account.onboarding!,...patch,updatedAt:new Date().toISOString()}};return {ok:true,onboarding:structuredClone(account.onboarding)};},
     beginMetaAuthorization:async()=>{authorizations++;return {ok:false,code:'meta_not_configured',error:availability[0].reason};},
-    loadChannelSettings:async()=>({ok:true,accounts:[account],availability,canManage:true}),
+    loadChannelSettings:async()=>({ok:true,accounts:[account],availability,canManage:true,legacyLines:[],canDeclareLegacy:false}),
     completeMetaAuthorization:async()=>{throw new Error('No real or simulated authorization allowed in this test');},
   };
   return {starts:()=>starts,authorizations:()=>authorizations};
 }
 afterEach(async()=>{await d.cleanup();delete globals.__channelsQA;delete (window as unknown as {FB?:unknown}).FB;});
 after(async()=>{await rm(temp,{recursive:true,force:true});});
-const mount=async(canManage=true,accounts:ChannelAccountDTO[]=[])=>d.render(d.h(ChannelsPanel,{clientId:'client-fixture',initialAccounts:accounts,initialAvailability:availability,canManage}));
+const mount=async(canManage=true,accounts:ChannelAccountDTO[]=[],legacyLines:LegacyWhatsAppLine[]=[],canDeclareLegacy=false)=>
+  d.render(d.h(ChannelsPanel,{clientId:'client-fixture',clientName:'Negocio de prueba',initialAccounts:accounts,initialAvailability:availability,initialLegacyLines:legacyLines,canManage,canDeclareLegacy}));
 
 test('saved wizard resumes the actual step and refuses unconfigured Meta without injecting its SDK',async()=>{
   const calls=prepare(),host=await mount();
@@ -90,4 +91,120 @@ test('disconnected history remains reachable and Instagram availability cannot c
   await d.click(d.getButton('Más información',host));
   assert.match(d.textOf(host.querySelector('[role="dialog"]')),/Instagram aún no está habilitado/);
   assert.equal(calls.starts(),0);
+});
+
+const receiver='+12025550181';
+const confirmed:LegacyWhatsAppLine={receiverNumber:receiver,state:'confirmed'};
+const agencySection='Líneas de la integración actual';
+const legacyStatus='Atendido por la integración actual de MAI';
+const inboxHref='/clients/client-fixture/inbox';
+
+test('reception sees the confirmed receiver and can open the whole Inbox',async()=>{
+  const calls=prepare();
+  const host=await mount(false,[],[confirmed]);
+  const open=d.getButton('Abrir Inbox',host);
+  const row=open.closest('article');
+  assert.ok(row);
+  assert.match(d.textOf(row),/WhatsApp/);
+  assert.ok(d.textOf(row).includes(receiver));
+  assert.ok(d.textOf(row).includes(legacyStatus));
+  assert.ok(d.textOf(row).includes('Puedes atender los mensajes de este número desde Inbox'));
+  assert.equal(open.getAttribute('href'),inboxHref);
+  assert.equal(d.findButton(/conectar|configura|plantilla|administrador/i,row),null);
+  assert.doesNotMatch(d.textOf(host),/Líneas de la integración actual|Conectar otro WhatsApp/);
+  assert.equal(document.querySelector('script[data-inbox-meta-sdk]'),null);
+  assert.equal(calls.starts(),0);
+});
+
+test('a client owner can connect a different number but cannot declare lines on behalf of the agency',async()=>{
+  const calls=prepare();
+  const host=await mount(true,[],[confirmed]);
+  assert.equal(d.findButton(/^Conectar WhatsApp$/,host),null);
+  assert.ok(!d.textOf(host).includes(agencySection));
+  await d.click(d.getButton('Conectar otro WhatsApp',host));
+  assert.match(d.textOf(host.querySelector('[role="dialog"]')),/Tu situación/);
+  assert.equal(calls.starts(),1);
+  globals.__channelsQA.loadChannelSettings=async()=>({
+    ok:true,accounts:[makeAccount()],availability,canManage:true,canDeclareLegacy:false,
+    legacyLines:[{receiverNumber:receiver,state:'review'}],
+  });
+  await d.click(d.getButton('Guardar avance y cerrar',host));
+  assert.ok(d.textOf(host).includes('Revisión de agencia pendiente'));
+  assert.equal(d.findButton('Abrir Inbox',host),null);
+});
+
+test('a saved declaration and an independent disconnected native line keep their respective actions',async()=>{
+  prepare();
+  const native={...makeAccount(),address:'+12025550182',state:'disconnected' as const,onboarding:null};
+  const host=await mount(true,[native],[confirmed],true);
+  const legacy=d.getButton('Abrir Inbox',host).closest('article');
+  const nativeRow=d.getButton('Volver a conectar',host).closest('article');
+  assert.ok(legacy&&nativeRow&&legacy!==nativeRow);
+  assert.ok(d.textOf(nativeRow).includes(native.address));
+  assert.ok(!d.textOf(nativeRow).includes(legacyStatus));
+  assert.equal(d.getButton('Ver historial',nativeRow).getAttribute('href'),inboxHref+'?channel=whatsapp');
+  assert.equal(d.findButton('Ver historial',legacy),null);
+  assert.ok(d.textOf(host).includes(agencySection));
+});
+
+test('a receiver awaiting agency review is never advertised as handled',async()=>{
+  prepare();
+  const host=await mount(true,[],[{receiverNumber:receiver,state:'review'}],true);
+  assert.ok(d.textOf(host).includes('Revisión de agencia pendiente'));
+  assert.ok(!d.textOf(host).includes(legacyStatus));
+  assert.equal(d.findButton('Abrir Inbox',host),null);
+});
+
+test('reloading Canales removes withdrawn declarations and restores the unassociated state',async()=>{
+  prepare();
+  const host=await mount(true,[],[confirmed]);
+  assert.equal(d.getButton('Abrir Inbox',host).getAttribute('href'),inboxHref);
+  globals.__channelsQA.loadChannelSettings=async()=>({ok:true,accounts:[],availability,canManage:true,legacyLines:[],canDeclareLegacy:false});
+  await d.click(d.getButton('Actualizar estado de canales',host));
+  const placeholder=d.getButton(/^Conectar WhatsApp$/,host).closest('article');
+  assert.ok(placeholder);
+  assert.match(d.textOf(placeholder),/Sin conectar/);
+  assert.ok(!d.textOf(host).includes(receiver));
+  assert.equal(d.findButton('Abrir Inbox',host),null);
+});
+
+test('agency can declare, correct and withdraw a receiver without opening native onboarding',async()=>{
+  const calls=prepare();
+  const corrected='+12025550183';
+  let lines:LegacyWhatsAppLine[]=[];
+  const saves:unknown[][]=[];
+  const withdrawals:unknown[][]=[];
+  globals.__channelsQA.loadChannelSettings=async()=>({ok:true,accounts:[],legacyLines:lines,availability,canManage:true,canDeclareLegacy:true});
+  globals.__channelsQA.saveLegacyWhatsAppLine=async(clientId:string,number:string,previous?:string)=>{
+    saves.push([clientId,number,previous]);
+    lines=[{receiverNumber:number,state:'confirmed'}];
+    return {ok:true};
+  };
+  globals.__channelsQA.removeLegacyWhatsAppLine=async(clientId:string,number:string)=>{
+    withdrawals.push([clientId,number]);
+    lines=[];
+    return {ok:true};
+  };
+  const host=await mount(true,[],[],true);
+  const summary=d.all('summary',host).find(element=>element.textContent===agencySection);
+  assert.ok(summary);
+  await d.click(summary);
+  const form=host.querySelector('form');
+  assert.ok(form);
+  assert.ok(d.textOf(form).includes('Negocio de prueba'));
+  await d.type(d.getField('Número receptor',form),receiver);
+  await d.click(d.getButton('Confirmar línea',form));
+  assert.ok(d.textOf(d.getButton('Abrir Inbox',host).closest('article')).includes(receiver));
+  await d.type(d.getField('Línea que quieres gestionar',form),receiver);
+  await d.type(d.getField('Número receptor',form),corrected);
+  await d.click(d.getButton('Guardar corrección',form));
+  assert.ok(d.textOf(d.getButton('Abrir Inbox',host).closest('article')).includes(corrected));
+  assert.ok(!d.textOf(host).includes(receiver));
+  await d.type(d.getField('Línea que quieres gestionar',form),corrected);
+  await d.click(d.getButton('Retirar declaración',form));
+  assert.equal(d.findButton('Abrir Inbox',host),null);
+  assert.deepEqual(saves,[['client-fixture',receiver,undefined],['client-fixture',corrected,receiver]]);
+  assert.deepEqual(withdrawals,[['client-fixture',corrected]]);
+  assert.equal(calls.starts(),0);
+  assert.equal(calls.authorizations(),0);
 });

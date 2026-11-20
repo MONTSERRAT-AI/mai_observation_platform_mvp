@@ -52,8 +52,9 @@ export async function startChannelOnboarding(input: { tenantId: string; clientId
     const owner = await db.query('SELECT id FROM clients WHERE tenant_id=$1 AND id=$2 AND is_default=false FOR UPDATE', [input.tenantId,input.clientId]);
     if (!owner.rows.length) return null;
     const existing = await db.query<ChannelAccountRow>(`SELECT * FROM inbox_channel_accounts
-      WHERE tenant_id=$1 AND client_id=$2 AND kind=$3
-        AND ($4::uuid IS NULL AND state <> 'connected' OR id=$4::uuid)
+      WHERE tenant_id=$1 AND client_id=$2 AND kind=$3 AND transport='meta'
+        AND (id=$4::uuid OR ($4::uuid IS NULL AND state IN ('never_connected','configuring')
+          AND address IS NULL AND external_account_id IS NULL AND waba_id IS NULL AND disconnected_at IS NULL))
       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, [input.tenantId,input.clientId,input.kind,input.accountId ?? null]);
     let account = existing.rows[0];
     if (input.accountId && !account) return null;

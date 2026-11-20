@@ -30,3 +30,15 @@
 .channels-assistant-jobs li { padding: 8px 0; border-top: 1px solid var(--line); }
 .channels-assistant-jobs small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 @media(max-width:700px) { .channels-assistant { padding-left: 0; } }
+
+.channels-declarations { border-bottom: 1px solid var(--line); }
+.channels-declarations summary { color: var(--foreground); }
+.channels-declarations form { max-width: 32rem; padding: 4px 0 8px; }
+.channels-declarations form p { font-size: 13px; line-height: 1.5; }
+.channels-declarations fieldset { display: grid; gap: 6px; min-width: 0; margin-top: 12px; }
+.channels-declarations label { display: grid; gap: 5px; margin-top: 4px; font-weight: 500; color: var(--foreground); }
+.channels-declarations input, .channels-declarations select { font-weight: 400; }
+.channels-declarations small { font-size: 12px; }
+.channels-declaration-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.channels-declarations [role=alert] { color: var(--danger); }
+.channels-declarations [role=status]:empty { margin: 0; }

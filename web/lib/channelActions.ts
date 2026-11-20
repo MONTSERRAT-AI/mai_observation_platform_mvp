@@ -1,11 +1,13 @@
 'use server';
 
 import { randomInt } from 'node:crypto';
-import { can } from './access';
+import { hasFullAccess } from './access';
+import { normalizePhone } from './phone';
 import { isUuid } from './clientModuleValidation';
-import { resolveChannelAccess } from './channelAccess';
+import { readChannelSettings, resolveChannelAccess } from './channelAccess';
+import { confirmLegacyWhatsAppLine, withdrawLegacyWhatsAppLine } from '@worker/db/repositories/legacyWhatsAppLines.js';
 import {
-  listChannelAccounts,startChannelOnboarding as startOnboarding,saveChannelOnboarding as saveOnboarding,
+  startChannelOnboarding as startOnboarding,saveChannelOnboarding as saveOnboarding,
   prepareChannelAuthorization,claimChannelAuthorization,recordChannelOnboardingError,persistVerifiedMetaAuthorization,
   disconnectChannelAccount,getChannelAccount,getChannelOnboarding,
   cancelChannelAuthorization as cancelAuthorization,
@@ -22,8 +24,47 @@ import { fetchTemplateCatalog } from '@worker/inboxTemplates/meta.js';
 export async function loadChannelSettings(clientId:string){
   const access=await resolveChannelAccess(clientId);
   if(!access.ok)return access;
-  return {ok:true as const,accounts:await listChannelAccounts(access.context.tenantId,clientId),
-    canManage:can(access.context.scope,'inbox.channels.manage',clientId),availability:channelAvailability()};
+  return {ok:true as const,...await readChannelSettings(access.context.scope,clientId)};
+}
+
+async function agencyDeclarationAccess(clientId: string) {
+  const access = await resolveChannelAccess(clientId, true);
+  if (access.ok && !hasFullAccess(access.context.scope)) {
+    return { ok: false as const, error: 'La agencia debe confirmar el número receptor de este negocio.' };
+  }
+  return access;
+}
+
+function receiverNumberOf(value: unknown) {
+  if (typeof value !== 'string' || !/^\+[1-9][\d ()-]{5,38}$/.test(value.trim())) return null;
+  const parsed = normalizePhone({ national: value, country: null });
+  return parsed.ok ? parsed.phone?.e164 ?? null : null;
+}
+
+// The existing row's key stays usable even if a country's numbering plan changes.
+function isSavedReceiver(value: unknown): value is string {
+  return typeof value === 'string' && /^\+[1-9][0-9]{6,14}$/.test(value);
+}
+
+export async function saveLegacyWhatsAppLine(clientId: string, receiverNumber: string, previousReceiverNumber?: string) {
+  const access = await agencyDeclarationAccess(clientId);
+  if (!access.ok) return access;
+  const number = receiverNumberOf(receiverNumber);
+  if (!number) return { ok: false as const, error: 'Escribe el número receptor con + y el indicativo del país.' };
+  if (previousReceiverNumber !== undefined && !isSavedReceiver(previousReceiverNumber)) {
+    return { ok: false as const, error: 'Actualiza Canales para revisar la línea anterior.' };
+  }
+  const saved = await confirmLegacyWhatsAppLine(access.context, number, previousReceiverNumber);
+  return saved ? { ok: true as const } : {
+    ok: false as const, error: 'No se pudo confirmar esta línea. Actualiza Canales y revisa a qué negocio y conexión pertenece el número.',
+  };
+}
+
+export async function removeLegacyWhatsAppLine(clientId: string, receiverNumber: string) {
+  const access = await agencyDeclarationAccess(clientId);
+  if (!access.ok) return access;
+  const removed = isSavedReceiver(receiverNumber) && await withdrawLegacyWhatsAppLine(access.context.tenantId, clientId, receiverNumber);
+  return removed ? { ok: true as const } : { ok: false as const, error: 'Actualiza Canales para revisar la línea que quieres retirar.' };
 }
 export async function startChannelOnboarding(clientId:string,input:{kind:ChannelKind;situation?:OnboardingSituation;accountId?:string}){
   const access=await resolveChannelAccess(clientId,true);
