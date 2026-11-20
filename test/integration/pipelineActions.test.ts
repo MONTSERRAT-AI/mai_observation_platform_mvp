@@ -202,6 +202,14 @@ test('JP-7 §4: the drawer loader returns the full sale and gates on pipeline.vi
     assert.equal(d.appointments[0].status, 'confirmed');
     assert.equal(Number(d.payment?.total), 90000, 'owner has payments.view → sees the recorded payment');
     assert.equal(d.payment?.method, 'Efectivo', 'the method label is joined');
+    const narrowed = await loadOpportunityDrawerAction(s.clientId, opp, false);
+    assert.ok(narrowed.ok); if (narrowed.ok) assert.equal(narrowed.data.payment, null, 'a local money-free review can only narrow the real permissions');
+    const setter = await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'setter' });
+    asUser(setter);
+    const operational = await loadOpportunityDrawerAction(s.clientId, opp);
+    assert.ok(operational.ok);
+    if (operational.ok) assert.equal(operational.data.payment,null,'payments.view alone never exposes money in the Results drawer without analytics.view');
+    asUser(owner);
     assert.equal(d.messages.length, 0, 'no conversation → no messages');
     const qualifiedEvent = d.history.find((e) => e.reason === 'qualified');
     assert.ok(qualifiedEvent, 'the qualified transition is in the history');

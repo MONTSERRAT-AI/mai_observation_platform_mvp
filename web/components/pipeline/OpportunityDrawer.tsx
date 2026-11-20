@@ -19,9 +19,9 @@ const APPT_STATUS_LABEL: Record<string, string> = {
 
 /** Stage-event reason codes → plain Spanish. Unknown codes fall back to a humanised form. */
 const REASON_LABEL: Record<string, string> = {
-  qualified: "Calificada",
-  bot_qualify_new: "Calificada por el bot",
-  bot_qualify_reopen: "Reabierta y calificada por el bot",
+  qualified: "Calificado",
+  bot_qualify_new: "Calificado por el bot",
+  bot_qualify_reopen: "Reabierto y calificado por el bot",
   booking: "Reservó una cita",
   booking_new: "Reservó una cita",
   appointment_completed: "Asistió a la cita",
@@ -31,7 +31,7 @@ const REASON_LABEL: Record<string, string> = {
   inbound: "Nueva conversación",
   inbound_ad: "Entró por un anuncio",
   inbound_new: "Nueva conversación",
-  manual_reopen: "Reabierta manualmente",
+  manual_reopen: "Reabierto manualmente",
   payment_recorded: "Pago registrado",
   payment_voided: "Pago anulado",
   payment_new: "Pago registrado",
@@ -62,7 +62,7 @@ const SENDER_LABEL: Record<DrawerData["messages"][number]["sender"], string> = {
  * JP-7 §4 — the opportunity DRAWER. Clicking a card (board or list) opens this beside the board, not
  * a page change: a right-hand panel on desktop, a full-height sheet on phone. It shows the full
  * stage timeline with timestamps, the qualification evidence, the linked appointment(s), the recorded
- * payment (only when the loader returned one — it is gated server-side by payments.view), the last
+ * payment (only when the loader returned one — it is gated server-side by analytics.view and payments.view), the last
  * few messages with a link into the Inbox, and the stage history with who did each transition. The
  * same actions as the card live at the foot; "Ver ficha" still links to the contact record.
  *
@@ -76,6 +76,7 @@ export function OpportunityDrawer({
   pending,
   reopenWindowDays,
   trapActive = true,
+  showMoney = true,
   onClose,
   onQualify,
   onUnqualify,
@@ -90,6 +91,7 @@ export function OpportunityDrawer({
   /** Pause the focus trap while a modal (Calificar / Perder) is layered over the drawer, so Escape
    *  and Tab belong to that modal, not the drawer. */
   trapActive?: boolean;
+  showMoney?: boolean;
   onClose: () => void;
   onQualify: () => void;
   onUnqualify: () => void;
@@ -108,15 +110,15 @@ export function OpportunityDrawer({
 
   useEffect(() => {
     let alive = true;
-    loadOpportunityDrawerAction(clientId, card.id).then((r) => {
+    loadOpportunityDrawerAction(clientId, card.id, showMoney).then((r) => {
       if (!alive) return;
       if (r.ok) setData(r.data);
-      else setLoadError(r.error ?? "No se pudo cargar la oportunidad.");
+      else setLoadError(r.error ?? "No se pudo cargar el lead.");
     });
     return () => {
       alive = false;
     };
-  }, [clientId, card.id]);
+  }, [clientId, card.id, showMoney]);
 
   const isOpen = card.status === "open";
   const isLost = card.status === "lost";
@@ -130,7 +132,7 @@ export function OpportunityDrawer({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`Oportunidad — ${card.name}`}
+        aria-label={`Lead — ${card.name}`}
         tabIndex={-1}
         className="u-drawer-in relative z-50 flex h-full w-full flex-col border-l border-line bg-surface shadow-xl sm:max-w-[26rem]"
       >
@@ -140,7 +142,7 @@ export function OpportunityDrawer({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-base font-semibold text-foreground">{card.name}</h2>
               <span className="shrink-0 rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-muted">{STAGE_LABEL[card.stage]}</span>
-              {isLost ? <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[0.625rem] font-medium text-warn">Perdida</span> : null}
+              {isLost ? <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[0.625rem] font-medium text-warn">Perdido</span> : null}
               {/* §8: no "Ganada" badge — the stage (Pagó / Asistió) already says the sale was won. The
                   internal status stays `won`; only the redundant label next to the stage is removed. */}
             </div>
@@ -236,7 +238,7 @@ export function OpportunityDrawer({
                 </Section>
               ) : null}
 
-              {/* PAYMENT — present only when the loader returned one (gated by payments.view). */}
+              {/* PAYMENT — present only when the loader returned one (gated by analytics.view and payments.view). */}
               {data.payment ? (
                 <Section title="Pago">
                   <p className="text-xs font-medium text-[var(--success)]">
@@ -300,7 +302,7 @@ export function OpportunityDrawer({
           ) : null}
           {isLost ? <ReopenControl card={card} reopenWindowDays={reopenWindowDays} pending={pending} now={now} onReopen={onReopen} /> : null}
           {isOpen ? (
-            <button type="button" className={DANGER} disabled={pending} onClick={onLose}>Marcar perdida</button>
+            <button type="button" className={DANGER} disabled={pending} onClick={onLose}>Marcar perdido</button>
           ) : null}
           <Link href={contactHref} className={`${GHOST} ml-auto`}>Ver ficha</Link>
         </footer>
@@ -338,7 +340,7 @@ function ReopenControl({ card, reopenWindowDays, pending, now, onReopen }: {
     <span className="max-w-[22rem] text-[0.6875rem] text-faint">
       No se puede reabrir: {daysSince === null
         ? "no hay fecha de cierre"
-        : `pasaron ${daysSince} días desde que se perdió (el límite son ${reopenWindowDays})`}. Una nueva conversación o reserva abrirá una venta nueva.
+        : `pasaron ${daysSince} días desde que se perdió (el límite son ${reopenWindowDays})`}. Una nueva conversación o reserva abrirá un lead nuevo.
     </span>
   );
 }
@@ -346,8 +348,8 @@ function ReopenControl({ card, reopenWindowDays, pending, now, onReopen }: {
 function historyLine(e: DrawerData["history"][number]): string {
   const reason = reasonLabel(e.reason);
   if (reason) return reason;
-  if (e.toStatus === "lost") return "Perdida";
-  if (e.toStatus === "won") return "Ganada";
+  if (e.toStatus === "lost") return "Perdido";
+  if (e.toStatus === "won") return "Ganado";
   if (e.toStage && e.toStage !== e.fromStage) return `→ ${STAGE_LABEL[e.toStage]}`;
   return "Actualización";
 }
