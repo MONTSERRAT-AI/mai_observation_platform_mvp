@@ -55,9 +55,8 @@ export default async function ClientWorkflowsPage({
         title="Actividad de automatizaciones"
         count={workflows.length}
         center={
-          <p className="truncate text-sm text-muted">
-          Elige un flujo para ver sus ejecuciones y su analítica, o usa el selector de la barra superior.
-          </p>
+          // Short enough to fit beside the long title; the top bar's flow selector speaks for itself.
+          <p className="truncate text-sm text-muted">Elige un flujo para ver sus ejecuciones y su analítica.</p>
         }
       />
       <ClientWorkflowsList clientId={client.id} workflows={workflows} />

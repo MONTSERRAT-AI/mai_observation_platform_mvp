@@ -347,7 +347,8 @@ export function ClientInboxWorkspace({
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+          {/* pb-20: the last row can scroll clear of the floating MAI button (bottom-right). */}
+          <div className="min-h-0 flex-1 overflow-y-auto pb-20">
             {all.length === 0 ? (
               scope !== "all" && workflowHandoffActive === false ? (
                 <WorkflowNotSetUp settingsHref={viewerIsFullAccess ? scopeHref(clientId, "settings", scope) : null} />
