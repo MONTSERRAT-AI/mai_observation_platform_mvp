@@ -5,7 +5,7 @@
  *
  *   Ticket promedio = cobrado ÷ citas pagadas (null → "—" when none was paid).
  */
-import type { ProductSalesRow, ServiceStaffSalesRow } from "@worker/db/repositories/salesByService.js";
+import type { ProductSalesRow, ProductSalesSummaryRow, ServiceStaffSalesRow } from "@worker/db/repositories/salesByService.js";
 import { safeDiv } from "./campaignMetrics";
 
 export interface SalesMoney {
@@ -43,11 +43,50 @@ export interface ProductSalesViewRow {
   money?: { cobrado: number };
 }
 
+export interface ProductSummaryRow {
+  key: string;
+  product: string;
+  quantity: number;
+  /** Distinct recorded payments including this product; not additive between products. */
+  sales: number | null;
+  money?: { cobrado: number };
+}
+
+export interface ProfessionalSalesRow extends ServiceCounts {
+  staffId: string;
+  professional: string;
+  services: ServiceSalesRow[];
+  money?: SalesMoney;
+}
+
+export function productSummaryRows(rows: ProductSalesSummaryRow[], canMoney: boolean): ProductSummaryRow[] {
+  return rows.map((r) => ({
+    key: r.product_id ?? `snapshot:${r.product_name}`,
+    product: r.product_name,
+    quantity: r.quantity,
+    sales: r.sales,
+    ...(canMoney ? { money: { cobrado: Number(r.cobrado) } } : {}),
+  }));
+}
+
+/** Real professional totals, without duplicating a professional for each service. */
+export function professionalTotals(rows: ServiceProSalesRow[], canMoney: boolean): ProfessionalSalesRow[] {
+  const by = new Map<string, ServiceProSalesRow[]>();
+  for (const row of rows) by.set(row.staffId, [...(by.get(row.staffId) ?? []), row]);
+  return [...by.entries()].map(([staffId, services]) => ({
+    staffId,
+    professional: services[0].professional,
+    services: services.map((row) => ({ serviceId: row.serviceId, service: row.service, bookings: row.bookings, attended: row.attended, noShows: row.noShows, paid: row.paid, ...(canMoney && row.money ? { money: row.money } : {}) })),
+    ...servicesTotal(services, canMoney),
+  }));
+}
+
 const money = (cobrado: number, paid: number): SalesMoney => ({ cobrado, ticket: safeDiv(cobrado, paid) });
+const hasActivity = (row: ServiceStaffSalesRow) => row.bookings > 0 || row.paid > 0;
 
 /** Per service × professional. */
 export function serviceProRows(rows: ServiceStaffSalesRow[], canMoney: boolean): ServiceProSalesRow[] {
-  return rows.map((r) => {
+  return rows.filter(hasActivity).map((r) => {
     const base: ServiceProSalesRow = {
       serviceId: r.service_id,
       service: r.service_name,
@@ -66,6 +105,7 @@ export function serviceProRows(rows: ServiceStaffSalesRow[], canMoney: boolean):
 export function serviceRows(rows: ServiceStaffSalesRow[], canMoney: boolean): ServiceSalesRow[] {
   const by = new Map<string, { service: string; c: ServiceCounts; cobrado: number }>();
   for (const r of rows) {
+    if (!hasActivity(r)) continue;
     const cur = by.get(r.service_id) ?? { service: r.service_name, c: { bookings: 0, attended: 0, noShows: 0, paid: 0 }, cobrado: 0 };
     cur.c.bookings += r.bookings;
     cur.c.attended += r.attended;

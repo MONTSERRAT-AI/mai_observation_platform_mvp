@@ -6,10 +6,12 @@ import { lastClosedMonthKey } from "./campaignMetrics";
 import { periodMonthOptions, resolvePeriod, type Period, type PeriodOption } from "./pipelinePeriod";
 import {
   productRows,
+  productSummaryRows,
   serviceProRows,
   serviceRows,
   servicesTotal,
   type ProductSalesViewRow,
+  type ProductSummaryRow,
   type SalesMoney,
   type ServiceCounts,
   type ServiceProSalesRow,
@@ -17,7 +19,7 @@ import {
 } from "./salesView";
 import { getClientTimezone } from "@worker/db/repositories/pipeline.js";
 import { listStaff } from "@worker/db/repositories/scheduling/staff.js";
-import { earliestAppointmentAt, productSales, salesByServiceStaff } from "@worker/db/repositories/salesByService.js";
+import { earliestAppointmentAt, hasUnallocatedRecordedPayments, productSales, productSalesSummary, salesByServiceStaff } from "@worker/db/repositories/salesByService.js";
 
 /**
  * PHASE 4 §3 — the server loader for «Qué se vende». ALL enforcement is here:
@@ -50,6 +52,19 @@ export interface SalesView {
   servicesTotal: ServiceCounts & { money?: SalesMoney };
   byProfessional: ServiceProSalesRow[];
   products: ProductSalesViewRow[];
+  productSummary: ProductSummaryRow[];
+  productPaymentCount: number | null;
+  asOf: string;
+  timezone: string;
+  /** QA states can only be supplied by the explicitly gated local reference fixture. */
+  state?: "normal" | "empty" | "partial" | "error" | "loading";
+  referenceExample?: boolean;
+  periodDescription?: string;
+  updatedLabel?: string;
+  /** No saved calculation exists: empty arrays are unavailable, never measured zeroes. */
+  dataUnavailable?: boolean;
+  /** A quality explanation, without a monetary amount or a guessed service allocation. */
+  partialReason?: string;
 }
 
 export type SalesResult = ({ ok: true } & SalesView) | { ok: false };
@@ -61,44 +76,72 @@ export async function loadSalesView(clientId: string, params: SalesParams, now =
   const tenantId = scope.tenantId;
   const canMoney = can(scope, MONEY_PERMISSION, client.id);
   const staffLogin = isSchedulingStaff(scope);
+  if (staffLogin && !scope.schedulingStaffId) return { ok: false };
 
-  const tz = await getClientTimezone(tenantId, client.id);
-  const defaultPeriodKey = lastClosedMonthKey(now, tz);
-  const period = resolvePeriod({ period: params.period || defaultPeriodKey, from: params.from, to: params.to }, now, tz);
-  const window = { fromIso: period.fromIso, toIso: period.toIso };
+  // These initial labels are for an unavailable configuration only; no query uses fallback dates.
+  let tz = "America/Bogota";
+  let defaultPeriodKey = lastClosedMonthKey(now, tz);
+  let period = resolvePeriod({ period: params.period || defaultPeriodKey, from: params.from, to: params.to }, now, tz);
+  let professionals: SalesView["professionals"] = [];
+  let selectedPro: string | null = staffLogin ? scope.schedulingStaffId ?? null : null;
+  let configured = false;
+  try {
+    tz = await getClientTimezone(tenantId, client.id);
+    defaultPeriodKey = lastClosedMonthKey(now, tz);
+    period = resolvePeriod({ period: params.period || defaultPeriodKey, from: params.from, to: params.to }, now, tz);
+    const window = { fromIso: period.fromIso, toIso: period.toIso };
 
-  // The professionals of this client (inactive ones too — they may have sold in the period).
-  const allStaff = await listStaff(tenantId, { clientId: client.id, includeInactive: true });
-  const professionals = staffLogin
-    ? allStaff.filter((s) => s.id === scope.schedulingStaffId).map((s) => ({ id: s.id, name: s.name }))
-    : allStaff.map((s) => ({ id: s.id, name: s.name }));
-  // A staff login is forced to itself (an unbound staff login sees nothing); anyone else may filter.
-  const selectedPro = staffLogin
-    ? (scope.schedulingStaffId ?? null)
-    : params.pro && professionals.some((p) => p.id === params.pro)
-      ? params.pro
-      : null;
-  if (staffLogin && !selectedPro) return { ok: false };
+    // The professionals of this client (inactive ones too — they may have sold in the period).
+    const allStaff = await listStaff(tenantId, { clientId: client.id, includeInactive: true });
+    professionals = staffLogin
+      ? allStaff.filter((s) => s.id === scope.schedulingStaffId).map((s) => ({ id: s.id, name: s.name }))
+      : allStaff.map((s) => ({ id: s.id, name: s.name }));
+    // A staff login is forced to itself (an unbound staff login sees nothing); anyone else may filter.
+    selectedPro = staffLogin
+      ? (scope.schedulingStaffId ?? null)
+      : params.pro && professionals.some((p) => p.id === params.pro)
+        ? params.pro
+        : null;
+    if (staffLogin && !selectedPro) return { ok: false };
+    configured = true;
 
-  const [svc, prod, earliest] = await Promise.all([
-    salesByServiceStaff(tenantId, client.id, window, selectedPro ?? undefined),
-    productSales(tenantId, client.id, window, selectedPro ?? undefined),
-    earliestAppointmentAt(tenantId, client.id),
-  ]);
-  const services = serviceRows(svc, canMoney);
-  return {
-    ok: true,
-    clientId: client.id,
-    period,
-    periodMonths: periodMonthOptions(earliest, now, tz),
-    defaultPeriodKey,
-    canMoney,
-    isStaff: staffLogin,
-    professionals,
-    selectedPro,
-    services,
-    servicesTotal: servicesTotal(services, canMoney),
-    byProfessional: serviceProRows(svc, canMoney),
-    products: productRows(prod, canMoney),
-  };
+    const [svc, prod, productSummary, earliest, incomplete] = await Promise.all([
+      salesByServiceStaff(tenantId, client.id, window, selectedPro ?? undefined),
+      productSales(tenantId, client.id, window, selectedPro ?? undefined),
+      productSalesSummary(tenantId, client.id, window, selectedPro ?? undefined),
+      earliestAppointmentAt(tenantId, client.id),
+      hasUnallocatedRecordedPayments(tenantId, client.id, window, selectedPro ?? undefined),
+    ]);
+    const services = serviceRows(svc, canMoney);
+    return {
+      ok: true,
+      clientId: client.id,
+      period,
+      periodMonths: periodMonthOptions(earliest, now, tz),
+      defaultPeriodKey,
+      canMoney,
+      isStaff: staffLogin,
+      professionals,
+      selectedPro,
+      services,
+      servicesTotal: servicesTotal(services, canMoney),
+      byProfessional: serviceProRows(svc, canMoney),
+      products: productRows(prod, canMoney),
+      productSummary: productSummaryRows(productSummary.rows, canMoney),
+      productPaymentCount: productSummary.payments,
+      asOf: now.toISOString(),
+      timezone: tz,
+      ...(incomplete ? { state: "partial" as const, partialReason: "Hay cobros registrados con importes sin desglosar en líneas. El cobrado por servicio es parcial; no se atribuyó el total del cobro a un servicio." } : {}),
+    };
+  } catch {
+    // Access and Staff scoping have already succeeded. There is no persistent results cache:
+    // retain the selected scope, but do not present fabricated zeroes or a saved/updated timestamp.
+    return {
+      ok: true, clientId: client.id, period, periodMonths: periodMonthOptions(null, now, tz), defaultPeriodKey,
+      canMoney, isStaff: staffLogin, professionals, selectedPro,
+      services: [], servicesTotal: servicesTotal([], false), byProfessional: [], products: [], productSummary: [], productPaymentCount: null,
+      asOf: now.toISOString(), timezone: tz, state: "error", dataUnavailable: true,
+      ...(!configured ? { periodDescription: "No se pudo consultar la configuración del periodo" } : {}),
+    };
+  }
 }
