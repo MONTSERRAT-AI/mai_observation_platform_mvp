@@ -1,6 +1,8 @@
 import { readMetaConfiguration } from '@worker/inboxChannels/meta.js';
 import { parseMetaWebhookEvents,verifyMetaWebhookSignature } from '@worker/inboxChannels/webhook.js';
 import { ingestMetaEvent } from '@worker/inboxChannels/ingress.js';
+import { parseMetaCoexistenceEvents } from '@worker/inboxChannels/coexistenceWebhook.js';
+import { ingestMetaCoexistenceEvent } from '@worker/inboxChannels/coexistenceIngress.js';
 
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
@@ -16,13 +18,17 @@ export async function GET(req:Request){
 export async function POST(req:Request){
   const config=readMetaConfiguration();
   if(!config)return new Response('Not configured',{status:503,headers});
-  if(Number(req.headers.get('content-length'))>1_048_576)return new Response('Too large',{status:413,headers});
-  const body=await req.text();
-  if(Buffer.byteLength(body)>1_048_576)return new Response('Too large',{status:413,headers});
+  const max=16*1_048_576; // History chunks can contain thousands of messages; bound before JSON parsing.
+  if(Number(req.headers.get('content-length'))>max)return new Response('Too large',{status:413,headers});
+  const reader=req.body?.getReader(),chunks:Uint8Array[]=[];let length=0;
+  if(reader)for(;;){const part=await reader.read();if(part.done)break;length+=part.value.byteLength;if(length>max){await reader.cancel();return new Response('Too large',{status:413,headers});}chunks.push(part.value);}
+  const body=Buffer.concat(chunks,length);
   if(!verifyMetaWebhookSignature(body,req.headers.get('x-hub-signature-256'),config.appSecret))return new Response('Forbidden',{status:403,headers});
   let payload:unknown;
-  try{payload=JSON.parse(body);}catch{return new Response('Bad JSON',{status:400,headers});}
+  try{payload=JSON.parse(body.toString('utf8'));}catch{return new Response('Bad JSON',{status:400,headers});}
   try{
+    // A lifecycle revocation or cellular human reply blocks automation before live dispatch.
+    for(const event of parseMetaCoexistenceEvents(payload))await ingestMetaCoexistenceEvent(event);
     for(const event of parseMetaWebhookEvents(payload))await ingestMetaEvent(event);
     return Response.json({received:true},{headers});
   }catch{

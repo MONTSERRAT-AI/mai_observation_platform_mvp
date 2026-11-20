@@ -1,11 +1,11 @@
 "use server";
 
-import { getConversationChannel } from "@worker/db/repositories/inboxChannels.js";
+import {NativeAssistantUnavailableError} from '@worker/nativeAssistant/handoff.js';
 import { revalidatePath } from "next/cache";
 import { NO_PERMISSION, can, getAccessScope, type AccessScope } from "./access";
-import { checkInboxAccess, toHeaderView } from "./inboxData";
+import { checkInboxAccess, toHeaderView,loadInboxChannel } from "./inboxData";
 import type { InboxHeaderView } from "./inboxView";
-import { getConversationForClient, transitionMode } from "@worker/db/repositories/handoff.js";
+import { getConversationForClient, transitionMode,type InboxConversationDetail } from "@worker/db/repositories/handoff.js";
 
 /**
  * Inbox agent actions (H-2): take / dismiss / return-to-bot. EVERY action:
@@ -32,6 +32,10 @@ export interface InboxActionResult {
 const FORBIDDEN = "No tienes acceso a esta conversación.";
 const NOT_FOUND = "Esta conversación ya no existe.";
 const INBOX_DISABLED = "El inbox está desactivado para este cliente.";
+const NO_ASSISTANT="Esta cuenta no tiene un asistente conectado y activo al que devolverla. Puedes seguir atendiéndola desde Inbox.";
+async function actionHeader(tenantId:string,clientId:string,conversation:InboxConversationDetail):Promise<InboxHeaderView>{
+  return {...toHeaderView(conversation),channelAccount:await loadInboxChannel(tenantId,clientId,conversation.id)};
+}
 
 /** Server-side INBOX module gate for the human-intervention actions. Hiding the UI
  * is never enough — take/dismiss/return are refused when inbox is off for the client
@@ -61,7 +65,7 @@ export async function takeConversationAction(
       ok: false,
       conflict: true,
       error: takenMessage(conv.assigned_agent_name),
-      header: toHeaderView(conv),
+      header: await actionHeader(scope.tenantId,clientId,conv),
     };
   }
 
@@ -77,11 +81,11 @@ export async function takeConversationAction(
       ok: false,
       conflict: true,
       error: takenMessage(fresh?.assigned_agent_name ?? null),
-      header: fresh ? toHeaderView(fresh) : undefined,
+      header: fresh ? await actionHeader(scope.tenantId,clientId,fresh) : undefined,
     };
   }
   revalidateInbox(clientId, conversationId);
-  return { ok: true, header: fresh ? toHeaderView(fresh) : undefined };
+  return { ok: true, header: fresh ? await actionHeader(scope.tenantId,clientId,fresh) : undefined };
 }
 
 /** Dismiss a pending conversation back to the bot (without taking it). */
@@ -95,34 +99,36 @@ export async function dismissConversationAction(
 
   const conv = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!conv) return { ok: false, error: NOT_FOUND };
-  if ((await getConversationChannel(scope.tenantId,clientId,conv.id))?.transport === "meta") return {ok:false,error:"Esta cuenta se atiende desde Inbox y no tiene un asistente conectado al que devolverla."};
+  const channel=await loadInboxChannel(scope.tenantId,clientId,conv.id),native=channel?.transport==='meta';
+  if(native&&!channel.assistantAvailable)return {ok:false,error:NO_ASSISTANT};
   if (conv.mode !== "pending") {
     return {
       ok: false,
       conflict: true,
       error: "Esta conversación ya no está esperando a una persona.",
-      header: toHeaderView(conv),
+      header: await actionHeader(scope.tenantId,clientId,conv),
     };
   }
 
   // expectedFrom 'pending' → if a concurrent take made it human, this is a no-op
   // (human→bot is otherwise legal, which would wrongly un-take it).
-  const res = await transitionMode(scope.tenantId, conversationId, "bot", {
+  let res;try{res = await transitionMode(scope.tenantId, conversationId, "bot", {
     source: "agent",
     agentUserId: scope.userId,
     expectedFrom: "pending",
-  });
+    ...(native?{inboxGate:{clientId},nativeAssistantGate:{clientId,canSupervise:can(scope,'inbox.supervise',clientId)}}:{}),
+  });}catch(error){if(error instanceof NativeAssistantUnavailableError)return {ok:false,error:NO_ASSISTANT};throw error;}
   const fresh = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!res.changed) {
     return {
       ok: false,
       conflict: true,
       error: "Esta conversación ya no está esperando a una persona.",
-      header: fresh ? toHeaderView(fresh) : undefined,
+      header: fresh ? await actionHeader(scope.tenantId,clientId,fresh) : undefined,
     };
   }
   revalidateInbox(clientId, conversationId);
-  return { ok: true, header: fresh ? toHeaderView(fresh) : undefined };
+  return { ok: true, header: fresh ? await actionHeader(scope.tenantId,clientId,fresh) : undefined };
 }
 
 /**
@@ -139,13 +145,14 @@ export async function returnConversationToBotAction(
 
   const conv = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!conv) return { ok: false, error: NOT_FOUND };
-  if ((await getConversationChannel(scope.tenantId,clientId,conv.id))?.transport === "meta") return {ok:false,error:"Esta cuenta se atiende desde Inbox y no tiene un asistente conectado al que devolverla."};
+  const channel=await loadInboxChannel(scope.tenantId,clientId,conv.id),native=channel?.transport==='meta';
+  if(native&&!channel.assistantAvailable)return {ok:false,error:NO_ASSISTANT};
   if (conv.mode !== "human") {
     return {
       ok: false,
       conflict: true,
       error: "Esta conversación no la está atendiendo una persona.",
-      header: toHeaderView(conv),
+      header: await actionHeader(scope.tenantId,clientId,conv),
     };
   }
 
@@ -157,22 +164,23 @@ export async function returnConversationToBotAction(
     };
   }
 
-  const res = await transitionMode(scope.tenantId, conversationId, "bot", {
+  let res;try{res = await transitionMode(scope.tenantId, conversationId, "bot", {
     source: "agent",
     agentUserId: scope.userId,
     expectedFrom: "human",
-  });
+    ...(native?{inboxGate:{clientId},nativeAssistantGate:{clientId,canSupervise:can(scope,'inbox.supervise',clientId)}}:{}),
+  });}catch(error){if(error instanceof NativeAssistantUnavailableError)return {ok:false,error:NO_ASSISTANT};throw error;}
   const fresh = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!res.changed) {
     return {
       ok: false,
       conflict: true,
       error: "La conversación cambió antes de poder devolverla. Revisa su estado.",
-      header: fresh ? toHeaderView(fresh) : undefined,
+      header: fresh ? await actionHeader(scope.tenantId,clientId,fresh) : undefined,
     };
   }
   revalidateInbox(clientId, conversationId);
-  return { ok: true, header: fresh ? toHeaderView(fresh) : undefined };
+  return { ok: true, header: fresh ? await actionHeader(scope.tenantId,clientId,fresh) : undefined };
 }
 
 function takenMessage(name: string | null): string {

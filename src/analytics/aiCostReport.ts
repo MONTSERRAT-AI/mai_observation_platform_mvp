@@ -126,7 +126,7 @@ export function renderAiCostMarkdown(r: AiCostReportInput): string {
   out.push('## Cómo leer estas cifras');
   out.push('');
   out.push('- Son **estimaciones a precio de lista**, no la factura del proveedor.');
-  out.push(`- ${estimatePct === null ? 'No hubo llamadas al modelo en el periodo.' : `${estimatePct} % de las llamadas trae solo la estimación que calcula n8n contando texto.`} Esa estimación no incluye los tokens de razonamiento (que el proveedor cobra como salida) ni separa los tokens en caché: el costo real puede ser mayor.`);
+  out.push(cur.nativeAssistant?`- ${cur.nativeAssistant.ai.unreportedCalls ? 'Hay llamadas reservadas sin resultado confirmado; el consumo total es desconocido.' : estimatePct === null ? 'No hubo llamadas al modelo en el periodo.' : `${estimatePct} % de las llamadas trae solo la estimación que calcula n8n contando texto.`} La estimación legacy de n8n no incluye los tokens de razonamiento ni separa caché. El piloto guarda los datos reales recibidos y su tarifa original; razonamiento ya forma parte de salida.`:`- ${estimatePct === null ? 'No hubo llamadas al modelo en el periodo.' : `${estimatePct} % de las llamadas trae solo la estimación que calcula n8n contando texto.`} Esa estimación no incluye los tokens de razonamiento (que el proveedor cobra como salida) ni separa los tokens en caché: el costo real puede ser mayor.`);
   out.push('- «—» o «sin precio» significa desconocido, nunca cero. Un modelo sin precio en la tabla cuenta sus tokens pero no su costo.');
   out.push('- Para saber si un cambio en el bot funcionó, mira las métricas por unidad (por llamada, por ejecución, por conversación): no dependen de cuánta gente escribió.');
   out.push('');
@@ -144,6 +144,16 @@ export function renderAiCostMarkdown(r: AiCostReportInput): string {
   ));
   out.push('');
   out.push(`Tokens del periodo: ${num(cur.totals.inputTokens)} de entrada y ${num(cur.totals.outputTokens)} de salida (comparación: ${num(prev.totals.inputTokens)} y ${num(prev.totals.outputTokens)}).`);
+  if(cur.totals.unknownTokenCalls)out.push(`Son sumas parciales de tokens conocidos: ${cur.totals.unknownTokenCalls} llamadas no tienen cantidades completas.`);
+  if(cur.nativeAssistant){
+    const n=cur.nativeAssistant;
+    out.push('','## Asistente compartido: consumo y cargos separados','');
+    out.push(`IA: ${n.ai.reportedCalls} solicitudes con identificador real; ${n.ai.unreportedCalls} reservas sin confirmación; ${n.ai.unpricedCalls} solicitudes sin tarifa aplicable. Una reserva no es consumo facturado.`);
+    out.push(`WhatsApp: ${n.whatsapp.messages} mensajes, ${n.whatsapp.delivered} entregados, ${n.whatsapp.free} gratuitos confirmados, ${n.whatsapp.pricingUnknown} sin condición de cobro y ${n.whatsapp.unreconciled} sin conciliación.`);
+    out.push(`Cargos conciliados WhatsApp: ${n.whatsapp.money.length?n.whatsapp.money.map(m=>`${m.currency} ${m.amount}`).join('; '):'desconocidos'}. Cada moneda se conserva por separado.`);
+    out.push(`n8n: ${n.n8n.executions} ejecuciones principales, ${n.n8n.subexecutions} subejecuciones. Costo compartido: ${n.n8n.allocationConfigured?n.n8n.money.map(m=>`${m.currency} ${m.amount}`).join('; '):'sin regla de reparto configurada'}. No se reparte silenciosamente por tokens.`);
+    out.push(n.commercialPlan.note);
+  }
   if (cur.coverage.withoutData > 0 || cur.coverage.unscanned > 0) {
     out.push('');
     out.push(`Cobertura: de ${num(cur.coverage.total)} ejecuciones de workflows con IA, ${num(cur.coverage.unscanned)} sin leer y ${num(cur.coverage.withoutData)} sin datos guardados en n8n (tokens desconocidos).`);
@@ -155,7 +165,7 @@ export function renderAiCostMarkdown(r: AiCostReportInput): string {
     ['Negocio', 'Costo', 'Cambio de costo', 'Llamadas', 'Tokens entrada', 'Tokens salida', 'Conversaciones', 'Costo por conversación', 'Cambio por conversación', 'Citas del bot', 'Costo por cita'],
     cur.byClient.map((c) => {
       const ch = cmp.clients[c.clientId ?? ''];
-      return [c.clientName, moneyText(c.cost), ch ? changeText(ch.costUsd) : '', num(c.calls), num(c.inputTokens), num(c.outputTokens),
+      return [c.clientName, moneyText(c.cost), ch ? changeText(ch.costUsd) : '', num(c.hasUnconfirmedCalls?null:c.calls), num(c.unknownTokenCalls||c.hasUnconfirmedCalls?null:c.inputTokens), num(c.unknownTokenCalls||c.hasUnconfirmedCalls?null:c.outputTokens),
         num(c.conversations), usdText(c.perConversationUsd), ch ? changeText(ch.perConversationUsd) : '', num(c.botAppointments), usdText(c.perAppointmentUsd)];
     }),
   ));
@@ -167,8 +177,8 @@ export function renderAiCostMarkdown(r: AiCostReportInput): string {
     cur.byWorkflow.map((w) => {
       const ch = cmp.workflows[w.workflowId];
       return [w.workflowName, w.clientName, w.models.join(', '), moneyText(w.cost), ch ? changeText(ch.costUsd) : '',
-        num(w.executions), usdText(w.perExecutionUsd), num(w.calls > 0 ? Math.round(w.inputTokens / w.calls) : null), ch ? changeText(ch.inputPerCall) : '',
-        num(w.executions > 0 ? w.calls / w.executions : null, 2), ch ? changeText(ch.callsPerExecution) : '', num(w.coverage.withoutData)];
+        num(w.executions), usdText(w.perExecutionUsd), num(!w.hasUnconfirmedCalls&&!w.unknownTokenCalls&&w.calls > 0 ? Math.round(w.inputTokens / w.calls) : null), ch ? changeText(ch.inputPerCall) : '',
+        num(!w.hasUnconfirmedCalls&&w.executions > 0 ? w.calls / w.executions : null, 2), ch ? changeText(ch.callsPerExecution) : '', num(w.coverage.withoutData)];
     }),
   ));
   out.push('');
@@ -176,14 +186,14 @@ export function renderAiCostMarkdown(r: AiCostReportInput): string {
   out.push('');
   out.push(cur.byModel.length === 0 ? 'Sin llamadas al modelo en el periodo.' : table(
     ['Modelo', 'Origen del conteo', 'Llamadas', 'Tokens entrada', 'Tokens salida', 'Costo'],
-    cur.byModel.map((m) => [m.model ?? 'desconocido', m.source === 'estimate' ? 'estimado por n8n' : 'proveedor',
-      num(m.calls), num(m.inputTokens), num(m.outputTokens), moneyText(m.cost)]),
+    cur.byModel.map((m) => [m.model ?? 'desconocido', m.source === 'unknown'?'desconocido':m.source === 'estimate' ? 'estimado por n8n' : 'proveedor',
+      num(m.hasUnconfirmedCalls?null:m.calls), num(m.unknownTokenCalls||m.hasUnconfirmedCalls?null:m.inputTokens), num(m.unknownTokenCalls||m.hasUnconfirmedCalls?null:m.outputTokens), moneyText(m.cost)]),
   ));
   out.push('');
   out.push('## Por día');
   out.push('');
   out.push(table(['Día', 'Llamadas', 'Tokens entrada', 'Tokens salida', 'Costo con precio'],
-    cur.daily.map((d) => [d.day, num(d.calls), num(d.inputTokens), num(d.outputTokens), dayMoneyText(d)])));
+    cur.daily.map((d) => [d.day, num(d.hasUnconfirmedCalls?null:d.calls), num(d.unknownTokenCalls||d.hasUnconfirmedCalls?null:d.inputTokens), num(d.unknownTokenCalls||d.hasUnconfirmedCalls?null:d.outputTokens), dayMoneyText(d)])));
   out.push('');
   out.push('## Reuniones (análisis con IA, conteo real del proveedor)');
   out.push('');
@@ -212,16 +222,20 @@ export function renderAiCostMarkdown(r: AiCostReportInput): string {
     negocio: r.client?.name ?? null,
     facturado_openai_usd: r.billing?.connected ? { periodo: r.billing.totalUsd, comparacion: r.billing.previousTotalUsd, sincronizado: r.billing.lastSyncedAt } : null,
     metricas: Object.fromEntries(keys.map((k) => [k, { actual: cmp.current[k], anterior: cmp.previous[k], cambio: cmp.changes[k], menor_es_mejor: METRIC_DIRECTION[k] === 'lower' }])),
-    por_negocio: cur.byClient.map((c) => ({ negocio: c.clientName, costo_usd: c.cost.usd, costo_parcial: c.cost.partial, llamadas: c.calls, tokens_entrada: c.inputTokens, tokens_salida: c.outputTokens, conversaciones: c.conversations, costo_por_conversacion_usd: c.perConversationUsd, citas_bot: c.botAppointments, cambio: cmp.clients[c.clientId ?? ''] })),
-    por_workflow: cur.byWorkflow.map((w) => ({ workflow: w.workflowName, workflow_id: w.workflowId, negocio: w.clientName, modelos: w.models, costo_usd: w.cost.usd, costo_parcial: w.cost.partial, ejecuciones: w.executions, llamadas: w.calls, tokens_entrada: w.inputTokens, tokens_salida: w.outputTokens, sin_datos_n8n: w.coverage.withoutData, cambio: cmp.workflows[w.workflowId] })),
+    por_negocio: cur.byClient.map((c) => ({ negocio: c.clientName, costo_usd: c.cost.usd, costo_parcial: c.cost.partial, llamadas: c.hasUnconfirmedCalls?null:c.calls, ...(c.hasUnconfirmedCalls?{llamadas_con_id:c.calls}:{}), tokens_entrada: c.unknownTokenCalls || c.hasUnconfirmedCalls ? null : c.inputTokens, tokens_salida: c.unknownTokenCalls || c.hasUnconfirmedCalls ? null : c.outputTokens, ...(c.unknownTokenCalls?{llamadas_sin_tokens:c.unknownTokenCalls}:{}), conversaciones: c.conversations, costo_por_conversacion_usd: c.perConversationUsd, citas_bot: c.botAppointments, cambio: cmp.clients[c.clientId ?? ''] })),
+    por_workflow: cur.byWorkflow.map((w) => ({ workflow: w.workflowName, workflow_id: w.workflowId, negocio: w.clientName, modelos: w.models, costo_usd: w.cost.usd, costo_parcial: w.cost.partial, ejecuciones: w.executions, llamadas: w.hasUnconfirmedCalls?null:w.calls, ...(w.hasUnconfirmedCalls?{llamadas_con_id:w.calls}:{}), tokens_entrada: w.unknownTokenCalls || w.hasUnconfirmedCalls ? null : w.inputTokens, tokens_salida: w.unknownTokenCalls || w.hasUnconfirmedCalls ? null : w.outputTokens, ...(w.unknownTokenCalls?{llamadas_sin_tokens:w.unknownTokenCalls}:{}), sin_datos_n8n: w.coverage.withoutData, cambio: cmp.workflows[w.workflowId] })),
     por_dia: cur.daily.map(({ byClient, unpricedTokensByClient: _unpriced, ...d }) => ({
       ...d,
+      calls: d.hasUnconfirmedCalls?null:d.calls,
+      inputTokens: d.unknownTokenCalls||d.hasUnconfirmedCalls ? null : d.inputTokens,
+      outputTokens: d.unknownTokenCalls||d.hasUnconfirmedCalls ? null : d.outputTokens,
       // Business names, not internal ids: the report is read by people and by an AI.
       por_negocio_usd: Object.fromEntries(Object.entries(byClient).map(([id, usd]) => [
         cur.byClient.find((c) => (c.clientId ?? '') === id)?.clientName ?? id, usd,
       ])),
     })),
     cobertura: cur.coverage,
+    ...(cur.nativeAssistant?{asistente_compartido:cur.nativeAssistant}:{}),
     precios: cur.prices,
   }, null, 2));
   out.push('```');
@@ -244,8 +258,8 @@ export function renderAiCostCsv(r: AiCostReportInput): string {
   ].join(',')];
   const add = (label: string, from: string, to: string, d: AiCostDashboard) => {
     for (const w of d.byWorkflow) {
-      lines.push([label, from, to, w.clientName, w.workflowName, w.workflowId, w.models.join(' + '), w.calls, w.executions,
-        w.inputTokens, w.outputTokens, w.cost.usd === null ? null : Number(w.cost.usd.toFixed(6)), w.cost.partial ? 'si' : 'no']
+      lines.push([label, from, to, w.clientName, w.workflowName, w.workflowId, w.models.join(' + '), w.hasUnconfirmedCalls?null:w.calls, w.executions,
+        w.unknownTokenCalls||w.hasUnconfirmedCalls?null:w.inputTokens, w.unknownTokenCalls||w.hasUnconfirmedCalls?null:w.outputTokens, w.cost.usd === null ? null : Number(w.cost.usd.toFixed(6)), w.cost.partial ? 'si' : 'no']
         .map(csvCell).join(','));
     }
   };

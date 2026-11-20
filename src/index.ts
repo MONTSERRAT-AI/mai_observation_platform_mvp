@@ -8,6 +8,7 @@ import { startAutoLost, stopAutoLost } from './pipeline/autoLost.js';
 import { startAutoReturn, stopAutoReturn } from './handoff/autoReturn.js';
 import { startOccupancyNightly, startOccupancyRollup, stopOccupancyNightly, stopOccupancyRollup } from './occupancy/rollup.js';
 import { startOutbound, stopOutbound } from './outbound/worker.js';
+import {startNativeAssistant,stopNativeAssistant} from './nativeAssistant/worker.js';
 
 /**
  * Mask the password embedded in a PostgreSQL connection string while keeping
@@ -66,6 +67,7 @@ startOccupancyNightly();
 // query), dispatch (due deliveries → signed POSTs, every 5 s; nothing is sent unless a delivery is due)
 // and a daily retention purge. Multi-instance safe (SKIP LOCKED; per-destination cap under its row lock).
 startOutbound();
+startNativeAssistant();
 // El barrido de eliminaciones de Reuniones NO va aquí: tiene su propio
 // entrypoint (`src/maintenanceMain.ts`) y su propio servicio. Este proceso es
 // el de la ingesta de n8n, y mezclarlos haría que reiniciar uno reiniciara el
@@ -88,6 +90,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     stopOccupancyRollup();
     stopOccupancyNightly();
     await stopOutbound();
+    await stopNativeAssistant();
     await closePool();
   } catch (err) {
     logger.error({ err }, 'error during shutdown');

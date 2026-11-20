@@ -6,7 +6,7 @@ import { getAccessScope, can } from "./access";
 import { checkInboxAccess, isUuid } from "./inboxData";
 import { getConversationForClient } from "@worker/db/repositories/handoff.js";
 import { getConversationChannel, getConversationRecipient, listChannelAccounts } from "@worker/db/repositories/inboxChannels.js";
-import { getChannelCredentials } from "@worker/inboxChannels/credentials.js";
+import { getChannelCredentials, getChannelCatalogCredentials } from "@worker/inboxChannels/credentials.js";
 import { readMetaConfiguration } from "@worker/inboxChannels/meta.js";
 import { getOfficialCatalog, replaceOfficialCatalog, recordOfficialCatalogError, getTemplateAttempt, claimTemplateAttempt, finishTemplateAttempt } from "@worker/db/repositories/inboxTemplates.js";
 import { fetchTemplateCatalog, fetchCurrentTemplate, sendOfficialTemplate } from "@worker/inboxTemplates/meta.js";
@@ -21,18 +21,18 @@ export async function loadTemplateCatalogAction(clientId: string, accountId?: st
   if (accountId && !account) return { ok: false, error: "No tienes acceso a esta cuenta." };
   if (!account) return { ok: true, catalog: { account: null, accounts, templates: [], verifiedAt: null, error: null, unavailable: true, canSend: false, canReply: can(scope, "inbox.reply", clientId) } };
   const key = { tenantId: scope.tenantId, clientId, accountId: account.accountId };
-  const [snapshot, credentials] = await Promise.all([getOfficialCatalog(key), getChannelCredentials(scope.tenantId, clientId, account.accountId)]);
-  const available = account.state === "connected" && credentials?.providerReady === true && !!credentials.wabaId && !!credentials.accessToken && !!credentials.phoneNumberId;
-  return { ok: true, catalog: { ...snapshot, accounts, account, unavailable: !available, canSend: can(scope, "inbox.reply", clientId) && available, canReply: can(scope, "inbox.reply", clientId) } };
+  const [snapshot, credentials, sendCredentials] = await Promise.all([getOfficialCatalog(key), getChannelCatalogCredentials(scope.tenantId, clientId, account.accountId), getChannelCredentials(scope.tenantId, clientId, account.accountId)]);
+  const available = !!credentials;
+  return { ok: true, catalog: { ...snapshot, accounts, account, unavailable: !available, canSend: can(scope, "inbox.reply", clientId) && !!sendCredentials, canReply: can(scope, "inbox.reply", clientId) } };
 }
 
 export async function refreshTemplateCatalogAction(clientId: string, accountId: string): Promise<{ ok: true; catalog: TemplateCatalog } | { ok: false; error: string }> {
   const scope = await getAccessScope();
   if (!isUuid(clientId) || !isUuid(accountId) || await checkInboxAccess(scope, clientId, "inbox.view") !== "ok") return { ok: false, error: "No tienes acceso a estas plantillas." };
   const key = { tenantId: scope.tenantId, clientId, accountId };
-  const credentials = await getChannelCredentials(scope.tenantId, clientId, accountId);
-  if (!credentials || credentials.kind !== "whatsapp" || credentials.state !== "connected" || !credentials.providerReady || !credentials.wabaId || !credentials.phoneNumberId || !credentials.accessToken) {
-    return { ok: false, error: "El catálogo de Meta no está disponible: esta cuenta necesita una conexión de WhatsApp verificada. Los últimos datos guardados se conservan." };
+  const credentials = await getChannelCatalogCredentials(scope.tenantId, clientId, accountId);
+  if (!credentials) {
+    return { ok: false, error: "El catálogo necesita una autorización vigente de administración de esta cuenta en Meta. Los últimos datos guardados se conservan; la recepción se comprueba por separado." };
   }
   try {
     const startedAt = new Date().toISOString();

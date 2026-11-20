@@ -11,6 +11,8 @@ import type { AiCostsReport } from "@/lib/aiCosts";
 import { DailyCostChart, dayLong, type Series } from "./DailyCostChart";
 import { OpenAiBillingCard } from "./OpenAiBillingCard";
 import { ClientBillingCard } from "./ClientBillingCard";
+import { NativeAssistantCostsCard } from "./NativeAssistantCostsCard";
+import { NativeAssistantCostRecords } from "./NativeAssistantCostRecords";
 import { localToday } from "@worker/analytics/valueDashboardModel.js";
 import { baseLabelOf, baseSelOf, periodQuery as query, RangeControl, ScreenToggle, selOf, type BaseSel, type Sel } from "./periodControls";
 import { METRIC_DIRECTION, type Change, type DayCost, type MetricKey, type Money } from "@worker/analytics/aiCostModel.js";
@@ -272,7 +274,9 @@ export function AiCostsView({
   const unpricedCalls = cur.unpricedModels.reduce((n, m) => n + m.calls, 0);
   // The four states the period's money can be in (the OpenAI sync error lives in its own card).
   const stateNote =
-    cur.state === "no_activity"
+    cur.nativeAssistant?.ai.unreportedCalls
+      ? `Consumo incompleto: ${nf.format(cur.nativeAssistant.ai.unreportedCalls)} llamadas reservadas aún no tienen resultado confirmado del proveedor. No equivalen a cero consumo.`
+      : cur.state === "no_activity"
       ? "Sin actividad: no hubo llamadas al modelo en este periodo."
       : cur.state === "unpriced"
         ? `Actividad sin tarifa: ${nf.format(unpricedCalls)} llamadas de ${unpricedNames}, sin precio en el catálogo. Sus tokens se cuentan; el costo queda «sin precio», no US$0.`
@@ -305,7 +309,7 @@ export function AiCostsView({
     {
       id: "calls",
       label: "Llamadas al modelo",
-      value: nf.format(t.calls),
+      value: int(cmp.current.calls),
       kind: "measured",
       note: cmp.current.callsPerExecution === null ? "Sin ejecuciones con IA" : `${dec(cmp.current.callsPerExecution)} por ejecución`,
     },
@@ -476,6 +480,8 @@ export function AiCostsView({
 
           {/* --------------------------------------------- OpenAI billing -- */}
           {data.clientBilling ? <ClientBillingCard billing={data.clientBilling} usdCop={usdCop} estimatedUsd={cur.totals.cost.partial ? null : cur.totals.cost.usd} /> : null}
+          {cur.nativeAssistant ? <NativeAssistantCostsCard data={cur.nativeAssistant}/> : null}
+          {cur.nativeAssistant&&!data.client?<NativeAssistantCostRecords/>:null}
           {data.billing ? (
             <OpenAiBillingCard
               billing={data.billing}
@@ -688,7 +694,7 @@ export function AiCostsView({
                           <td>{nf.format(c.botAppointments)}</td>
                           <td>{usdText(c.perAppointmentUsd)}</td>
                           <td>
-                            {compact.format(c.inputTokens)} / {compact.format(c.outputTokens)}
+                            {c.unknownTokenCalls||c.hasUnconfirmedCalls?'Sin dato completo':`${compact.format(c.inputTokens)} / ${compact.format(c.outputTokens)}`}
                           </td>
                         </tr>
                       );
@@ -753,11 +759,11 @@ export function AiCostsView({
                           </td>
                           <td>{nf.format(w.executions)}</td>
                           <td>{usdText(w.perExecutionUsd)}</td>
-                          <td>{int(w.calls > 0 ? w.inputTokens / w.calls : null)}</td>
+                          <td>{int(!w.hasUnconfirmedCalls && !w.unknownTokenCalls && w.calls > 0 ? w.inputTokens / w.calls : null)}</td>
                           <td>
                             <ChangeCell metric="inputPerCall" c={ch?.inputPerCall} />
                           </td>
-                          <td>{dec(w.executions > 0 ? w.calls / w.executions : null)}</td>
+                          <td>{dec(!w.hasUnconfirmedCalls && w.executions > 0 ? w.calls / w.executions : null)}</td>
                           <td>
                             <ChangeCell metric="callsPerExecution" c={ch?.callsPerExecution} />
                           </td>
@@ -794,10 +800,10 @@ export function AiCostsView({
                         <tr key={`${m.model}-${m.source}`}>
                           <td className={a.name}>{m.model ?? "desconocido"}</td>
                           <td>
-                            <KindTag kind={m.source === "estimate" ? "estimate" : "measured"} />
+                            {m.source==='unknown'?<span className={a.muted}>Sin medición</span>:<KindTag kind={m.source === "estimate" ? "estimate" : "measured"} />}
                           </td>
                           <td>
-                            {compact.format(m.inputTokens)} / {compact.format(m.outputTokens)}
+                            {m.unknownTokenCalls||m.hasUnconfirmedCalls?'Sin dato completo':`${compact.format(m.inputTokens)} / ${compact.format(m.outputTokens)}`}
                           </td>
                           <td>
                             <MoneyCell m={m.cost} rate={usdCop} />
