@@ -7,7 +7,7 @@
   --sales-rank-active: #8E3B78; --sales-rank-rest: #C98BB7;
   --sales-selection-ring: #12151B; --sales-selection-edge: #FFFFFF;
   --sales-attended: #8E3B78; --sales-no-show: #E9C47A; --sales-other-state: #D5D8DD;
-  --sales-swatch-edge: #C6AABF;
+  --sales-mark-edge: #8E3B78; --sales-swatch-edge: #8E3B78;
   min-width: 0; min-height: 0; flex: 1; overflow: auto; background: var(--kF3F4F6,#F3F4F6); color: var(--k12151B,#12151B);
 }
 /* Dark fills and their labels are paired. Pale light-theme fills must never
@@ -17,11 +17,11 @@
   --sales-series-1-bg: #5A2E4F; --sales-series-1-ink: #FBEAF6;
   --sales-series-2-bg: #45273E; --sales-series-2-ink: #FBEAF6;
   --sales-series-3-bg: #34232F; --sales-series-3-ink: #FBEAF6;
-  --sales-plot-0: #D58BBC; --sales-plot-1: #B879A3; --sales-plot-2: #9F6B92; --sales-plot-3: #8C6081;
-  --sales-rank-active: #D58BBC; --sales-rank-rest: #A66B96;
+  --sales-plot-0: #70315E; --sales-plot-1: #5A2E4F; --sales-plot-2: #45273E; --sales-plot-3: #34232F;
+  --sales-rank-active: #70315E; --sales-rank-rest: #5A2E4F;
   --sales-selection-ring: #F0B7DA; --sales-selection-edge: #30212D;
-  --sales-attended: #D58BBC; --sales-no-show: #E9C47A; --sales-other-state: #96909B;
-  --sales-swatch-edge: #AA7A99;
+  --sales-attended: #70315E; --sales-no-show: #E9C47A; --sales-other-state: #96909B;
+  --sales-mark-edge: #A56A95; --sales-swatch-edge: #A56A95;
 }
 .rs-sales .sales-content { display: flex; flex-direction: column; gap: 18px; padding: 28px 32px 40px; }
 .rs-sales button { font-family: inherit; cursor: pointer; }
@@ -52,7 +52,7 @@
 .sales-filter-menu button:focus-visible { outline: 2px solid var(--foreground); outline-offset: 1px; }
 .rs-sales .sales-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--kDDE0E5,#DDE0E5); overflow-x: auto; overflow-y: hidden; }
 .rs-sales .sales-tabs > button { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 4px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--k6E7075,#6E7075); font-size: 14px; font-weight: 400; white-space: nowrap; }
-.rs-sales .sales-tabs > button[aria-selected=true] { border-bottom-color: #B8619E; color: var(--k12151B,#12151B); font-weight: 600; }
+.rs-sales .sales-tabs > button[aria-selected=true] { border-bottom-color: var(--sales-mark-edge); color: var(--k12151B,#12151B); font-weight: 600; }
 .rs-sales .sales-tabs > button > span { padding: 1px 7px; border-radius: 10px; background: var(--kF4F5F7,#F4F5F7); color: var(--k4A4D54,#4A4D54); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .rs-sales .sales-tabs > button[aria-selected=true] > span { background: var(--kEEF0F3,#EEF0F3); }
 .rs-sales .sales-tabpanel { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
@@ -86,7 +86,7 @@
 .rs-sales .sales-share { display: flex; flex-direction: column; gap: 8px; }
 .rs-sales .sales-share > strong { font-size: 12px; color: var(--k4A4D54,#4A4D54); }
 .rs-sales .sales-share-strip { display: flex; gap: 2px; height: 30px; border-radius: 8px; overflow: hidden; }
-.rs-sales .sales-share-strip > button { padding: 0; border: 0; transition: opacity 160ms; }
+.rs-sales .sales-share-strip > button { padding: 0; border: 0; transition: opacity 160ms; box-shadow: inset 0 0 0 1px var(--sales-mark-edge); }
 .rs-sales .sales-share-strip > button:focus-visible { outline-offset: -2px; }
 .rs-sales .sales-share-strip > button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--sales-selection-ring); }
 .rs-sales .sales-share-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
@@ -100,7 +100,7 @@
 .rs-sales .sales-rank-name { min-width: 0; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-sales .sales-rank-row[aria-pressed=true] .sales-rank-name { font-weight: 600; }
 .rs-sales .sales-rank-track { position: relative; height: 22px; border-radius: 7px; background: var(--kF1F2F4,#F1F2F4); }
-.rs-sales .sales-rank-track > i { position: absolute; inset: 0 auto 0 0; border-radius: 7px; transition: width 260ms ease; }
+.rs-sales .sales-rank-track > i { position: absolute; inset: 0 auto 0 0; border-radius: 7px; transition: width 260ms ease; box-shadow: inset 0 0 0 1px var(--sales-mark-edge); }
 .rs-sales .sales-rank-value { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rs-sales .sales-rank-value > svg { color: var(--kAEAEB2,#AEAEB2); }
 .rs-sales .sales-rank-row[aria-pressed=true] .sales-rank-value > svg { color: var(--k12151B,#12151B); }
@@ -110,6 +110,7 @@
 .rs-sales .sales-mix { display: flex; flex-direction: column; gap: 8px; }
 .rs-sales .sales-mix > span { font-size: 12.5px; color: var(--k4A4D54,#4A4D54); }
 .rs-sales .sales-mix-bar { display: flex; height: 14px; border-radius: 5px; overflow: hidden; background: var(--kF1F2F4,#F1F2F4); }
+.rs-sales .sales-mix-bar > i { box-shadow: inset 0 0 0 1px var(--sales-mark-edge); }
 .rs-sales .sales-mix-legend { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .rs-sales .sales-mix-legend > span { display: flex; align-items: center; gap: 8px; }
 .rs-sales .sales-mix-legend > span > span { flex: 1; }
@@ -125,7 +126,7 @@
 .rs-sales .sales-sub-service > span { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
 .rs-sales .sales-sub-service > span > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rs-sales .sales-sub-service > i { height: 6px; border-radius: 3px; background: var(--kF1F2F4,#F1F2F4); }
-.rs-sales .sales-sub-service > i > i { display: block; height: 6px; border-radius: 3px; background: var(--sales-rank-active); }
+.rs-sales .sales-sub-service > i > i { display: block; height: 6px; border-radius: 3px; background: var(--sales-rank-active); box-shadow: inset 0 0 0 1px var(--sales-mark-edge); }
 .rs-sales .sales-table-card { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; }
 .rs-sales .sales-download { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; border: 0; border-radius: 9px; background: var(--k12151B,#12151B); color: var(--kFFFFFF,#FFFFFF); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .rs-sales .sales-table-scroll { overflow-x: auto; border: 1px solid var(--kE4E6EB,#E4E6EB); border-radius: 10px; }

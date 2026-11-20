@@ -1,21 +1,28 @@
-# Ventas: contraste en oscuro
+# Ventas: morado oscuro legible
 
 Base: `origin/main` en `1231caa`. Rama: `codex/resultados-ocupacion-dia`.
 
-Los bloques pequeños conservaban texto negro al cambiar su fondo a un violeta oscuro. Cada serie ahora tiene un par de colores de fondo/texto por tema. Las barras, la distribución y los indicadores del detalle usan acentos propios para seguir visibles sobre las tarjetas oscuras. Selección y foco tienen contornos reconocibles.
+Ventas conserva su identidad morada en Servicios, Productos y Por profesional. En oscuro, las barras y los segmentos usan el morado profundo de los bloques de Servicios, con límites visibles para distinguirlos del fondo; se elimina el lila claro de los gráficos. Cada serie tiene un par de colores de fondo/texto por tema para conservar la legibilidad. Las inasistencias siguen en ámbar y los otros estados en gris. Selección y foco tienen contornos reconocibles.
 
 No cambian las consultas, importes, filtros ni permisos de Ventas.
 
 ## Validación
 
-- Pruebas de contraste contra las variables CSS reales, incluido porcentaje y hover: texto mínimo 4,71:1 en claro y 7,95:1 en oscuro. Indicadores oscuros y selección: al menos 3:1.
-- Pruebas DOM de Ventas y contraste: 17 correctas; incluidas en la suite completa de 1.920 unitarias correctas.
+- Pruebas de contraste contra las variables CSS reales, incluido porcentaje y hover: texto al menos 4,5:1; indicadores o sus límites visibles y selección al menos 3:1.
+- Pruebas DOM de Ventas y contraste: 10 correctas; suite completa de 1.922 unitarias y 1.013 integraciones correctas.
 - 63 pruebas de autenticación correctas. Compilaciones worker y Next.js, TypeScript y ESLint de los archivos web modificados: correctos.
 - Revisión en la aplicación completa con datos sintéticos, a 360 × 800, 1280 × 900 y 1440 × 1000. Comprobados Servicios, Productos, Por profesional, selección por teclado, foco visible y ausencia de desbordamiento horizontal de la página. Las pestañas/tablas conservan su desplazamiento interno existente.
 
 ## Capturas finales
 
-Capturadas sobre `next start`, sin herramientas de desarrollo superpuestas:
+Paleta morada oscura final, capturada sobre `next start`:
+
+- [Productos, oscuro, escritorio](capturas/ventas-morado-productos-dark-desktop.jpg)
+- [Productos, oscuro, móvil](capturas/ventas-morado-productos-dark-mobile.jpg)
+- [Productos, claro, escritorio](capturas/ventas-morado-productos-light-desktop.jpg)
+- [Servicios, oscuro, escritorio](capturas/ventas-morado-servicios-dark-desktop.jpg)
+
+Capturas de la primera corrección de contraste, anteriores al ajuste de las barras a morado oscuro:
 
 - [Servicios, oscuro, escritorio](capturas/ventas-dark-desktop.jpg)
 - [Servicios, claro, escritorio](capturas/ventas-light-desktop.jpg)

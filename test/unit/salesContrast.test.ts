@@ -41,12 +41,35 @@ test('service text stays readable against every actual theme fill, including per
   }
 });
 
-test('dark ranking, distribution and detail marks remain distinct from their real surfaces', () => {
-  const vars = variables(block(css, '.dark .rs-sales'));
-  const darkSurfaces = variables(block(surfaces, '.dark .rs-surface'));
-  const card = color(darkSurfaces, '--kFFFFFF'), track = color(darkSurfaces, '--kF1F2F4');
-  for (const key of ['--sales-plot-0', '--sales-plot-1', '--sales-plot-2', '--sales-plot-3', '--sales-rank-active', '--sales-rank-rest', '--sales-attended', '--sales-no-show', '--sales-other-state']) {
-    for (const surface of [card, track]) assert.ok(ratio(color(vars, key), surface) >= 3, `${key} contrast against chart surface`);
+test('ranking, distribution and detail marks remain distinct from their real light and dark surfaces', () => {
+  for (const selector of ['.rs-sales .sales-share-strip > button', '.rs-sales .sales-rank-track > i', '.rs-sales .sales-mix-bar > i', '.rs-sales .sales-sub-service > i > i']) {
+    assert.match(block(css, selector), /box-shadow:\s*inset 0 0 0 1px var\(--sales-mark-edge\)/, `${selector} needs its real contrasting boundary`);
+  }
+  for (const prefix of ['', '.dark ']) {
+    const vars = variables(block(css, prefix + '.rs-sales'));
+    const themeSurfaces = variables(block(surfaces, prefix + '.rs-surface'));
+    const card = color(themeSurfaces, '--kFFFFFF'), track = color(themeSurfaces, '--kF1F2F4');
+    for (const key of ['--sales-plot-0', '--sales-plot-1', '--sales-plot-2', '--sales-plot-3', '--sales-rank-active', '--sales-rank-rest', '--sales-attended', '--sales-no-show', '--sales-other-state']) {
+      for (const surface of [card, track]) {
+        const contrast = Math.max(ratio(color(vars, key), surface), ratio(color(vars, '--sales-mark-edge'), surface));
+        assert.ok(contrast >= 3, `${prefix}${key} fill or actual boundary contrast against chart surface`);
+      }
+    }
+    for (const surface of [card, track]) assert.ok(ratio(color(vars, '--sales-swatch-edge'), surface) >= 3, `${prefix}legend boundary contrast`);
   }
   assert.doesNotMatch(css, /\.sales-share-strip > button\s*\{[^}]*opacity:/, 'unselected dark segments must not fade into their surface');
+});
+
+test('Sales retains purple accents and dark chart fills without pastel bars', () => {
+  for (const theme of ['.rs-sales', '.dark .rs-sales']) {
+    const vars = variables(block(css, theme));
+    const keys = [0, 1, 2, 3].flatMap(i => [`--sales-series-${i}-bg`, `--sales-plot-${i}`]);
+    keys.push('--sales-rank-active', '--sales-rank-rest', '--sales-attended', '--sales-mark-edge', '--sales-swatch-edge');
+    for (const key of keys) {
+      const [red, green, blue] = color(vars, key);
+      assert.ok(red > green && blue > green, `${theme} ${key} must remain purple`);
+      if (theme.startsWith('.dark') && !key.endsWith('-edge')) assert.ok(luminance([red, green, blue]) < .09, `${key} must remain a dark fill rather than a pastel`);
+    }
+  }
+  assert.match(block(css, '.rs-sales .sales-tabs > button[aria-selected=true]'), /border-bottom-color:\s*var\(--sales-mark-edge\)/);
 });
