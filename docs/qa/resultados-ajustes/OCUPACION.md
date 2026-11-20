@@ -4,7 +4,7 @@ Base: `origin/main` en `1231caa`. Rama: `codex/resultados-ocupacion-dia`.
 
 ## Cambios
 
-- Navegación conectada **Meses → Semanas → Semana → Día** desde las columnas del gráfico y su botón de retorno, con fechas visibles. Se retiró la fila de cuatro tarjetas a petición del usuario. Meses representa los doce meses del año elegido; Semanas muestra las semanas del mes elegido, recortadas a ese mes.
+- Navegación conectada **Meses → Semanas → Semana → Día** desde las columnas del gráfico y un selector compacto «Vista» junto a la fecha. A petición del usuario, se retiraron la fila de cuatro tarjetas y el enlace «Volver a…». Meses representa los doce meses del año elegido; Semanas muestra las semanas del mes elegido, recortadas a ese mes.
 - Al seleccionar un mes, semana o día, el servidor actualiza juntos los totales y el gráfico del período. Un día muestra sus horas, el resumen por profesional y el acceso a esa fecha en la Agenda real.
 - Las semanas que cruzan de mes excluyen los días externos; no aparecen como días cerrados ni como cero. Se validan fechas y contexto mensual residual en las URLs.
 - **Horario sin citas** separa el valor completo de su etiqueta. La cuadrícula anterior recortaba las horas: `34 h 45 min` podía verse como `45 min`. Ahora se permite espacio suficiente en escritorio y se reorganizan barras y texto en móvil.
@@ -22,6 +22,8 @@ Base: `origin/main` en `1231caa`. Rama: `codex/resultados-ocupacion-dia`.
 - Comprobado en navegador que «Abrir este día en Agenda» abre la vista diaria y la fecha seleccionada. Ningún mensaje real enviado.
 
 ## Capturas
+
+La versión actual con selector «Vista» está en [escritorio](capturas/ocupacion-selector-desktop.jpg) y [móvil](capturas/ocupacion-selector-mobile.jpg). Pasan 19 pruebas DOM/auditoría, TypeScript de la compilación Next.js y ESLint; se verificaron las cuatro opciones, la conservación de fecha/filtros y los cambios de nivel en navegador a 1280 × 720 y 360 × 800 sin desbordamiento de página.
 
 El ajuste posterior sin fila de tarjetas se muestra en [escritorio](capturas/ocupacion-sin-tarjetas-desktop.jpg) y [móvil](capturas/ocupacion-sin-tarjetas-mobile.jpg). Se comprobaron 19 pruebas DOM/auditoría, compilación Next.js y ESLint, además del acceso diario y regreso con teclado en la aplicación a 1280 × 720 y 360 × 800. Las capturas siguientes documentan la entrega inicial, previa a ese ajuste visual.
 

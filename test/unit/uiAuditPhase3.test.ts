@@ -134,8 +134,10 @@ test('Métodos de pago keeps the shared surface and Ocupación uses the scoped r
   assert.ok(!/occ-breadcrumb|occ-navigation|data-occ-level/.test(occ) && !/\.occ-breadcrumb|\.occ-navigation/.test(css), 'the row of level cards and its obsolete styles are removed');
   assert.ok(occ.includes('<h2 id="occ-chart-title"') && occ.includes('{title}</h2><p>{rangeLabel} · {who}</p>'), 'the chart keeps the current level title, date range and professional scope');
   assert.ok(occ.includes('<span aria-live="polite">{rangeLabel}</span>'), 'the current period remains visible and announced');
-  assert.match(occ, /className="occ-chart-controls"[\s\S]*?className="occ-back"[\s\S]*?Volver a /, 'the chart has a named return control instead of level cards');
-  assert.ok(occ.includes("'la semana'") && occ.includes("'las semanas del mes'") && occ.includes("'los meses'"), 'each return action names its destination');
+  assert.ok(!/occ-back|Volver a /.test(occ) && !/\.occ-back/.test(css), 'the back link and its obsolete styles are removed');
+  assert.match(occ, /className="occ-period-row"[\s\S]*?<label[^>]*><span>Vista<\/span><select[^>]*aria-label="Vista de ocupación"/, 'the native view selector has a visible and accessible name beside the date');
+  assert.match(occ, /<select[^>]*value=\{level\}[^>]*onChange=/, 'the selector exposes its current level and changes it');
+  for(const [value,label] of [['months','Meses'],['weeks','Semanas'],['week','Semana'],['day','Día']])assert.ok(occ.includes(`<option value="${value}">${label}</option>`), `the ${value} option keeps its complete Spanish name`);
   assert.match(css, /\.occ-results :is\(button,a,select\):focus-visible\{outline:2px/, 'the keyboard focus remains visible on navigation controls');
   assert.ok(occ.includes("label:'Inasistencias'") && !occ.includes('No-shows'), 'the new detail uses Spanish terminology');
 });

@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import {dom} from './support/dom.js';
 import {makeOccupancyReferenceFixture} from '../../web/lib/occupancyReference.js';
+import {occupancyDayShift} from '../../web/lib/occupancyResults.js';
 import type {OccupancyView} from '../../web/lib/occupancyData.js';
 
 const d=await dom();
@@ -31,9 +32,12 @@ const assertCalendarContext=(host:Element,view:OccupancyView)=>{
   const title=host.querySelector('#occ-chart-title')!,period=host.querySelector('.occ-period')!;
   assert.ok(title);assert.ok(period);assert.ok(d.textOf(period).includes(view.period.from.slice(0,4)));
   assert.ok(d.textOf(host.querySelector('.occ-card-title p')).includes(d.textOf(period)),'the title context matches the period control');
-  const back=host.querySelectorAll('.occ-back');
-  assert.equal(back.length,view.results?.level==='months'?0:1);
-  if(back.length)assert.ok(back[0].closest('.occ-chart-controls'),'return control belongs to the chart');
+  assert.equal(host.querySelector('.occ-back'),null);assert.equal(d.findButton('Volver a ',host),null);
+  const selects=host.querySelectorAll<HTMLSelectElement>('select[aria-label="Vista de ocupación"]');assert.equal(selects.length,1);
+  const select=selects[0];assert.equal(select.value,view.results?.level);
+  assert.ok(select.closest('.occ-period-row'),'view and date share the period controls');
+  assert.match(d.textOf(select.closest('label')),/^Vista/,'the field has a visible name');
+  assert.deepEqual(Array.from(select.options,option=>[option.value,d.textOf(option)]),[['months','Meses'],['weeks','Semanas'],['week','Semana'],['day','Día']]);
 };
 
 test('calendar drill-down navigates months to month weeks to week to day without losing scope',async()=>{
@@ -58,7 +62,7 @@ test('calendar drill-down navigates months to month weeks to week to day without
   assert.equal(d.textOf(host).includes('$'),false);
 });
 
-test('day view exposes only that date in its map, shows hour minutes, links to Agenda and supports returning to week',async()=>{
+test('day view exposes only that date in its map, shows hour minutes, links to Agenda and changes to week',async()=>{
   globals.__occupancyQuery='qaData=fixture&site=s1&staff=a&vista=dia&d=2020-11-18&mes=2020-11';
   const view=fixture({vista:'dia',anchor:'2020-11-18',month:'2020-11',staffId:'a'}),host=await renderView(view);
   assertCalendarContext(host,view);assert.equal(d.textOf(host.querySelector('.occ-period')),'Miércoles 18 nov 2020');
@@ -71,22 +75,28 @@ test('day view exposes only that date in its map, shows hour minutes, links to A
   const agenda=host.querySelector<HTMLAnchorElement>('.occ-day-agenda')!;assert.ok(agenda.href.includes('/scheduling/agenda?site=reference-site&date=2020-11-18&view=day&staff=a'));
   await d.click(d.getButton('Tabla',host));assert.equal(host.querySelectorAll('.occ-map-table [role="row"]').length,1);
   assert.match(d.textOf(host.querySelector('.occ-map-table')),/^Miércoles 18 nov/);
-  await d.click(d.getButton('Volver a la semana',host));const url=lastUrl();assert.equal(url.searchParams.get('vista'),'semana');assert.equal(url.searchParams.get('mes'),'2020-11');assert.equal(url.searchParams.get('staff'),'a');
+  await d.type(d.getField('Vista de ocupación',host),'week');const url=lastUrl();assert.equal(url.searchParams.get('vista'),'semana');assert.equal(url.searchParams.get('mes'),'2020-11');assert.equal(url.searchParams.get('staff'),'a');
 });
 
-test('one chart return control climbs day to week to month weeks to months and preserves date and filters',async()=>{
-  for(const [vista,label,target,date,month] of [
-    ['dia','Volver a la semana','semana','2020-11-18','2020-11'],
-    ['semana','Volver a las semanas del mes','semanas','2020-11-01','2020-11'],
-    ['semanas','Volver a los meses','meses','2020-11-18',null],
-  ] as const){
-    globals.__occupancyQuery='qaData=fixture&qaMoney=0&site=s1&staff=a&vista='+vista+'&d=2020-11-18&mes=2020-11';
-    const view=fixture({vista,anchor:'2020-11-18',month:'2020-11',staffId:'a'}),host=await renderView(view);
-    assertCalendarContext(host,view);await d.click(d.getButton(label,host.querySelector('.occ-chart-controls')!));
-    const url=lastUrl();assert.equal(url.searchParams.get('vista'),target);assert.equal(url.searchParams.get('d'),date);assert.equal(url.searchParams.get('mes'),month);
-    for(const [key,value] of [['qaData','fixture'],['qaMoney','0'],['site','s1'],['staff','a']])assert.equal(url.searchParams.get(key),value);
-    await d.cleanup();
+test('the compact view select changes between all levels while preserving anchor, month context and other filters',async()=>{
+  const levels=[['months','meses'],['weeks','semanas'],['week','semana'],['day','dia']] as const;
+  for(const [current,vista] of levels){
+    for(const [target,targetParam] of levels){
+      if(current===target)continue;
+      const month=current==='months'?undefined:'2020-11';
+      globals.__occupancyQuery='qaData=fixture&qaMoney=0&site=s1&staff=a&g=mes&vista='+vista+'&d=2020-11-18'+(month?'&mes='+month:'');
+      const view=fixture({vista,anchor:'2020-11-18',month,staffId:'a'}),host=await renderView(view);assertCalendarContext(host,view);
+      await d.type(d.getField('Vista de ocupación',host),target);
+      const url=lastUrl();assert.equal(url.searchParams.get('vista'),targetParam);assert.equal(url.searchParams.get('d'),'2020-11-18');assert.equal(url.searchParams.get('g'),null);
+      assert.equal(url.searchParams.get('mes'),target==='months'?null:target==='weeks'?'2020-11':month??null);
+      for(const [key,value] of [['qaData','fixture'],['qaMoney','0'],['site','s1'],['staff','a']])assert.equal(url.searchParams.get(key),value);
+      await d.cleanup();
+    }
   }
+  const anchor=occupancyDayShift(fixture().today,-1),view=fixture({vista:'semana',anchor});
+  globals.__occupancyQuery='qaData=fixture&vista=semana&d='+anchor;
+  const host=await renderView(view);await d.type(d.getField('Vista de ocupación',host),'day');
+  assert.equal(lastUrl().searchParams.get('d'),anchor,'choosing Día keeps the selected date even when the week includes today');
 });
 
 test('period arrows cross month boundaries without dropping site, professional or QA scope; next seven days remain independent',async()=>{
@@ -138,7 +148,7 @@ test('empty known closure retains navigation and avoids claiming missing configu
   let view=makeOccupancyReferenceFixture('empty',false,{vista:'dia',anchor:'2020-11-22'}),host=await renderView(view);
   assert.match(d.textOf(host.querySelector('.occ-empty')),/No hay horario en este día.*Puede ser un día de cierre/);
   assertCalendarContext(host,view);assert.equal(d.textOf(host).includes('Sin horario cargado'),false);
-  await d.click(d.getButton('Volver a la semana',host));assert.equal(lastUrl().searchParams.get('vista'),'semana');
+  await d.type(d.getField('Vista de ocupación',host),'week');assert.equal(lastUrl().searchParams.get('vista'),'semana');
   await d.cleanup();host=await render('loading');assert.ok(host.querySelector('[aria-label="Cargando ocupación"]'));
   await d.cleanup();host=await render('partial');assert.match(d.textOf(host.querySelector('[role="status"]')),/Datos incompletos.*Falta el horario/);
 });

@@ -25,7 +25,9 @@
 .occ-segments button{height:32px;padding:0 11px;border:0;border-radius:7px;font-size:12.5px;white-space:nowrap;background:transparent;color:var(--k4A4D54,#4A4D54);font-weight:400;}
 .occ-segments button[aria-pressed=true]{background:var(--kFFFFFF,#FFFFFF);color:var(--k12151B,#12151B);font-weight:600;}
 .occ-period-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
-.occ-period{flex:1;display:flex;align-items:center;height:32px;box-sizing:border-box;border:1px solid var(--kD5D8DE,#D5D8DE);border-radius:9px;background:var(--kFFFFFF,#FFFFFF);overflow:hidden;}
+.occ-view-select{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--k4A4D54);white-space:nowrap;}
+.occ-view-select select{height:32px;box-sizing:border-box;max-width:140px;padding:0 8px;border:1px solid var(--kD5D8DE);border-radius:9px;background:var(--kFFFFFF);font-size:12.5px;font-weight:600;}
+.occ-period{flex:1;min-width:230px;display:flex;align-items:center;height:32px;box-sizing:border-box;border:1px solid var(--kD5D8DE,#D5D8DE);border-radius:9px;background:var(--kFFFFFF,#FFFFFF);overflow:hidden;}
 .occ-period button{display:flex;align-items:center;justify-content:center;width:36px;height:100%;flex:none;padding:0;border:0;background:transparent;}
 .occ-period button:hover{background:var(--kF1F2F4,#F1F2F4);}
 .occ-period span{flex:1;min-width:0;padding:0 4px;text-align:center;font-size:12.5px;font-weight:600;white-space:nowrap;}
@@ -171,7 +173,6 @@
 .occ-loading>div:first-child>div{height:118px;border-radius:16px;background:var(--kE6E7EB);}
 .occ-loading>div:nth-child(2){height:300px;border-radius:16px;background:var(--kE6E7EB);}
 .occ-loading>p{font-size:12.5px;color:var(--k4A4D54);}
-.occ-back{display:flex;align-self:flex-end;align-items:center;gap:5px;min-height:32px;padding:4px 0;background:transparent;border:0;font-size:12.5px;color:var(--k4A4D54);text-decoration:underline;text-underline-offset:3px;}
 .occ-refreshing{font-size:12.5px;color:var(--k4A4D54);}
 .occ-chart-explanation{line-height:1.5;}
 .occ-chart-explanation>strong{display:block;font-weight:500;color:var(--k12151B);}
@@ -214,9 +215,9 @@
  .occ-site select{height:44px;}
  .occ-card-header{gap:12px;}
  .occ-chart-controls{width:100%;}
- .occ-back{align-self:flex-start;min-height:44px;}
  .occ-period-row{width:100%;}
- .occ-period{min-width:0;}
+ .occ-period{min-width:230px;}
+ .occ-view-select select{height:44px;}
  .occ-period>span{white-space:normal;}
  .occ-person-ratio>strong{font-size:17px;}
  .occ-person-ratio>span{font-size:11.5px;}
