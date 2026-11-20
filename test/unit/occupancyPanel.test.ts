@@ -7,98 +7,135 @@ import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import {dom} from './support/dom.js';
 import {makeOccupancyReferenceFixture} from '../../web/lib/occupancyReference.js';
+import type {OccupancyView} from '../../web/lib/occupancyData.js';
 
 const d=await dom();
-const temp=await mkdtemp(join(tmpdir(),'occupancy-panel-'));
-const outfile=join(temp,'panel.cjs');
-const globals=globalThis as typeof globalThis & {__occupancyPushes:string[];__occupancyRefreshes:number};
-globals.__occupancyPushes=[];globals.__occupancyRefreshes=0;
+const temp=await mkdtemp(join(tmpdir(),'occupancy-panel-')),outfile=join(temp,'panel.cjs');
+const globals=globalThis as typeof globalThis & {__occupancyPushes:string[];__occupancyRefreshes:number;__occupancyQuery:string};
+globals.__occupancyPushes=[];globals.__occupancyRefreshes=0;globals.__occupancyQuery='qaData=fixture';
 await build({entryPoints:[resolve('web/components/scheduling/OccupancyPanel.tsx')],outfile,bundle:true,platform:'node',format:'cjs',jsx:'automatic',external:['react','react/*'],loader:{'.css':'empty'},plugins:[{name:'next-navigation-test-boundary',setup(b){
   b.onResolve({filter:/^next\/navigation$/},()=>({path:'routing',namespace:'occupancy-test'}));
-  b.onLoad({filter:/.*/,namespace:'occupancy-test'},()=>({contents:`export function usePathname(){return '/clients/test/scheduling/ocupacion';} export function useSearchParams(){return new URLSearchParams('qaData=fixture');} export function useRouter(){return {push(value){globalThis.__occupancyPushes.push(value)},refresh(){globalThis.__occupancyRefreshes++}};}`}));
+  b.onLoad({filter:/.*/,namespace:'occupancy-test'},()=>({contents:`export function usePathname(){return '/clients/test/scheduling/ocupacion';} export function useSearchParams(){return new URLSearchParams(globalThis.__occupancyQuery);} export function useRouter(){return {push(value){globalThis.__occupancyPushes.push(value)},refresh(){globalThis.__occupancyRefreshes++}};}`}));
 }}]});
 const req=createRequire(new URL('../../web/package.json',import.meta.url));
-let source=await readFile(outfile,'utf8');
-source=source.replace(/require\("(react(?:\/[^" ]+)?)"\)/g,(_,id)=>`require(${JSON.stringify(req.resolve(id))})`);
-await writeFile(outfile,source);
+let source=await readFile(outfile,'utf8');source=source.replace(/require\("(react(?:\/[^" ]+)?)"\)/g,(_,id)=>`require(${JSON.stringify(req.resolve(id))})`);await writeFile(outfile,source);
 const {OccupancyPanel}=createRequire(import.meta.url)(outfile);
-afterEach(async()=>{await d.cleanup();globals.__occupancyPushes=[];globals.__occupancyRefreshes=0;});
+afterEach(async()=>{await d.cleanup();globals.__occupancyPushes=[];globals.__occupancyRefreshes=0;globals.__occupancyQuery='qaData=fixture';});
 after(async()=>{await d.cleanup();await rm(temp,{recursive:true,force:true});});
-const render=(state:'normal'|'empty'|'partial'|'error'|'loading'='normal',money=false)=>d.render(d.h(OccupancyPanel,{clientId:'test',view:makeOccupancyReferenceFixture(state,money)}));
+const fixture=(options:Parameters<typeof makeOccupancyReferenceFixture>[2]={})=>makeOccupancyReferenceFixture('normal',false,options);
+const renderView=(view:OccupancyView)=>d.render(d.h(OccupancyPanel,{clientId:'test',view}));
+const render=(state:'normal'|'empty'|'partial'|'error'|'loading'='normal',money=false)=>renderView(makeOccupancyReferenceFixture(state,money));
+const lastUrl=()=>new URL(globals.__occupancyPushes.at(-1)!,'http://localhost');
+const levelButton=(level:string,host:Element)=>host.querySelector(`[data-occ-level="${level}"]`)!;
+const assertLevels=(host:Element,current:string)=>{
+  const nav=host.querySelector('nav[aria-label="Nivel de ocupación"]')!;
+  assert.ok(nav);assert.equal(nav.querySelectorAll('[aria-current="step"]').length,1);
+  assert.equal(levelButton(current,nav).getAttribute('aria-current'),'step');
+  for(const [level,label] of [['months','Meses'],['weeks','Semanas'],['week','Semana'],['day','Día']]){
+    const button=levelButton(level,nav);assert.equal(d.textOf(button.querySelector('strong')),label);
+    assert.ok(button.getAttribute('aria-label')!.startsWith(label+': '));
+  }
+};
 
-test('day/history, professional detail and accessible map/table expose actual values without money capability',async()=>{
-  const host=await render();
-  for(const heading of ['Horario ocupado por día','Horas con más flujo','Por profesional','Próximos 7 días','Cuándo hay citas']) assert.ok(d.textOf(host).includes(heading));
-  await d.click(d.getButton('Semanas',host));
-  assert.ok(d.textOf(host).includes('Histórico por semana'));
-  assert.equal(host.querySelectorAll('.occ-column').length,7);
-  await d.click(d.getButton('Sem 26 oct',host));
-  assert.match(d.textOf(host.querySelector('.occ-selection')),/35 %/);
-  await d.click(host.querySelector('.occ-professional-row'));
-  assert.ok(host.querySelector('.occ-professional-detail'));
-  assert.equal(d.textOf(host).includes('Servicios cobrados'),false);
+test('calendar drill-down navigates months to month weeks to week to day without losing scope',async()=>{
+  globals.__occupancyQuery='qaData=fixture&qaMoney=0&site=site-a&staff=a';
+  let view=fixture({vista:'meses',anchor:'2020-11-19'}),host=await renderView(view);
+  assertLevels(host,'months');
+  assert.equal(host.querySelectorAll('.occ-column').length,12);
+  assert.match(d.textOf(host.querySelector('.occ-card-title h2')),/Horario ocupado por mes/);
+  await d.click(host.querySelectorAll('.occ-column')[11]);
+  let url=lastUrl();assert.equal(url.searchParams.get('vista'),'semanas');assert.equal(url.searchParams.get('d'),'2020-12-01');assert.equal(url.searchParams.get('mes'),'2020-12');
+  for(const [key,value] of [['qaData','fixture'],['qaMoney','0'],['site','site-a'],['staff','a']])assert.equal(url.searchParams.get(key),value);
+  await d.cleanup();globals.__occupancyQuery=url.search.slice(1);view=fixture({vista:'semanas',anchor:'2020-12-01',month:'2020-12'});host=await renderView(view);
+  assertLevels(host,'weeks');
+  assert.match(d.textOf(host.querySelector('#occ-chart-title')),/Semanas de diciembre de 2020/);
+  await d.click(host.querySelectorAll('.occ-column')[0]);url=lastUrl();assert.equal(url.searchParams.get('vista'),'semana');assert.equal(url.searchParams.get('d'),'2020-12-01');assert.equal(url.searchParams.get('mes'),'2020-12');
+  await d.cleanup();globals.__occupancyQuery=url.search.slice(1);view=fixture({vista:'semana',anchor:'2020-12-01',month:'2020-12'});host=await renderView(view);
+  assertLevels(host,'week');
+  const outside=Array.from(host.querySelectorAll<HTMLButtonElement>('.occ-column')).filter(b=>b.disabled);
+  assert.equal(outside.length,1);assert.ok(outside.every(b=>b.getAttribute('aria-label')!.includes('fuera del mes seleccionado')));
+  await d.click(host.querySelectorAll('.occ-column')[1]);url=lastUrl();assert.equal(url.searchParams.get('vista'),'dia');assert.equal(url.searchParams.get('d'),'2020-12-01');assert.equal(url.searchParams.get('mes'),'2020-12');
   assert.equal(d.textOf(host).includes('$'),false);
-  const cell=host.querySelector<HTMLButtonElement>('[data-day="0"][data-hour="10"]')!;
-  await d.act(()=>cell.focus());await d.flush();
-  assert.match(d.textOf(host.querySelector('.occ-map-detail')),/0 %/);
-  await d.act(()=>cell.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await d.flush();
-  assert.equal(document.activeElement?.getAttribute('data-hour'),'11');
-  assert.match(d.textOf(host.querySelector('.occ-map-detail')),/100 %/);
-  await d.click(d.getButton('Tabla',host));
-  assert.equal(host.querySelector('[data-occupancy-grid]'),null);
-  assert.equal(host.querySelectorAll('.occ-map-table [role="row"]').length,7);
-  assert.match(d.textOf(host.querySelector('.occ-map-table')),/11h 100 %/);
 });
 
-test('period/map controls preserve the active search scope, and next-seven-day dates do not change with period navigation',async()=>{
-  const host=await render('normal',true);
-  await d.click(d.getButton('Periodo anterior',host));
-  const url=new URL(globals.__occupancyPushes[0],'http://localhost');
-  assert.equal(url.searchParams.get('qaData'),'fixture');assert.ok(url.searchParams.has('d'));
-  assert.match(d.textOf(host.querySelector('.occ-next')),/Desde hoy, jue 19, hasta el mié 25 nov/);
-  await d.click(d.getButton('Martín',host.querySelector('.occ-map-controls')!));
-  const staffUrl=new URL(globals.__occupancyPushes[1],'http://localhost');
-  assert.equal(staffUrl.searchParams.get('staff'),'a');assert.equal(staffUrl.searchParams.get('qaData'),'fixture');
-  await d.click(host.querySelector('.occ-professional-row'));
-  assert.match(d.textOf(host.querySelector('.occ-professional-detail')),/\$855\.000/);
-  assert.ok(host.querySelector<HTMLAnchorElement>('.occ-next>a')!.href.includes('/scheduling/agenda?'));
+test('day view exposes only that date in its map, shows hour minutes, links to Agenda and supports returning to week',async()=>{
+  globals.__occupancyQuery='qaData=fixture&site=s1&staff=a&vista=dia&d=2020-11-18&mes=2020-11';
+  const view=fixture({vista:'dia',anchor:'2020-11-18',month:'2020-11',staffId:'a'}),host=await renderView(view);
+  assertLevels(host,'day');
+  assert.match(d.textOf(host.querySelector('#occ-chart-title')),/Horario ocupado por hora/);
+  assert.equal(host.querySelectorAll('.occ-map-grid [role="row"]').length,1);
+  assert.equal(host.querySelector('.occ-map-day')!.textContent,'Mié18');
+  assert.equal(host.querySelector('[data-day="0"]'),null);
+  const hour=host.querySelector<HTMLButtonElement>('.occ-column')!;await d.click(hour);
+  assert.match(d.textOf(host.querySelector('.occ-selection')),/Miércoles 18 nov.*con citas de.*de horario/);
+  const agenda=host.querySelector<HTMLAnchorElement>('.occ-day-agenda')!;assert.ok(agenda.href.includes('/scheduling/agenda?site=reference-site&date=2020-11-18&view=day&staff=a'));
+  await d.click(d.getButton('Tabla',host));assert.equal(host.querySelectorAll('.occ-map-table [role="row"]').length,1);
+  assert.match(d.textOf(host.querySelector('.occ-map-table')),/^Miércoles 18 nov/);
+  await d.click(d.getButton('Volver a la semana',host));const url=lastUrl();assert.equal(url.searchParams.get('vista'),'semana');assert.equal(url.searchParams.get('mes'),'2020-11');assert.equal(url.searchParams.get('staff'),'a');
 });
 
-test('error keeps all available blocks, has a real retry, and empty/loading/partial have distinct messages',async()=>{
-  let host=await render('error');
-  assert.ok(host.querySelector('.occ-main-chart'));assert.ok(host.querySelector('.occ-map'));
-  await d.click(d.getButton('Reintentar',host));assert.equal(globals.__occupancyRefreshes,1);
-  await d.cleanup();host=await render('empty');
-  assert.ok(d.textOf(host).includes('Sin horario cargado esta semana'));
-  assert.equal(host.querySelector('.occ-main-chart'),null);
+test('period arrows cross month boundaries without dropping site, professional or QA scope; next seven days remain independent',async()=>{
+  globals.__occupancyQuery='qaData=fixture&site=s1&staff=a&vista=semana&d=2020-11-30&mes=2020-11';
+  const host=await renderView(fixture({vista:'semana',anchor:'2020-11-30',month:'2020-11'}));
+  await d.click(d.getButton('Periodo siguiente',host));const url=lastUrl();
+  assert.equal(url.searchParams.get('d'),'2020-12-01');assert.equal(url.searchParams.get('mes'),'2020-12');assert.equal(url.searchParams.get('vista'),'semana');assert.equal(url.searchParams.get('staff'),'a');
+  assert.match(d.textOf(host.querySelector('.occ-next')),/Del 19 – 25 nov 2026.*independiente del periodo seleccionado/);
+  const nextAmount=d.textOf(host.querySelector('.occ-next-amount'));assert.notEqual(nextAmount,'0 min');
+  await d.cleanup();globals.__occupancyQuery='qaData=fixture&vista=meses&d=2021-11-30';
+  const otherYear=await renderView(fixture({vista:'meses',anchor:'2021-11-30'}));
+  assert.equal(d.textOf(otherYear.querySelector('.occ-next-amount')),nextAmount);
+});
+
+test('complete multi-hour amount is separate from the explanatory label; staff totals and currency are preserved',async()=>{
+  const view=makeOccupancyReferenceFixture('normal',true);
+  view.rows[0]={...view.rows[0],availableMin:2700,bookedMin:615,attendedMin:310};
+  const host=await renderView(view),row=host.querySelectorAll('.occ-professional-row')[1];
+  assert.equal(d.textOf(row.querySelector('.occ-person-free-value')),'34 h 45 min');
+  assert.equal(d.textOf(row.querySelector('.occ-person-free-label')),'Horario sin citas');
+  assert.match(d.textOf(row.querySelector('.occ-person-ratio small')),/10 h 15 min con citas de 45 h/);
+  assert.match(row.getAttribute('aria-label')!,/34 h 45 min de horario sin citas/);
+  assert.match(d.textOf(host.querySelector('.occ-hours-explainer')),/suma de los tramos.*no es un hueco continuo/);
+  assert.match(d.textOf(host.querySelector('.occ-professional-heading')),/total de la sede suma los horarios/);
+  await d.click(row);assert.match(d.textOf(host.querySelector('.occ-professional-detail')),/Horario sin citas34 h 45 min/);assert.ok(d.textOf(host.querySelector('.occ-professional-detail')).includes('Servicios cobrados'));
+});
+
+test('map keyboard focus reveals actual minutes; professional filter preserves URL scope and never widens staff access',async()=>{
+  const host=await render();
+  for(const heading of ['Horario ocupado por día','Horas con más citas','Por profesional','Próximos 7 días','Cuándo hay citas'])assert.ok(d.textOf(host).includes(heading));
+  await d.click(host.querySelector('.occ-professional-row'));assert.ok(host.querySelector('.occ-professional-detail'));assert.equal(d.textOf(host).includes('Servicios cobrados'),false);assert.equal(d.textOf(host).includes('$'),false);
+  const cell=host.querySelector<HTMLButtonElement>('[data-day="0"][data-hour="10"]')!;await d.act(()=>cell.focus());await d.flush();assert.match(d.textOf(host.querySelector('.occ-map-detail')),/0 %/);
+  await d.act(()=>cell.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await d.flush();assert.equal(document.activeElement?.getAttribute('data-hour'),'11');assert.match(d.textOf(host.querySelector('.occ-map-detail')),/100 %/);
+  await d.click(d.getButton('Martín',host.querySelector('.occ-map-controls')!));assert.equal(lastUrl().searchParams.get('staff'),'a');assert.equal(lastUrl().searchParams.get('qaData'),'fixture');
+  await d.click(d.getButton('Tabla',host));assert.equal(host.querySelectorAll('.occ-map-table [role="row"]').length,7);
+  await d.cleanup();const own=await renderView(fixture({isStaff:true,staffId:'a',vista:'dia',anchor:'2020-11-18'}));assert.equal(own.querySelector('[aria-label="Profesional del gráfico y mapa"]'),null);assert.equal(d.textOf(own).toLowerCase().includes('toda la sede'),false);assert.match(d.textOf(own),/Tu horario/);
+});
+
+test('aggregate maps label a recurring weekday pattern, not a fabricated individual date',async()=>{
+  const host=await renderView(fixture({vista:'semanas',anchor:'2020-11-01'}));
+  assert.match(d.textOf(host.querySelector('#occ-map-title')),/Patrón por día de la semana/);
+  assert.equal(host.querySelector('.occ-map-day')!.textContent,'Lun');
+  const cell=host.querySelector<HTMLButtonElement>('[data-day="0"][data-hour="11"]')!;await d.click(cell);
+  assert.match(d.textOf(host.querySelector('.occ-map-detail h3')),/^Lunes · 11:00/);
+  assert.match(d.textOf(host.querySelector('.occ-map-detail')),/suma de los días iguales del periodo/);
+});
+
+test('empty known closure retains navigation and avoids claiming missing configuration; loading and partial remain distinct',async()=>{
+  let view=makeOccupancyReferenceFixture('empty',false,{vista:'dia',anchor:'2020-11-22'}),host=await renderView(view);
+  assert.match(d.textOf(host.querySelector('.occ-empty')),/No hay horario en este día.*Puede ser un día de cierre/);
+  assert.ok(levelButton('week',host));assert.equal(d.textOf(host).includes('Sin horario cargado'),false);
+  await d.click(levelButton('week',host));assert.equal(lastUrl().searchParams.get('vista'),'semana');
   await d.cleanup();host=await render('loading');assert.ok(host.querySelector('[aria-label="Cargando ocupación"]'));
   await d.cleanup();host=await render('partial');assert.match(d.textOf(host.querySelector('[role="status"]')),/Datos incompletos.*Falta el horario/);
 });
 
-test('uncached read error says the calculation could not load and missing totals/next-seven-day results never display zero',async()=>{
-  const view=makeOccupancyReferenceFixture('error',false);
-  view.results={...view.results!,isExample:false,calculatedAt:null,calculatedLabel:undefined,missingStaffIds:view.rows.map(r=>r.staffId),nextMissingStaffIds:view.rows.map(r=>r.staffId)};
-  const host=await d.render(d.h(OccupancyPanel,{clientId:'test',view}));
-  assert.match(d.textOf(host.querySelector('[role="status"]')),/No pudimos cargar este cálculo/);
-  assert.equal(d.textOf(host).includes('último cálculo guardado'),false);
-  assert.equal(d.textOf(host.querySelector('.occ-next-amount')),'Sin dato');
-  assert.equal(d.textOf(host.querySelector('.occ-ring strong')),'—');
-  assert.ok([...host.querySelectorAll('.occ-free-row strong')].every(el=>d.textOf(el)==='Sin dato'));
+test('uncached error shows no fictitious saved timestamp or zero and retry refreshes',async()=>{
+  const view=makeOccupancyReferenceFixture('error',false);view.results={...view.results!,isExample:false,calculatedAt:null,calculatedLabel:undefined,missingStaffIds:view.rows.map(r=>r.staffId),nextMissingStaffIds:view.rows.map(r=>r.staffId)};
+  const host=await renderView(view);assert.match(d.textOf(host.querySelector('[role="status"]')),/No pudimos cargar este cálculo/);assert.equal(d.textOf(host).includes('último cálculo guardado'),false);assert.equal(d.textOf(host.querySelector('.occ-next-amount')),'Sin dato');assert.equal(d.textOf(host.querySelector('.occ-ring strong')),'—');
+  await d.click(d.getButton('Reintentar',host));assert.equal(globals.__occupancyRefreshes,1);
 });
 
-test('no site keeps the shared state and title, gates Ir a Sedes and omits every occupancy control',async()=>{
-  const view=makeOccupancyReferenceFixture('normal',false);
-  view.sites=[];view.selectedSiteId=null;view.rows=[];view.siteTotal=null;view.heatmap=null;view.results=undefined;
-  let host=await d.render(d.h(OccupancyPanel,{clientId:'test',canSites:false,view}));
-  assert.equal(host.querySelectorAll('h1').length,1);assert.equal(d.textOf(host.querySelector('h1')),'Ocupación');
-  assert.match(d.textOf(host),/Aún no hay sedes.*Pide a quien administra el negocio/);
-  assert.equal(d.findButton('Ir a Sedes',host),null);
-  assert.equal(host.querySelector('button,select,.occ-period,.occ-chart-controls,.occ-map-controls'),null);
-  assert.equal(host.querySelectorAll('main').length,1);
-  await d.cleanup();
-  host=await d.render(d.h(OccupancyPanel,{clientId:'test',canSites:true,view}));
-  const sites=d.getButton('Ir a Sedes',host);
-  assert.equal(sites.tagName,'A');assert.match(sites.getAttribute('href')??'',/^\/clients\/test\/scheduling\/sites/);
-  assert.match(d.textOf(host),/Crea la primera en Sedes/);
-  assert.equal(host.querySelector('button,select,.occ-period,.occ-chart-controls,.occ-map-controls'),null);
+test('no site keeps shared state, gated action and title but omits navigation and occupancy controls',async()=>{
+  const view=fixture();view.sites=[];view.selectedSiteId=null;view.rows=[];view.siteTotal=null;view.heatmap=null;view.results=undefined;
+  let host=await d.render(d.h(OccupancyPanel,{clientId:'test',canSites:false,view}));assert.equal(host.querySelectorAll('h1').length,1);assert.match(d.textOf(host),/Aún no hay sedes.*Pide a quien administra el negocio/);assert.equal(d.findButton('Ir a Sedes',host),null);assert.equal(host.querySelector('button,select,.occ-breadcrumb'),null);
+  await d.cleanup();host=await d.render(d.h(OccupancyPanel,{clientId:'test',canSites:true,view}));assert.match(d.getButton('Ir a Sedes',host).getAttribute('href')??'',/^\/clients\/test\/scheduling\/sites/);assert.equal(host.querySelector('button,select,.occ-breadcrumb'),null);
 });

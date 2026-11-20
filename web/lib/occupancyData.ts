@@ -21,7 +21,8 @@ import {
   type RawBucket,
   type RawTotals,
 } from "./occupancyView";
-import { occupancyBusyDays, occupancyBusyHours, occupancyDailyFromHeatmap, type OccupancyResultsData, occupancyHistoryBuckets } from './occupancyResults';
+import { occupancyBusyDays, occupancyBusyHours, occupancyDailyFromHeatmap, occupancyHoursForDay, type OccupancyResultsData, occupancyHistoryBuckets } from './occupancyResults';
+import {resolveOccupancyNavigation,occupancyMonthWeekBuckets,occupancyYearMonthStarts,occupancyHasMissingDays} from './occupancyNavigation';
 
 /**
  * JP-8 §3/§4 — the server loader for the Ocupación screen. ALL permission enforcement lives here
@@ -33,8 +34,6 @@ import { occupancyBusyDays, occupancyBusyHours, occupancyDailyFromHeatmap, type 
  *     (owner/agency) — a Setter/staff payload carries none.
  */
 
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const GRAN: Record<string, OccupancyGranularity> = { dia: "day", semana: "week", mes: "month" };
 const TREND_PERIODS = 6;
 const FREE_WINDOW_DAYS = 7;
 
@@ -60,6 +59,8 @@ export type OccupancyResult =
   | { ok: false };
 
 export interface OccupancyParams {
+  vista?: string; // meses | semanas | semana | dia
+  month?: string; // calendar context, YYYY-MM, preserved while drilling down
   g?: string; // dia | semana | mes
   d?: string; // anchor day YYYY-MM-DD (site-local)
   site?: string;
@@ -80,10 +81,10 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
   // Sites this login may see (a professional is pinned to their own site).
   const allSites = await listSites(tenantId, { clientId: client.id });
   const sites = allSites.filter((s) => canAccessSchedulingSite(scope, s.id));
-  const granularity = GRAN[params.g ?? ""] ?? "week";
 
   if (sites.length === 0) {
     const today = "1970-01-01";
+    const {period}=resolveOccupancyNavigation(params,today),granularity=period.granularity;
     return {
       ok: true,
       clientId: client.id,
@@ -91,7 +92,7 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
       canSites: can(scope, "settings.sites", client.id),
       view: {
         granularity,
-        period: periodRange(granularity, today),
+        period,
         today,
         canMoney,
         isStaff: staffLogin,
@@ -113,25 +114,26 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
     sites[0];
   const tz = selectedSite.timezone;
   const today = localDayKey(new Date(), tz);
-  const anchor = params.d && DAY_RE.test(params.d) ? params.d : today;
-  const period = periodRange(granularity, anchor);
+  const navigation=resolveOccupancyNavigation(params,today),{period}=navigation;
+  const {anchor,granularity}=period;
 
   // Bookable professionals of the site; a staff login is narrowed to its own row.
   const allStaff = await listStaff(tenantId, { clientId: client.id, siteId: selectedSite.id, bookableOnly: true });
   const staff = staffLogin ? allStaff.filter((s) => s.id === scope.schedulingStaffId) : allStaff;
   const staffList = staff.map((s) => ({ id: s.id, name: s.name }));
 
-  const trendStarts = trendBucketStarts(granularity, anchor, TREND_PERIODS);
+  const trendStarts = granularity==='year'?occupancyYearMonthStarts(anchor):trendBucketStarts(granularity, anchor, TREND_PERIODS);
   const freeTo = addDaysStr(today, FREE_WINDOW_DAYS - 1);
-  const weekStarts = trendBucketStarts('week', anchor, 7);
-  const monthStarts = trendBucketStarts('month', anchor, 6);
+  const monthAnchor=(navigation.contextMonth??anchor.slice(0,7))+'-01';
+  const monthScope=periodRange('month',monthAnchor),yearScope=periodRange('year',anchor);
+  const monthStarts=occupancyYearMonthStarts(anchor);
   // Keep historical buckets separate from the chosen period and next-seven-day
   // window. A missing historical calculation must not become a fabricated zero.
   const reads = await Promise.allSettled([
     occupancyTotalsByStaff(tenantId, client.id, period.from, period.to, selectedSite.id),
     freeMinutesByStaff(tenantId, client.id, today, freeTo, selectedSite.id),
-    occupancySeriesByStaff(tenantId, client.id, trendStarts[0] ?? period.from, period.to, granularity, selectedSite.id),
-    occupancySeriesByStaff(tenantId, client.id, monthStarts[0], period.to, 'day', selectedSite.id),
+    occupancySeriesByStaff(tenantId, client.id, trendStarts[0] ?? period.from, period.to, granularity==='year'?'month':granularity, selectedSite.id),
+    occupancySeriesByStaff(tenantId, client.id, yearScope.from, yearScope.to, 'day', selectedSite.id),
     occupancyCalculatedAt(tenantId, client.id, selectedSite.id, staffList.map(s=>s.id), period.from, period.to),
   ]);
   const totals = reads[0].status === 'fulfilled' ? reads[0].value as RawTotals[] : [];
@@ -170,18 +172,21 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
   const missingStaffIds = staffList.filter(s=>!totalsMap.has(s.id)).map(s=>s.id);
   const nextMissingStaffIds = staffList.filter(s=>!freeMap.has(s.id)).map(s=>s.id);
   const failed = reads.some(r=>r.status==='rejected') || heatmapFailed;
-  const weeks = occupancyHistoryBuckets(scopedHistory, weekStarts, 'week');
+  const weeks = occupancyMonthWeekBuckets(scopedHistory, monthAnchor);
   const months = occupancyHistoryBuckets(scopedHistory, monthStarts, 'month');
   const notes: string[] = [];
   if(missingStaffIds.length) notes.push('Falta el cálculo guardado de '+missingStaffIds.length+' profesional(es) en el periodo; sus cifras aparecen sin dato.');
-  if(weeks.some(w=>w.missing)||months.some(m=>m.missing)) notes.push('El histórico no tiene cálculos guardados para todos los periodos. Sin dato no significa 0 %.');
+  if((navigation.level==='weeks'&&weeks.some(w=>w.missing))||(navigation.level==='months'&&months.some(m=>m.missing))) notes.push('Hay periodos sin cálculo guardado. Sus cifras aparecen sin dato; no significan 0 %.');
+  if((navigation.level==='weeks'||navigation.level==='months')&&occupancyHasMissingDays(historical,staffList.map(s=>s.id),period.from,period.to)) notes.push('El resumen y el histórico usan sólo los días con cálculo guardado; no cubren todo el periodo. El mapa consulta los horarios y citas del periodo seleccionado.');
   if(nextMissingStaffIds.length) notes.push('El cálculo de los próximos siete días está incompleto; el tiempo mostrado incluye solo los cálculos disponibles.');
   // Changing only the map's focus must not empty an otherwise populated site.
   const noCapacity = !failed && (staffList.length===0 || (rows.every(r=>r.availableMin===0) && !!heatmap && heatmap.grid.every(row=>row.every(c=>c.availableMin===0))));
   const results: OccupancyResultsData = {
+    level:navigation.level,contextMonth:navigation.contextMonth,
     state: failed ? 'error' : noCapacity ? 'empty' : notes.length ? 'partial' : 'normal', timezone: tz, calculatedAt,
-    daily: occupancyDailyFromHeatmap(heatmap, period.from), weeks, months,
-    weekBusyDays: occupancyBusyDays(scopedHistory,weekStarts[0],period.to), monthBusyDays: occupancyBusyDays(scopedHistory,monthStarts[0],period.to),
+    daily: occupancyDailyFromHeatmap(heatmap, period.from,period.to), weeks, months,
+    ...(navigation.level==='day'?{hourly:occupancyHoursForDay(heatmap,period.from)}:{}),
+    weekBusyDays: occupancyBusyDays(scopedHistory,monthScope.from,monthScope.to), monthBusyDays: occupancyBusyDays(scopedHistory,yearScope.from,yearScope.to),
     busyHours: occupancyBusyHours(heatmap), missingStaffIds, nextMissingStaffIds, notes, nextFrom: today, nextTo: freeTo,
   };
 

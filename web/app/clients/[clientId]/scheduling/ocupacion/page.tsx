@@ -23,13 +23,13 @@ export default async function OcupacionPage({
   const { clientId } = await params;
   const sp = await searchParams;
   const qa=resultsQaEnabled();
-  const res = await loadOccupancyView(clientId, { g: sp.g, d: sp.d, site: sp.site, staff: sp.staff, hideMoney:qa&&sp.qaMoney==='0' });
+  const res = await loadOccupancyView(clientId, { vista:sp.vista,month:sp.mes,g: sp.g, d: sp.d, site: sp.site, staff: sp.staff, hideMoney:qa&&sp.qaMoney==='0' });
   if (!res.ok) notFound();
   // The fixture comes after the real client/module/site/professional gate. It
   // never expands an account's access, and is unavailable outside explicit QA.
   const view=qa&&sp.qaData!=='real'?makeOccupancyReferenceFixture(resultsQaState(sp),res.view.canMoney,{
     isStaff:res.view.isStaff,staffId:res.view.isStaff?res.view.heatmapStaffId??res.view.rows[0]?.staffId:sp.staff,
-    anchor:sp.d,siteId:res.view.selectedSiteId??undefined,
+    anchor:sp.d,siteId:res.view.selectedSiteId??undefined,vista:sp.vista,g:sp.g,month:sp.mes,
   }):res.view;
   return <ResultsFrame clientId={res.clientId} current="occupancy"><OccupancyPanel clientId={res.clientId} clientName={res.clientName} canSites={res.canSites} view={view} /></ResultsFrame>;
 }

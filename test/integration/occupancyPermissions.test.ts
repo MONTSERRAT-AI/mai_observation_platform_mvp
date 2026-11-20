@@ -139,3 +139,32 @@ test('isolation: a setter of one client cannot load another client; a non-member
   const r = await loadOccupancyView(s.clientId, { g: 'dia', d: s.day });
   assert.equal(r.ok, false, 'a login with no scope on this client is refused');
 });
+
+test('calendar drill-down keeps totals, charts and month-boundary day scope aligned under real permissions',async()=>{
+  const s=await seedScenario({enableScheduling:true});tenants.push(s.tenantId);
+  const owner=await seedMember(s.tenantId,{role:'owner'});
+  const days=['2020-11-30','2020-12-01'];
+  for(const [staff,day,minutes] of [[s.staffA,days[0],60],[s.staffA,days[1],180],[s.staffB,days[1],120]] as const){
+    const start=dayAt(day,10),end=new Date(start.getTime()+minutes*60000);
+    await query(`INSERT INTO appointments(tenant_id,client_id,site_id,staff_id,service_id,start_at,service_end_at,blocked_from,blocked_until,service_name_snapshot,duration_min_snapshot,status,origin,created_by_type) VALUES($1,$2,$3,$4,$5,$6,$7,$6,$7,'Haircut',$8,'completed','internal','system')`,[s.tenantId,s.clientId,s.siteId,staff,s.serviceHaircut,start,end,minutes]);
+  }
+  for(const staff of [s.staffA,s.staffB])await recomputeStaffDays(s.tenantId,s.clientId,s.siteId,staff,days);
+  asUser(owner);
+  const year=await loadOccupancyView(s.clientId,{vista:'meses',d:days[0]});assert.ok(year.ok);if(!year.ok)return;
+  assert.equal(year.view.results?.level,'months');assert.equal(year.view.period.from,'2020-01-01');assert.equal(year.view.period.to,'2020-12-31');
+  assert.equal(year.view.siteTotal?.bookedMin,360);assert.equal(year.view.results?.months.find(m=>m.key==='2020-11-01')?.bookedMin,60);assert.equal(year.view.results?.months.find(m=>m.key==='2020-12-01')?.bookedMin,300);
+  assert.equal(year.view.results?.state,'partial');assert.ok(year.view.results?.notes.some(n=>n.includes('no cubren todo el periodo')),'a few known days cannot be presented as a complete year');
+  const month=await loadOccupancyView(s.clientId,{vista:'semanas',d:days[0]});assert.ok(month.ok);if(!month.ok)return;
+  assert.equal(month.view.siteTotal?.bookedMin,60);assert.equal(month.view.results?.weeks.reduce((n,w)=>n+(w.bookedMin??0),0),60);
+  const week=await loadOccupancyView(s.clientId,{vista:'semana',d:days[0],month:'2020-11'});assert.ok(week.ok);if(!week.ok)return;
+  assert.equal(week.view.period.to,days[0]);assert.equal(week.view.siteTotal?.bookedMin,60);
+  assert.equal(week.view.results?.daily[0].bookedMin,60);assert.equal(week.view.results?.daily[1].inScope,false);assert.equal(week.view.results?.daily[1].bookedMin,null,'December must not appear as zero or leak into the November week');
+  const day=await loadOccupancyView(s.clientId,{vista:'dia',d:days[0],month:'2020-11'});assert.ok(day.ok);if(!day.ok)return;
+  assert.equal(day.view.period.from,days[0]);assert.equal(day.view.period.to,days[0]);assert.equal(day.view.siteTotal?.bookedMin,60);assert.equal(day.view.results?.hourly?.reduce((n,h)=>n+(h.bookedMin??0),0),60);
+  assert.equal(day.view.rows[0].freeMin,year.view.rows.find(r=>r.staffId===day.view.rows[0].staffId)?.freeMin,'the next-seven-day window is independent of the selected calendar level');
+  const own=await seedStaffLogin(s.tenantId,s.clientId,s.siteId,s.staffA);asUser(own);
+  const staffYear=await loadOccupancyView(s.clientId,{vista:'meses',d:days[0],staff:s.staffB});assert.ok(staffYear.ok);if(!staffYear.ok)return;
+  assert.equal(staffYear.view.rows.length,1);assert.equal(staffYear.view.rows[0].staffId,s.staffA);assert.equal(staffYear.view.rows[0].bookedMin,240);assert.equal(staffYear.view.siteTotal,null);assert.equal(staffYear.view.heatmapStaffId,s.staffA);
+  assert.equal(staffYear.view.results?.months.find(m=>m.key==='2020-12-01')?.bookedMin,180);
+  assert.equal(JSON.stringify(staffYear.view).includes('collectedAmount'),false);
+});

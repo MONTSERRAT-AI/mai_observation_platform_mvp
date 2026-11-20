@@ -131,7 +131,13 @@ test('Métodos de pago keeps the shared surface and Ocupación uses the scoped r
   assert.match(css, /@media\(max-width:767\.98px\)\{[\s\S]*?\.occ-title h1\{font-size:24px;/, 'scoped mobile reference title');
   assert.match(css, /\.occ-results\{[^}]*min-height:0;[^}]*overflow:auto;/, 'the page owns one constrained vertical scroll');
   assert.ok(!/\.occ-content\{[^}]*(?:overflow|height):/.test(css), 'content does not create a second vertical scroll');
-  assert.ok(occ.includes('<Segments label="Qué ver">') && occ.includes('aria-pressed={mode===m}'), 'visible names and pressed state survive in the new controls');
+  assert.ok(occ.includes('<nav className="occ-breadcrumb" aria-label="Nivel de ocupación">'), 'the drill-down is named navigation');
+  for (const [key,label] of [['months','Meses'],['weeks','Semanas'],['week','Semana'],['day','Día']]) {
+    assert.ok(occ.includes(`key:'${key}',label:'${label}'`), `the ${key} level has its complete Spanish name`);
+  }
+  assert.ok(occ.includes('<strong>{item.label}</strong>') && occ.includes("aria-label={item.label+': '+item.context}"), 'level names are visible and have accessible date context');
+  assert.ok(occ.includes("aria-current={level===item.key?'step':undefined}") && css.includes('.occ-breadcrumb button[aria-current=step]'), 'one current step has a recognizable selected style');
+  assert.match(css, /\.occ-results :is\(button,a,select\):focus-visible\{outline:2px/, 'the keyboard focus remains visible on navigation controls');
   assert.ok(occ.includes("label:'Inasistencias'") && !occ.includes('No-shows'), 'the new detail uses Spanish terminology');
 });
 
