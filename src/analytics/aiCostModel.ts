@@ -5,6 +5,7 @@ import type {
   AiMeetingsRow,
   AiUsageRow,
 } from '../db/repositories/llmUsage.js';
+import {hasNativeAssistantCostData,type NativeAssistantCostSummary} from './nativeAssistantCosts.js';
 
 /**
  * COSTOS DE IA — pure model of the screen: aggregates the repository rows and prices them.
@@ -25,6 +26,9 @@ export interface TokenTotals {
   inputTokens: number;
   outputTokens: number;
   cost: Money;
+  /** Known calls whose provider did not report complete token quantities. */
+  unknownTokenCalls?: number;
+  hasUnconfirmedCalls?: boolean;
 }
 
 export interface ClientCost extends TokenTotals {
@@ -50,11 +54,13 @@ export interface WorkflowCost extends TokenTotals {
 
 export interface ModelCost extends TokenTotals {
   model: string | null;
-  source: 'provider' | 'estimate';
+  source: 'provider' | 'estimate' | 'unknown';
   price: (ModelPrice & { key: string }) | null;
 }
 
 export interface DayCost {
+  unknownTokenCalls?: number;
+  hasUnconfirmedCalls?: boolean;
   day: string;
   calls: number;
   inputTokens: number;
@@ -94,6 +100,7 @@ export interface MeetingsCost {
 }
 
 export interface AiCostDashboard {
+  nativeAssistant?: NativeAssistantCostSummary;
   days: string[];
   totals: TokenTotals & { estimateCalls: number; conversations: number; botAppointments: number };
   byClient: ClientCost[];
@@ -114,11 +121,14 @@ function blank(): TokenTotals {
   return { calls: 0, inputTokens: 0, outputTokens: 0, cost: { usd: null, partial: false } };
 }
 
-function addUsage(t: TokenTotals, row: { calls: number; input_tokens: number; output_tokens: number }, usd: number | null): void {
+function addUsage(t: TokenTotals, row: AiUsageRow, usd: number | null): void {
   t.calls += row.calls;
   t.inputTokens += row.input_tokens;
   t.outputTokens += row.output_tokens;
-  addMoney(t.cost, usd, row.input_tokens + row.output_tokens > 0);
+  if(row.unknown_token_calls)t.unknownTokenCalls=(t.unknownTokenCalls??0)+row.unknown_token_calls;
+  if(row.unconfirmed_calls){t.hasUnconfirmedCalls=true;t.cost.partial=true;}
+  addMoney(t.cost, usd, row.input_tokens + row.output_tokens > 0 || !!row.unknown_token_calls);
+  if(row.snapshot_partial)t.cost.partial=true;
 }
 
 function addMoney(m: Money, usd: number | null, hasTokens: boolean): void {
@@ -140,6 +150,7 @@ export function buildAiCostDashboard(input: {
   coverage: AiCoverageRow[];
   activity: AiClientActivityRow[];
   meetings: AiMeetingsRow[];
+  nativeAssistant?: NativeAssistantCostSummary;
 }): AiCostDashboard {
   const totals = { ...blank(), estimateCalls: 0, conversations: 0, botAppointments: 0 };
   const clients = new Map<string, ClientCost>();
@@ -164,7 +175,7 @@ export function buildAiCostDashboard(input: {
   };
 
   for (const row of input.usage) {
-    const usd = llmCostUsd(row.model, row.input_tokens, row.output_tokens);
+    const usd = row.cost_snapshot ? row.snapshot_cost_usd ?? null : llmCostUsd(row.model, row.input_tokens, row.output_tokens);
     addUsage(totals, row, usd);
     if (row.usage_source === 'estimate') totals.estimateCalls += row.calls;
 
@@ -199,9 +210,14 @@ export function buildAiCostDashboard(input: {
       d.calls += row.calls;
       d.inputTokens += row.input_tokens;
       d.outputTokens += row.output_tokens;
+      if(row.unknown_token_calls)d.unknownTokenCalls=(d.unknownTokenCalls??0)+row.unknown_token_calls;
+      if(row.unconfirmed_calls)d.hasUnconfirmedCalls=true;
       const ck = row.client_id ?? '';
       const tokens = row.input_tokens + row.output_tokens;
-      d.tokensByClient[ck] = (d.tokensByClient[ck] ?? 0) + tokens;
+      // The legacy organization invoice allocation is unchanged. A shared pilot engine
+      // requires a separately recorded, explicit allocation rule, never this token ratio.
+      if(!row.cost_snapshot)d.tokensByClient[ck] = (d.tokensByClient[ck] ?? 0) + tokens;
+      if(row.snapshot_partial||row.unknown_token_calls||row.unconfirmed_calls)d.partial=true;
       if (usd !== null) {
         d.usd = (d.usd ?? 0) + usd;
         d.byClient[ck] = (d.byClient[ck] ?? 0) + usd;
@@ -245,7 +261,7 @@ export function buildAiCostDashboard(input: {
 
   const unpricedModels = new Map<string, AiCostDashboard['unpricedModels'][number]>();
   for (const m of models.values()) {
-    if (m.price || m.inputTokens + m.outputTokens === 0) continue;
+    if (!m.cost.partial || m.inputTokens + m.outputTokens === 0 && !m.unknownTokenCalls) continue;
     const u = unpricedModels.get(m.model ?? '') ?? { model: m.model, calls: 0, inputTokens: 0, outputTokens: 0 };
     u.calls += m.calls;
     u.inputTokens += m.inputTokens;
@@ -256,7 +272,9 @@ export function buildAiCostDashboard(input: {
   const byCost = (a: TokenTotals, b: TokenTotals) =>
     (b.cost.usd ?? -1) - (a.cost.usd ?? -1) || b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens);
 
+  if(input.nativeAssistant?.ai.unreportedCalls)totals.cost.partial=true;
   return {
+    ...(input.nativeAssistant&&hasNativeAssistantCostData(input.nativeAssistant)?{nativeAssistant:input.nativeAssistant}:{}),
     days: input.days,
     totals,
     byClient: [...clients.values()].sort(byCost),
@@ -266,7 +284,7 @@ export function buildAiCostDashboard(input: {
     meetings,
     coverage,
     prices: Object.entries(LLM_PRICES).map(([model, p]) => ({ model, ...p })),
-    state: costStateOf(totals),
+    state: input.nativeAssistant?.ai.unreportedCalls ? totals.cost.usd===null?'unpriced':'partial' : costStateOf(totals),
     unpricedModels: [...unpricedModels.values()].sort((a, b) => b.calls - a.calls),
   };
 }
@@ -284,7 +302,7 @@ export interface AiCostMetrics {
   inputPerCall: number | null;
   outputPerCall: number | null;
   callsPerExecution: number | null;
-  calls: number;
+  calls: number | null;
   executions: number;
   conversations: number;
 }
@@ -292,14 +310,15 @@ export interface AiCostMetrics {
 export function metricsOf(d: AiCostDashboard): AiCostMetrics {
   const executions = d.byWorkflow.reduce((n, w) => n + w.executions, 0);
   const t = d.totals;
-  const exactCost = t.cost.partial ? null : t.cost.usd ?? (t.calls === 0 ? 0 : null);
+  const callsUnknown=!!d.nativeAssistant?.ai.unreportedCalls||!!t.hasUnconfirmedCalls;
+  const exactCost = t.cost.partial ? null : t.cost.usd ?? (t.calls === 0 && !callsUnknown ? 0 : null);
   return {
     costUsd: exactCost,
     perConversationUsd: exactCost !== null && t.conversations > 0 ? exactCost / t.conversations : null,
-    inputPerCall: t.calls > 0 ? t.inputTokens / t.calls : null,
-    outputPerCall: t.calls > 0 ? t.outputTokens / t.calls : null,
-    callsPerExecution: executions > 0 ? t.calls / executions : null,
-    calls: t.calls,
+    inputPerCall: !callsUnknown&&!t.unknownTokenCalls&&t.calls > 0 ? t.inputTokens / t.calls : null,
+    outputPerCall: !callsUnknown&&!t.unknownTokenCalls&&t.calls > 0 ? t.outputTokens / t.calls : null,
+    callsPerExecution: !callsUnknown&&executions > 0 ? t.calls / executions : null,
+    calls: callsUnknown?null:t.calls,
     executions,
     conversations: t.conversations,
   };
@@ -317,6 +336,7 @@ export interface ComparisonStatus {
 
 /** The comparison period is only a fair baseline when every one of its executions was read. */
 export function comparisonStatus(previous: AiCostDashboard): ComparisonStatus {
+  if(previous.nativeAssistant?.ai.unreportedCalls||previous.totals.unknownTokenCalls)return{available:false,reason:'el periodo de comparación tiene consumo del piloto sin medición completa'};
   if (previous.coverage.unscanned > 0) {
     return { available: false, reason: 'el periodo de comparación tiene ejecuciones sin leer (corre el backfill)' };
   }
@@ -382,8 +402,8 @@ export function compareAiCosts(
   const workflows: AiCostComparison['workflows'] = {};
   for (const w of current.byWorkflow) {
     const p = prevWf.get(w.workflowId);
-    const perCall = (x: WorkflowCost | undefined) => (x && x.calls > 0 ? x.inputTokens / x.calls : null);
-    const perExec = (x: WorkflowCost | undefined) => (x && x.executions > 0 ? x.calls / x.executions : null);
+    const perCall = (x: WorkflowCost | undefined) => (x && !x.hasUnconfirmedCalls && !x.unknownTokenCalls && x.calls > 0 ? x.inputTokens / x.calls : null);
+    const perExec = (x: WorkflowCost | undefined) => (x && !x.hasUnconfirmedCalls && x.executions > 0 ? x.calls / x.executions : null);
     workflows[w.workflowId] = {
       costUsd: changeOf(exactUsd(w.cost), p ? scaled(exactUsd(p.cost)) : 0, status),
       inputPerCall: p ? changeOf(perCall(w), perCall(p), status) : { kind: 'no_prev' },

@@ -20,7 +20,10 @@ mock.module(urlOf('next/navigation'), { namedExports: { redirect: () => { throw 
 mock.module(urlOf('next/headers'), { namedExports: { headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, getAll: () => [] }) } });
 mock.module(urlOf('next/cache'), { namedExports: { revalidatePath: () => {}, revalidateTag: () => {} } });
 // Only the external credential boundary is replaced. Real authorization/repositories/actions run.
-mock.module('../../src/inboxChannels/credentials.ts', { namedExports: { getChannelCredentials: async (tenantId: string, clientId: string, accountId: string) => {
+mock.module('../../src/inboxChannels/credentials.ts', { namedExports: { getChannelCatalogCredentials: async (tenantId: string, clientId: string, accountId: string) => {
+  const a = await getChannelAccount(tenantId, clientId, accountId);
+  return a && ['connected','verification_pending'].includes(a.state) && a.kind === 'whatsapp' ? { accountId, kind: 'whatsapp', accessToken: 'fake-unit-credential', graphVersion: 'v27.0', wabaId: '12345', phoneNumberId: '6789' } : null;
+}, getChannelCredentials: async (tenantId: string, clientId: string, accountId: string) => {
   const a = await getChannelAccount(tenantId, clientId, accountId);
   return a?.state === 'connected' && a.kind === 'whatsapp' ? { accountId, kind: 'whatsapp', state: 'connected', providerReady: true, accessToken: 'fake-unit-credential', graphVersion: 'v27.0', wabaId: '12345', phoneNumberId: '6789' } : null;
 } } });
@@ -96,6 +99,14 @@ test('failed refresh preserves verified catalog and timestamp; account-disconnec
   const read = await loadTemplateCatalogAction(s.clientId, s.accountId);
   assert.ok(read.ok); if (read.ok) { assert.equal(read.catalog.unavailable, true); assert.equal(read.catalog.templates.length, 1); assert.equal(read.catalog.canSend, false); }
   assert.equal(posts, 0);
+});
+test('catalog read and manual refresh work before reception is verified, while sending stays blocked', async () => {
+  const s=await fixture();
+  await query(`UPDATE inbox_channel_accounts SET state='verification_pending',webhook_verified_at=NULL WHERE id=$1`,[s.accountId]);
+  const refreshed=await refreshTemplateCatalogAction(s.clientId,s.accountId);
+  assert.ok(refreshed.ok);if(refreshed.ok){assert.equal(refreshed.catalog.unavailable,false);assert.equal(refreshed.catalog.canSend,false);assert.equal(refreshed.catalog.templates.length,1);}
+  assert.equal((await sendTemplateAction(s.clientId,s.input)).ok,false);assert.equal(posts,0);
+  assert.equal((await getChannelAccount(s.tenantId,s.clientId,s.accountId))!.webhook_verified_at,null);
 });
 test('unknown results are durable and never reposted; current Meta approval is enforced server side', async () => {
   const s = await fixture(); remoteStatus = 'PENDING';

@@ -10,6 +10,7 @@ export interface ChannelAccountRow {
   waba_id: string | null; access_token_encrypted: string | null; registration_pin_encrypted: string | null;
   connected_at: Date | null; disconnected_at: Date | null; last_verified_at: Date | null;
   webhook_verified_at: Date | null; issue: string | null;
+  catalog_authorized_at?: Date | null;
 }
 interface OnboardingRow {
   id: string; tenant_id: string; client_id: string; account_id: string; situation: OnboardingSituation | null;
@@ -23,18 +24,20 @@ export function toOnboardingDTO(row: OnboardingRow): ChannelOnboardingDTO {
 }
 export function toChannelAccountDTO(row: ChannelAccountRow, onboarding: ChannelOnboardingDTO | null = null): ChannelAccountDTO {
   return { id: row.id, kind: row.kind, label: row.label, address: row.address, state: row.state, transport: row.transport,
-    connectedAt: iso(row.connected_at), disconnectedAt: iso(row.disconnected_at), lastVerifiedAt: iso(row.last_verified_at), issue: row.issue, onboarding };
+    connectedAt: iso(row.connected_at), disconnectedAt: iso(row.disconnected_at), lastVerifiedAt: iso(row.last_verified_at), catalogAuthorizedAt:iso(row.catalog_authorized_at??null), issue: row.issue, onboarding };
 }
 export async function listChannelAccounts(tenantId: string, clientId: string): Promise<ChannelAccountDTO[]> {
-  const r = await query<ChannelAccountRow & { onboarding_row: OnboardingRow | null }>(
+  const r = await query<ChannelAccountRow & { onboarding_row: OnboardingRow | null; coexistence_row: {contacts_state:string;history_state:string;history_progress:number;issue:string|null;updated_at:Date}|null }>(
     `SELECT a.id,a.tenant_id,a.client_id,a.kind,a.transport,a.label,a.address,a.state,
-      a.connected_at,a.disconnected_at,a.last_verified_at,a.issue,row_to_json(o) AS onboarding_row
+      a.connected_at,a.disconnected_at,a.last_verified_at,a.catalog_authorized_at,a.issue,row_to_json(o) AS onboarding_row,row_to_json(s) AS coexistence_row
      FROM inbox_channel_accounts a
+     LEFT JOIN inbox_channel_coexistence s ON s.account_id=a.id AND s.tenant_id=a.tenant_id AND s.client_id=a.client_id
      LEFT JOIN LATERAL (SELECT id,situation,step,status,readiness_confirmed,error,updated_at
        FROM inbox_channel_onboarding WHERE account_id=a.id AND tenant_id=$1 AND client_id=$2
        ORDER BY created_at DESC LIMIT 1) o ON true
      WHERE a.tenant_id=$1 AND a.client_id=$2 ORDER BY a.created_at,a.id`, [tenantId,clientId]);
-  return r.rows.map((row) => toChannelAccountDTO(row, row.onboarding_row ? toOnboardingDTO(row.onboarding_row) : null));
+  return r.rows.map((row) => ({...toChannelAccountDTO(row, row.onboarding_row ? toOnboardingDTO(row.onboarding_row) : null),
+    coexistence:row.coexistence_row?{contactsState:row.coexistence_row.contacts_state,historyState:row.coexistence_row.history_state,historyProgress:row.coexistence_row.history_progress,issue:row.coexistence_row.issue,updatedAt:iso(row.coexistence_row.updated_at)!}:null}));
 }
 /** Private repository primitive: never return this row through an action/route. */
 export async function getChannelAccount(tenantId: string, clientId: string, accountId: string): Promise<ChannelAccountRow | null> {
@@ -123,25 +126,28 @@ export async function reservePendingMetaIdentity(input:{tenantId:string;clientId
     [input.tenantId,input.clientId,input.onboardingId,input.phoneNumberId,input.wabaId,input.tokenEncrypted,input.pinEncrypted??null]);
   return !!r.rowCount;
 }
-export async function persistVerifiedMetaAuthorization(input:{tenantId:string;clientId:string;onboardingId:string;phoneNumberId:string;wabaId:string;label:string;address:string;tokenEncrypted:string;pinEncrypted?:string}):Promise<ChannelAccountDTO|null>{
+export async function persistVerifiedMetaAuthorization(input:{tenantId:string;clientId:string;onboardingId:string;phoneNumberId:string;wabaId:string;label:string;address:string;tokenEncrypted:string;pinEncrypted?:string;messagingAuthorized?:boolean}):Promise<ChannelAccountDTO|null>{
   return withTransaction(async(db)=>{
     const session=(await db.query<OnboardingRow>(`SELECT * FROM inbox_channel_onboarding WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND authorization_claimed_at IS NOT NULL AND status='awaiting_meta' FOR UPDATE`,[input.tenantId,input.clientId,input.onboardingId])).rows[0];
     if(!session)return null;
     // A reconnect cannot silently replace a previously connected phone number.
     const r=await db.query<ChannelAccountRow>(`UPDATE inbox_channel_accounts SET external_account_id=$4,waba_id=$5,label=$6,address=$7,
-      access_token_encrypted=$8,registration_pin_encrypted=$9,state='verification_pending',last_verified_at=now(),webhook_verified_at=NULL,
-      issue='Falta recibir un mensaje de prueba en el webhook oficial para comprobar la recepción.',updated_at=now()
+      access_token_encrypted=$8,registration_pin_encrypted=$9,state=CASE WHEN $10 THEN 'verification_pending' ELSE 'attention' END,last_verified_at=now(),catalog_authorized_at=now(),webhook_verified_at=NULL,
+      issue=CASE WHEN $10 THEN 'Falta recibir un mensaje de prueba en el webhook oficial para comprobar la recepción.'
+        ELSE 'Meta autorizó consultar plantillas, pero falta el permiso de mensajería. La agencia debe completar la autorización antes de recibir o enviar.' END,updated_at=now()
       WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state <> 'connected'
-        AND (external_account_id IS NULL OR external_account_id=$4) RETURNING *`,[input.tenantId,input.clientId,session.account_id,input.phoneNumberId,input.wabaId,input.label,input.address,input.tokenEncrypted,input.pinEncrypted??null]);
+        AND (external_account_id IS NULL OR external_account_id=$4) RETURNING *`,[input.tenantId,input.clientId,session.account_id,input.phoneNumberId,input.wabaId,input.label,input.address,input.tokenEncrypted,input.pinEncrypted??null,input.messagingAuthorized!==false]);
     if(!r.rows[0])return null;
-    const o=(await db.query<OnboardingRow>(`UPDATE inbox_channel_onboarding SET step=4,status='verification_pending',oauth_state_hash=NULL,error=NULL,updated_at=now() WHERE id=$1 RETURNING *`,[session.id])).rows[0];
+    const o=(await db.query<OnboardingRow>(`UPDATE inbox_channel_onboarding SET step=CASE WHEN $2 THEN 4 ELSE 3 END,
+      status=CASE WHEN $2 THEN 'verification_pending' ELSE 'in_progress' END,oauth_state_hash=NULL,oauth_expires_at=NULL,authorization_claimed_at=NULL,
+      error=CASE WHEN $2 THEN NULL ELSE 'El catálogo quedó autorizado, pero falta el permiso de mensajería. Revisa los permisos con la agencia y vuelve a autorizar.' END,updated_at=now() WHERE id=$1 RETURNING *`,[session.id,input.messagingAuthorized!==false])).rows[0];
     return toChannelAccountDTO(r.rows[0],toOnboardingDTO(o));
   });
 }
 export async function disconnectChannelAccount(tenantId:string,clientId:string,accountId:string):Promise<boolean>{
   return withTransaction(async(db)=>{
     const r=await db.query(`UPDATE inbox_channel_accounts SET state=CASE WHEN connected_at IS NULL THEN 'never_connected' ELSE 'disconnected' END,
-      access_token_encrypted=NULL,registration_pin_encrypted=NULL,disconnected_at=now(),issue=NULL,updated_at=now()
+      access_token_encrypted=NULL,registration_pin_encrypted=NULL,catalog_authorized_at=NULL,disconnected_at=now(),issue=NULL,updated_at=now()
       WHERE tenant_id=$1 AND client_id=$2 AND id=$3`,[tenantId,clientId,accountId]);
     if(!r.rowCount)return false;
     await db.query(`UPDATE inbox_channel_onboarding SET status='cancelled',step=LEAST(step,3),authorization_claimed_at=NULL,oauth_state_hash=NULL,oauth_expires_at=NULL,error=NULL,updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND status <> 'completed'`,[tenantId,clientId,accountId]);

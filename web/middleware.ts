@@ -67,6 +67,8 @@ const PUBLIC_PREFIXES = [
   "/resena",
   "/api/meetings/v1/jobs",
   "/api/meetings/v1/maintenance",
+  // Per-job HMAC grant, checked by every handler before accessing a business.
+  "/api/native-assistant/v1/jobs",
 ];
 
 export function middleware(request: NextRequest): NextResponse {
@@ -79,7 +81,9 @@ export function middleware(request: NextRequest): NextResponse {
   // provider on hard-load with no flash.
   requestHeaders.set("x-search", request.nextUrl.search);
 
-  const isPublic = PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  // Only the signature/challenge-protected Meta receiver is cookieless. Account
+  // management and OAuth callbacks still require the browser session.
+  const isPublic = pathname === '/api/inbox-channels/meta' || PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   if (!isPublic && !getSessionCookie(request)) {
     const url = new URL("/login", request.url);
     // Path AND query, so e.g. Agenda reopens on the same week after signing in.

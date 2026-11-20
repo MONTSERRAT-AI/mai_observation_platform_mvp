@@ -12,8 +12,8 @@ const d=await dom(),temp=await mkdtemp(join(tmpdir(),'channels-ui-')),output=joi
 await build({stdin:{contents:`export {ChannelsPanel} from './web/components/inbox/ChannelsPanel.tsx'`,resolveDir:root,loader:'tsx'},
   outfile:output,bundle:true,platform:'node',format:'cjs',jsx:'automatic',external:['react','react/jsx-runtime'],loader:{'.css':'empty'},tsconfig:resolve(root,'web/tsconfig.json'),
   plugins:[{name:'channel-boundaries',setup(b){
-    b.onResolve({filter:/^(?:@\/lib\/channelActions|next\/link)$/},args=>({path:args.path,namespace:'channel-test'}));
-    b.onLoad({filter:/.*/,namespace:'channel-test'},args=>({loader:'tsx',contents:args.path==='next/link'?`import React from 'react';export default function Link(props){return <a {...props}/>} `:
+    b.onResolve({filter:/^(?:@\/lib\/channelActions|@\/lib\/nativeAssistantActions|next\/link)$/},args=>({path:args.path,namespace:'channel-test'}));
+    b.onLoad({filter:/.*/,namespace:'channel-test'},args=>({loader:'tsx',contents:args.path==='next/link'?`import React from 'react';export default function Link(props){return <a {...props}/>} `:args.path.endsWith('nativeAssistantActions')?`export const loadNativeAssistantAccount=async()=>({ok:false,error:'El piloto aún no está configurado.'});export const configureNativeAssistantAction=async()=>({ok:false,error:'No se activa nada en esta prueba.'});export const recoverNativeAssistantJobAction=async()=>({ok:false,error:'No se repite nada en esta prueba.'});`:
       ['loadChannelSettings','startChannelOnboarding','saveChannelOnboarding','beginMetaAuthorization','completeMetaAuthorization','cancelMetaAuthorization','disconnectChannel'].map(name=>`export const ${name}=(...args)=>globalThis.__channelsQA.${name}(...args);`).join('\n')}));
   }}]});
 const web=createRequire(new URL('../../web/package.json',import.meta.url));

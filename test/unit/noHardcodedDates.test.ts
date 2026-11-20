@@ -82,6 +82,9 @@ function countLiterals(src: string): number {
 // `max` is the number of such literals allowed (the audited baseline). A new literal pushes a file
 // over its max (or appears in a file not listed here, allowed = 0) and fails this guard.
 const ALLOWLIST: Record<string, { max: number; why: string }> = {
+  'integration/nativeAssistantCostAccess.test.ts': { max: 1, why: 'tariff validity is an explicit fixed input; tests verify scope/immutability, never eligibility relative to the real clock' },
+  'integration/nativeAssistantUsage.test.ts': { max: 5, why: 'usage timestamps, tariff windows and period filters are fixed-vs-fixed accounting evidence; reservations are inserted with explicit claimed_at, no real-clock booking gate' },
+  'unit/nativeAssistantCosts.test.ts': { max: 6, why: 'pure tariff snapshot and report tests compare explicit occurredAt to the fixed catalog checkedAt; no real-now dependency' },
   'integration/pipelineCompact.test.ts': { max: 7, why: 'fixed initiated-date fixtures compared only to explicit [from,to) boundaries; no age or future-appointment gate uses these dates' },
   'unit/pipelineCompactUi.test.ts': { max: 3, why: 'period is fixture text; appointment action dates are compared to an explicitly injected fixed now' },
   'integration/aiCosts.test.ts': { max: 5, why: 'period from/to + started_at are explicit args to listAiUsage*, bucketed fixed-vs-fixed; no real-now' },

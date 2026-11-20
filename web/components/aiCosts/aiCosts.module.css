@@ -932,3 +932,15 @@
   border-left: 3px solid var(--vd-warn-dot);
   padding-left: 8px;
 }
+/* The pilot's explanatory summary stays readable without horizontal scrolling. */
+@media (max-width: 640px) {
+  .nativeSummary .tableWrap { overflow: visible; }
+  .nativeSummary .table { min-width: 0; width: 100%; }
+  .nativeSummary .table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+  .nativeSummary .table tbody, .nativeSummary .table tr, .nativeSummary .table td { display: block; width: 100%; }
+  .nativeSummary .table tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .nativeSummary .table td { padding: 6px 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .nativeSummary .table td:first-child { font-weight: 600; }
+  .nativeSummary .table td[data-label] { text-align: left; }
+  .nativeSummary .table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+}

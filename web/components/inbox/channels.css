@@ -13,3 +13,20 @@
 .channels-meta-mark{display:grid;place-items:center;border-radius:14px;background:#e6f4ea;color:#128c4a;width:60px;height:60px;margin:0 0 19px;font-size:28px}.channels-account-number{color:var(--muted);font-size:14px;margin:0 0 12px}.channels-wizard>footer,.channels-confirm footer{display:flex;justify-content:space-between;gap:10px;padding:16px 22px;border-top:1px solid var(--line)}.channels-wizard footer .u-btn,.channels-confirm footer .u-btn{white-space:normal;height:auto;min-height:40px}.channels-saved-note{padding:0 22px 16px;color:var(--muted);font-size:10.5px;text-align:center;margin:0}.channels-confirm{width:490px}.channels-confirm>p{margin:0;padding:0 22px 20px;color:var(--muted);line-height:1.7;font-size:12px}
 .channels-page button:focus-visible,.channels-page a:focus-visible,.channels-layer button:focus-visible,.channels-layer a:focus-visible,.channels-layer input:focus-visible{outline:2px solid var(--ink);outline-offset:3px}.channels-situations label:focus-within{outline:2px solid var(--ink);outline-offset:3px}
 @media(max-width:700px){.channels-page{padding:0 16px 24px}.channels-row{flex-wrap:wrap;gap:12px;padding:16px 0}.channels-identity{flex-basis:calc(100% - 54px)}.channels-row-actions{flex-basis:100%;justify-content:flex-start;padding-left:54px}.channels-row-actions .u-btn{min-height:44px}.channels-legend{font-size:11.5px}.channels-wizard,.channels-confirm{max-width:100%;width:100%;max-height:100dvh;border:0;border-radius:0}.channels-wizard{height:100dvh}.channels-wizard>header,.channels-confirm>header{padding:16px}.channels-progress{padding:0 16px 16px}.channels-wizard-body{padding:20px 16px}.channels-wizard>footer,.channels-confirm footer{padding:14px 16px max(14px,env(safe-area-inset-bottom))}.channels-wizard footer .u-btn{min-height:44px;flex:1}.channels-saved-note{padding:0 16px 14px}.channels-situations label{padding:14px}.channels-situations strong{font-size:13px}.channels-confirm{align-self:flex-end;border-radius:16px 16px 0 0}.channels-confirm>p{padding:0 16px 20px}.channels-confirm footer .u-btn{min-height:44px}.channels-warning .u-btn{min-height:44px}}
+.channels-sync { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; line-height: 1.5; }
+.channels-sync p { margin: 4px 0 0; color: var(--muted); }
+.channels-row { flex-wrap: wrap; }
+.channels-assistant { flex: 0 0 100%; min-width: 0; font-size: 12px; border-top: 1px solid var(--line); padding: 10px 0 0 54px; margin-top: 4px; }
+.channels-assistant summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.channels-assistant-body { max-width: 760px; line-height: 1.5; }
+.channels-assistant-body p { margin: 10px 0; }
+.channels-assistant-approval { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.channels-assistant-approval > label { display: grid; gap: 4px; }
+.channels-assistant-approval > .channels-check { display: flex; gap: 10px; margin-top: 4px; }
+.channels-assistant-approval textarea, .channels-assistant-approval input[type=number] { width: 100%; max-width: 420px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; font: inherit; background: transparent; color: inherit; }
+.channels-assistant-approval input[type=number] { max-width: 130px; }
+.channels-assistant-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.channels-assistant-jobs ul { list-style: none; padding: 0; margin: 8px 0; }
+.channels-assistant-jobs li { padding: 8px 0; border-top: 1px solid var(--line); }
+.channels-assistant-jobs small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+@media(max-width:700px) { .channels-assistant { padding-left: 0; } }
