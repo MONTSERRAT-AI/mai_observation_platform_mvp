@@ -9,12 +9,15 @@ import type { Envelope } from "@worker/outbound/payload.js";
 import type { OutboundEntity, OutboundFilterKey } from "@worker/outbound/registry.js";
 import type { OutboundPreset } from "@worker/outbound/presets.js";
 import type { QuietHours, Schedule } from "@worker/outbound/schedule.js";
-import type { BodyParam, WhatsappTemplate } from "@worker/outbound/whatsapp.js";
+import type { BodyParam, TemplateButtonConfig, WhatsappTemplate } from "@worker/outbound/whatsapp.js";
+import type { MetaButton, MetaHeader, MetaTemplateView, MetaVariable } from "@worker/whatsappMeta/catalog.js";
+import type { ConnectionState, ConnectionView, TemplateList } from "@worker/whatsappMeta/service.js";
 import type { UpcomingOccurrence } from "@worker/outbound/upcoming.js";
 import type { WhatsappPreview } from "@worker/outbound/service.js";
 
 export type { DestinationView, TriggerView, DeliveryView, Envelope, OutboundEntity, OutboundFilterKey };
 export type { OutboundPreset, QuietHours, Schedule, BodyParam, WhatsappTemplate, UpcomingOccurrence, WhatsappPreview };
+export type { TemplateButtonConfig, MetaButton, MetaHeader, MetaTemplateView, MetaVariable, ConnectionState, ConnectionView, TemplateList };
 
 export type DeliveryStatus = DeliveryView["status"];
 export type DestinationStatus = DestinationView["status"];
@@ -64,6 +67,17 @@ export interface RegistryWhatsapp {
   quick_reply_max: number;
   quick_reply_payload_max: number;
   quick_reply_tokens: string[];
+  /** WA-1 (absent from older fixtures). */
+  button_actions?: RegistryButtonAction[];
+}
+
+/** GET /registry → whatsapp.button_actions[i] */
+export interface RegistryButtonAction {
+  key: string;
+  label: string;
+  /** null = no payload parameter is sent («Sin acción»). Shown only under «Ver detalles técnicos». */
+  payload: string | null;
+  entities: OutboundEntity[];
 }
 
 export interface Registry {
