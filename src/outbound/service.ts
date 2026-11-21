@@ -34,7 +34,8 @@ import { isOutboundEventType, payloadTypeDef, validateFields } from './registry.
 import { anchorDef, parseSchedule, type Schedule } from './schedule.js';
 import { presetByKey } from './presets.js';
 import { upcomingOccurrences, type UpcomingOccurrence } from './upcoming.js';
-import { buildWhatsappMessage, parseWhatsappTemplate, renderBody, resolveParams, triggerPayloadType, whatsappRecipient, type WhatsappTemplate } from './whatsapp.js';
+import { buildWhatsappMessage, buttonLabels, parseWhatsappTemplate, renderTemplateText, resolveParams, triggerPayloadType, whatsappRecipient, type WhatsappTemplate } from './whatsapp.js';
+import { resolveTriggerTemplate } from '../whatsappMeta/service.js';
 import { dialingRegionForTimezone, normalizeE164 } from '../scheduling/phone.js';
 import { generateSecret } from './signing.js';
 import { buildAppointmentSnapshot, buildConversationSnapshot, buildPaymentSnapshot, conversationUrl, type Snapshot } from './snapshot.js';
@@ -128,6 +129,9 @@ export interface TriggerView {
   payload_type: string | null;
   whatsapp_template: WhatsappTemplate | null;
   enabled_at: string | null;
+  /** WA-1 «Necesita revisión»: why the linked Meta template needs attention (null = fine). */
+  review_reason: string | null;
+  review_flagged_at: string | null;
   /** Scheduled triggers in the list/detail: the next send (null = none upcoming). Absent elsewhere. */
   next_occurrence?: UpcomingOccurrence | null;
   created_at: string;
@@ -150,6 +154,8 @@ export function triggerView(r: TriggerRow): TriggerView {
     payload_type: triggerPayloadType(r),
     whatsapp_template: (r.whatsapp_template as WhatsappTemplate | null) ?? null,
     enabled_at: iso(r.enabled_at),
+    review_reason: r.review_reason ?? null,
+    review_flagged_at: iso(r.review_flagged_at ?? null),
     created_at: iso(r.created_at)!,
     updated_at: iso(r.updated_at)!,
   };
@@ -226,7 +232,13 @@ const trigAudit = (r: TriggerRow) => ({
   enabled: r.enabled,
   event_type: r.event_type,
   schedule: r.schedule,
-  whatsapp_template: r.whatsapp_template ? { name: (r.whatsapp_template as { name?: unknown }).name ?? null } : null,
+  whatsapp_template: r.whatsapp_template
+    ? {
+        name: (r.whatsapp_template as { name?: unknown }).name ?? null,
+        mode: (r.whatsapp_template as { source?: unknown }).source === 'meta' ? 'meta' : 'manual',
+        template_id: (r.whatsapp_template as { template_id?: unknown }).template_id ?? null,
+      }
+    : null,
   fields: r.fields,
   filters: r.filters,
   destination_id: r.destination_id,
@@ -380,9 +392,9 @@ function resolveSpec(input: { kind?: unknown; event_type?: unknown; schedule?: u
   return { ok: true, value: { kind, eventType: input.event_type, schedule: null, payloadType: input.event_type } };
 }
 
-function validateTemplate(raw: unknown, payloadType: string): ServiceResult<WhatsappTemplate | null> {
-  if (raw == null) return { ok: true, value: null };
-  const t = parseWhatsappTemplate(raw, payloadType);
+/** hooks-3 structure + (WA-1) a template chosen from Meta checked against the current cached snapshot. */
+async function validateTemplate(ctx: OutboundCtx, raw: unknown, payloadType: string): Promise<ServiceResult<WhatsappTemplate | null>> {
+  const t = await resolveTriggerTemplate(ctx, raw, payloadType);
   return t.ok ? { ok: true, value: t.value } : fail(422, t.error);
 }
 
@@ -410,7 +422,7 @@ export async function createTrigger(
   if (!fields.ok) return fail(422, fields.error);
   const filters = await validateFiltersForClient(ctx, payloadType, input.filters);
   if (!filters.ok) return filters;
-  const template = validateTemplate(input.whatsapp_template, payloadType);
+  const template = await validateTemplate(ctx, input.whatsapp_template, payloadType);
   if (!template.ok) return template;
   if (input.template_key != null && !presetByKey(input.template_key)) return fail(422, 'Plantilla lista desconocida.');
   if (input.enabled !== undefined && typeof input.enabled !== 'boolean') return fail(422, 'Valor no válido para «activo».');
@@ -496,7 +508,7 @@ export async function updateTrigger(
     patch.filters = f.value;
   }
   if (input.whatsapp_template !== undefined) {
-    const t = validateTemplate(input.whatsapp_template, payloadType);
+    const t = await validateTemplate(ctx, input.whatsapp_template, payloadType);
     if (!t.ok) return t;
     patch.whatsappTemplate = t.value as unknown as Record<string, unknown> | null;
   }
@@ -591,6 +603,8 @@ export interface WhatsappPreview {
   text: string;
   header_text: string | null;
   buttons: number;
+  /** WA-1: the labels the customer sees (linked: Meta's; manual: «Botón n»). */
+  button_labels: string[];
   /** Who it would go to for that record (digits / BSUID), or null. */
   to: string | null;
   /** Why it would NOT be sent for that record ("Sin hora de cita."), or null. */
@@ -662,20 +676,24 @@ function whatsappPreview(template: unknown, payloadType: string, snap: Snapshot 
   const parsed = parseWhatsappTemplate(template, payloadType);
   if (!parsed.ok) return { error: parsed.error };
   const t = parsed.value;
-  if (!snap) return { text: t.body_text, header_text: t.header_text, buttons: t.quick_reply_payloads.length, to: null, reason: null };
+  const labels = buttonLabels(t);
+  if (!snap) return { text: t.body_text, header_text: t.header_text, buttons: labels.length, button_labels: labels, to: null, reason: null };
   const params = resolveParams(t, snap, payloadType);
   const recipient = whatsappRecipient(snap);
   const built = buildWhatsappMessage(t, snap, payloadType);
   // Show the text even when this record can't receive it, with the reason.
   const texts = params.ok ? params.texts : t.body_params.map((p) => cleanParamForPreview(snap[p.field], p.fallback));
+  const headerValue = t.header_param ? (params.ok ? params.header : cleanParamForPreview(snap[t.header_param.field], t.header_param.fallback)) : null;
   return {
-    text: renderBody(t.body_text, texts),
-    header_text: t.header_text,
-    buttons: t.quick_reply_payloads.length,
+    text: renderTemplateText(t.body_text, t.body_params, texts),
+    header_text: t.header_text && t.header_param && headerValue !== null ? renderTemplateText(t.header_text, [t.header_param], [headerValue]) : t.header_text,
+    buttons: labels.length,
+    button_labels: labels,
     to: recipient?.value ?? null,
     reason: built.ok ? null : built.reason,
   };
 }
+
 
 function cleanParamForPreview(v: unknown, fallback: string | null): string {
   const s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim();
@@ -832,8 +850,12 @@ export async function sendTest(
   const snap = fabricatedSnapshot(spec.payloadType, ctx.clientId, new Date(), tz);
   let data = selectData(snap, fields);
   if (resolved.template != null) {
-    const parsed = parseWhatsappTemplate(resolved.template, spec.payloadType);
+    // A saved trigger's template was validated on save; an unsaved one (the stepper) is checked like a
+    // save — a template chosen from Meta against the current cached snapshot (WA-1).
+    const parsed =
+      input.trigger_id !== undefined ? parseWhatsappTemplate(resolved.template, spec.payloadType) : await validateTemplate(ctx, resolved.template, spec.payloadType);
     if (!parsed.ok) return fail(422, parsed.error);
+    if (!parsed.value) return fail(422, 'El mensaje de WhatsApp no tiene un formato válido.');
     if (typeof input.whatsapp_to !== 'string' || input.whatsapp_to.trim() === '') return fail(422, 'Escribe tu número de WhatsApp para recibir la prueba.');
     const phone = normalizeE164(input.whatsapp_to, { defaultRegion: dialingRegionForTimezone(tz) });
     if (!phone) return fail(422, 'Ese número de WhatsApp no es válido. Escríbelo con el indicativo, por ejemplo +57 300 123 4567.');

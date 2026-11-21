@@ -9,6 +9,7 @@ import { runFanoutOnce } from './fanout.js';
 import { runRetentionOnce } from './retention.js';
 import { DEFAULT_SCHEDULER_INTERVAL_SECONDS } from './schedule.js';
 import { runSchedulerOnce } from './scheduler.js';
+import { runTemplateSweepOnce } from '../whatsappMeta/service.js';
 
 /**
  * HOOKS-1 worker loops — they share the existing Railway worker process (src/index.ts), like the
@@ -22,11 +23,13 @@ import { runSchedulerOnce } from './scheduler.js';
  *
  * Env (optional): OUTBOUND_FANOUT_INTERVAL_SECONDS (5), OUTBOUND_DISPATCH_INTERVAL_SECONDS (5),
  * OUTBOUND_RETENTION_INTERVAL_SECONDS (86400; also runs once at boot),
- * OUTBOUND_SCHEDULER_INTERVAL_SECONDS (60 — hooks-3 scheduled triggers; a local query, see scheduler.ts).
+ * OUTBOUND_SCHEDULER_INTERVAL_SECONDS (60 — hooks-3 scheduled triggers; a local query, see scheduler.ts),
+ * WHATSAPP_TEMPLATES_INTERVAL_SECONDS (3600 — WA-1: refreshes, read-only, the Meta template catalog of
+ * each connection whose last refresh is older than a day, then re-checks its linked triggers).
  */
 
 const handles: NodeJS.Timeout[] = [];
-const running = { fanout: false, dispatch: false, retention: false, scheduler: false };
+const running = { fanout: false, dispatch: false, retention: false, scheduler: false, templates: false };
 
 function loop(name: keyof typeof running, fn: () => Promise<unknown>): () => void {
   return () => {
@@ -65,15 +68,22 @@ export function startOutbound(env: NodeJS.ProcessEnv = process.env): void {
     if (r.scheduled + r.cancelled + r.expired > 0) logger.info(r, 'outbound scheduler: occurrences recorded');
   });
 
+  const templatesSecs = Number(env.WHATSAPP_TEMPLATES_INTERVAL_SECONDS) || 3600;
+  const templates = loop('templates', async () => {
+    const r = await runTemplateSweepOnce();
+    if (r.refreshed + r.failed > 0) logger.info(r, 'whatsapp templates: daily catalog refresh');
+  });
+
   handles.push(
     setInterval(fanout, fanoutSecs * 1000),
     setInterval(dispatch, dispatchSecs * 1000),
     setInterval(retention, retentionSecs * 1000),
     setInterval(scheduler, schedulerSecs * 1000),
+    setInterval(templates, templatesSecs * 1000),
   );
   for (const h of handles) h.unref();
   retention();
-  logger.info({ fanoutSecs, dispatchSecs, retentionSecs, schedulerSecs }, 'outbound webhook loops started');
+  logger.info({ fanoutSecs, dispatchSecs, retentionSecs, schedulerSecs, templatesSecs }, 'outbound webhook loops started');
 }
 
 export async function stopOutbound(): Promise<void> {
