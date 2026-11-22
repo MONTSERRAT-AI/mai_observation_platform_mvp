@@ -501,7 +501,6 @@ export interface PipelinePageFilters extends BoardFilters {
   page?: number;
   pageSize?: number;
   lossReason?: LostReason;
-  stalled?: boolean;
 }
 export interface PipelineSnapshot {
   total: number;
@@ -513,37 +512,22 @@ export interface PipelineSnapshot {
   losses: Record<LostReason, number>;
   /** Aggregate authorization is independent of the per-row payments.view gate. */
   money: { booked: number; attended: number; paid: number } | null;
-  /** Only transition events establish time in the current stage; backfill lead dates do not. */
-  stalled?: { count: number; unknown: number };
-  origins?: Array<{ kind: OriginKind | null; opened: number; paid: number }>;
-  untrackedAttended?: number;
 }
 
 const REPLY_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender = 'user'`;
 const WAITING_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender IN ('bot','human_agent') AND g.last_message_at <= now() - interval '24 hours'`;
-const STALLED_ELIGIBLE = `g.status = 'open' AND g.stage IN ('lead','qualified','booked','attended')`;
-const STALLED_PREDICATE = `${STALLED_ELIGIBLE} AND g.current_stage_entered_at < now() - interval '48 hours'`;
 
 /** Complete global aggregates and a deterministic server page. No loaded-row limit contributes
  * to totals. Only global facets change the snapshot; local search/stage/tab/status narrow rows. */
 export async function readPipelinePage(tenantId: string, clientId: string, filters: PipelinePageFilters = {}, showRevenue = false) {
   const params: unknown[] = [tenantId, clientId];
   const globalWhere = ['o.tenant_id = $1', 'o.client_id = $2', ...queueFacetWhere({ ...filters, search: undefined }, params)];
-  const cte = `WITH base AS (${PIPELINE_BOARD_SELECT} WHERE ${globalWhere.join(' AND ')}), g AS (
-    SELECT base.*, CASE WHEN ev.to_stage = base.stage AND ev.reason IS DISTINCT FROM 'backfill'
-      THEN ev.occurred_at END AS current_stage_entered_at
-    FROM base LEFT JOIN LATERAL (
-      SELECT e.to_stage, e.occurred_at, e.reason FROM opportunity_stage_events e
-      WHERE e.tenant_id = $1 AND e.client_id = $2 AND e.opportunity_id = base.id
-        AND e.from_stage IS DISTINCT FROM e.to_stage
-      ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
-    ) ev ON true)`;
+  const cte = `WITH g AS (${PIPELINE_BOARD_SELECT} WHERE ${globalWhere.join(' AND ')})`;
   const tab = filters.tab ?? 'all';
   const local = [tab === 'lost' ? `g.status = 'lost'` : tab === 'reply' ? REPLY_PREDICATE : tab === 'waiting' ? WAITING_PREDICATE : `g.status <> 'lost'`];
   const bind = (v: unknown) => { params.push(v); return `$${params.length}`; };
   if (filters.status) local.push(`g.status = ${bind(filters.status)}`);
   if (filters.stage) local.push(`g.stage = ${bind(filters.stage)}`);
-  if (filters.stalled) local.push(STALLED_PREDICATE);
   if (filters.lossReason) local.push(`g.lost_reason = ${bind(filters.lossReason)}`);
   if (filters.search?.trim()) {
     const key = bind(`%${filters.search.trim()}%`);
@@ -562,12 +546,6 @@ export async function readPipelinePage(tenantId: string, clientId: string, filte
     ${count("status = 'lost'")} AS lost, jsonb_build_object(${byStage}) AS current,
     jsonb_build_object('all',${count("status <> 'lost'")},'reply',${count(REPLY_PREDICATE)},'waiting',${count(WAITING_PREDICATE)},'lost',${count("status = 'lost'")}) AS tabs,
     jsonb_build_object(${losses}) AS losses, ${money} AS money,
-    ${count("status <> 'lost' AND stage = 'attended' AND appt_payment_tracked IS NOT TRUE")} AS "untrackedAttended",
-    jsonb_build_object('count',${count(STALLED_PREDICATE)},'unknown',${count(`${STALLED_ELIGIBLE} AND g.current_stage_entered_at IS NULL`)}) AS stalled,
-    (SELECT COALESCE(jsonb_agg(r ORDER BY r.kind), '[]'::jsonb) FROM (
-      SELECT COALESCE(origin_kind,'unknown') AS kind, count(*)::int AS opened,
-        count(*) FILTER (WHERE paid_at IS NOT NULL)::int AS paid FROM g GROUP BY COALESCE(origin_kind,'unknown')
-    ) r) AS origins,
     ${count(narrowed)} AS local_total FROM g`, params);
   const { local_total: total, ...summary } = snapshot.rows[0];
   const pageSize = Math.min(100, Math.max(1, Math.trunc(filters.pageSize ?? 10)));

@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PeriodControl } from "@/components/ui/PeriodControl";
 import { OpportunityDrawer } from "./OpportunityDrawer";
+import { priceLabelCOP } from "@/lib/money";
 import { ORIGIN_GROUPS } from "@/lib/originDisplay";
 import { appendReplyDraft, draftKey } from "@/lib/inboxDrafts";
 import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
@@ -12,10 +14,7 @@ import { markOpportunityLostAction, qualifyOpportunityAction, reopenOpportunityA
 import { confirmAppointmentAction } from "@/lib/schedulingActions";
 import type { Period, PeriodOption } from "@/lib/pipelinePeriod";
 import type { PipelineSnapshot, PipelineTab } from "@worker/db/repositories/pipeline.js";
-import { PipelineResultsOverview } from "./PipelineResultsOverview";
-import { buildPipelineResults, type PipelineResultsData } from "@/lib/pipelineResults";
 import "./pipeline.css";
-import "./pipeline-results.css";
 interface Filters {
   origin: string;
   campaign: string;
@@ -25,26 +24,24 @@ interface Filters {
   stage: string;
   tab: PipelineTab;
   loss: string;
-  stalled?: boolean;
 }
-export interface PipelinePanelProps {
-  results?: PipelineResultsData;
+interface Props {
   clientId: string;
   cards: BoardCard[];
   initialCard: BoardCard | null;
-  summary: PipelineSnapshot | null;
+  summary: PipelineSnapshot;
   pagination: {
     page: number;
     pageSize: number;
     total: number;
-  } | null;
+  };
   period: Period;
   periodMonths: PeriodOption[];
   cohort: {
     steps: CohortStep[];
     size: number;
     lost: number;
-  } | null;
+  };
   reopenWindowDays: number;
   campaigns: Array<{
     id: string;
@@ -60,6 +57,10 @@ export interface PipelinePanelProps {
 const INPUT = "pc-input";
 const GHOST = "pc-button";
 const MODAL_BTN = "pc-button pc-primary";
+const TABS: Array<{
+  key: PipelineTab;
+  label: string;
+}> = [{ key: 'all', label: 'Abiertas y ganadas' }, { key: 'reply', label: 'Por responder' }, { key: 'waiting', label: 'Esperando al cliente' }, { key: 'lost', label: 'Perdidas' }];
 /** Existing browser preferences survive the compact layout and server rendering. */
 function makePref(key: string, fallback: string) {
   const listeners = new Set<() => void>();
@@ -81,11 +82,7 @@ function makePref(key: string, fallback: string) {
 }
 const viewPref = makePref('mai.pipelineView', 'list');
 const periodPref = makePref('mai.pipelinePeriod', 'all');
-export function PipelinePanel({ clientId, cards, initialCard, summary: suppliedSummary, pagination: suppliedPagination, period, periodMonths, cohort: suppliedCohort, reopenWindowDays, campaigns, ads, filters, results: suppliedResults }: PipelinePanelProps) {
-  // Null server data means the read failed; these local shells are never presented as results.
-  const summary = suppliedSummary ?? { total:0, open:0, won:0, lost:0, current:{lead:0,qualified:0,booked:0,attended:0,paid:0}, tabs:{all:0,reply:0,waiting:0,lost:0}, losses:{precio:0,horario:0,no_respondio:0,no_asistio:0,otro:0}, money:null };
-  const pagination = suppliedPagination ?? {page:1,pageSize:10,total:0};
-  const cohort = suppliedCohort ?? {steps:[],size:0,lost:0};
+export function PipelinePanel({ clientId, cards, initialCard, summary, pagination, period, periodMonths, cohort, reopenWindowDays, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -96,8 +93,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary: suppliedS
   } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server);
-  const results = suppliedResults ?? buildPipelineResults(period, summary, new Date(), 'America/Bogota');
-  const now = results.calculatedAt ? new Date(results.calculatedAt) : new Date();
+  const now = new Date();
   const go = (patch: Record<string, string | null>) => {
     if ('period' in patch)
       periodPref.write(patch.period || 'all');
@@ -128,7 +124,6 @@ export function PipelinePanel({ clientId, cards, initialCard, summary: suppliedS
     error?: string;
   }>) => {
     setError(null);
-    if (results.reference) { setError('Los datos de prueba no realizan cambios ni envían mensajes.'); return; }
     startTransition(async () => {
       try {
         const result = await fn();
@@ -141,14 +136,13 @@ export function PipelinePanel({ clientId, cards, initialCard, summary: suppliedS
         }
       }
       catch {
-        setError('No se pudo confirmar el resultado. Revisa el lead antes de repetir la acción.');
+        setError('No se pudo confirmar el resultado. Revisa la venta antes de repetir la acción.');
       }
     });
   };
   const closeDetail = () => { setSelected(null); if (searchParams.has('opp'))
     go({ opp: null, page: String(pagination.page) }); };
   const action = (card: BoardCard) => {
-    if (results.reference) { setSelected(card); return; }
     switch (pipelineNextAction(card, now)) {
       case 'respond':
       case 'write':
@@ -176,7 +170,11 @@ export function PipelinePanel({ clientId, cards, initialCard, summary: suppliedS
       default: setSelected(card);
     }
   };
-  const localFilters = Boolean(filters.q || filters.stage || filters.status || filters.loss || filters.tab !== 'all' || filters.stalled);
+  const setTab = (tab: PipelineTab) => go({ tab: tab === 'all' ? null : tab, stage: null, status: null, loss: null });
+  const paid = cohort.steps.find(s => s.stage === 'paid')?.reached ?? 0;
+  const rate = cohort.size ? Math.round(100 * paid / cohort.size) : null;
+  const labels = { booked: 'Valor reservado', attended: 'Sin cobro registrado', paid: 'Cobrado registrado' };
+  const localFilters = Boolean(filters.q || filters.stage || filters.status || filters.loss || filters.tab !== 'all');
   const chips: Array<{
     label: string;
     patch: Record<string, string | null>;
@@ -184,50 +182,67 @@ export function PipelinePanel({ clientId, cards, initialCard, summary: suppliedS
     ...(filters.origin ? [{ label: `Origen: ${ORIGIN_GROUPS.find(g => g.key === filters.origin)?.label ?? filters.origin}`, patch: { origin: null, campaign: null, ad: null } }] : []),
     ...(filters.campaign ? [{ label: `Campaña: ${campaigns.find(c => c.id === filters.campaign)?.name ?? ''}`, patch: { campaign: null, ad: null } }] : []),
     ...(filters.ad ? [{ label: `Anuncio: ${ads.find(a => a.id === filters.ad)?.label ?? ''}`, patch: { ad: null } }] : []),
-    ...(filters.stalled ? [{ label: 'Estancados', patch: { stalled: null } }] : []),
     ...(filters.stage ? [{ label: `Etapa: ${STAGE_LABEL[filters.stage as BoardCard['stage']]}`, patch: { stage: null } }] : []),
-    ...(filters.status ? [{ label: `Estado: ${filters.status === 'open' ? 'Abiertos' : filters.status === 'won' ? 'Ganados' : 'Perdidos'}`, patch: { status: null } }] : []),
+    ...(filters.status ? [{ label: `Estado: ${filters.status === 'open' ? 'Abiertas' : filters.status === 'won' ? 'Ganadas' : 'Perdidas'}`, patch: { status: null } }] : []),
     ...(filters.q ? [{ label: `Búsqueda: ${filters.q}`, patch: { q: null } }] : []),
     ...(filters.loss ? [{ label: `Motivo: ${LOST_REASON_LABEL[filters.loss as keyof typeof LOST_REASON_LABEL]}`, patch: { loss: null } }] : []),
   ];
   const rangeStart = pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0, rangeEnd = Math.min(pagination.page * pagination.pageSize, pagination.total);
-  const chooseStage = (stage: string, stalled = false) => {
-    viewPref.write('list');
-    go({ stage: stage || null, stalled: stalled ? '1' : null, tab: null, status: null, loss: null });
-  };
+  const stageOptions = [{ value: '', label: `Todas las etapas · ${summary.tabs[filters.tab]}` }, ...BOARD_STAGES.map(s => ({ value: s.key, label: `${s.label} · ${summary.current[s.key]} aquí ahora` }))];
   const renderSale = (card: BoardCard, board = false) => {
-    const kind = pipelineNextAction(card, now), label = results.reference ? card.spokeLast === 'customer' ? 'Responder' : ({lead:'Responder',qualified:'Agendar',booked:'Ver cita',attended:'Ver lead',paid:'Ver lead'}[card.stage]) : { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver lead' }[kind];
-    const response = card.spokeLast === 'customer' && ['lead', 'qualified'].includes(card.stage);
-    const context = results.reference ? card.stage === 'lead' ? `“${card.lastMessageText}”` : card.lastMessageText : card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada');
-    return <article key={card.id} className={`pr-sale pc-sale ${board ? 'pr-sale-card' : ''}`}>
-      <span className="pr-avatar" aria-hidden>{card.avatar}</span><div className="pr-sale-content"><div><button type="button" className="pr-name" onClick={() => setSelected(card)}>{card.name}</button><span className="pr-sale-stage">{STAGE_LABEL[card.stage]}</span></div><p>{context}</p>{response ? <span className="pr-attention">Espera respuesta{card.lastMessageAt ? ` · ${agoShort(card.lastMessageAt, now)}` : ''}</span> : null}{!results.reference && card.stage === 'attended' && !card.paymentTracked ? <span className="pr-caption">Histórica · fuera del seguimiento de cobros</span> : null}{!results.reference ? <span className="pr-sale-origin">{originLineOf(card)}</span> : null}</div><button type="button" className={`pr-button ${response ? 'pr-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button>
-    </article>;
+    const kind = pipelineNextAction(card, now), label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
+    const amount = card.stage === 'paid' ? card.paidAmount : card.stage === 'booked' || (card.stage === 'attended' && card.paymentTracked && !card.hasPayment) ? card.apptListAmount : null;
+    return <article key={card.id} className={`pc-sale ${board ? 'pc-sale-card' : ''}`}>
+   <div className="pc-contact"><span className="pc-avatar" aria-hidden>{card.avatar}</span><div><button type="button" className="pc-name" onClick={() => setSelected(card)}>{card.name}</button><p>{originLineOf(card)}</p></div></div>
+   <span className="pc-sale-stage">{STAGE_LABEL[card.stage]}</span>
+   <div className="pc-context"><p>{card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada')}</p>
+    <span className={card.spokeLast === 'customer' && ['lead', 'qualified'].includes(card.stage) ? 'pc-attention' : ''}>{card.status === 'lost' ? `Perdida · ${card.lostReason ? LOST_REASON_LABEL[card.lostReason] : 'Sin motivo'}` : card.stage === 'lead' || card.stage === 'qualified' ? card.spokeLast === 'customer' ? `Espera tu respuesta${card.lastMessageAt ? ' · ' + agoShort(card.lastMessageAt, now) : ''}` : card.lastMessageAt ? `Esperando al cliente · ${agoShort(card.lastMessageAt, now)}` : 'Sin conversación reciente' : card.stage === 'booked' ? card.apptStatus === 'confirmed' ? 'Cita confirmada' : new Date(card.apptStartAt ?? 0) <= now ? 'Revisar el estado de la cita' : 'Sin confirmar' : card.stage === 'attended' ? !card.paymentTracked ? 'Histórica · fuera del seguimiento de cobros' : card.hasPayment ? 'Pago registrado' : 'Revisar registro de cobro' : card.paidMethod ?? 'Pago registrado'}</span>
+   </div>
+   <div className={`pc-money ${card.stage === 'paid' ? 'pc-collected' : ''}`}>{amount !== null ? <><strong>{priceLabelCOP(amount)}</strong><span>{labels[card.stage as keyof typeof labels]}</span></> : <span aria-label="Importe no disponible">—</span>}</div>
+   <div className="pc-action"><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
+  </article>;
   };
-  const title = results.unavailable ? 'Leads del periodo seleccionado' : filters.stalled ? `${pagination.total} leads estancados` : filters.stage ? `${pagination.total} leads en ${STAGE_LABEL[filters.stage as BoardCard['stage']]}` : filters.tab === 'lost' ? `${pagination.total} leads perdidos` : filters.tab !== 'all' ? `${pagination.total} leads en esta vista` : `${summary.tabs.all} leads abiertos o ganados`;
-  const ready = !['empty', 'loading'].includes(results.state);
-  return <div className="pipeline-results rs-surface" aria-busy={pending}>
-  <div className="pr-surface pc-surface">
-    <header className="pr-header"><div className="pr-heading"><h1>Pipeline</h1><div className="pr-meta"><span className="pr-meta-period">{results.periodDescription}</span><span className="pr-meta-separator" aria-hidden>·</span><span>{results.observationDescription}</span><span className="pr-meta-separator" aria-hidden>·</span><span>{results.unavailable ? 'Actualización no disponible' : <>Actualizado {results.reference ? 'hoy, 08:40 (ejemplo)' : new Intl.DateTimeFormat('es-CO', { timeZone: results.timeZone ?? 'America/Bogota', hour: '2-digit', minute: '2-digit' }).format(now)}</>}</span></div></div><div className="pr-global"><div className="pr-global-controls"><div className="pr-period"><PeriodControl period={period} months={periodMonths} triggerLabel={results.periodShort} label="Periodo de leads iniciados" onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/></div><div className="pr-origin-control"><label><span>Origen: {ORIGIN_GROUPS.find(g => g.key === filters.origin)?.label ?? 'Todos'}</span><span aria-hidden>⌄</span><select aria-label="Origen" value={filters.origin} onChange={e => go({ origin: e.target.value, campaign: null, ad: null })}><option value="">Todos</option>{ORIGIN_GROUPS.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}</select></label></div></div><p>Periodo y filtro afectan a toda la pantalla.</p></div></header>
-    {results.state === 'error' ? <div className="pr-banner pr-banner-error" role="status"><div>{results.unavailable ? <><b>No pudimos cargar este cálculo.</b> La consulta falló. No hay un cálculo guardado disponible; los datos no se pueden confirmar.</> : <><b>No pudimos actualizar.</b> Ves el último cálculo guardado ({results.reference ? 'hoy, 08:40 · fecha de ejemplo' : now.toLocaleString('es-CO')}). Puede haber cambiado.</>}</div><button type="button" className="pr-button" onClick={() => router.refresh()}>Reintentar</button></div> : results.state === 'partial' ? <div className="pr-banner pr-banner-partial" role="status"><div><b>Datos incompletos.</b> Algunas asistencias anteriores al seguimiento de cobros no tienen registro de pago; los importes de esas etapas son parciales.</div></div> : null}
-    {results.state === 'loading' ? <div className="pr-card pr-loading" role="status"><div className="pr-skeleton"/><div className="pr-skeleton"/><p>Calculando con los datos del periodo…</p></div> : results.state === 'empty' ? <div className="pr-card pr-empty"><h2>No entraron leads en {results.periodShort.toLowerCase()}</h2><p>Con estos filtros no hay leads iniciados en el periodo. El cálculo terminó: el resultado es cero, no un error.</p><button type="button" className="pr-button" onClick={() => go({ period: null, origin: null, campaign: null, ad: null })}>Volver al periodo inicial</button></div> : <PipelineResultsOverview cohort={cohort} summary={summary} results={results} stage={filters.stage} stalled={filters.stalled} onStage={chooseStage}/>}
-    {ready && results.unavailable ? <section className="pr-card pr-sales"><h2>Leads del periodo seleccionado</h2><p className="pr-incomplete">No pudimos cargar los leads. Vuelve a intentar la consulta; no se modificó ningún lead.</p><button type="button" className="pr-button" onClick={() => router.refresh()}>Reintentar consulta</button></section> : ready ? <section className="pr-card pr-sales" aria-label="Leads para gestionar">
-      <div className="pr-sales-header"><h2>{title}</h2><div className="pr-sales-tools"><button type="button" className="pr-icon-button" onClick={() => setFiltersOpen(true)} aria-label="Más filtros de Pipeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg></button><button type="button" className="pr-icon-button" aria-expanded={searchOpen} onClick={() => setSearchOpen(!searchOpen)} aria-label="Buscar leads"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button><div className="pr-segment" role="group" aria-label="Presentación de leads">{['list', 'board'].map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => viewPref.write(v)}>{v === 'list' ? 'Lista' : 'Tablero'}</button>)}</div></div></div>
-      <div className="pr-list-filters" role="group" aria-label="Filtrar lista"><button type="button" aria-pressed={Boolean(filters.stalled)} disabled={results.stalled.count === null} onClick={() => chooseStage('', true)}>Estancados <span>{results.stalled.count ?? '—'}</span></button><button type="button" aria-pressed={!filters.stage && !filters.stalled && filters.tab === 'all'} onClick={() => chooseStage('')}>Todos <span>{summary.tabs.all}</span></button>{BOARD_STAGES.map(s => <button type="button" key={s.key} aria-pressed={!filters.stalled && filters.stage === s.key} onClick={() => chooseStage(s.key)}>{s.label} <span>{summary.current[s.key]}</span></button>)}</div>
-      <p className="pr-caption">Estos filtros cambian solo la lista; los gráficos de arriba siguen mostrando todo el periodo.</p>
-      {searchOpen ? <form key={filters.q} className="pr-search" onSubmit={e => { e.preventDefault(); const form = new FormData(e.currentTarget); go({ q: String(form.get('q') ?? '').trim() }); }}><input type="search" name="q" defaultValue={filters.q} placeholder="Nombre, teléfono o usuario" aria-label="Buscar leads por contacto"/><button type="submit" className="pr-button">Buscar</button></form> : null}
-      {chips.length ? <div className="pr-active-filters" aria-label="Filtros activos">{chips.map(c => <button type="button" key={c.label} onClick={() => go(c.patch)} aria-label={`Quitar ${c.label}`}>{c.label} <span aria-hidden>×</span></button>)}</div> : null}
-      {filters.tab === 'lost' && summary.lost > 0 ? <div className="pr-active-filters" aria-label="Motivos de pérdida">{LOST_REASONS.map(reason => <button type="button" aria-pressed={filters.loss === reason} key={reason} onClick={() => go({ loss: filters.loss === reason ? null : reason })}>{LOST_REASON_LABEL[reason]} · {summary.losses[reason]}</button>)}</div> : null}
-      {error ? <p role="alert" className="pc-error">{error}</p> : null}
-      {cards.length === 0 ? <div className="pr-empty"><h2>{summary.total === 0 ? 'No hay leads iniciados en este ámbito' : filters.q ? 'Sin coincidencias para esta búsqueda' : 'Sin leads en esta vista'}</h2><p>{summary.total === 0 ? 'Prueba otro periodo u origen.' : `${summary.total} leads en el resumen. Ajusta los filtros del listado para ver otros leads.`}</p>{localFilters ? <button className="pr-button" onClick={() => go({ stage: null, stalled: null, q: null, status: null, tab: null, loss: null })}>Ver todos los leads del periodo</button> : null}</div> : <><div className={`pr-list ${view === 'board' ? 'pr-list-mobile-only' : ''}`}>{cards.map(c => renderSale(c))}</div>{view === 'board' ? <div className="pr-board pc-board" aria-label="Tablero de los leads de esta página">{BOARD_STAGES.map(s => <section key={s.key}><h3>{s.label}<span>{summary.current[s.key]} ahora</span></h3>{cards.filter(c => c.stage === s.key).slice(0, 3).map(c => renderSale(c, true))}<button type="button" className="pr-button" onClick={() => chooseStage(s.key)}>Ver los {summary.current[s.key]}</button></section>)}</div> : null}</>}
-      <footer className="pr-pagination"><span>{rangeStart}–{rangeEnd} de {pagination.total} leads</span><div><button type="button" className="pr-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pr-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
-    </section> : null}
+  return <ModuleSurface label="Pipeline">
+  <div className="pipeline-compact min-h-0 min-w-0 flex flex-1 flex-col bg-surface">
+  <div className="pc-surface">
+   <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/>
+    <Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>
+    <button type="button" className="pc-button pc-filter" onClick={() => setFiltersOpen(true)} aria-label="Más filtros de Pipeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg><span className="sr-only">Filtros</span></button></div></header>
+   <section className="pc-overview" aria-label="Resumen de ventas iniciadas en el periodo">
+    <div className="pc-conversion"><div><strong>{rate === null ? '—' : `${rate}%`}</strong><span>llegaron a pago</span></div><p>{paid} de {cohort.size} ventas iniciadas</p><p>{summary.open} abiertas · {summary.won} ganadas · {summary.lost} perdidas</p><button type="button" className="pc-help" onClick={() => setHelpOpen(true)}>Hasta hoy ⓘ</button><button type="button" className="pc-mobile-queue pc-attention" onClick={() => setTab('reply')}>{summary.tabs.reply} por responder</button></div>
+    <div className="pc-stage-grid" role="group" aria-label="Filtrar ventas por etapa actual">{cohort.steps.map(step => <button type="button" className="pc-stage" key={step.stage} aria-label={`${step.label}: ${summary.current[step.stage]} aquí ahora; ${step.reached} ${step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}. Filtrar ventas`} aria-pressed={filters.stage === step.stage} onClick={() => go({ stage: filters.stage === step.stage ? null : step.stage })}>
+     <div className="pc-stage-title"><strong>{step.label}</strong><span>{step.convPct === null ? step.stage === 'lead' ? 'Inicio' : 'Sin base previa' : `${step.convPct}% del paso anterior`}</span></div>
+     <p><b>{summary.current[step.stage]}</b><span>{step.stage === 'paid' ? 'con pago registrado' : 'aquí ahora'}</span></p><span>{step.reached} {step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}</span>
+     {summary.money && step.stage in labels ? <div className={`pc-stage-money ${step.stage === 'paid' ? 'pc-collected' : ''}`}><strong>{priceLabelCOP(summary.money[step.stage as keyof typeof summary.money])}</strong><span>{labels[step.stage as keyof typeof labels]}</span></div> : null}
+     <div className="pc-track" aria-hidden><span style={{ width: `${cohort.size ? 100 * summary.current[step.stage] / cohort.size : 0}%` }}/></div>
+    </button>)}</div>
+    <div className="pc-mobile-stage"><Select label="Etapa actual · filtra las ventas de abajo" value={filters.stage} onChange={stage => go({ stage })} options={stageOptions}/><p>{filters.stage ? `${summary.current[filters.stage as BoardCard['stage']]} aquí ahora · ${cohort.steps.find(s => s.stage === filters.stage)?.reached ?? 0} llegaron hasta aquí` : `${summary.tabs.all} abiertas y ganadas`}</p></div>
+    <p className="pc-caption">Barras: estado actual sobre {cohort.size} ventas iniciadas. “Llegaron”: recorrido acumulado; esas cifras no se suman.</p>
+   </section>
+   <section className="pc-sales" aria-label="Ventas para gestionar" aria-busy={pending}>
+    <div className="pc-toolbar"><nav className="pc-tabs" aria-label="Vistas de ventas">{TABS.map(t => <button type="button" key={t.key} aria-pressed={filters.tab === t.key} onClick={() => setTab(t.key)}>{t.key === 'reply' ? <i aria-hidden/> : null}{t.label} · {summary.tabs[t.key]}</button>)}</nav>
+     <div className="pc-mobile-view"><Select label="Mostrar ventas" value={filters.tab} onChange={value => setTab(value as PipelineTab)} options={TABS.map(t => ({ value: t.key, label: `${t.label} · ${summary.tabs[t.key]}` }))}/></div>
+     <button type="button" className="pc-button pc-search-toggle" aria-expanded={searchOpen} onClick={() => setSearchOpen(!searchOpen)} aria-label="Buscar ventas"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+     <form key={filters.q} className={`pc-search ${searchOpen ? 'pc-search-open' : ''}`} onSubmit={e => { e.preventDefault(); const form = new FormData(e.currentTarget); go({ q: String(form.get('q') ?? '').trim() }); }}><input type="search" name="q" defaultValue={filters.q} placeholder="Nombre, teléfono o usuario" aria-label="Buscar ventas por contacto" className="pc-input"/><button type="submit" className="pc-button" aria-label="Aplicar búsqueda">Buscar</button></form>
+     <div className="pc-view-toggle" role="group" aria-label="Presentación de ventas">{['list', 'board'].map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => viewPref.write(v)}>{v === 'list' ? 'Lista' : 'Tablero'}</button>)}</div></div>
+    <p className="pc-scope">Etapa, estado, vista y búsqueda: solo las ventas de abajo. El resumen conserva el periodo y los filtros de origen.</p>
+    {chips.length > 0 ? <div className="pc-chips" aria-label="Filtros activos">{chips.map(c => <button type="button" key={c.label} onClick={() => go(c.patch)} aria-label={`Quitar ${c.label}`}>{c.label} <span aria-hidden>×</span></button>)}</div> : null}
+    {filters.tab === 'lost' && summary.lost > 0 ? <div className="pc-chips" aria-label="Motivos de pérdida">{LOST_REASONS.map(reason => <button type="button" aria-pressed={filters.loss === reason} key={reason} onClick={() => go({ loss: filters.loss === reason ? null : reason })}>{LOST_REASON_LABEL[reason]} · {summary.losses[reason]}</button>)}</div> : null}
+    {error ? <p role="alert" className="pc-error">{error}</p> : null}
+    {cards.length === 0 ? <div className="pc-empty"><h2>{summary.total === 0 ? 'No hay ventas iniciadas en este ámbito' : filters.q ? 'Sin coincidencias para esta búsqueda' : 'Sin ventas en esta vista'}</h2><p>{summary.total === 0 ? 'Prueba otro periodo u origen.' : `${summary.total} ventas en el resumen. Ajusta los filtros del listado para ver otras ventas.`}</p>{localFilters ? <button className="pc-button" onClick={() => go({ stage: null, q: null, status: null, tab: null, loss: null })}>Ver todas las ventas del periodo</button> : null}</div> : <>
+     <div className={`pc-list ${view === 'board' ? 'pc-list-on-mobile' : ''}`}><div className="pc-list-heading"><span>Contacto · origen</span><span>Etapa</span><span>Qué está pasando</span><span>Importe · COP</span><span>Siguiente paso</span></div>{cards.map(c => renderSale(c))}</div>
+     {view === 'board' ? <div className="pc-board" aria-label="Tablero de las ventas de esta página">{BOARD_STAGES.map(stage => <section key={stage.key}><h2>{stage.label}<span>{summary.current[stage.key]} en el periodo</span></h2>{cards.filter(c => c.stage === stage.key).map(c => renderSale(c, true))}{!cards.some(c => c.stage === stage.key) ? <p className="pc-board-empty">Sin ventas en esta página</p> : null}</section>)}</div> : null}
+    </>}
+    <footer className="pc-pagination"><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
+   </section>
   </div>
-  {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y los leads. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertos' }, { value: 'won', label: 'Ganados' }, { value: 'lost', label: 'Perdidos' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
-  {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta leads iniciados en el periodo que llegaron a pago hasta hoy. Son leads, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de los leads no perdidos. “Llegaron” cuenta el recorrido acumulado, incluidos leads después perdidos. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
-  {selected ? <OpportunityDrawer key={selected.id} clientId={clientId} card={selected} now={now} pending={pending} reopenWindowDays={reopenWindowDays} trapActive={!modal} showMoney={results.canMoney} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
+  {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
+  {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta ventas iniciadas en el periodo que llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
+  {selected ? <OpportunityDrawer key={selected.id} clientId={clientId} card={selected} now={now} pending={pending} reopenWindowDays={reopenWindowDays} trapActive={!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
-  </div>;
+  </div>
+ </ModuleSurface>;
 }
 function ModalShell({ title, children, onClose }: {
   title: string;
@@ -273,7 +288,7 @@ function LostModal({ card, pending, onClose, onSubmit }: {
   const [reason, setReason] = useState<string>("no_respondio");
   const [note, setNote] = useState("");
   const needsNote = reason === "otro";
-  return (<ModalShell title={`Marcar perdido — ${card.name}`} onClose={onClose}>
+  return (<ModalShell title={`Marcar perdida — ${card.name}`} onClose={onClose}>
    <label className="flex flex-col gap-1 text-xs font-medium text-foreground">Motivo
     <select value={reason} onChange={(e) => setReason(e.target.value)} className={`${INPUT} w-full`}>{LOST_REASONS.map((r) => <option key={r} value={r}>{LOST_REASON_LABEL[r]}</option>)}</select>
    </label>
@@ -282,7 +297,7 @@ function LostModal({ card, pending, onClose, onSubmit }: {
    </label>
    <div className="flex justify-end gap-2 pt-1">
     <button type="button" className={GHOST} onClick={onClose}>Cancelar</button>
-    <button type="button" className={MODAL_BTN} disabled={pending || (needsNote && !note.trim())} onClick={() => onSubmit(reason, note.trim())}>Marcar perdido</button>
+    <button type="button" className={MODAL_BTN} disabled={pending || (needsNote && !note.trim())} onClick={() => onSubmit(reason, note.trim())}>Marcar perdida</button>
    </div>
   </ModalShell>);
 }
