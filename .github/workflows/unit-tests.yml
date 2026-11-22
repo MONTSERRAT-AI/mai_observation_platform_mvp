@@ -1,4 +1,4 @@
-# CI on every push + PR to main. Two jobs, both DATABASE-FREE:
+# CI on every push + PR to main and staging. Three jobs, both DATABASE-FREE:
 #
 #   unit  — the pure/unit suite (`npm run test:unit` → `node --import tsx --test test/unit/*.test.ts`).
 #           Catches cheap-but-deploy-breaking bugs, above all `test/unit/migrationOrder.test.ts`,
@@ -38,11 +38,12 @@
 # Never put a real credential here.
 name: ci
 
+# `staging` too (ops-1, RELEASE.md): feature PRs land on staging first, so the same three gates run there.
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
-    branches: [main]
+    branches: [main, staging]
 
 # A newer push to the same ref cancels the older in-flight run.
 concurrency:
