@@ -187,7 +187,11 @@ list grouped by service. Highlights:
   both, or ingestion can't read stored keys. Generate once: `openssl rand -hex 32`.
 - **`BETTER_AUTH_SECRET`** (web): `openssl rand -base64 32`.
 - **`BETTER_AUTH_URL`** (web): the public web URL, e.g.
-  `https://your-app.up.railway.app` (no trailing slash).
+  `https://your-app.up.railway.app` (no trailing slash). Production:
+  `https://app.montserratai.com.co`.
+- **`PUBLIC_LEGACY_ORIGINS`** (web, optional): old public origins that must keep
+  answering after a domain move (production: the `*.up.railway.app` URL). See
+  [`docs/ops/custom-domain.md`](docs/ops/custom-domain.md).
 - Generate **fresh** `ENCRYPTION_KEY` and `BETTER_AUTH_SECRET` for production —
   never reuse dev values.
 

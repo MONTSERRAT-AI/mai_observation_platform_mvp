@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
+import { legacyRedirectTarget } from "./lib/publicOrigins";
 
 /**
  * OPTIMISTIC auth UX only — NOT the security gate.
@@ -73,6 +74,16 @@ const PUBLIC_PREFIXES = [
 
 export function middleware(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
+
+  // Custom domain: browser pages on an OLD host (PUBLIC_LEGACY_ORIGINS) move to the canonical
+  // origin (BETTER_AUTH_URL); APIs, /book and /resena keep answering there (web/lib/publicOrigins.ts).
+  const moved = legacyRedirectTarget({
+    host: request.headers.get("x-forwarded-host") ?? request.headers.get("host"),
+    pathname,
+    search: request.nextUrl.search,
+    method: request.method,
+  });
+  if (moved) return NextResponse.redirect(moved, 308);
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-pathname", pathname);

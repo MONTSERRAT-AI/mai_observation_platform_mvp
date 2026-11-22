@@ -13,6 +13,7 @@ import { sendEmail, isEmailConfigured } from "./email";
 import { DISABLED_SESSION_PATHS, buildSessionPolicy } from "./auth-session-policy";
 import { enforcePasswordPolicy } from "./auth-password-policy";
 import { PASSWORD_MAX, PASSWORD_MIN } from "./passwordPolicy";
+import { trustedAuthOrigins } from "./publicOrigins";
 import {
   ACCOUNT_LINKING_POLICY,
   applyGoogleAccountTakeover,
@@ -132,6 +133,10 @@ export const auth = betterAuth({
   // /settings/security). Same user row throughout (no insert → the
   // tenant-provisioning create-hook below never fires), so
   // userId/tenant/memberships/roles are preserved.
+  // Custom domain: the OLD public origins (PUBLIC_LEGACY_ORIGINS) stay trusted, so an
+  // email/password sign-in from a tab left on the old host still passes the origin check.
+  // OAuth callbacks always use baseURL (the canonical domain). See web/lib/publicOrigins.ts.
+  trustedOrigins: trustedAuthOrigins(),
   secret: process.env.BETTER_AUTH_SECRET,
   // SESSION POLICY (ACCESO-1): no sliding refresh; deadlines set by the hooks below; the
   // policy columns are server-written only. See web/lib/auth-session-policy.ts.
