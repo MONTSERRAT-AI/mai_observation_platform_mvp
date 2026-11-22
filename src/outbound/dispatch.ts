@@ -19,6 +19,7 @@ import { backoffMs, classifyAttempt, type AttemptOutcome } from './retry.js';
 import { signatureHeader } from './signing.js';
 import { pinnedTransport, type Transport } from './transport.js';
 import { URL_POLICY_MESSAGE, resolveOutboundUrl, systemLookup, type Lookup } from './urlPolicy.js';
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 
 /**
  * DISPATCH — send due deliveries. Safe with any number of worker instances:
@@ -253,6 +254,9 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
 
   if (!d.payload) {
     outcome = { kind: 'fail', statusCode: null, error: 'La entrega no tiene contenido para enviar.', excerpt: null };
+  } else if (!checkEgress(row.url, 'outbound_webhook', { method: 'POST' })) {
+    // Staging kill switch (src/egress.ts): nothing leaves; the delivery is recorded as blocked.
+    outcome = { kind: 'fail', statusCode: null, error: STAGING_BLOCKED_MESSAGE, excerpt: null };
   } else {
     const resolved = await resolveOutboundUrl(row.url, (h) => withTimeout(deps.lookup(h), LOOKUP_TIMEOUT_MS)).catch(
       () => ({ ok: false as const, error: 'dns_failed' as const }),

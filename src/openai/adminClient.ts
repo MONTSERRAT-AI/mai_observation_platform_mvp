@@ -1,3 +1,4 @@
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 import {
   mergeCostRows,
   mergeUsageRows,
@@ -131,6 +132,8 @@ async function errorOf(res: Response): Promise<OpenAiAdminError> {
 type Fetcher = typeof fetch;
 
 async function getJsonOnce(url: URL, key: string, fetcher: Fetcher): Promise<unknown> {
+  // Staging kill switch (src/egress.ts): no OpenAI admin/billing calls from staging. Not retryable.
+  if (!checkEgress(url, 'openai_admin')) throw new OpenAiAdminError(STAGING_BLOCKED_MESSAGE, 'http');
   let res: Response;
   try {
     res = await fetcher(url, {

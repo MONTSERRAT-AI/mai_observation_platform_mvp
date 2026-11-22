@@ -5,6 +5,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { assertEgressAllowed } from "@worker/egress.js";
 import {
   IMAGE_CONTENT_TYPE,
   IMAGE_EXTENSION,
@@ -46,6 +47,8 @@ export const isR2Configured = Boolean(
 const globalForR2 = globalThis as unknown as { __obsR2Client?: S3Client };
 function r2(): S3Client {
   if (!isR2Configured) throw new Error("R2 is not configured");
+  // Staging kill switch (src/egress.ts): staging rows point at PRODUCTION objects — no writes/deletes.
+  assertEgressAllowed(endpoint, "r2_storage", { method: "PUT" });
   return (
     globalForR2.__obsR2Client ??
     (globalForR2.__obsR2Client = new S3Client({

@@ -4,6 +4,7 @@ import { getConversationChannel,getConversationRecipient } from '../db/repositor
 import { getChannelCredentials } from './credentials.js';
 import { readMetaConfiguration } from './meta.js';
 import { channelSendPolicy } from './policy.js';
+import { STAGING_BLOCKED_CODE, STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 
 export type ChannelTextResult=
   |{kind:'sent';externalId:string}
@@ -49,6 +50,8 @@ export async function sendOfficialMetaText(input:{credentials:{graphVersion:stri
   const reject=(code:string,error:string):ChannelTextResult=>({kind:'rejected',code,error});
   try{
     const url=new URL(`https://graph.facebook.com/${credentials.graphVersion}/${credentials.phoneNumberId}/messages`);
+    // Staging kill switch (src/egress.ts): a definite "not sent" — never reaches a real customer.
+    if(!checkEgress(url,'meta_send_text',{method:'POST'}))return reject(STAGING_BLOCKED_CODE,STAGING_BLOCKED_MESSAGE);
     url.searchParams.set('appsecret_proof',createHmac('sha256',input.appSecret).update(credentials.accessToken).digest('hex'));
     const response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${credentials.accessToken}`,'Content-Type':'application/json'},
       body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:input.text},biz_opaque_callback_data:input.messageId}),redirect:'error',signal:AbortSignal.timeout(15_000)});

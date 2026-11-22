@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { normalizeTemplate, type OfficialTemplate } from './model.js';
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 
 export interface TemplateCredentials { accessToken: string; graphVersion: string; wabaId: string; phoneNumberId: string; appSecret?: string }
 export type TemplateSendOutcome = { kind: 'sent'; externalMessageId: string } | { kind: 'rejected'; error: string } | { kind: 'unknown'; error: string };
@@ -40,6 +41,8 @@ export async function fetchCurrentTemplate(credentials: TemplateCredentials, tem
 }
 /** One POST only. A timeout, invalid success or 5xx may have been accepted upstream. */
 export async function sendOfficialTemplate(credentials: TemplateCredentials, payload: Record<string, unknown>, transport: Fetch = fetch): Promise<TemplateSendOutcome> {
+  // Staging kill switch (src/egress.ts): a definite "not sent" — never reaches a real customer.
+  if (!checkEgress('https://graph.facebook.com/', 'meta_send_template', { method: 'POST' })) return { kind: 'rejected', error: STAGING_BLOCKED_MESSAGE };
   try {
     const response = await transport(graph(credentials, `${credentials.phoneNumberId}/messages`), { method: 'POST', headers: headers(credentials), body: JSON.stringify(payload), signal: AbortSignal.timeout(15_000), cache: 'no-store' });
     if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 499) return { kind: 'rejected', error: 'Meta rechazó el envío. Revisa los datos, la aprobación de la plantilla y la conexión antes de iniciar otro envío.' };

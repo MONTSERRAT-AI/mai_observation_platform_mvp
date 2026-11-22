@@ -7,6 +7,7 @@ import {
   normalizeEmail,
   type InvitationRole,
 } from '../db/repositories/invitations.js';
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 
 /**
  * INTERIM invite trigger for RBAC-2 testing (the real path is createInvitationAction
@@ -35,6 +36,9 @@ async function sendViaResend(
   if (process.env.NODE_ENV === 'test' || process.env.TEST_DATABASE_URL) {
     console.info(`[invite] test run — NOT sending to ${to}.${link ? ` Link: ${link}` : ''}`);
     return { ok: false, detail: 'test run (not sent)' };
+  }
+  if (!checkEgress('https://api.resend.com/emails', 'email', { method: 'POST' })) {
+    return { ok: false, detail: STAGING_BLOCKED_MESSAGE };
   }
   const key = process.env.RESEND_API_KEY;
   const fromEmail = process.env.INVITE_FROM_EMAIL;

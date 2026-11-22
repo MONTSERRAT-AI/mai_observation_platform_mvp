@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { rejectionDetail } from "./handoffDiagnostics";
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from "@worker/egress.js";
 
 /**
  * THE single outbound chokepoint (docs/handoff-contract-v1.md §5 Exchange 4). Signs
@@ -36,6 +37,10 @@ export async function sendToWebhook(params: {
   secret: string;
   body: HandoffSendBody;
 }): Promise<SendOutcome> {
+  // Staging kill switch (src/egress.ts): never reaches n8n/Meta; the message is recorded as blocked.
+  if (!checkEgress(params.url, "handoff_reply", { method: "POST" })) {
+    return { kind: "rejected", code: "STAGING_BLOCKED", detail: STAGING_BLOCKED_MESSAGE };
+  }
   // Sign the EXACT bytes we send (serialize once, sign that string, send that string).
   const raw = JSON.stringify(params.body);
   const signature = "sha256=" + createHmac("sha256", params.secret).update(raw, "utf8").digest("hex");

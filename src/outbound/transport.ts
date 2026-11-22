@@ -2,6 +2,7 @@ import https from 'node:https';
 import type { IncomingMessage, RequestOptions, ClientRequest } from 'node:http';
 import type { LookupFunction } from 'node:net';
 import { REQUEST_TIMEOUT_MS, RESPONSE_READ_CAP_BYTES } from './constants.js';
+import { checkEgress } from '../egress.js';
 
 /**
  * THE outbound HTTP client. One POST, to the IP that urlPolicy validated (PINNED through the socket
@@ -43,6 +44,11 @@ export function pinnedTransport(opts: PinnedTransportOptions = {}): Transport {
 
   return (req) =>
     new Promise<TransportResult>((resolve) => {
+      // Backstop for the staging kill switch (dispatch checks first and records the reason).
+      if (!checkEgress(req.url, 'outbound_transport', { method: 'POST' })) {
+        resolve({ kind: 'error', error: 'connection', latencyMs: 0 });
+        return;
+      }
       const started = Date.now();
       let settled = false;
       const done = (r: TransportResult) => {

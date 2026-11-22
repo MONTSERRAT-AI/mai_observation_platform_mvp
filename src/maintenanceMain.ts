@@ -24,6 +24,9 @@ function cargar(): MaintenanceConfig {
 }
 const cfg = cargar();
 
+// Staging kill switch (src/egress.ts): a no-op in production.
+(await import('./egress.js')).installFetchGuard();
+
 const { closePool } = await import('./db/client.js');
 const { logger } = await import('./logger.js');
 const { assertMaintenanceDatabase, MaintenanceGuardError } = await import('./meetings/maintenanceGuard.js');
