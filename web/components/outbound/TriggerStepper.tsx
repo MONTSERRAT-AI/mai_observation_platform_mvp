@@ -298,8 +298,30 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
         state={state}
         event={event}
         config={reg.whatsapp ?? null}
+        review={trigger?.review_reason ?? null}
         h={{
-          onEnable: () => dispatch({ type: "enableWhatsapp", language: reg.whatsapp?.default_language ?? "es_CO" }),
+          onEnable: (mode) => dispatch({ type: "enableWhatsapp", mode, language: reg.whatsapp?.default_language ?? "es_CO" }),
+          onUseManual: () => {
+            setStepError(null);
+            dispatch({ type: "waUseManual" });
+          },
+          onUseMeta: () => {
+            setStepError(null);
+            dispatch({ type: "waUseMeta" });
+          },
+          onPick: (view) => {
+            setStepError(null);
+            dispatch({ type: "waPickTemplate", view });
+          },
+          onCatalog: (view) => dispatch({ type: "waRefreshPick", view }),
+          onHeaderParam: (patch) => {
+            setStepError(null);
+            dispatch({ type: "setWaHeaderParam", patch });
+          },
+          onButtonAction: (index, action) => {
+            setStepError(null);
+            dispatch({ type: "setWaButtonAction", index, action });
+          },
           onDisable: () => {
             setStepError(null);
             dispatch({ type: "disableWhatsapp" });

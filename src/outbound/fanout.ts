@@ -5,6 +5,7 @@ import { matchesFilters } from './filters.js';
 import { buildEnvelope, selectData } from './payload.js';
 import type { Snapshot } from './snapshot.js';
 import { decorateWithWhatsapp } from './whatsapp.js';
+import { noteTemplateAtSend } from '../whatsappMeta/service.js';
 
 /**
  * FAN-OUT — turn outbox events into deliveries. A LOCAL query loop (it costs nothing on any
@@ -102,6 +103,9 @@ export async function runFanoutOnce(opts: { batch?: number; tenantId?: string } 
           skipped += ins.rowCount ?? 0;
           continue;
         }
+        // WA-1: re-check a linked Meta template against the cache («Necesita revisión»). Outside this
+        // transaction (pool) on purpose: it never throws and can never abort the fan-out.
+        if (t.whatsapp_template) await noteTemplateAtSend(undefined, { ...t, tenant_id: e.tenant_id, client_id: e.client_id });
         const payload = buildEnvelope({
           eventId: e.id,
           deliveryId,

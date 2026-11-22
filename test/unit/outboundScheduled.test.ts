@@ -403,6 +403,12 @@ test('stepper: preset prefill + the WhatsApp step rows and checks', () => {
   assert.equal(s.templateKey, 'appointment_reminder');
   assert.equal(s.name, 'Recordatorio de cita');
   assert.deepEqual(s.whatsapp?.quickReplies, ['confirm:{appointment.id}', 'change:{appointment.id}']);
+  // WA-1: a preset starts in «meta» mode (pick an approved template); without a connection the
+  // owner takes «Configurar a mano» — the hooks-3 form, with the preset's mappings kept.
+  assert.equal(s.whatsapp?.mode, 'meta');
+  assert.equal((canAdvance(6, s) as { reason: string }).reason, 'Elige una plantilla de la lista.');
+  s = run(s, { type: 'waUseManual' });
+  assert.equal(s.whatsapp?.mode, 'manual');
   assert.equal(canAdvance(6, s).ok, false, 'name + text still the owner’s');
   s = run(s, { type: 'setWhatsapp', patch: { name: 'recordatorio_cita', body: GALLERY.body_text } });
   assert.ok(canAdvance(6, s).ok, 'the preset mappings cover {{1}}..{{4}}');

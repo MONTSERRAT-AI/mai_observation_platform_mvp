@@ -5,7 +5,7 @@ import { linkConversationToContactIfUnlinked } from '../db/repositories/contacts
 import { isQuarantinedRef, isSentinelIdentifier } from '../identity/sentinel.js';
 import { logger } from '../logger.js';
 import { publicId } from './constants.js';
-import { renderBody } from './whatsapp.js';
+import { renderTemplateText } from './whatsapp.js';
 
 /**
  * rem-2 — A SENT WHATSAPP TEMPLATE BECOMES PART OF THE CONVERSATION.
@@ -44,12 +44,19 @@ export function renderSentTemplate(template: unknown, message: unknown): string 
   if (typeof t.body_text !== 'string' || t.body_text.trim() === '') return null;
   const tpl = (message as Record<string, unknown>).template as Record<string, unknown> | undefined;
   const components = Array.isArray(tpl?.components) ? (tpl!.components as Record<string, unknown>[]) : [];
-  const body = components.find((c) => c && c.type === 'body');
-  const texts = Array.isArray(body?.parameters)
-    ? (body!.parameters as Record<string, unknown>[]).map((p) => (p && typeof p.text === 'string' ? p.text : ''))
-    : [];
-  const rendered = renderBody(t.body_text, texts).trim();
-  const header = typeof t.header_text === 'string' ? t.header_text.trim() : '';
+  // The SENT parameters, in order; a NAMED one (WA-1) also carries its parameter_name.
+  const sent = (type: string) => {
+    const c = components.find((x) => x && x.type === type);
+    const ps = Array.isArray(c?.parameters) ? (c!.parameters as Record<string, unknown>[]) : [];
+    return {
+      names: ps.map((p) => ({ name: p && typeof p.parameter_name === 'string' ? p.parameter_name : undefined })),
+      texts: ps.map((p) => (p && typeof p.text === 'string' ? p.text : '')),
+    };
+  };
+  const body = sent('body');
+  const rendered = renderTemplateText(t.body_text, body.names, body.texts).trim();
+  const head = sent('header');
+  const header = typeof t.header_text === 'string' ? renderTemplateText(t.header_text, head.names, head.texts).trim() : '';
   return header ? `${header}\n${rendered}` : rendered;
 }
 

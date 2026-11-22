@@ -16,6 +16,9 @@ import type {
   Schedule,
   WhatsappTemplate,
   Registry,
+  ConnectionState,
+  ConnectionView,
+  TemplateList,
   Summary,
   TriggerFilters,
   TriggerView,
@@ -24,7 +27,7 @@ import type {
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 /** Low-level fetch; exported for tests that stub `globalThis.fetch`. */
-export async function apiFetch<T>(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<ApiResult<T>> {
+export async function apiFetch<T>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, body?: unknown): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -134,6 +137,15 @@ export function outboundClient(clientId: string) {
     preview: (input: UnsavedTrigger) => apiFetch<PreviewResult>("POST", `${base}/triggers/preview`, input),
     /** hooks-3 «Plantillas listas». */
     presets: () => apiFetch<{ presets: OutboundPreset[] }>("GET", `${base}/presets`),
+
+    /** WA-1 — the read-only WhatsApp (Meta) connection. The token is sent once, on save; never read back. */
+    whatsappConnection: () => apiFetch<ConnectionState>("GET", `${base}/whatsapp/connection`),
+    saveWhatsappConnection: (input: { waba_id: string; access_token: string }) => apiFetch<ConnectionView>("PUT", `${base}/whatsapp/connection`, input),
+    checkWhatsappConnection: () => apiFetch<ConnectionView>("POST", `${base}/whatsapp/connection/check`),
+    deleteWhatsappConnection: () => apiFetch<{ deleted: true }>("DELETE", `${base}/whatsapp/connection`),
+    /** The cached catalog; `auto` = the step opening (refreshes first when older than 10 min). */
+    whatsappTemplates: (auto = false) => apiFetch<TemplateList>("GET", `${base}/whatsapp/templates${auto ? "?auto=1" : ""}`),
+    refreshWhatsappTemplates: () => apiFetch<TemplateList>("POST", `${base}/whatsapp/templates/refresh`),
 
     listDeliveries: (q: DeliveryQuery) => apiFetch<DeliveryPage>("GET", `${base}/deliveries?${deliveryQueryString(q)}`),
     getDelivery: (id: string) => apiFetch<DeliveryDetail>("GET", `${base}/deliveries/${enc(id)}`),

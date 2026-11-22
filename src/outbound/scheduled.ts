@@ -4,6 +4,7 @@ import { getTrigger } from '../db/repositories/outbound.js';
 import { buildEnvelope, selectData, type Envelope } from './payload.js';
 import { REASON, anchorDef, invalidStatusReason, parseSchedule } from './schedule.js';
 import { buildAppointmentSnapshot } from './snapshot.js';
+import { noteTemplateAtSend } from '../whatsappMeta/service.js';
 
 /**
  * SEND-TIME PAYLOAD of a scheduled delivery (hooks-3).
@@ -77,6 +78,9 @@ export async function buildScheduledPayload(d: ScheduledDeliveryRef, decorate?: 
     const r = decorate({ trigger, snapshot: built.snapshot, data });
     if (!r.ok) return { ok: false, reason: r.reason };
     data = r.data;
+    // WA-1: a linked Meta template is re-checked against the cache on every build («Necesita
+    // revisión»); never blocks the send.
+    await noteTemplateAtSend(undefined, trigger);
   }
   const client = await query<{ name: string }>(`SELECT name FROM clients WHERE tenant_id = $1 AND id = $2`, [d.tenant_id, d.client_id]);
   return {

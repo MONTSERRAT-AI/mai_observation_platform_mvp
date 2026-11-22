@@ -12,7 +12,7 @@
  *                   Costos — the AI spend of THIS business)
  *   Bottom          Herramientas (Reuniones, Actividad de automatizaciones, Envíos a otras
  *                   apps) · Ajustes (Sedes, Reglas de reserva, Métodos de pago, Campos
- *                   personalizados, Usuarios y permisos)
+ *                   personalizados, Usuarios y permisos, Integraciones)
  *   Agency          Administración de MAI (Módulos del negocio; Costos globales is added by
  *                   the rail, it is tenant-wide) — agency only.
  * (Reorganised 2026-11-19 for non-technical owners and staff; every URL is unchanged.)
@@ -59,6 +59,7 @@ export type PageId =
   | "ai-costs"
   | "meetings"
   | "webhooks"
+  | "integrations"
   | "modules";
 
 export interface NavContext {
@@ -230,6 +231,9 @@ export function buildSections(ctx: NavContext): NavSection[] {
       sched("payments.settings") && { id: "payment-methods", label: "Métodos de pago", href: c("/scheduling/payment-methods") },
       p("contacts.fields") && has("crm") && { id: "fields", label: "Campos personalizados", href: c("/contacts/fields") },
       p("access.users.view") && { id: "users", label: "Usuarios y permisos", href: c("/team"), aliases: ["Usuarios y accesos", "Accesos", "Roles"] },
+      // WA-1: the read-only WhatsApp (Meta) template connection — same gate as «Envíos a otras apps»
+      // (resolveOutboundAccess: the owner-only key, never the default client, no module).
+      p("automations.outbound.manage") && !isDefault && { id: "integrations", label: "Integraciones", href: c("/integraciones"), aliases: ["WhatsApp (Meta)", "Conexiones"] },
     ],
     agency: [isAgency && !isDefault && { id: "modules", label: "Módulos del negocio", href: c("/modules"), aliases: ["Módulos"] }],
   };
@@ -282,6 +286,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/scheduling\/rules(?:\/|$)/, section: "settings", page: "rules" },
   { re: /^\/scheduling\/payment-methods(?:\/|$)/, section: "settings", page: "payment-methods" },
   { re: /^\/team(?:\/|$)/, section: "settings", page: "users" },
+  { re: /^\/integraciones(?:\/|$)/, section: "settings", page: "integrations" },
   { re: /^\/workflows(?:\/|$)/, section: "tools", page: "workflows" },
   { re: /^\/reuniones(?:\/|$)/, section: "tools", page: "meetings" },
   { re: /^\/costos-ia(?:\/|$)/, section: "results", page: "ai-costs" },

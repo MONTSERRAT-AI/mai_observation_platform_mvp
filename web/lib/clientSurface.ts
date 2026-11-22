@@ -61,6 +61,8 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   { pattern: /^\/clients\/([^/]+)\/costos-ia(?:\/|$)/, label: "Costos" },
   // Outbound webhooks (hooks-2), incl. …/webhooks/nueva and …/webhooks/editar/<id>. Same name as the rail.
   { pattern: /^\/clients\/([^/]+)\/webhooks(?:\/|$)/, label: "Envíos a otras apps" },
+  // WA-1: Ajustes → Integraciones (the read-only WhatsApp (Meta) template connection).
+  { pattern: /^\/clients\/([^/]+)\/integraciones(?:\/|$)/, label: "Integraciones" },
 ];
 
 export interface ClientSurface {

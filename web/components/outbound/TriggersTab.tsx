@@ -9,7 +9,8 @@
  * No navigation here (testable in happy-dom): opening the editor, the stepper or the Entregas log
  * goes through the callbacks the screen passes in.
  */
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/controls";
 import { ConfirmLayer } from "@/components/ui/module/ConfirmLayer";
 import { ListGroup, ListRow, ListTable, type ListColumn } from "@/components/ui/module/ListTable";
@@ -17,7 +18,7 @@ import { EmptyState, LoadError, SkeletonRows } from "@/components/ui/module/Stat
 import { Menu, MenuButton, MenuSeparator } from "@/components/scheduling/ui/Menu";
 import { useOutbound } from "@/components/outbound/OutboundData";
 import { InlineError, InlineSwitch, RelTime, StatusChip, useToast } from "@/components/outbound/kit";
-import { COPY, lastStatusWord, successRateLabel } from "@/lib/outbound/labels";
+import { COPY, WA_META_COPY, lastStatusWord, successRateLabel } from "@/lib/outbound/labels";
 import { asFilters, scheduledSentence, whenSentence } from "@/lib/outbound/sentence";
 import type { DestinationView, SummaryRow, TriggerView } from "@/lib/outbound/types";
 
@@ -153,6 +154,21 @@ export function TriggersTab({
     }
   }, [api, deleting, removeTrigger, show, o.triggers]);
 
+  // WA-1: when a trigger uses a template linked from Meta and the CONNECTION stopped working, ONE
+  // banner for the page (not a reason per trigger).
+  const usesMeta = o.triggers.state === "ready" && o.triggers.data.some((t) => t.whatsapp_template?.source === "meta");
+  const [connectionIssue, setConnectionIssue] = useState<string | null>(null);
+  useEffect(() => {
+    if (!usesMeta) return;
+    let live = true;
+    void api.whatsappConnection().then((r) => {
+      if (live && r.ok && r.data.connected && r.data.status === "invalid") setConnectionIssue(r.data.last_error ?? "");
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, usesMeta]);
+
   // ── states ────────────────────────────────────────────────────────────────
 
   if (o.triggers.state === "error") {
@@ -255,6 +271,18 @@ export function TriggersTab({
 
   return (
     <div className="flex flex-col">
+      {usesMeta && connectionIssue !== null ? (
+        <div className="px-4 pt-4 sm:px-6">
+          <div role="alert" className="rounded-sch-card border border-danger/35 bg-danger/10 px-4 py-3 text-[0.8125rem]">
+            <p className="font-semibold text-[var(--status-no_show-fg)]">{WA_META_COPY.invalidConnection}</p>
+            {connectionIssue ? <p className="mt-0.5 text-foreground">{connectionIssue}</p> : null}
+            <p className="mt-0.5 text-muted">{WA_META_COPY.invalidConnectionHint}</p>
+            <Link className="mt-1 inline-block font-medium underline underline-offset-2" href={`/clients/${encodeURIComponent(o.clientId)}/integraciones`}>
+              {WA_META_COPY.fixConnection}
+            </Link>
+          </div>
+        </div>
+      ) : null}
       {error || o.summary.state === "error" ? (
         <div className="flex flex-col gap-2 px-4 pt-4 sm:px-6">
           {error ? <InlineError>{error}</InlineError> : null}
@@ -415,6 +443,7 @@ function DesktopTable({ rows, actions: a, onEdit }: { rows: RowModel[]; actions:
               <span key="n" className="block py-2">
                 <span className={`block truncate font-semibold ${row.t.enabled ? "text-foreground" : "text-muted"}`}>{row.t.name}</span>
                 <span className="block truncate text-[0.78125rem] font-normal text-muted">{row.sentence}</span>
+                <ReviewChip t={row.t} />
               </span>,
               <DestinationCell key="d" row={row} a={a} />,
               <span key="l" className="flex flex-col items-start gap-0.5">
@@ -442,6 +471,7 @@ function PhoneList({ rows, actions: a }: { rows: RowModel[]; actions: RowActions
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className={`break-words text-[0.9375rem] font-semibold ${row.t.enabled ? "text-foreground" : "text-muted"}`}>{row.t.name}</span>
               <span className="text-[0.8125rem] text-muted">{row.sentence}</span>
+              <ReviewChip t={row.t} />
               <div className="text-[0.8125rem] text-foreground">
                 <DestinationCell row={row} a={a} />
               </div>
@@ -463,5 +493,18 @@ function PhoneList({ rows, actions: a }: { rows: RowModel[]; actions: RowActions
         ))}
       </ul>
     </div>
+  );
+}
+
+/** WA-1 «Necesita revisión»: the linked Meta template is gone, no longer approved, or changed. */
+function ReviewChip({ t }: { t: TriggerView }) {
+  if (!t.review_reason) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-1.5 pt-0.5">
+      <StatusChip tone="warn" title={t.review_reason}>
+        {WA_META_COPY.needsReview}
+      </StatusChip>
+      <span className="min-w-0 text-[0.75rem] font-normal text-muted">{t.review_reason}</span>
+    </span>
   );
 }

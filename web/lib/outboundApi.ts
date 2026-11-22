@@ -81,3 +81,8 @@ export const BAD_BODY = () => json({ error: "El cuerpo de la solicitud no es JSO
 export function uuidParam(v: string): string | null {
   return isUuid(v) ? v.toLowerCase() : null;
 }
+
+/** WA-1: the WhatsApp (Meta) service results (they add 502 = Meta unreachable). */
+export function fromWaResult<T>(r: { ok: true; value: T } | { ok: false; status: number; error: string }): Response {
+  return r.ok ? json(r.value) : json({ error: r.error }, r.status);
+}

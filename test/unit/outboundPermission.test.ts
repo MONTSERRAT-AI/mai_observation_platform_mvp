@@ -74,10 +74,10 @@ test('every outbound route goes through the one gate', async () => {
   assert.ok(files.length >= 12, `found ${files.length} routes`);
   for (const f of files) {
     const src = readFileSync(f, 'utf8');
-    const handlers = src.match(/export async function (GET|POST|PATCH|DELETE)/g) ?? [];
+    const handlers = src.match(/export async function (GET|POST|PUT|PATCH|DELETE)/g) ?? [];
     const gated = src.match(/withOutboundAccess\(req, clientId, \{ mutation: (true|false) \}/g) ?? [];
     assert.equal(gated.length, handlers.length, `${f}: every handler is gated`);
-    for (const m of src.matchAll(/export async function (POST|PATCH|DELETE)[\s\S]*?withOutboundAccess\(req, clientId, \{ mutation: (true|false) \}/g)) {
+    for (const m of src.matchAll(/export async function (POST|PUT|PATCH|DELETE)[\s\S]*?withOutboundAccess\(req, clientId, \{ mutation: (true|false) \}/g)) {
       assert.equal(m[2], 'true', `${f}: ${m[1]} is a same-origin mutation`);
     }
   }

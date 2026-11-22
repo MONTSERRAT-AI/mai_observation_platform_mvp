@@ -59,13 +59,16 @@ export interface TriggerRow {
   whatsapp_template: Record<string, unknown> | null;
   /** HOOKS-3: last time it was enabled; a scheduled trigger never fires an occurrence due before it. */
   enabled_at: Date | null;
+  /** WA-1 «Necesita revisión»: why the linked Meta template needs attention (null = fine). */
+  review_reason: string | null;
+  review_flagged_at: Date | null;
   created_by: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const TRIGGER_COLS = `id, tenant_id, client_id, name, enabled, kind, event_type, schedule, filters, fields, destination_id,
-  template_key, whatsapp_template, enabled_at, created_by, created_at, updated_at`;
+  template_key, whatsapp_template, enabled_at, review_reason, review_flagged_at, created_by, created_at, updated_at`;
 
 export interface DeliveryRow {
   id: string;
@@ -361,6 +364,9 @@ export async function updateTriggerFields(
             enabled = COALESCE($8, enabled),
             schedule = COALESCE($9::jsonb, schedule),
             whatsapp_template = CASE WHEN $10::boolean THEN $11::jsonb ELSE whatsapp_template END,
+            -- WA-1: a re-saved template was just validated against the current snapshot.
+            review_reason = CASE WHEN $10::boolean THEN NULL ELSE review_reason END,
+            review_flagged_at = CASE WHEN $10::boolean THEN NULL ELSE review_flagged_at END,
             updated_at = now()
       WHERE tenant_id = $1 AND client_id = $2 AND id = $3 AND deleted_at IS NULL
       RETURNING ${TRIGGER_COLS}`,
@@ -426,7 +432,9 @@ export type OutboundAuditAction =
   | 'trigger.deleted'
   | 'trigger.enabled'
   | 'trigger.disabled'
-  | 'delivery.resent';
+  | 'delivery.resent'
+  | 'whatsapp.connected'
+  | 'whatsapp.disconnected';
 
 /** Secret-bearing keys are stripped defensively even if a caller passes them. */
 const SECRET_KEY_RE = /secret/i;
@@ -444,7 +452,7 @@ export async function insertOutboundAudit(
     clientId: string;
     actorUserId: string | null;
     action: OutboundAuditAction;
-    targetType: 'destination' | 'trigger' | 'delivery';
+    targetType: 'destination' | 'trigger' | 'delivery' | 'whatsapp_connection';
     targetId: string;
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;

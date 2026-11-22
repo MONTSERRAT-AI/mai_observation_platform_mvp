@@ -2,6 +2,7 @@ import { OUTBOUND_API_VERSION, OUTBOUND_EVENTS, BOOKING_CHANNELS, payloadTypeDef
 import { ANCHORS, MAX_OFFSET_MINUTES, MIN_OFFSET_MINUTES } from "@worker/outbound/schedule.js";
 import { QUICK_REPLY_MAX, QUICK_REPLY_PAYLOAD_MAX, QUICK_REPLY_TOKENS, WHATSAPP_LANGUAGES } from "@worker/outbound/whatsapp.js";
 import { MAX_DESTINATIONS_PER_CLIENT, MAX_TRIGGERS_PER_CLIENT } from "@worker/outbound/constants.js";
+import { BUTTON_ACTIONS } from "@worker/outbound/buttonActions.js";
 import { json, withOutboundAccess } from "@/lib/outboundApi";
 
 /**
@@ -9,7 +10,7 @@ import { json, withOutboundAccess } from "@/lib/outboundApi";
  * event type with its Spanish label, description, entity, fields (personal flag) and default fields,
  * the filter keys it accepts, the booking channels, the envelope api_version and the per-client limits.
  * hooks-3: `anchors` (scheduled triggers: label, allowed direction, offsets, defaults, and the catalog of
- * their payload type) and `whatsapp` (languages, quick-reply limits and tokens).
+ * their payload type) and `whatsapp` (languages, quick-reply limits and tokens; WA-1: button_actions).
  */
 const catalogOf = (e: OutboundEventDef) => ({
   fields: e.fields.map((f) => ({ key: f.key, label: f.label, example: f.example, personal: f.personal === true })),
@@ -57,6 +58,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ clientId
         quick_reply_max: QUICK_REPLY_MAX,
         quick_reply_payload_max: QUICK_REPLY_PAYLOAD_MAX,
         quick_reply_tokens: QUICK_REPLY_TOKENS,
+        // WA-1: what a quick-reply button can do (label for the select; payload only for «Ver detalles técnicos»).
+        button_actions: BUTTON_ACTIONS.map((a) => ({ key: a.key, label: a.label, payload: a.payload, entities: a.entities })),
       },
       booking_channels: BOOKING_CHANNELS,
       limits: { destinations: MAX_DESTINATIONS_PER_CLIENT, triggers: MAX_TRIGGERS_PER_CLIENT },
