@@ -10,7 +10,7 @@ follows this file.
 | --- | --- | --- |
 | Git branch Railway deploys | `main` | `staging` |
 | Railway environment | `production` | `staging` (same project, its own Postgres) |
-| URL | https://app.montserratai.com.co | https://web-service-staging-b047.up.railway.app |
+| URL | https://app.montserratai.com.co | https://web-service-staging-2462ccf2.up.railway.app |
 | Data | real | a **sanitized copy** of production (`npm run staging:refresh`) |
 | Egress | normal | **blocked** by the kill switch (`MAI_ENV=staging`, `src/egress.ts`) |
 
@@ -85,11 +85,11 @@ What it needs:
   is picked up automatically, or set `PG_BIN`.
 
 It refuses to run (fails closed) unless source and target are different Railway environments,
-volumes, endpoints, credentials and Postgres clusters, and staging's web and worker run with
+endpoints, credentials and Postgres clusters, and staging's web and worker run with
 `MAI_ENV=staging` on the staging DB with their own `ENCRYPTION_KEY`. It dumps production
 read-only, restores into a scratch DB, sanitizes in one transaction, swaps the copy in, redeploys
 staging (so pending migrations run), and prints row counts against production plus a checklist.
 
 Google sign-in works on staging only once the staging redirect URI is registered in the Google
-OAuth client (`https://web-service-staging-b047.up.railway.app/api/auth/callback/google`).
+OAuth client (`https://web-service-staging-2462ccf2.up.railway.app/api/auth/callback/google`).
 Password sign-in always works.

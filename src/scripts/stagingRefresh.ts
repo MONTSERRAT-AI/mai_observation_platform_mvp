@@ -6,7 +6,7 @@
  *      repo linked to the project). Values are never printed.
  *   2. FAIL-CLOSED identity checks — any doubt aborts before anything is written:
  *        - the source is Railway env "production", the target is Railway env "staging" (different ids);
- *        - different Postgres volumes, different public proxy endpoints, different credentials;
+ *        - different public proxy endpoints, different credentials;
  *        - the two servers report DIFFERENT pg_control system identifiers (a cluster's unique id);
  *        - staging web + worker point at the STAGING Postgres, run with MAI_ENV=staging, and carry an
  *          ENCRYPTION_KEY different from production's.
@@ -105,7 +105,8 @@ async function main(): Promise<void> {
   check(prodPg.RAILWAY_ENVIRONMENT_NAME === PROD, 'source Postgres is not in the production environment');
   check(stgPg.RAILWAY_ENVIRONMENT_NAME === STAGING, 'target Postgres is not in the staging environment');
   check(stgPg.RAILWAY_ENVIRONMENT_ID && stgPg.RAILWAY_ENVIRONMENT_ID !== prodPg.RAILWAY_ENVIRONMENT_ID, 'staging and production share an environment id');
-  check(stgPg.RAILWAY_VOLUME_ID && stgPg.RAILWAY_VOLUME_ID !== prodPg.RAILWAY_VOLUME_ID, 'staging Postgres uses the production volume');
+  // NOT the volume id: Railway volumes are project-level (one instance per environment), so
+  // RAILWAY_VOLUME_ID is the same in both. The cluster system identifier below is the real proof.
   const prodUrl = prodPg.DATABASE_PUBLIC_URL;
   const stgUrl = stgPg.DATABASE_PUBLIC_URL;
   check(prodUrl && stgUrl, 'a DATABASE_PUBLIC_URL is missing (enable the Postgres TCP proxy)');
@@ -127,9 +128,9 @@ async function main(): Promise<void> {
   try {
     const [prodId, stgId] = [await systemId(prod), await systemId(admin)];
     check(prodId !== stgId, 'staging and production are the SAME Postgres cluster (system identifier)');
-    const serverMajor = Math.floor(Number((await prod.query<{ v: string }>(`SHOW server_version_num`)).rows[0].v) / 10000);
+    const serverMajor = Math.floor(Number((await prod.query<{ v: string }>(`SELECT current_setting('server_version_num') AS v`)).rows[0].v) / 10000);
     check(toolMajor('pg_dump') >= serverMajor && toolMajor('pg_restore') >= serverMajor, `pg_dump/pg_restore must be >= ${serverMajor} (set PG_BIN)`);
-    log('✓ identity checks passed: production → staging are different environments, volumes, endpoints and clusters');
+    log('✓ identity checks passed: production → staging are different environments, endpoints, credentials and clusters');
 
     await confirm();
 
