@@ -14,6 +14,7 @@ import { DISABLED_SESSION_PATHS, buildSessionPolicy } from "./auth-session-polic
 import { enforcePasswordPolicy } from "./auth-password-policy";
 import { PASSWORD_MAX, PASSWORD_MIN } from "./passwordPolicy";
 import { trustedAuthOrigins } from "./publicOrigins";
+import { isStagingEnv } from "@worker/egress.js";
 import {
   ACCOUNT_LINKING_POLICY,
   applyGoogleAccountTakeover,
@@ -87,7 +88,9 @@ const baseURL = validateBetterAuthUrl(process.env.BETTER_AUTH_URL, {
 // Account recovery (password reset + verification emails) depends on Resend.
 // Fail fast at boot in deployed production if the email env is missing —
 // variable NAMES only, values are never logged or returned.
-if (isDeployedProduction && !isEmailConfigured) {
+// Staging is exempt ON PURPOSE (ops-1): it holds a copy of real owners' addresses, so it carries
+// no Resend key and the kill switch (src/egress.ts) records every email instead of sending it.
+if (isDeployedProduction && !isStagingEnv() && !isEmailConfigured) {
   throw new Error(
     "Email sending is required in production: set RESEND_API_KEY and INVITE_FROM_EMAIL on the web service.",
   );
