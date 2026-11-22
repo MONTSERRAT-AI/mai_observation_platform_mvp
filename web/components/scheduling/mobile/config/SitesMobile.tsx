@@ -3,6 +3,7 @@
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { bookingLinkStatus, bookingUrl } from "@/lib/bookingLink";
+import { checkBookingAddress } from "@worker/scheduling/bookingAddress.js";
 import {
   activateSiteAction,
   countUpcomingAppointmentsAction,
@@ -14,7 +15,6 @@ import type { Site, Staff } from "../../AdminPanel";
 import { MButton, MToggle, Sheet } from "../kit";
 import {
   COMMON_ZONES,
-  SLUG_RE,
   WEEKDAYS,
   WEEKDAY_LONG,
   dayError,
@@ -400,11 +400,10 @@ export function SiteEdit({
   const slug = slugTouched ? form.slug : slugify(form.name);
   const dirty = JSON.stringify({ ...form, slug }) !== JSON.stringify(initial);
   const nameErr = !form.name.trim() ? "Escribe el nombre de la sede." : null;
-  const slugErr = !slug
-    ? "Escribe el final del enlace."
-    : slug !== initial.slug && !SLUG_RE.test(slug)
-      ? "Solo minúsculas, números y guiones (sin espacios ni tildes)."
-      : null;
+  // An existing site keeps its address here (it changes in Página de reservas); a new one
+  // follows the «Dirección de tu página» rules.
+  const newAddress = site ? null : checkBookingAddress(slug);
+  const slugErr = newAddress && !newAddress.ok ? newAddress.error : null;
   const dayErrs = Object.fromEntries(WEEKDAYS.map((d) => [d, dayError(form.week[d])]));
   const invalid = Boolean(nameErr || slugErr || WEEKDAYS.some((d) => dayErrs[d]));
 
@@ -490,11 +489,19 @@ export function SiteEdit({
           ) : null}
         </select>
       </Field>
+      {site ? (
+        // An existing site's address changes in ONE place: Página de reservas → «Dirección de tu página».
+        <Field id="sd-s-ro" label="Dirección de la página" hint="Se cambia en Página de reservas → Dirección de tu página. Las direcciones anteriores siguen funcionando.">
+          <p id="sd-s-ro" className="flex h-[48px] items-center rounded-[12px] border border-m-bd bg-m-sf px-[14px] font-mono text-[15px] text-m-tx">
+            {host ? `${host}/book/${site.slug}` : `/book/${site.slug}`}
+          </p>
+        </Field>
+      ) : (
       <Field
         id="sd-s"
-        label="Enlace público"
+        label="Dirección de la página"
         error={attempted || slugTouched ? slugErr : null}
-        hint={`${host ? `${host}/book/${slug || "…"} · ` : ""}${site ? "Si lo cambias, el enlace anterior deja de funcionar." : "Lo genera la aplicación; puedes ajustar la última parte."}`}
+        hint={`${host ? `${host}/book/${slug || "…"} · ` : ""}Lo genera la aplicación; puedes ajustar la última parte.`}
       >
         <div className={`flex h-[48px] items-center overflow-hidden rounded-[12px] border bg-m-sf u-focus ${attempted && slugErr ? "border-m-dn" : "border-m-bd"}`}>
           <span className="flex-none pl-[14px] font-mono text-[15px] text-m-tx3">/book/</span>
@@ -513,6 +520,7 @@ export function SiteEdit({
           />
         </div>
       </Field>
+      )}
 
       <section className="flex flex-col gap-[8px]">
         <h2 className={H2_M}>Horario semanal</h2>

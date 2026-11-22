@@ -1,5 +1,5 @@
 import "server-only";
-import { listSites } from "@worker/db/repositories/scheduling/sites.js";
+import { listRetiredSlugs, listSites } from "@worker/db/repositories/scheduling/sites.js";
 import { listStaff } from "@worker/db/repositories/scheduling/staff.js";
 import { listBookingCategories } from "@worker/db/repositories/scheduling/bookingCategories.js";
 import { listPromotions } from "@worker/db/repositories/scheduling/promotions.js";
@@ -62,6 +62,7 @@ export async function loadSchedulingSettings(
   // The same predicate the public gate relies on (non-default client + module enabled),
   // read for real rather than assumed from the page gate — it feeds "Enlace de reservas".
   const schedulingEnabled = await isSchedulingBookable(tenantId, client.id);
+  const retired = Object.fromEntries(await Promise.all(sites.map(async (s) => [s.id, (await listRetiredSlugs(tenantId, s.id)).map((r) => r.slug)] as const)));
 
   return {
     clientId: client.id,
@@ -78,6 +79,8 @@ export async function loadSchedulingSettings(
         public_maps_url: s.public_maps_url,
         opening_hours: s.opening_hours, // C-6: shown + editable
         scheduling_config: s.scheduling_config, // min notice / horizon / slot granularity — shown + editable
+        // Previous booking addresses (they keep redirecting to this site) — «Dirección de tu página».
+        retired_slugs: retired[s.id] ?? [],
       })),
     services: services.map((s) => ({
         id: s.id,
