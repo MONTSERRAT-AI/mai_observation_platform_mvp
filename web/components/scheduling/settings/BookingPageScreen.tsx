@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { bookingLinkStatus, bookingPath } from "@/lib/bookingLink";
+import { bookingLinkStatus, bookingPath, bookingUrl } from "@/lib/bookingLink";
+import { checkBookingAddress, normalizeAddress } from "@worker/scheduling/bookingAddress.js";
 import { hoursLines, pageSections, type PageService } from "@/lib/bookingPage";
 import { priceLabelCOP } from "@/lib/money";
 import { schedulingHref } from "@/lib/schedulingNav";
-import { updateSiteAction } from "@/lib/schedulingAdminActions";
+import { setBookingAddressAction, updateSiteAction } from "@/lib/schedulingAdminActions";
 import type { BookingCategory, Service, Site, Staff } from "../AdminPanel";
 import { BookingLinkCard } from "../BookingLinkCard";
 import { BookingCategoriesPanel } from "../services/BookingCategoriesPanel";
@@ -59,6 +60,7 @@ export function BookingPageScreen({
   bookingCategories,
   promotions,
   canSites = false,
+  canAddress = false,
 }: {
   clientId: string;
   sites: Site[];
@@ -70,6 +72,8 @@ export function BookingPageScreen({
   promotions: PromotionAdminRow[];
   /** May create sites (settings.sites) — the no-site state's «Ir a Sedes». */
   canSites?: boolean;
+  /** May change the address (booking_page.address — Dueño and agency only). */
+  canAddress?: boolean;
 }) {
   const router = useRouter();
   const [siteParam, setSiteParam] = useUrlState("sede", "");
@@ -162,7 +166,7 @@ export function BookingPageScreen({
             { id: "bp-presentacion", label: "Presentación del negocio", dirty: contactDirty },
             { id: "bp-categorias", label: "Categorías públicas" },
             { id: "bp-catalogo", label: "Catálogo visible" },
-            { id: "bp-enlace", label: "Enlace público" },
+            { id: "bp-enlace", label: "Dirección de tu página" },
           ]}
           aside={preview}
           asideOpen={previewOpen}
@@ -192,7 +196,14 @@ export function BookingPageScreen({
             <CatalogPresentation services={active} categories={bookingCategories} onEdit={setPresenting} servicesHref={schedulingHref(clientId, "services")} />
           </EditorSection>
 
-          <EditorSection id="bp-enlace" title="Enlace público" description="El enlace real de esta sede. La URL pública (slug) se cambia en Sedes." summary={bookingPath(site.slug)} defaultOpen={false}>
+          <EditorSection
+            id="bp-enlace"
+            title="Dirección de tu página"
+            description="El enlace que compartes con tus clientes. Si lo cambias, los enlaces anteriores siguen funcionando y llevan a la nueva dirección."
+            summary={bookingPath(site.slug)}
+            defaultOpen={false}
+          >
+            <AddressForm key={`${site.id}:${site.slug}`} clientId={clientId} site={site} canEdit={canAddress} />
             <div className="overflow-hidden rounded-sch-card border border-line [&>section]:border-t-0">
               <BookingLinkCard slug={site.slug} siteActive={site.active} schedulingEnabled={schedulingEnabled} serviceCount={siteServiceMap[site.id]?.length ?? 0} />
             </div>
@@ -212,6 +223,118 @@ export function BookingPageScreen({
         />
       ) : null}
     </ModuleSurface>
+  );
+}
+
+const noopSubscribe = () => () => {};
+/** The browser's own origin (the link people see is the domain they are on); null on the server. */
+const useOrigin = () => useSyncExternalStore(noopSubscribe, () => window.location.origin, () => null);
+
+/**
+ * «Dirección de tu página»: the editable {address} in /book/{address}. Shows the FULL link live
+ * while typing, checks the rules as you type (checkBookingAddress — format, 3–40, reserved; the
+ * server repeats them and adds uniqueness), and lists the previous addresses that keep
+ * redirecting here. Only the Dueño and the agency may change it; everyone else sees it read-only.
+ */
+function AddressForm({ clientId, site, canEdit }: { clientId: string; site: Site; canEdit: boolean }) {
+  const router = useRouter();
+  const origin = useOrigin();
+  const [value, setValue] = useState(site.slug);
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const wanted = normalizeAddress(value);
+  const dirty = wanted !== site.slug;
+  const check = dirty ? checkBookingAddress(wanted) : null;
+  const guard = usePageFormGuard(dirty && state !== "saving");
+  const host = origin ? origin.replace(/^https?:\/\//, "") : "";
+  const liveUrl = bookingUrl(origin, wanted || "…");
+  const retired = site.retired_slugs ?? [];
+
+  const save = async () => {
+    if (!check?.ok) return;
+    setState("saving");
+    setError(null);
+    const r = await safeAction(() => setBookingAddressAction(clientId, site.id, wanted));
+    if (!r.ok) {
+      setState("idle");
+      setError(r.error);
+      return;
+    }
+    setState("saved");
+    router.refresh();
+  };
+
+  return (
+    <div className="mb-3 flex flex-col gap-3">
+      {canEdit ? (
+        <Field label="Dirección de tu página" hint="Letras minúsculas, números y guiones; de 3 a 40 caracteres.">
+          <div className="flex min-w-0 items-stretch overflow-hidden rounded-lg border border-line-strong focus-within:border-foreground">
+            <span className="u-mono hidden shrink-0 items-center bg-subtle px-3 text-xs text-muted sm:flex">{host ? `${host}/book/` : "/book/"}</span>
+            <input
+              id="bp-address"
+              className={`${INPUT} u-mono min-w-0 flex-1 rounded-none border-0`}
+              value={value}
+              maxLength={60}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={Boolean((check && !check.ok) || error)}
+              aria-describedby="bp-address-live bp-address-error"
+              onChange={(e) => {
+                setValue(e.target.value);
+                setError(null);
+                setState("idle");
+              }}
+            />
+          </div>
+        </Field>
+      ) : null}
+      <p id="bp-address-live" className="text-[0.8125rem] text-foreground" aria-live="polite">
+        {dirty ? "Así quedará tu enlace: " : "Tu enlace: "}
+        <span className="u-mono break-all font-medium">{liveUrl}</span>
+      </p>
+      {check && !check.ok ? (
+        <span id="bp-address-error" role="alert" className="text-xs text-danger">
+          {check.error}
+        </span>
+      ) : error ? (
+        <span id="bp-address-error" role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      ) : null}
+      {dirty && check?.ok ? (
+        <Notice tone="info">
+          {`Al guardar, ${bookingPath(site.slug)} seguirá funcionando y llevará a ${bookingPath(wanted)}. Ninguna otra página podrá usar la dirección anterior.`}
+        </Notice>
+      ) : null}
+      {canEdit ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" disabled={!dirty || !check?.ok || state === "saving"} onClick={() => void save()}>
+            {state === "saving" ? "Guardando…" : "Guardar dirección"}
+          </Button>
+          {dirty ? (
+            <Button variant="tertiary" disabled={state === "saving"} onClick={() => setValue(site.slug)}>
+              Descartar
+            </Button>
+          ) : null}
+          {state === "saved" && !dirty ? <span className="text-xs text-success">Dirección guardada.</span> : null}
+        </div>
+      ) : (
+        <p className="text-xs text-muted">Solo el Dueño del negocio puede cambiar la dirección.</p>
+      )}
+      {retired.length ? (
+        <p className="text-xs text-muted">
+          Direcciones anteriores (siguen funcionando y llevan aquí):{" "}
+          {retired.map((s, i) => (
+            <span key={s}>
+              {i ? ", " : ""}
+              <span className="u-mono">{bookingPath(s)}</span>
+            </span>
+          ))}
+        </p>
+      ) : null}
+      {guard.asking ? <DiscardChanges onKeep={guard.keepEditing} onDiscard={guard.discard} body="La dirección de tu página tiene cambios sin guardar. Si sales ahora, se pierden." /> : null}
+    </div>
   );
 }
 

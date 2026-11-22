@@ -12,7 +12,7 @@ import { bookingLinkStatus, bookingPath, bookingUrl, type BookingLinkStatus } fr
  *
  * The status mirrors the public gate (getPublicBookingSiteBySlug): the page answers
  * only while the site is active AND the client's scheduling module is enabled.
- * The slug is never changed here — it is edited (deliberately) in "URL pública".
+ * The slug is never changed here — it is edited in Página de reservas → «Dirección de tu página».
  */
 
 const STATUS_COPY: Record<BookingLinkStatus, { label: string; hint: string; dot: string }> = {
@@ -103,7 +103,7 @@ export function BookingLinkCard({
         </div>
       </div>
       <p className="mt-2 text-[0.6875rem] text-faint">
-        Ruta: <span className="u-mono">{path}</span> · Si cambias la URL pública, el enlace anterior deja de funcionar.
+        Ruta: <span className="u-mono">{path}</span> · Si cambias la dirección, el enlace anterior sigue funcionando y lleva a la nueva.
       </p>
       {status === "available" && serviceCount === 0 ? (
         <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[0.6875rem] text-warn">

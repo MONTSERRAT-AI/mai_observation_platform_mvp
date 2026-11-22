@@ -6,7 +6,8 @@ import { bookingPath } from "@/lib/bookingLink";
 import { activateSiteAction, countUpcomingAppointmentsAction, createSiteAction, deactivateSiteAction, updateSiteAction } from "@/lib/schedulingAdminActions";
 import { DAYS, gridFromWeekly, weeklyFromGrid, type HourGrid } from "../HoursGrid";
 import { WeekHoursEditor } from "./WeekHoursEditor";
-import { COMMON_ZONES, SLUG_RE, openDaysSummary, slugify, tzLabel } from "../mobile/config/logic";
+import { COMMON_ZONES, openDaysSummary, slugify, tzLabel } from "../mobile/config/logic";
+import { checkBookingAddress } from "@worker/scheduling/bookingAddress.js";
 import { SettingsOverview, WhyNothingAvailable, type Exception, type Service, type Site, type Staff } from "../AdminPanel";
 import { Menu as ActionMenu, MenuButton } from "../ui/Menu";
 import { Alert, Button, Field, INPUT, buttonClass } from "../ui/system";
@@ -40,7 +41,7 @@ import { safeAction } from "@/components/ui/module/safeAction";
 const NO_FILTER = "";
 const COLUMNS: ListColumn[] = [
   { key: "name", label: "Sede" },
-  { key: "url", label: "URL pública", className: "hidden w-[22%] lg:table-cell" },
+  { key: "url", label: "Dirección", className: "hidden w-[22%] lg:table-cell" },
   { key: "tz", label: "Zona horaria", className: "hidden w-[18%] xl:table-cell" },
   { key: "hours", label: "Horario", className: "w-[26%]" },
   { key: "state", label: "Estado", className: "w-[6.25rem]" },
@@ -383,8 +384,10 @@ function SiteEditor({ clientId, site, onClose }: { clientId: string; site: Site 
 
   const errors: Partial<Record<"name" | "slug" | "address" | "hours", string>> = {};
   if (!f.name.trim()) errors.name = "Escribe el nombre de la sede.";
-  if (!slug) errors.slug = "Escribe la URL pública.";
-  else if (!SLUG_RE.test(slug)) errors.slug = "Solo minúsculas, números y guiones; sin guion al principio ni al final.";
+  if (!site) {
+    const address = checkBookingAddress(slug);
+    if (!address.ok) errors.slug = address.error;
+  }
   if (f.address.length > 200) errors.address = "Máximo 200 caracteres.";
   const badDay = DAYS.find((d) => f.grid[d]?.on && f.grid[d].start >= f.grid[d].end);
   if (badDay) errors.hours = "Revisa los días marcados: la hora de cierre debe ser posterior a la de apertura.";
@@ -420,7 +423,7 @@ function SiteEditor({ clientId, site, onClose }: { clientId: string; site: Site 
     ? [
         ...(errors.name ? [{ target: "site-f-name", message: `Nombre: ${errors.name}` }] : []),
         ...(errors.address ? [{ target: "site-f-address", message: `Dirección: ${errors.address}` }] : []),
-        ...(errors.slug ? [{ target: "site-f-slug", message: `URL pública: ${errors.slug}` }] : []),
+        ...(errors.slug ? [{ target: "site-f-slug", message: `Dirección de la página: ${errors.slug}` }] : []),
         ...(errors.hours ? [{ target: "site-hours-h", message: `Horario: ${errors.hours}` }] : []),
       ]
     : [];
@@ -479,23 +482,27 @@ function SiteEditor({ clientId, site, onClose }: { clientId: string; site: Site 
           </Field>
         </EditorSection>
         <EditorSection id="site-link" title="Enlace y zona horaria" summary={`${bookingPath(slug || "…")} · ${tzLabel(f.timezone)}`}>
-          <Field
-            label="URL pública"
-            hint={site ? `Forma parte del enlace de reservas (${bookingPath(slug || "…")}). Si la cambias, el enlace anterior deja de funcionar.` : `Se genera del nombre; puedes cambiarla. Enlace: ${bookingPath(slug || "…")}`}
-            error={show("slug")}
-          >
-            <input
-              id="site-f-slug"
-              value={slug}
-              onChange={(e) => {
-                setSlugTouched(true);
-                set("slug", e.target.value);
-              }}
-              aria-invalid={Boolean(show("slug"))}
-              className={`${INPUT} font-mono`}
-            />
-          </Field>
-          {site && slug !== initial.slug ? <Notice tone="warn">Al guardar, el enlace {bookingPath(initial.slug)} dejará de funcionar.</Notice> : null}
+          {site ? (
+            // The address of an existing site changes in ONE place (rules, owner-only, old links
+            // redirect): Página de reservas → «Dirección de tu página».
+            <Field label="Dirección de la página" hint="Se cambia en Página de reservas → Dirección de tu página. Las direcciones anteriores siguen funcionando.">
+              <p className="u-mono rounded-lg border border-line bg-subtle/50 px-3 py-2.5 text-xs text-foreground">{bookingPath(site.slug)}</p>
+            </Field>
+          ) : (
+            <Field label="Dirección de la página" hint={`Se genera del nombre; puedes cambiarla. Enlace: ${bookingPath(slug || "…")}`} error={show("slug")}>
+              <input
+                id="site-f-slug"
+                value={slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  set("slug", e.target.value);
+                }}
+                aria-invalid={Boolean(show("slug"))}
+                className={`${INPUT} font-mono`}
+              />
+            </Field>
+          )}
+
           <Field label="Zona horaria" hint="Las horas de la agenda, las reglas y las promociones de esta sede se leen en esta zona.">
             <select value={f.timezone} onChange={(e) => set("timezone", e.target.value)} className={INPUT}>
               <optgroup label="Frecuentes">
