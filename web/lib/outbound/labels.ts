@@ -103,6 +103,7 @@ export const WA_META_COPY = {
   connectCta: "Conectar WhatsApp",
   manualCta: "Configurar a mano",
   pickTitle: "Elige una plantilla aprobada",
+  previewEmpty: "Elige una plantilla y completa los datos para ver cómo queda.",
   search: "Buscar plantilla",
   searchPlaceholder: "Nombre de la plantilla",
   refresh: "Actualizar desde Meta",

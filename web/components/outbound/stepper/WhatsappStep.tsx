@@ -46,7 +46,19 @@ type PreviewLoad = { state: "idle" } | { state: "loading" } | { state: "ready"; 
 type CatalogLoad = { state: "loading" } | { state: "ready"; data: TemplateList } | { state: "error"; error: string };
 
 /** The rendered message in a phone-ish frame: header, body, footer, buttons. */
-export function PhonePreview({ preview, header, buttons, footer = "" }: { preview: PreviewLoad; header: string; buttons: number | string[]; footer?: string }) {
+export function PhonePreview({
+  preview,
+  header,
+  buttons,
+  footer = "",
+  emptyText = WHATSAPP_COPY.previewEmpty,
+}: {
+  preview: PreviewLoad;
+  header: string;
+  buttons: number | string[];
+  footer?: string;
+  emptyText?: string;
+}) {
   const wa = preview.state === "ready" ? preview.data.whatsapp : null;
   const text = wa && "text" in wa ? wa.text : null;
   const reason = wa && "reason" in wa ? wa.reason : null;
@@ -77,7 +89,7 @@ export function PhonePreview({ preview, header, buttons, footer = "" }: { previe
               {footer ? <p className="mt-1 text-[0.75rem] text-muted">{footer}</p> : null}
             </div>
           ) : (
-            <p className="p-2 text-xs text-muted">{preview.state === "loading" ? "…" : (error ?? WHATSAPP_COPY.previewEmpty)}</p>
+            <p className="p-2 text-xs text-muted">{preview.state === "loading" ? "…" : (error ?? emptyText)}</p>
           )}
           {text && labels.length > 0 ? (
             <div className="mt-1.5 flex max-w-[92%] flex-col gap-1">
@@ -272,7 +284,7 @@ export function WhatsappStep({
         </details>
       </div>
 
-      <PhonePreview preview={m ? preview : { state: "idle" }} header={m?.header_text ?? ""} buttons={m ? m.buttons.map((b) => b.text) : 0} footer={m?.footer ?? ""} />
+      <PhonePreview preview={m ? preview : { state: "idle" }} header={m?.header_text ?? ""} buttons={m ? m.buttons.map((b) => b.text) : 0} footer={m?.footer ?? ""} emptyText={M.previewEmpty} />
     </div>
   );
 }
