@@ -18,6 +18,10 @@ GitHub repo:
 ## Deploying changes (ongoing deploys)
 
 > **Read this first when shipping a change. `main` is production.**
+>
+> **Since ops-1 (2026-11) there is a `staging` environment.** Changes reach `main` only through
+> `staging` (PR → staging → tested → PR staging→main approved by the other developer). The full
+> procedure is in **[RELEASE.md](RELEASE.md)**; this file covers how the services are configured.
 
 **Auto-deploy:** Railway is connected to this GitHub repo and auto-deploys on every
 push to `main` (rebuild + redeploy). Because both services share one repo, a push
@@ -105,8 +109,7 @@ pre-deploy above.
   Command `npm run migrate:prod up` is set in the **dashboard** for `web` + `worker` (NOT via the
   unlinked json files — MF-1.1's json-only change never ran). See
   [Deploying changes](#deploying-changes-ongoing-deploys) for how to verify it.
-- Add a staging environment / non-`main` branch workflow before production, once
-  there are real users.
+- ~~Add a staging environment / non-`main` branch workflow~~ — **DONE** (ops-1): see [RELEASE.md](RELEASE.md).
 
 ## Key fact: both Node services use the **repo root** as their Railway "Root Directory"
 
