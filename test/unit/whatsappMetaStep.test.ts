@@ -19,7 +19,7 @@ afterEach(() => d.cleanup());
 const BASE = '/api/outbound/c1';
 const catalog = { services: [], staff: [], sites: [] };
 const registry = {
-  api_version: '2026-11-01',
+  api_version: 'test',
   booking_channels: ['whatsapp'],
   limits: { destinations: 20, triggers: 50 },
   events: [
