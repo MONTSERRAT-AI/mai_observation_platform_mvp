@@ -1,95 +1,62 @@
-# Release flow (staging → production)
+# Release flow
 
-Two developers ship to the same product. **Nothing reaches production without being deployed to
-staging first, tested there, and approved by the OTHER developer.** Every session, human or AI,
-follows this file.
+There are two lanes. **By default a change goes straight to `main`.** It goes through staging only
+when the operator (or Santiago) says so. Every session, human or AI, follows this file.
 
 ## Environments
 
 | | production | staging |
 | --- | --- | --- |
 | Git branch Railway deploys | `main` | `staging` |
-| Railway environment | `production` | `staging` (same project, its own Postgres) |
 | URL | https://app.montserratai.com.co | https://web-service-staging-2462ccf2.up.railway.app |
-| Data | real | a **sanitized copy** of production (`npm run staging:refresh`) |
-| Egress | normal | **blocked** by the kill switch (`MAI_ENV=staging`, `src/egress.ts`) |
+| Data | real | a sanitized copy of production; outbound traffic blocked (`MAI_ENV=staging`) |
 
-Both environments run the same pre-deploy command (`npm run migrate:prod up`) on `web` and
-`worker`, so **every migration runs on staging's copy of real data first**.
+## Who picks the lane
 
-## The path of every change
+- **Default: the direct lane.** Changes go straight to `main` on green CI.
+- **The staging lane is used only when the operator or Santiago says the change goes to staging.**
+  Only they decide that. Never decide it yourself.
 
-1. **Branch** from the latest `origin/staging`: `git fetch origin && git switch -c feature/x origin/staging`.
-2. **PR → `staging`.** CI must be green on **unit, build and integration**. The author may merge
-   it (merge commit) once CI is green.
-3. **Railway deploys staging.** Check it with the CLI:
-   `railway service status -e staging` (Web service + Worker = SUCCESS on the merge commit) and the
-   pre-deploy log (`Migrations complete!` / `No migrations to run!`).
-4. **Test in staging** with the copied data. For anything data-sensitive (a migration that moves
-   data, a backfill, agenda/payments/pipeline logic, imports), run `npm run staging:refresh` first
-   so you test against today's data.
-5. **Release: PR `staging` → `main`.** Title `release: <what>`, listing the PRs it carries and what
-   was verified in staging. It needs an **approving review from the OTHER developer** plus green
-   CI. Merge with a **merge commit** (never squash or rebase: staging and main must not diverge).
-6. **Railway deploys production.** Verify with the CLI: `railway service status -e production`
-   (both services SUCCESS on the merge commit), worker pre-deploy log, and no errors in
-   `railway logs -s "Web service" -e production` since the deploy.
+## Direct lane (default)
 
-**Hotfixes:** same path, done quickly. Branch from `origin/staging`, PR to staging, check it on
-staging, then PR staging→main with the other developer's review. **Never skip the review**, and
-never push to `main` directly.
+1. Branch from the latest `origin/main`.
+2. Open a PR to `main`. Merge it (merge commit) once CI is green on **unit, build and integration**.
+3. Verify the production deploy with the Railway CLI: Web service + Worker SUCCESS on the merge
+   commit, the pre-deploy log, and no errors in the web logs since the deploy.
+4. **Merge `main` into `staging`** so the two don't drift (see below).
 
-**Migrations:** number a new migration above the latest on BOTH `origin/staging` and
-`origin/main`, and re-check right before merging. Never edit a migration that has already run in
-production.
+## Staging lane (only when the operator or Santiago says so)
 
-**Every session ends by stating which environment it deployed to:** `production`, `staging`, or
-`none`.
+1. Branch from the latest `origin/staging`.
+2. Open a PR to `staging`. Merge it on green CI.
+3. Verify the staging deploy with the Railway CLI (`-e staging`).
+4. Give the operator the staging URL and exactly what to look at.
+5. Fixes go to staging again, the same way.
+6. **Only when the operator says «pásalo a producción»:**
+   1. Moving staging → `main` ships **everything** currently in staging. Before opening that PR,
+      list every change in staging that isn't in `main` yet
+      (`git log --oneline --first-parent origin/main..origin/staging`, one line per merged PR)
+      so the operator can confirm.
+   2. If he wants only one change, promote just that one: branch from `origin/main`, bring over
+      only that change's commits, and open the PR to `main` from that branch.
+   3. Open the PR `staging` → `main` (or the single-change PR). **Santiago approves it in GitHub.**
+      Then merge (merge commit) and verify production as in the direct lane.
 
-## Staging rules (non-negotiable)
+## Merging `main` into `staging`
 
-Staging holds a copy of real customers' data. It must never reach a real customer or a real
-external system. Two independent layers, and either one alone is enough:
+After any direct merge to `main` (a single-change promotion counts):
 
-1. **Kill switch in code** (`src/egress.ts`). With `MAI_ENV=staging`, or any Railway environment
-   other than `production`, every outbound call is blocked before it reaches the network:
-   outbound webhooks, handoff replies, email, the n8n API, OpenAI admin, Meta sends, R2 writes,
-   and a global `fetch` guard as a backstop. Blocked deliveries and handoff messages are
-   recorded with «Bloqueado: entorno de pruebas», so flows can still be tested end to end inside
-   MAI. Every page shows the banner «Entorno de pruebas — los datos son una copia; nada sale de
-   aquí».
-   - To reach a **test** receiver on purpose (for example a separate n8n test workflow), add its
-     exact hostname to `STAGING_EGRESS_ALLOW` on the staging service. It is empty by default.
-     Never add a production host.
-2. **Sanitized data** (`npm run staging:refresh`, `src/staging/sanitize.ts`):
-   - destinations are paused and point at `https://staging.invalid/…`, and all triggers are off;
-   - handoff URLs are invalid, and every encrypted secret is replaced with a value that works
-     nowhere;
-   - machine keys are revoked, so the production bot cannot authenticate against staging;
-   - sessions and tokens are deleted;
-   - customer and staff phones and emails are masked (country code and last 2 digits kept);
-   - app users keep their login and password.
+```
+git fetch origin
+git switch -c sync/main-into-staging origin/staging
+git merge origin/main        # on a conflict in RELEASE.md / CLAUDE.md, keep main's version
+```
 
-Never put production integration secrets into staging variables (Resend, R2 write keys, Meta,
-OpenAI). Staging has its own `ENCRYPTION_KEY` and `BETTER_AUTH_SECRET`.
+Then open a PR to `staging` and merge it on green CI.
 
-## Refreshing staging data
+## Always
 
-`npm run staging:refresh` (add `-- --yes` to skip the prompt). Run it **on demand**: before testing
-anything data-sensitive, and whenever staging has drifted far from production. It **wipes**
-everything created in staging since the last refresh.
-
-What it needs:
-- the Railway CLI, logged in and linked to the project;
-- `pg_dump`/`pg_restore` at production's major version (PG 18). `brew install postgresql@18`
-  is picked up automatically, or set `PG_BIN`.
-
-It refuses to run (fails closed) unless source and target are different Railway environments,
-endpoints, credentials and Postgres clusters, and staging's web and worker run with
-`MAI_ENV=staging` on the staging DB with their own `ENCRYPTION_KEY`. It dumps production
-read-only, restores into a scratch DB, sanitizes in one transaction, swaps the copy in, redeploys
-staging (so pending migrations run), and prints row counts against production plus a checklist.
-
-Google sign-in works on staging only once the staging redirect URI is registered in the Google
-OAuth client (`https://web-service-staging-2462ccf2.up.railway.app/api/auth/callback/google`).
-Password sign-in always works.
+- **Migrations always wait for the operator's OK, in either lane.** Number a new migration above
+  the latest on both `origin/main` and `origin/staging`. Never edit a migration that has already
+  run in production.
+- **Every session ends by saying where it deployed:** `production`, `staging`, or `none`.
