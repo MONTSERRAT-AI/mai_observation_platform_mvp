@@ -61,6 +61,11 @@ export async function getSiteById(tenantId: string, id: string): Promise<SiteRow
  * condition failed (they all map it to the same generic 404). Re-enabling the
  * module makes the same site resolve again with its existing data (nothing is
  * deleted by disabling).
+ *
+ * RETIRED ADDRESSES (migration 1850900000000): a slug the site used before resolves to the
+ * same site, under the same gate. The returned row carries the CURRENT slug, so a caller that
+ * got `site.slug !== slug` knows the address moved (the page answers 308 to the current one;
+ * the booking API keeps serving a page already open on the old address).
  */
 export async function getPublicBookingSiteBySlug(slug: string): Promise<SiteRow | null> {
   const r = await query<SiteRow>(
@@ -71,10 +76,49 @@ export async function getPublicBookingSiteBySlug(slug: string): Promise<SiteRow 
        JOIN client_modules cm
          ON cm.tenant_id = si.tenant_id AND cm.client_id = si.client_id
         AND cm.module_key = 'scheduling' AND cm.enabled = true
-      WHERE si.slug = $1 AND si.active = true`,
+      WHERE si.active = true
+        AND (si.slug = $1 OR si.id = (SELECT h.site_id FROM site_slug_history h WHERE h.slug = $1))
+      ORDER BY (si.slug = $1) DESC
+      LIMIT 1`,
     [slug],
   );
   return r.rows[0] ?? null;
+}
+
+/** The site's previous addresses, newest first (they all still redirect to it). */
+export async function listRetiredSlugs(tenantId: string, siteId: string): Promise<{ slug: string; retired_at: Date }[]> {
+  const r = await query<{ slug: string; retired_at: Date }>(
+    `SELECT slug, retired_at FROM site_slug_history WHERE tenant_id = $1 AND site_id = $2 ORDER BY retired_at DESC, slug`,
+    [tenantId, siteId],
+  );
+  return r.rows;
+}
+
+export type RenameSlugResult = { ok: true; site: SiteRow; changed: boolean } | { ok: false; reason: 'not_found' | 'taken' };
+
+/**
+ * Change a site's booking address. The database keeps the old one working (sites_slug_retire)
+ * and refuses an address that another site uses now or used before (sites.slug UNIQUE +
+ * sites_slug_guard). Scoped by tenant AND client. The caller has validated the format.
+ */
+export async function renameSiteSlug(tenantId: string, clientId: string, siteId: string, slug: string): Promise<RenameSlugResult> {
+  try {
+    const r = await query<SiteRow & { changed: boolean }>(
+      `WITH cur AS (SELECT slug FROM sites WHERE id = $1 AND tenant_id = $2 AND client_id = $3)
+       UPDATE sites s SET slug = $4, updated_at = CASE WHEN s.slug = $4 THEN s.updated_at ELSE now() END
+         FROM cur
+        WHERE s.id = $1 AND s.tenant_id = $2 AND s.client_id = $3
+       RETURNING s.*, (cur.slug <> $4) AS changed`,
+      [siteId, tenantId, clientId, slug],
+    );
+    const row = r.rows[0];
+    if (!row) return { ok: false, reason: 'not_found' };
+    const { changed, ...site } = row;
+    return { ok: true, site: site as SiteRow, changed };
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') return { ok: false, reason: 'taken' };
+    throw err;
+  }
 }
 
 export interface CreateSiteInput {
