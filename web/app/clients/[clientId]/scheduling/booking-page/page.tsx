@@ -29,5 +29,5 @@ export default async function SchedulingBookingPage({
   const anchor = bookingPageAnchor((await searchParams).tab);
   if (anchor) redirect(`${schedulingHref(client.id, "booking-page")}#${anchor}`);
   const data = await loadSchedulingSettings(scope.tenantId, client);
-  return <SchedulingSettings page="booking-page" {...data} canSites={can(scope, "settings.sites", client.id)} />;
+  return <SchedulingSettings page="booking-page" {...data} canSites={can(scope, "settings.sites", client.id)} canAddress={can(scope, "booking_page.address", client.id)} />;
 }

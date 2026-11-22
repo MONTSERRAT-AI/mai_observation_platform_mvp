@@ -53,6 +53,8 @@ export interface Site {
   /** min notice / booking horizon / slot granularity (+ default buffers). Config-only until
    *  now — shown + editable so an operator can see why availability starts N min from now. */
   scheduling_config: SchedulingConfig;
+  /** Previous booking addresses, newest first — they all still redirect to this site. */
+  retired_slugs?: string[];
 }
 export interface Service {
   id: string; name: string; description: string | null; duration_min: number;
@@ -157,6 +159,8 @@ export interface SchedulingSettingsProps {
   canTeam?: boolean;
   /** May create sites (settings.sites): the no-site state offers «Ir a Sedes» only then. */
   canSites?: boolean;
+  /** May change the booking page address (booking_page.address: Dueño and agency only). */
+  canAddress?: boolean;
 }
 
 /**
@@ -244,6 +248,7 @@ export function SchedulingSettings(props: SchedulingSettingsProps) {
             bookingCategories={bookingCategories}
             promotions={promotions}
             canSites={props.canSites ?? false}
+            canAddress={props.canAddress ?? false}
           />
         </div>
       ) : page === "promotions" ? (
