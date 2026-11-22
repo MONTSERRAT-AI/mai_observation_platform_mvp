@@ -174,6 +174,32 @@ API in `web/app/api/outbound/[clientId]/`, contract in `docs/outbound-webhooks-v
   has triggers; retention empties snapshots at 30 days and deletes rows at 90. At high volume,
   partition `outbound_events` by month or skip emission for clients with no triggers at all.
 
+## WhatsApp templates from Meta (WA-1)
+
+Today: a per-client READ-ONLY connection (WABA id + System User token with only
+`whatsapp_business_management`, pasted by hand), GET-only client, cached catalog, pick an approved
+template in the «Mensaje de WhatsApp» step, actions per quick-reply button (`src/outbound/buttonActions.ts`),
+«Necesita revisión» from a daily refresh + send-time cache check. Deliberately NOT done yet:
+
+- **Creating / editing / deleting templates from MAI.** Today the business does it in Meta; MAI only
+  reads. Writing would need a token that is no longer read-only, and Meta's review flow in the UI.
+- **Embedded Signup / OAuth onboarding** for this connection (today: paste a System User token). Note
+  the Inbox's native connector (`inbox_channel_accounts`, PR #88) already does Embedded Signup; a client
+  connected there could feed this catalog too instead of a second token — unify when both are live.
+- **Media headers** (image / video / document / location): listed as unusable. Needs a media source per
+  send (a URL or an uploaded handle) and its mapping in the step.
+- **URL buttons with a dynamic suffix** (`https://…/{{1}}`): unusable today; needs a suffix mapping
+  (the Inbox normalizer already parses it).
+- **Carousel and authentication templates**: unusable here.
+- **Meta template-status webhooks** (`message_template_status_update`): today «Necesita revisión» is
+  detected by the daily refresh, a refresh from the UI, or the send-time cache check — up to a day late
+  if nobody opens the step. Subscribing to the webhook would make it immediate.
+- **New button actions** (e.g. "Cancelar la cita", "Quiero reseñar"): add them to the registry AND
+  teach the receiving bot the payload; «Sin acción» taps reach the Gallery bot with the button label
+  as payload and are ignored by it today.
+- **Trigger kinds without appointments**: the WhatsApp step is still offered for appointment triggers
+  only (hooks-3); the registry already limits other entities to «Sin acción».
+
 ## Client roles (Setter)
 
 - **Billing is ✗ for the Setter** — the client's operating document says the Setter must

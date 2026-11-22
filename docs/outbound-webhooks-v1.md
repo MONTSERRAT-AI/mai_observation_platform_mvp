@@ -272,8 +272,8 @@ A trigger on an appointment (scheduled or event) may carry `whatsapp_template`:
 `body_text` / `header_text` are pasted exactly as Meta approved them and are used **only for the
 preview** — never sent. One mapping per `{{n}}`, in order, no gaps. A param without `fallback` means
 "if this field is empty, do not send". Quick replies: one per button in button order, at most 3, tokens
-`{appointment.id}` and `{contact.id}` only, ≤ 256 characters. MAI never holds Meta tokens or
-phone-number ids.
+`{appointment.id}` and `{contact.id}` only, ≤ 256 characters. MAI never holds a token that can
+send, nor phone-number ids (see the WA-1 decision below for the read-only template token).
 
 When set, every delivery carries `data.whatsapp`:
 
@@ -339,6 +339,96 @@ exact. A ready-made n8n receiver for Gallery lives in `n8n/gallery-reminder.work
 | `POST triggers/preview`, `POST triggers/{id}/preview` | + `upcoming` (next 5 sends, `"Juan · vie 20 nov, 2:30 p. m."`) and `whatsapp` (`{text, header_text, buttons, to, reason}` rendered for the first one, or `{error}`) |
 | `POST destinations/{id}/test` | + `kind`, `schedule`, `whatsapp_template`, `whatsapp_to` |
 | deliveries | + `occurrence` `{entity_type, entity_id, anchor_at, fire_at}` on scheduled deliveries |
+
+## WhatsApp templates from Meta (WA-1)
+
+### Decision: a READ-ONLY Meta connection per client (changes a hooks-3 rule)
+
+hooks-3 said "MAI never holds Meta tokens". **That stays true for SENDING**: MAI never sends a WhatsApp
+message and never holds a token or phone-number id that can. WA-1 adds, per client, an optional
+connection used **only to read message templates**:
+
+- a WhatsApp Business Account id + a **System User token with only `whatsapp_business_management`**
+  (no `whatsapp_business_messaging` → it cannot send);
+- stored encrypted at rest with the existing mechanism (`src/crypto.ts`, AES-256-GCM, `ENCRYPTION_KEY`
+  — the same one as `n8n_connections` / `openai_connections`); only the last 4 characters are kept in
+  clear for the screen («…abcd»); never returned by any API, never logged, never in an audit row;
+- used only by `src/whatsappMeta/client.ts`, which issues **GET requests only** (no method parameter;
+  a guard refuses any other verb before the network; a test pins it). 10 s timeout, retries on
+  429/5xx with backoff, follows `paging.next` (graph.facebook.com only), logs Meta's `x-fb-trace-id`.
+- Graph API version: one constant, `v25.0` (stored per connection).
+
+Sending stays in n8n, unchanged: `data.whatsapp.message` is still the ready-to-POST Cloud API body.
+
+### What it does
+
+The «Mensaje de WhatsApp» step lists the business's templates (cached in `whatsapp_meta_templates`,
+refreshed on save, on «Actualizar desde Meta», when the step opens and the cache is older than 10
+minutes, and daily by the worker). A template is **usable** when it is `APPROVED`, `UTILITY` or
+`MARKETING`, and has nothing unsupported (media header, a header with more than one variable, a URL
+button with a dynamic suffix, other button types, carousels). Unusable ones are listed greyed out with
+the reason in Spanish. Choosing one fills name, language, header, body and buttons; the owner maps each
+variable (Meta's example value is shown) and picks an **action** per quick-reply button:
+
+| Action (UI) | Payload sent | Allowed for |
+|---|---|---|
+| Confirmar la cita | `confirm:<appointment id>` | appointment triggers |
+| Reprogramar o cancelar | `change:<appointment id>` | appointment triggers |
+| Sin acción | **no** payload parameter for that button (Meta then reports the tap with the button's label as payload; the Gallery bot ignores it) | every trigger |
+
+The registry is `src/outbound/buttonActions.ts`. Raw payloads appear only under «Ver detalles técnicos».
+
+### Linked config (`whatsapp_template` with `source: "meta"`)
+
+```json
+{
+  "source": "meta", "template_id": "1234567890", "name": "recordatorio_cita_final", "language": "es",
+  "parameter_format": "POSITIONAL", "structure_hash": "<sha256 of the template's structure>",
+  "header_text": "Recordatorio de tu cita", "header_param": null,
+  "body_text": "Hola {{1}}, …", "body_params": [{ "index": 1, "field": "contact.first_name", "fallback": "cliente" }, …],
+  "buttons": [{ "index": 0, "type": "QUICK_REPLY", "text": "Confirmo", "action": "confirm" },
+              { "index": 1, "type": "QUICK_REPLY", "text": "Necesito cambiarla", "action": "change" }],
+  "quick_reply_payloads": []
+}
+```
+
+On save the server checks it against the **current cached snapshot** (every variable mapped, one action
+per quick reply, Meta's button order, the same structure hash) and rebuilds name/language/texts/buttons
+from the cache. NAMED templates send `parameter_name`; a text header with one variable sends a `header`
+component; a «Sin acción» button gets no component and the others keep Meta's `index`.
+
+**Manual mode** (the hooks-3 shape) stays available under «Avanzado», and is the only mode for a client
+without a connection. A config saved by hand from the new UI carries `source: "manual"`.
+
+**Existing hand-configured triggers** (no `source` key — Gallery's «Recordatorio de cita») keep working
+untouched. When the client connects, each refresh links one automatically **only if** a usable template
+with the same name + language would send exactly the same message (same positional variables, every
+typed payload is a registry action on a quick-reply button at that index); otherwise it stays manual.
+
+### «Necesita revisión»
+
+For ENABLED triggers linked to a template, each refresh (and every fan-out / scheduled build, from the
+cache) compares the trigger's snapshot with Meta's current template: deleted, no longer `APPROVED`
+(PAUSED, DISABLED, REJECTED…), or a changed structure (variables, buttons) → `review_reason` on the
+trigger, shown as a chip on the list and as a banner in the trigger. **Nothing is auto-paused**: if Meta
+rejects the send, the delivery shows it as today. Re-saving the template clears it. An invalid
+connection is one banner on the page, never a reason per trigger.
+
+### API (WA-1)
+
+Same gate as every outbound route (`automations.outbound.manage`: agency + Dueño; mutations same-origin).
+
+| Method + path | |
+|---|---|
+| `GET whatsapp/connection` | `{connected:false}` or `{waba_id, waba_name, token_hint:"…abcd", graph_api_version, status: ok\|invalid\|unchecked, last_checked_at, last_error, templates_fetched_at, templates_error, templates_total, templates_approved}` |
+| `PUT whatsapp/connection` | `{waba_id, access_token}` → validated with `GET /{waba}?fields=id,name` + `GET /{waba}/message_templates?limit=1` before storing; 422 with the Spanish reason (invalid/expired token, missing permission, no access to that WABA, wrong WABA id) |
+| `POST whatsapp/connection/check` | «Probar conexión» with the stored token |
+| `DELETE whatsapp/connection` | removes token + cached catalog (linked triggers keep their snapshot) |
+| `GET whatsapp/templates[?auto=1]` | cached templates, normalized, with `usable` + `reason`; `auto=1` refreshes first when older than 10 min |
+| `POST whatsapp/templates/refresh` | «Actualizar desde Meta» |
+| `GET registry` | + `whatsapp.button_actions` |
+| `GET triggers…` | + `review_reason`, `review_flagged_at` |
+| `POST …/preview` | `whatsapp` + `button_labels`; `header_text` rendered |
 
 ## Operations
 
