@@ -202,18 +202,22 @@ test('JP-7 §4: the drawer loader returns the full sale and gates on pipeline.vi
     assert.equal(d.appointments[0].status, 'confirmed');
     assert.equal(Number(d.payment?.total), 90000, 'owner has payments.view → sees the recorded payment');
     assert.equal(d.payment?.method, 'Efectivo', 'the method label is joined');
-    const narrowed = await loadOpportunityDrawerAction(s.clientId, opp, false);
-    assert.ok(narrowed.ok); if (narrowed.ok) assert.equal(narrowed.data.payment, null, 'a local money-free review can only narrow the real permissions');
-    const setter = await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'setter' });
-    asUser(setter);
-    const operational = await loadOpportunityDrawerAction(s.clientId, opp);
-    assert.ok(operational.ok);
-    if (operational.ok) assert.equal(operational.data.payment,null,'payments.view alone never exposes money in the Results drawer without analytics.view');
-    asUser(owner);
     assert.equal(d.messages.length, 0, 'no conversation → no messages');
     const qualifiedEvent = d.history.find((e) => e.reason === 'qualified');
     assert.ok(qualifiedEvent, 'the qualified transition is in the history');
     assert.equal(qualifiedEvent!.actorLabel, ownerLabel, 'the transition actor resolves to a member label');
+
+    // RESTORE GUARD (pipeline-restore, 2026-11): a Setter holds payments.view but NOT analytics.view
+    // and must still see the recorded payment in the drawer (JP-6/JP-7 decision). The archived
+    // redesign (archive/pipeline-redesign-2026-11) also required analytics.view and hid it.
+    const setter = await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'setter' });
+    asUser(setter);
+    const asSetter = await loadOpportunityDrawerAction(s.clientId, opp);
+    assert.equal(asSetter.ok, true, 'the setter can open the drawer');
+    if (asSetter.ok) {
+      assert.equal(Number(asSetter.data.payment?.total), 90000, 'setter (payments.view, no analytics.view) sees the recorded payment');
+      assert.equal(asSetter.data.payment?.method, 'Efectivo');
+    }
 
     // An unknown id under a real gate is NOT_FOUND, not a crash.
     assert.equal((await loadOpportunityDrawerAction(s.clientId, randomUUID())).ok, false, 'unknown opp → not found');

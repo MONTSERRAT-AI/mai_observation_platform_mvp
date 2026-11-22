@@ -268,12 +268,22 @@ test('JP-7 toBoardCard gates the appointment list price behind payments.view', (
   assert.equal(toBoardCard(row, false).apptListAmount, null);
 });
 
+test('RESTORE GUARD: per-card and drawer amounts follow payments.view alone, so a Setter sees them', () => {
+  // pipeline-restore (2026-11): the archived redesign gated these on analytics.view AND payments.view,
+  // silently hiding paid/list amounts from the Setter. Only the TOTALS are an analytics.view view.
+  assert.ok(SYSTEM_ROLE_PERMISSIONS.setter.has('payments.view'), 'Setter has payments.view');
+  assert.ok(!SYSTEM_ROLE_PERMISSIONS.setter.has('analytics.view'), 'Setter has no analytics.view');
+  assert.ok(PAGE.includes('const canViewPayments = can(scope, "payments.view", client.id);'), 'per-card amounts gate on payments.view');
+  assert.doesNotMatch(PAGE, /canViewPayments\s*=[^;]*analytics\.view/, 'per-card amounts never require analytics.view');
+  assert.ok(ACTIONS.includes('const canSeeMoney = can(scope, "payments.view", clientId);'), 'the drawer payment gates on payments.view');
+  assert.doesNotMatch(ACTIONS, /canSeeMoney\s*=[^;]*analytics\.view/, 'the drawer payment never requires analytics.view');
+});
+
 test('JP-7 revenue totals are a Client-Owner/agency view — the Setter never gets them', () => {
   // The Setter's SYSTEM role lacks analytics.view (the revenue gate), so the page never builds totals.
   assert.ok(!SYSTEM_ROLE_PERMISSIONS.setter.has('analytics.view'), 'Setter has no analytics.view');
   assert.ok(SYSTEM_ROLE_PERMISSIONS.owner.has('analytics.view'), 'Owner has analytics.view');
-  assert.ok(PAGE.includes('const canViewRevenue = resultsQaCanMoney(can(scope, "analytics.view", client.id), sp)'), 'the real analytics.view capability is required; QA can only reduce it');
-  assert.ok(PAGE.includes('const canViewPayments = canViewRevenue && can(scope, "payments.view", client.id)'), 'per-card and off-page detail amounts also require analytics.view in Resultados');
+  assert.ok(PAGE.includes('const canViewRevenue = can(scope, "analytics.view"'), 'the page gates on analytics.view');
 });
 
 // ── JP-7b ────────────────────────────────────────────────────────────────────────────────
@@ -351,16 +361,15 @@ test('JP-7 part 3: the drawer shows the sale in full and reuses the engine actio
     assert.ok(DRAWER.includes(action), `drawer action: ${action}`);
   }
   // The reads load via the server action in an async effect (state only set in `.then` — lint-safe).
-  assert.ok(DRAWER.includes('loadOpportunityDrawerAction(clientId, card.id, showMoney).then('), 'the drawer loads asynchronously and carries the optional money reduction');
+  assert.ok(DRAWER.includes('loadOpportunityDrawerAction(clientId, card.id).then('), 'the drawer loads via the action, async');
   // Motion answers the user's action and honours reduced motion (existing u-drawer-in utility, no new keyframes).
   assert.ok(DRAWER.includes('u-drawer-in'), 'the drawer uses the reduced-motion-safe slide-in');
 });
 
-test('JP-7 part 3: the drawer loader gates on pipeline.view, requires both money capabilities, and never reads commission', () => {
+test('JP-7 part 3: the drawer loader gates on pipeline.view, gates money on payments.view, and never reads commission', () => {
   assert.ok(ACTIONS.includes('export async function loadOpportunityDrawerAction'), 'the loader exists');
   assert.ok(/resolveClientModuleContext\(clientId, "crm", "pipeline\.view"\)/.test(ACTIONS), 'gated by pipeline.view under CRM');
   assert.ok(ACTIONS.includes('can(scope, "payments.view", clientId)'), 'the payment summary is gated by payments.view');
-  assert.ok(ACTIONS.includes('includeMoney !== false && can(scope, "analytics.view", clientId) && can(scope, "payments.view", clientId)'), 'the detail read requires analytics.view and the client flag can only reduce money visibility');
   // Actor tokens resolve to a human label (bot / system / a member name).
   assert.ok(ACTIONS.includes('"Sistema"') && ACTIONS.includes('"Bot"'), 'actor tokens resolve to plain words');
   // Money shown is amount + method only — the drawer read must never touch commission.
