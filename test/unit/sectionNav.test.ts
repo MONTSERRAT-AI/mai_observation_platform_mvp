@@ -47,7 +47,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
     presence: ['booking-page', 'reviews', 'campaigns'],
     results: ['value', 'occupancy', 'sales', 'ai-costs'],
     tools: ['meetings', 'workflows', 'webhooks'],
-    settings: ['sites', 'rules', 'payment-methods', 'fields', 'users'],
+    settings: ['sites', 'rules', 'payment-methods', 'fields', 'users', 'integrations'],
     agency: ['modules'],
   });
   const labels = Object.fromEntries(buildSections(agency(ALL)).map((x) => [x.id, x.pages.map((p) => p.label)]));
@@ -58,7 +58,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
   assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Campañas']);
   assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos']);
   assert.deepEqual(labels.tools, ['Reuniones', 'Actividad de automatizaciones', 'Envíos a otras apps']);
-  assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos']);
+  assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos', 'Integraciones']);
   assert.deepEqual(rail(agency(ALL)), [
     'Inbox', 'Clientes', 'Agenda', 'Catálogo', 'Marketing', 'Resultados', 'Herramientas', 'Ajustes', 'Módulos del negocio',
   ]);
@@ -111,7 +111,7 @@ test('groups vs direct links: Agenda is a group whose row opens the calendar; th
 test('owner of their own client: everything but Módulos (agency-only)', () => {
   const s = shape(member('owner', ALL));
   assert.equal(s.agency, undefined, 'Módulos is never shown to a business');
-  assert.deepEqual(s.settings, ['sites', 'rules', 'payment-methods', 'fields', 'users']);
+  assert.deepEqual(s.settings, ['sites', 'rules', 'payment-methods', 'fields', 'users', 'integrations'], 'WA-1: Integraciones = the owner-only outbound key');
   assert.deepEqual(s.tools, ['meetings', 'workflows', 'webhooks']);
   assert.deepEqual(s.results, ['value', 'occupancy', 'sales', 'ai-costs'], 'this business\'s Costos de IA, under Resultados');
 });
@@ -131,7 +131,7 @@ test('products WITHOUT scheduling: «Productos» is a direct link; no Agenda, no
   assert.equal(cat.href, `/clients/${A}/catalog`);
   for (const gone of ['agenda', 'presence']) assert.ok(!secs.some((x) => x.id === gone), `${gone} is hidden, not empty`);
   const settings = secs.find((x) => x.id === 'settings');
-  assert.deepEqual(settings?.pages.map((p) => p.id), ['fields', 'users'], 'no Sedes/Reglas without scheduling');
+  assert.deepEqual(settings?.pages.map((p) => p.id), ['fields', 'users', 'integrations'], 'no Sedes/Reglas without scheduling');
 });
 
 test('scheduling WITHOUT campaigns: Presencia keeps Página de reservas + Reseñas — Campañas is not implied', () => {

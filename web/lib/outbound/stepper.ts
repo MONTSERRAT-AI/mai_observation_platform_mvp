@@ -25,6 +25,9 @@ import type {
   TriggerFilters,
   TriggerView,
   WhatsappTemplate,
+  MetaButton,
+  MetaTemplateView,
+  MetaVariable,
 } from "./types";
 
 export type StepId = 1 | 2 | 3 | 4 | 5 | 6;
@@ -66,9 +69,12 @@ export const REASON = {
   waLanguage: "Elige el idioma de la plantilla.",
   waBody: "Pega el texto de la plantilla.",
   waGap: (n: number) => `Las variables deben ir de {{1}} en adelante, sin saltos (falta {{${n}}}).`,
-  waField: (n: number) => `Elige un dato para {{${n}}}.`,
+  waField: (n: number | string) => `Elige un dato para {{${n}}}.`,
   waButton: (n: number) => `Escribe el contenido del botón ${n} o quítalo.`,
   waButtonToken: (n: number) => `El botón ${n} solo admite {appointment.id} y {contact.id}.`,
+  waPick: "Elige una plantilla de la lista.",
+  waHeaderField: "Elige un dato para la variable del encabezado.",
+  waAction: (label: string) => `Elige qué hace el botón «${label}».`,
 } as const;
 
 export interface LastTest {
@@ -96,15 +102,113 @@ export interface WaParam {
   fallback: string;
 }
 
+/** WA-1 — the template chosen from Meta, as the step needs it (from the catalog, or rebuilt from a
+ *  saved linked config before the catalog loads). */
+export interface MetaPick {
+  id: string;
+  name: string;
+  language: string;
+  category: string | null;
+  status: string | null;
+  parameter_format: "POSITIONAL" | "NAMED";
+  structure_hash: string;
+  header_text: string | null;
+  header_var: MetaVariable | null;
+  body_text: string;
+  /** In the template's order; position i ↔ params[i + 1]. */
+  body_vars: MetaVariable[];
+  /** Every button, Meta's order (only QUICK_REPLY ones take an action). */
+  buttons: MetaButton[];
+  footer: string;
+  usable: boolean;
+  reason: string | null;
+}
+
 export interface WhatsappState {
+  /** WA-1: «meta» = chosen from the approved templates; «manual» = hooks-3, typed by hand. */
+  mode: "meta" | "manual";
+  /** Manual config saved as `source: 'manual'` (the owner chose it; never linked automatically). A
+   *  hooks-3 config loaded as is keeps false, so a later catalog refresh may still link it. */
+  manualExplicit: boolean;
   name: string;
   language: string;
   body: string;
   header: string;
-  /** By placeholder index; rows are shown for the indices detected in `body`. */
+  /** By placeholder index (manual) or by variable POSITION 1..n (meta). */
   params: Record<number, WaParam>;
   quickReplies: string[];
+  /** WA-1 (mode meta). */
+  meta: MetaPick | null;
+  headerParam: WaParam;
+  /** One action key per QUICK_REPLY button of `meta`, in Meta's order ("" = not chosen yet). */
+  buttonActions: string[];
 }
+
+const EMPTY_PARAM: WaParam = { field: "", fallback: "" };
+
+/** hooks-3 payloads the presets/manual configs use → the WA-1 action that produces them. */
+const PAYLOAD_ACTION: Record<string, string> = { "confirm:{appointment.id}": "confirm", "change:{appointment.id}": "change" };
+
+export function emptyWhatsapp(mode: "meta" | "manual", language: string, seed?: { params?: Record<number, WaParam>; quickReplies?: string[] }): WhatsappState {
+  return {
+    mode,
+    manualExplicit: false,
+    name: "",
+    language,
+    body: "",
+    header: "",
+    params: { ...(seed?.params ?? {}) },
+    quickReplies: [...(seed?.quickReplies ?? [])],
+    meta: null,
+    headerParam: { ...EMPTY_PARAM },
+    buttonActions: [],
+  };
+}
+
+/** A catalog entry → the pick. */
+export function pickFromView(v: MetaTemplateView): MetaPick {
+  return {
+    id: v.id,
+    name: v.name,
+    language: v.language,
+    category: v.category,
+    status: v.status,
+    parameter_format: v.parameter_format,
+    structure_hash: v.structure_hash,
+    header_text: v.header.kind === "text" ? v.header.text || null : null,
+    header_var: v.header.kind === "text" ? v.header.variable : null,
+    body_text: v.body.text,
+    body_vars: v.body.variables,
+    buttons: v.buttons,
+    footer: v.footer,
+    usable: v.usable,
+    reason: v.reason,
+  };
+}
+
+/** A saved linked config → the pick (no examples until the catalog loads). */
+function pickFromConfig(t: WhatsappTemplate): MetaPick {
+  const named = t.parameter_format === "NAMED";
+  return {
+    id: t.template_id ?? "",
+    name: t.name,
+    language: t.language,
+    category: null,
+    status: null,
+    parameter_format: named ? "NAMED" : "POSITIONAL",
+    structure_hash: t.structure_hash ?? "",
+    header_text: t.header_text,
+    header_var: t.header_param ? { index: named ? (t.header_param.name ?? "") : "1", example: "" } : null,
+    body_text: t.body_text,
+    body_vars: t.body_params.map((p) => ({ index: named ? (p.name ?? "") : String(p.index), example: "" })),
+    buttons: (t.buttons ?? []).map((b) => ({ index: b.index, type: b.type, text: b.text })),
+    footer: "",
+    usable: true,
+    reason: null,
+  };
+}
+
+export const quickReplyButtons = (p: Pick<MetaPick, "buttons">) => p.buttons.filter((b) => b.type === "QUICK_REPLY");
 
 export interface StepperState {
   mode: "create" | "edit";
@@ -143,7 +247,14 @@ export type StepperAction =
   | { type: "clearDestination" }
   | { type: "toggleField"; key: string }
   | { type: "setFields"; fields: string[] }
-  | { type: "enableWhatsapp"; language: string; params?: Record<number, WaParam>; quickReplies?: string[] }
+  | { type: "enableWhatsapp"; language: string; mode?: "meta" | "manual"; params?: Record<number, WaParam>; quickReplies?: string[] }
+  /** WA-1 */
+  | { type: "waUseManual" }
+  | { type: "waUseMeta" }
+  | { type: "waPickTemplate"; view: MetaTemplateView }
+  | { type: "waRefreshPick"; view: MetaTemplateView }
+  | { type: "setWaHeaderParam"; patch: Partial<WaParam> }
+  | { type: "setWaButtonAction"; index: number; action: string }
   | { type: "disableWhatsapp" }
   | { type: "setWhatsapp"; patch: Partial<Omit<WhatsappState, "params">> }
   | { type: "setWaParam"; index: number; patch: Partial<WaParam> }
@@ -271,8 +382,37 @@ export function placeholders(body: string): number[] {
   return [...set].sort((a, b) => a - b);
 }
 
+const cleanFallback = (p: WaParam | undefined) => (p?.fallback.trim() ? p.fallback.trim() : null);
+
 export function toWhatsappTemplate(w: WhatsappState): WhatsappTemplate {
+  if (w.mode === "meta") {
+    const m = w.meta;
+    const named = m?.parameter_format === "NAMED";
+    let q = 0;
+    return {
+      source: "meta",
+      template_id: m?.id ?? "",
+      name: m?.name ?? "",
+      language: m?.language ?? w.language,
+      parameter_format: named ? "NAMED" : "POSITIONAL",
+      structure_hash: m?.structure_hash ?? "",
+      header_text: m?.header_text ?? null,
+      header_param: m?.header_var
+        ? { index: 1, field: w.headerParam.field, fallback: cleanFallback(w.headerParam), ...(named ? { name: m.header_var.index } : {}) }
+        : null,
+      body_text: m?.body_text ?? "",
+      body_params: (m?.body_vars ?? []).map((v, i) => ({
+        index: named ? i + 1 : Number(v.index),
+        field: w.params[i + 1]?.field ?? "",
+        fallback: cleanFallback(w.params[i + 1]),
+        ...(named ? { name: v.index } : {}),
+      })),
+      buttons: (m?.buttons ?? []).map((b) => (b.type === "QUICK_REPLY" ? { index: b.index, type: b.type, text: b.text, action: w.buttonActions[q++] ?? "" } : { index: b.index, type: b.type, text: b.text })),
+      quick_reply_payloads: [],
+    };
+  }
   return {
+    ...(w.manualExplicit ? { source: "manual" as const } : {}),
     name: w.name.trim(),
     language: w.language,
     body_text: w.body,
@@ -280,7 +420,7 @@ export function toWhatsappTemplate(w: WhatsappState): WhatsappTemplate {
     body_params: placeholders(w.body).map((index) => ({
       index,
       field: w.params[index]?.field ?? "",
-      fallback: w.params[index]?.fallback.trim() ? w.params[index].fallback.trim() : null,
+      fallback: cleanFallback(w.params[index]),
     })),
     quick_reply_payloads: w.quickReplies.map((q) => q.trim()),
   };
@@ -288,11 +428,53 @@ export function toWhatsappTemplate(w: WhatsappState): WhatsappTemplate {
 
 function waFromTemplate(t: WhatsappTemplate): WhatsappState {
   const params: Record<number, WaParam> = {};
+  if (t.source === "meta") {
+    t.body_params.forEach((p, i) => (params[i + 1] = { field: p.field, fallback: p.fallback ?? "" }));
+    return {
+      ...emptyWhatsapp("meta", t.language),
+      params,
+      meta: pickFromConfig(t),
+      headerParam: t.header_param ? { field: t.header_param.field, fallback: t.header_param.fallback ?? "" } : { ...EMPTY_PARAM },
+      buttonActions: (t.buttons ?? []).filter((b) => b.type === "QUICK_REPLY").map((b) => b.action ?? ""),
+    };
+  }
   for (const p of t.body_params) params[p.index] = { field: p.field, fallback: p.fallback ?? "" };
-  return { name: t.name, language: t.language, body: t.body_text, header: t.header_text ?? "", params, quickReplies: [...t.quick_reply_payloads] };
+  return {
+    ...emptyWhatsapp("manual", t.language),
+    manualExplicit: t.source === "manual",
+    name: t.name,
+    body: t.body_text,
+    header: t.header_text ?? "",
+    params,
+    quickReplies: [...t.quick_reply_payloads],
+  };
+}
+
+/** Choosing a template: params by position and actions are kept where they still fit (a preset's
+ *  defaults, or the previous choice of the same template); the rest start empty. */
+function pickTemplate(w: WhatsappState, view: MetaTemplateView): WhatsappState {
+  const pick = pickFromView(view);
+  const same = w.meta?.id === pick.id;
+  const params: Record<number, WaParam> = {};
+  pick.body_vars.forEach((_, i) => (params[i + 1] = w.params[i + 1] ? { ...w.params[i + 1] } : { ...EMPTY_PARAM }));
+  const actions = quickReplyButtons(pick).map((_, q) => (same ? (w.buttonActions[q] ?? "") : (PAYLOAD_ACTION[w.quickReplies[q]?.trim() ?? ""] ?? "")));
+  return { ...w, mode: "meta", meta: pick, params, buttonActions: actions, headerParam: same ? w.headerParam : { ...EMPTY_PARAM } };
+}
+
+function checkMeta(w: WhatsappState): Check {
+  const m = w.meta;
+  if (!m || !m.id) return { ok: false, reason: REASON.waPick };
+  if (!m.usable) return { ok: false, reason: m.reason ?? REASON.waPick };
+  if (m.header_var && !w.headerParam.field) return { ok: false, reason: REASON.waHeaderField };
+  for (let i = 0; i < m.body_vars.length; i += 1) if (!w.params[i + 1]?.field) return { ok: false, reason: REASON.waField(m.body_vars[i].index) };
+  const qr = quickReplyButtons(m);
+  for (let q = 0; q < qr.length; q += 1) if (!w.buttonActions[q]) return { ok: false, reason: REASON.waAction(qr[q].text) };
+  return { ok: true };
 }
 
 function checkWhatsapp(w: WhatsappState): Check {
+  if (w.mode === "meta") return checkMeta(w);
+
   if (!/^[a-z0-9_]{1,512}$/.test(w.name.trim())) return { ok: false, reason: REASON.waName };
   if (!w.language) return { ok: false, reason: REASON.waLanguage };
   if (!w.body.trim()) return { ok: false, reason: REASON.waBody };
@@ -383,9 +565,7 @@ export function stepperReducer(s: StepperState, a: StepperAction): StepperState 
     case "setFields":
       return { ...s, fields: [...new Set(a.fields)] };
     case "enableWhatsapp":
-      return s.whatsapp
-        ? s
-        : { ...s, whatsapp: { name: "", language: a.language, body: "", header: "", params: { ...(a.params ?? {}) }, quickReplies: [...(a.quickReplies ?? [])] } };
+      return s.whatsapp ? s : { ...s, whatsapp: emptyWhatsapp(a.mode ?? "manual", a.language, { params: a.params, quickReplies: a.quickReplies }) };
     case "disableWhatsapp":
       return { ...s, whatsapp: null };
     case "setWhatsapp":
@@ -395,6 +575,43 @@ export function stepperReducer(s: StepperState, a: StepperAction): StepperState 
       const cur = s.whatsapp.params[a.index] ?? { field: "", fallback: "" };
       return { ...s, whatsapp: { ...s.whatsapp, params: { ...s.whatsapp.params, [a.index]: { ...cur, ...a.patch } } } };
     }
+    case "waUseManual": {
+      if (!s.whatsapp) return s;
+      // From a chosen template, the hand form starts from what Meta approved (name, language, texts).
+      const m = s.whatsapp.meta;
+      const seeded = s.whatsapp.mode === "meta" && m && m.parameter_format === "POSITIONAL" && !m.header_var;
+      return {
+        ...s,
+        whatsapp: {
+          ...s.whatsapp,
+          mode: "manual",
+          manualExplicit: true,
+          ...(seeded && !s.whatsapp.name ? { name: m.name, language: m.language, body: m.body_text, header: m.header_text ?? "" } : {}),
+        },
+      };
+    }
+    case "waUseMeta":
+      return s.whatsapp ? { ...s, whatsapp: { ...s.whatsapp, mode: "meta" } } : s;
+    case "waPickTemplate":
+      return s.whatsapp ? { ...s, whatsapp: pickTemplate(s.whatsapp, a.view) } : s;
+    case "waRefreshPick": {
+      // The catalog loaded: a saved pick gets Meta's examples/status. A pick whose structure changed
+      // is NOT silently re-mapped: it keeps the saved snapshot until the owner picks it again.
+      const w = s.whatsapp;
+      if (!w || !w.meta || w.meta.id !== a.view.id) return s;
+      const fresh = pickFromView(a.view);
+      if (fresh.structure_hash !== w.meta.structure_hash) return { ...s, whatsapp: { ...w, meta: { ...w.meta, status: fresh.status, category: fresh.category } } };
+      return { ...s, whatsapp: { ...w, meta: fresh } };
+    }
+    case "setWaHeaderParam":
+      return s.whatsapp ? { ...s, whatsapp: { ...s.whatsapp, headerParam: { ...s.whatsapp.headerParam, ...a.patch } } } : s;
+    case "setWaButtonAction": {
+      if (!s.whatsapp) return s;
+      const next = [...s.whatsapp.buttonActions];
+      next[a.index] = a.action;
+      return { ...s, whatsapp: { ...s.whatsapp, buttonActions: next } };
+    }
+
     case "applyPreset": {
       if (s.mode === "edit") return s;
       const p = a.preset;
@@ -413,7 +630,7 @@ export function stepperReducer(s: StepperState, a: StepperAction): StepperState 
         },
         filters: {},
         fields: [...p.fields],
-        whatsapp: { name: "", language: p.whatsapp.language, body: "", header: "", params, quickReplies: [...p.whatsapp.quick_reply_payloads] },
+        whatsapp: emptyWhatsapp("meta", p.whatsapp.language, { params, quickReplies: p.whatsapp.quick_reply_payloads }),
         templateKey: p.key,
         name: p.name,
         nameTouched: true,
