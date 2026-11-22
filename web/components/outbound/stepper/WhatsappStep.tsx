@@ -456,7 +456,8 @@ function MetaVariables({ w, event, h }: { w: WhatsappState; event: RegistryEvent
 function MetaButtons({ w, actions, h }: { w: WhatsappState; actions: RegistryButtonAction[]; h: WhatsappHandlers }) {
   const m = w.meta!;
   if (m.buttons.length === 0) return null;
-  let q = -1;
+  // Meta button index → its position among the quick replies (the buttonActions slot).
+  const slot = new Map(quickReplyButtons(m).map((b, i) => [b.index, i]));
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="mb-1 text-[0.8125rem] font-semibold text-foreground">{M.buttons}</legend>
@@ -473,8 +474,7 @@ function MetaButtons({ w, actions, h }: { w: WhatsappState; actions: RegistryBut
             </div>
           );
         }
-        q += 1;
-        const at = q;
+        const at = slot.get(b.index) ?? 0;
         const value = w.buttonActions[at] ?? "";
         return (
           <div key={b.index} className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
