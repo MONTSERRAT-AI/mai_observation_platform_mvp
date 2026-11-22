@@ -210,4 +210,6 @@ test('every process installs the fetch guard at start, and the server-only choke
   assert.match(read('src/storage/s3PrivateStore.ts'), /checkEgress\(config\.endpoint/);
   assert.match(read('web/app/layout.tsx'), /<StagingBanner \/>/);
   assert.match(read('web/components/StagingBanner.tsx'), /Entorno de pruebas — los datos son una copia; nada sale de aquí/);
+  // Staging carries no Resend key on purpose; the production boot check must not reject it.
+  assert.match(read('web/lib/auth.ts'), /isDeployedProduction && !isStagingEnv\(\) && !isEmailConfigured/);
 });

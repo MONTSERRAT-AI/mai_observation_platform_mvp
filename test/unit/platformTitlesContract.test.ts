@@ -12,11 +12,7 @@ test('ONE page title across the platform: same class, size and band on every scr
   assert.equal(surface.match(/<h1 className="u-page-title /g)?.length, 2, 'Servicios, Productos, Promociones… (SurfaceHeader + SurfaceTop)');
   assert.equal(surface.match(/md:px-\[20px\] md:pt-\[10px\]/g)?.length, 2, "the same band as Agenda's (20px sides, 10px top)");
   assert.ok(r('web/components/ui/PageTitle.tsx').includes('<h1 className="u-page-title '), 'Contactos, Inbox, Automatizaciones, Reuniones (PageHeading)');
-  for (const f of ['web/components/scheduling/AdminPanel.tsx', 'web/components/campaigns/AttributionSettingsPanel.tsx']) {
+  for (const f of ['web/components/pipeline/PipelinePanel.tsx', 'web/components/scheduling/AdminPanel.tsx', 'web/components/campaigns/AttributionSettingsPanel.tsx']) {
     assert.ok(r(f).includes('<h1 className="u-page-title '), f);
   }
-  // Resultados deliberately follows the supplied HTML: 30px desktop / 24px mobile.
-  const pipeline = r('web/components/pipeline/pipeline-results.css');
-  assert.match(pipeline,/\.pr-heading h1\{[^}]*font-size:30px/);
-  assert.match(pipeline,/@media\(max-width:767\.98px\)[\s\S]*\.pr-heading h1\{font-size:24px/);
 });

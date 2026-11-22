@@ -39,7 +39,7 @@ import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
 export type PipelineResult = { ok: true } | { ok: false; error: string };
 
 const UNAVAILABLE = "El pipeline no está disponible para este cliente.";
-const NOT_FOUND = "Lead no encontrado.";
+const NOT_FOUND = "Oportunidad no encontrada.";
 const LOST_REASONS: LostReason[] = ["precio", "horario", "no_respondio", "no_asistio", "otro"];
 
 async function requirePipelineActor(
@@ -70,7 +70,7 @@ export async function qualifyOpportunityAction(
   const messageId = input.messageId && isUuid(input.messageId) ? input.messageId : null;
   const r = await qualifyOpportunity(auth.tenantId, clientId, opportunityId, { service: service.slice(0, 200), timeframe: timeframe.slice(0, 200), messageId }, auth.actor);
   if (!r) return { ok: false, error: NOT_FOUND };
-  if (r.stage !== "qualified") return { ok: false, error: "Solo se puede calificar un lead en la etapa Lead." };
+  if (r.stage !== "qualified") return { ok: false, error: "Solo se puede calificar una oportunidad en Lead." };
   revalidatePipeline(clientId);
   return { ok: true };
 }
@@ -87,7 +87,7 @@ export async function unqualifyOpportunityAction(
   const note = ((input.note ?? "").trim() || null)?.slice(0, 1000) ?? null;
   const r = await unqualifyOpportunity(auth.tenantId, clientId, opportunityId, auth.actor, note);
   if (!r) return { ok: false, error: NOT_FOUND };
-  if (r.stage !== "lead") return { ok: false, error: "Solo se puede quitar la calificación de un lead calificado." };
+  if (r.stage !== "lead") return { ok: false, error: "Solo se puede quitar la calificación de una oportunidad Calificada." };
   revalidatePipeline(clientId);
   return { ok: true };
 }
@@ -108,11 +108,11 @@ export async function markOpportunityLostAction(
   try {
     const r = await markOpportunityLost(auth.tenantId, clientId, opportunityId, reason, note, auth.actor);
     if (!r) return { ok: false, error: NOT_FOUND };
-    if (r.status !== "lost") return { ok: false, error: "Solo se puede marcar perdido un lead abierto." };
+    if (r.status !== "lost") return { ok: false, error: "Solo se puede marcar perdida una oportunidad abierta." };
     revalidatePipeline(clientId);
     return { ok: true };
   } catch {
-    return { ok: false, error: "No se pudo marcar como perdido." };
+    return { ok: false, error: "No se pudo marcar como perdida." };
   }
 }
 
@@ -123,13 +123,13 @@ export async function reopenOpportunityAction(clientId: string, opportunityId: s
   if (!isUuid(opportunityId)) return { ok: false, error: NOT_FOUND };
   const opp = await getOpportunityById(auth.tenantId, clientId, opportunityId);
   if (!opp) return { ok: false, error: NOT_FOUND };
-  if (opp.status !== "lost") return { ok: false, error: "Solo se puede reabrir un lead perdido." };
+  if (opp.status !== "lost") return { ok: false, error: "Solo se puede reabrir una oportunidad perdida." };
   const settings = await getPipelineSettings(auth.tenantId, clientId);
   const closedMs = opp.closed_at ? opp.closed_at.getTime() : null;
   if (closedMs === null || Date.now() - closedMs > settings.reopen_window_days * 86_400_000) {
     return {
       ok: false,
-      error: `Fuera de la ventana de reapertura (${settings.reopen_window_days} días). Una nueva conversación o reserva abrirá un lead nuevo.`,
+      error: `Fuera de la ventana de reapertura (${settings.reopen_window_days} días). Una nueva conversación o reserva abrirá una oportunidad nueva.`,
     };
   }
   const r = await reopenOpportunity(auth.tenantId, clientId, opportunityId, auth.actor);
@@ -188,7 +188,7 @@ export type DrawerData = {
   lost: { reason: LostReason; note: string | null; atLabel: string | null } | null;
   reopenWindowDays: number;
   appointments: Array<{ id: string; startAt: string; status: string; service: string }>;
-  /** Null without both analytics.view and payments.view, or when no payment is recorded. */
+  /** Null when the viewer lacks payments.view, OR when no payment is recorded. */
   payment: { total: string; method: string | null } | null;
   /** The last few messages, oldest → newest (ready to render top-to-bottom). */
   messages: Array<{ id: string; sender: MessageSender; text: string | null; at: string }>;
@@ -199,11 +199,11 @@ export type DrawerResult = { ok: true; data: DrawerData } | { ok: false; error: 
 
 /**
  * Load everything the drawer shows for one opportunity, in a handful of batched reads (no N+1): the
- * opportunity, its stage history, its appointments, its recorded payment (both money capabilities),
+ * opportunity, its stage history, its appointments, its recorded payment (gated by payments.view),
  * and the conversation's last few messages. Gate = `pipeline.view` under the client's CRM module —
  * the same audience as the board. The actor on every transition is resolved to a member name.
  */
-export async function loadOpportunityDrawerAction(clientId: string, opportunityId: string, includeMoney = true): Promise<DrawerResult> {
+export async function loadOpportunityDrawerAction(clientId: string, opportunityId: string): Promise<DrawerResult> {
   const res = await resolveClientModuleContext(clientId, "crm", "pipeline.view");
   if (!res.ok) return { ok: false, error: res.forbidden ? NO_PERMISSION : UNAVAILABLE };
   const { scope } = res.context;
@@ -212,9 +212,7 @@ export async function loadOpportunityDrawerAction(clientId: string, opportunityI
   const opp = await getOpportunityById(scope.tenantId, clientId, opportunityId);
   if (!opp) return { ok: false, error: NOT_FOUND };
 
-  // Results without money must not leak a payment through a secondary detail read.
-  // The optional client flag can only narrow the real server permissions (e.g. local QA).
-  const canSeeMoney = includeMoney !== false && can(scope, "analytics.view", clientId) && can(scope, "payments.view", clientId);
+  const canSeeMoney = can(scope, "payments.view", clientId);
   const [events, appts, members, payment, messages, settings] = await Promise.all([
     listOpportunityStageEvents(scope.tenantId, opportunityId),
     listOpportunityAppointments(scope.tenantId, opportunityId),

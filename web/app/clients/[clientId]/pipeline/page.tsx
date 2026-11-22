@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { connection } from "next/server";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import {
@@ -20,11 +19,7 @@ import { isUuid } from "@/lib/clientModuleValidation";
 import { can } from "@/lib/access";
 import { cohortFunnelSteps, cohortTopLoss, toBoardCard } from "@/lib/pipelineBoard";
 import { periodMonthOptions, resolvePeriod } from "@/lib/pipelinePeriod";
-import { PipelinePanel, type PipelinePanelProps } from "@/components/pipeline/PipelinePanel";
-import { PipelineResultsLoading } from "@/components/pipeline/PipelineResultsLoading";
-import { ResultsFrame } from "@/components/results/ResultsFrame";
-import { resultsQaEnabled, resultsQaState, resultsQaCanMoney } from "@/lib/resultsQa";
-import { buildPipelineResults, makePipelineReferenceFixture, unavailablePipelineResults } from "@/lib/pipelineResults";
+import { PipelinePanel } from "@/components/pipeline/PipelinePanel";
 
 const STATUSES = new Set<OpportunityStatus>(["open", "won", "lost"]);
 
@@ -42,23 +37,15 @@ export default async function PipelinePage({
 }) {
   await connection();
   const { clientId } = await params;
-  const access = await requireClientModulePage(clientId, "crm", "pipeline.view");
+  const { scope, client } = await requireClientModulePage(clientId, "crm", "pipeline.view");
   const sp = await searchParams;
-  return <ResultsFrame clientId={access.client.id} current="pipeline"><Suspense fallback={<PipelineResultsLoading/>}><PipelineCalculation access={access} sp={sp}/></Suspense></ResultsFrame>;
-}
-
-async function PipelineCalculation({access,sp}:{access:Awaited<ReturnType<typeof requireClientModulePage>>;sp:Record<string,string|undefined>}) {
-  const {scope,client}=access;
+  // JP-6: only a viewer with payments.view sees per-card amounts (the paid amount + the list price).
+  const canViewPayments = can(scope, "payments.view", client.id);
   // JP-7: the column/funnel MONEY TOTALS are a revenue view — Client Owner + agency, NEVER a Setter
   // (analytics.view; the Setter is explicitly "No ve resultados"). Enforced server-side: a Setter's
   // payload carries no totals at all (see `moneyTotals` below).
-  const canViewRevenue = resultsQaCanMoney(can(scope, "analytics.view", client.id), sp);
-  // Resultados never serializes per-sale amounts to a viewer without aggregate-money access.
-  const canViewPayments = canViewRevenue && can(scope, "payments.view", client.id);
+  const canViewRevenue = can(scope, "analytics.view", client.id);
 
-  let panelProps: PipelinePanelProps;
-  try {
-  if (resultsQaEnabled() && sp.qaData === 'error') throw new Error('Local QA read failure');
   const [campaigns, ads, tz, pipelineSettings] = await Promise.all([
     listCampaignsWithStats(scope.tenantId, client.id),
     listAdsWithStats(scope.tenantId, client.id), // non-test by default
@@ -91,7 +78,7 @@ async function PipelineCalculation({access,sp}:{access:Awaited<ReturnType<typeof
   const page = /^\d{1,7}$/.test(sp.page ?? "") ? Number(sp.page) : 1;
   const openOppId = sp.opp && isUuid(sp.opp) ? sp.opp : undefined;
   const [result, cohortRaw, earliestMonth, detail] = await Promise.all([
-    readPipelinePage(scope.tenantId, client.id, { ...filters, status: statusFilter, stage, tab, lossReason, page, stalled: sp.stalled === '1' }, canViewRevenue),
+    readPipelinePage(scope.tenantId, client.id, { ...filters, status: statusFilter, stage, tab, lossReason, page }, canViewRevenue),
     getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, includeTest }, period.fromIso, period.toIso),
     getEarliestCohortMonth(scope.tenantId, client.id),
     openOppId ? getPipelineBoardDetail(scope.tenantId, client.id, openOppId) : null,
@@ -106,35 +93,30 @@ async function PipelineCalculation({access,sp}:{access:Awaited<ReturnType<typeof
 
   const cards = result.rows.map(r => toBoardCard(r, canViewPayments, now.getTime()));
   const initialCard = detail ? toBoardCard(detail, canViewPayments, now.getTime()) : null;
-  let panel = { cards, initialCard, summary: result.summary, pagination: { page: result.page, pageSize: result.pageSize, total: result.total }, period, periodMonths, cohort, results: buildPipelineResults(period, result.summary, now, tz) };
-  if (resultsQaEnabled() && sp.qaData !== 'real') {
-    const fixture = makePipelineReferenceFixture(canViewRevenue, resultsQaState(sp));
-    let rows = fixture.cards;
-    if (stage) rows = rows.filter(c => c.stage === stage);
-    if (sp.stalled === '1') rows = fixture.cards.filter(c => c.spokeLast !== 'customer' && ['lead', 'qualified', 'booked'].includes(c.stage)).slice(0, 6);
-    if (search) rows = rows.filter(c => c.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
-    if (statusFilter) rows = rows.filter(c => c.status === statusFilter);
-    if (tab === 'lost') rows = [];
-    const fixturePage = Math.min(Math.max(1, page), Math.ceil(rows.length / 10) || 1);
-    panel = { ...panel, ...fixture, cards: rows.slice((fixturePage - 1) * 10, fixturePage * 10), initialCard: null, pagination: { page: fixturePage, pageSize: 10, total: rows.length } };
-  }
 
-  panelProps = {
-    clientId: client.id, ...panel, reopenWindowDays,
-    campaigns: campaigns.map(c => ({ id:c.id, name:c.name })),
-    ads: ads.map(a => ({ id:a.id, label:a.name || a.headline || a.external_id, campaignId:a.campaign_id })),
-    filters: { origin:originGroup ?? '', campaign:campaignId ?? '', ad:adId ?? '', status:statusFilter ?? '', q:search ?? '', stage:stage ?? '', tab, loss:lossReason ?? '', stalled:sp.stalled === '1' },
-  };
-  } catch {
-    // Access already succeeded above. A read failure is neither an empty cohort nor a cached result.
-    const period = resolvePeriod({ period: sp.period, from: sp.from, to: sp.to }, new Date(), 'America/Bogota');
-    panelProps = {
-      clientId:client.id, cards:[], initialCard:null,
-      summary:null, pagination:null, period, periodMonths:[],
-      cohort:null, reopenWindowDays:30, campaigns:[], ads:[],
-      filters:{ origin:isOriginGroupKey(sp.origin) ? sp.origin : '', campaign:'', ad:'', status:'', q:sp.q?.trim() ?? '', stage:'', tab:'all', loss:'' },
-      results:unavailablePipelineResults(period,canViewRevenue),
-    };
-  }
-  return <PipelinePanel {...panelProps}/>;
+  return (
+    <PipelinePanel
+      clientId={client.id}
+      cards={cards}
+      initialCard={initialCard}
+      summary={result.summary}
+      pagination={{ page: result.page, pageSize: result.pageSize, total: result.total }}
+      period={period}
+      periodMonths={periodMonths}
+      cohort={cohort}
+      reopenWindowDays={reopenWindowDays}
+      campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
+      ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id, campaignId: a.campaign_id }))}
+      filters={{
+        origin: originGroup ?? "",
+        campaign: campaignId ?? "",
+        ad: adId ?? "",
+        status: statusFilter ?? "",
+        q: search ?? "",
+        stage: stage ?? "",
+        tab,
+        loss: lossReason ?? "",
+      }}
+    />
+  );
 }

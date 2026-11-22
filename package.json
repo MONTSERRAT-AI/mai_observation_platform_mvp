@@ -35,6 +35,7 @@
     "link:founder": "tsx src/scripts/linkFounder.ts",
     "rbac:set-role": "tsx src/scripts/rbacSetRole.ts",
     "rbac2:invite": "tsx src/scripts/rbac2CreateInvite.ts",
+    "staging:refresh": "tsx src/scripts/stagingRefresh.ts",
     "web": "cd web && npm run dev",
     "web:build": "cd web && npm run build",
     "build:web": "cd web && npm run build",
