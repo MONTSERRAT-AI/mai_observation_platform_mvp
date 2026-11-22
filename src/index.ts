@@ -9,6 +9,11 @@ import { startAutoReturn, stopAutoReturn } from './handoff/autoReturn.js';
 import { startOccupancyNightly, startOccupancyRollup, stopOccupancyNightly, stopOccupancyRollup } from './occupancy/rollup.js';
 import { startOutbound, stopOutbound } from './outbound/worker.js';
 import {startNativeAssistant,stopNativeAssistant} from './nativeAssistant/worker.js';
+import { installFetchGuard } from './egress.js';
+
+// Staging kill switch (src/egress.ts): in staging, every fetch from this process passes the egress
+// policy first. A no-op in production. Installed before any loop starts.
+installFetchGuard();
 
 /**
  * Mask the password embedded in a PostgreSQL connection string while keeping

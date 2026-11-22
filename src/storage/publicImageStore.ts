@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { assertEgressAllowed } from '../egress.js';
 
 /**
  * AT-2c — PUBLIC R2 image store for the WORKER (ad-cover auto-capture). The web app has its own
@@ -26,6 +27,8 @@ export const isPublicImageStoreConfigured = Boolean(endpoint && accessKeyId && s
 const globalForStore = globalThis as unknown as { __obsPublicImageClient?: S3Client };
 function client(): S3Client {
   if (!isPublicImageStoreConfigured) throw new Error('Public image store is not configured');
+  // Staging kill switch (src/egress.ts): staging rows point at PRODUCTION objects — no writes/deletes.
+  assertEgressAllowed(endpoint, 'r2_storage', { method: 'PUT' });
   return (
     globalForStore.__obsPublicImageClient ??
     (globalForStore.__obsPublicImageClient = new S3Client({

@@ -16,6 +16,7 @@ import { parseTopbarPref, resolveTopbarPref, TOPBAR_COOKIE } from "@/lib/topbarP
 import { getSessionScope } from "@/lib/access";
 import { getServerSession } from "@/lib/session";
 import { SessionGuard } from "@/components/session/SessionGuard";
+import { StagingBanner } from "@/components/StagingBanner";
 import "./globals.css";
 
 // Self-hosted (next/font/local) so `next build` never calls Google Fonts — that build-time
@@ -107,6 +108,8 @@ export default async function RootLayout({
           brand at its top; the header starts AFTER it and spans only the content
           column (it is no longer a full-width bar above everything). */}
       <body className="h-full overflow-hidden flex flex-col">
+        {/* Staging only (src/egress.ts): a strip above the whole shell; null in production. */}
+        <StagingBanner />
         <Providers sidebarCollapsed={sidebarCollapsed} moduleRailOpen={moduleRailOpen}>
           {/* ScopeProviderServer seeds the client scope context (per-client "current
               workflow") from the request; ScopeSync keeps it URL-accurate across

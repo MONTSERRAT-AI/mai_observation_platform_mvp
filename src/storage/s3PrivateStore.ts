@@ -27,6 +27,7 @@ import {
   type SignedUrl,
   type StoreCapabilities,
 } from './privateObjectStore.js';
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 
 /**
  * Adaptador S3-compatible sobre el SDK oficial de AWS, configurado para
@@ -135,6 +136,11 @@ export class S3PrivateStore implements PrivateObjectStore {
     // El cliente se puede inyectar para las pruebas: `client.send` se sustituye
     // por un doble y así se prueban las respuestas que rompen cosas (404, un 200
     // a un Range, un checksum ausente) sin red y sin emulador.
+    // Staging kill switch (src/egress.ts): staging rows point at PRODUCTION recordings — refuse to
+    // build a real client (deletes/uploads would touch them). An injected test client is unaffected.
+    if (!options?.client && !checkEgress(config.endpoint, 'meetings_storage', { method: 'PUT' })) {
+      throw new StorageUnavailableError(`${STAGING_BLOCKED_MESSAGE}: almacenamiento privado deshabilitado`);
+    }
     this.client = options?.client ?? new S3Client(clientConfig);
   }
 

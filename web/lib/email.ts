@@ -1,5 +1,6 @@
 import "server-only";
 import { classifyResendFailure, type EmailFailureCode } from "./emailDelivery";
+import { STAGING_BLOCKED_MESSAGE, isStagingEnv } from "@worker/egress.js";
 
 /**
  * Minimal transactional email via Resend's REST API — no SDK dependency, so no
@@ -42,7 +43,7 @@ export interface RecordedEmail {
   subject: string;
   html: string;
   /** Why it was not sent. */
-  reason: "test" | "unconfigured";
+  reason: "test" | "unconfigured" | "staging";
   at: number;
 }
 
@@ -77,6 +78,15 @@ export async function sendEmail(params: {
    */
   logLink?: boolean;
 }): Promise<{ ok: true; id: string } | { ok: false; error: string; code: EmailFailureCode }> {
+  // (0) Staging kill switch (src/egress.ts): staging holds real owners' addresses — never send,
+  // whatever keys it carries. Recorded and reported like "not configured" so the UI offers the
+  // copy-the-link fallback. The link is never logged (it may be a credential).
+  if (isStagingEnv()) {
+    outbox.push({ to: params.to, subject: params.subject, html: params.html, reason: "staging", at: Date.now() });
+    console.warn(JSON.stringify({ level: "warn", msg: "egress blocked: staging environment", purpose: "email", reason: STAGING_BLOCKED_MESSAGE }));
+    return { ok: false, error: STAGING_BLOCKED_MESSAGE, code: "not_configured" };
+  }
+
   // (1) Test run: NEVER touch the network, whatever the env holds. Record and return a stub success so
   // the calling flow proceeds; tests assert on recordedEmails(). This is reached BEFORE the key check,
   // so a test process that happens to carry a real key still sends nothing.

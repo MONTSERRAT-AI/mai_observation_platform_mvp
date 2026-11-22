@@ -8,6 +8,11 @@
  */
 import { reconcileLegacySessions } from "@worker/db/repositories/authSessions.js";
 import { IDLE_TIMEOUT_MS } from "./lib/sessionPolicy";
+import { installFetchGuard } from "@worker/egress.js";
+
+// Staging kill switch (src/egress.ts): in staging every server-side fetch passes the egress policy
+// first (a no-op in production). Before anything else, so no request is served unguarded.
+installFetchGuard();
 
 try {
   const rows = await Promise.race([

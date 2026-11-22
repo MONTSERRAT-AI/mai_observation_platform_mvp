@@ -1,4 +1,5 @@
 import { logger } from '../logger.js';
+import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
 import {
   n8nExecutionDetailSchema,
   n8nExecutionListEnvelopeSchema,
@@ -76,6 +77,10 @@ export function createN8nClient(options: N8nClientOptions): N8nClient {
 
     // Log method + path only — never the API key (or full URL with query).
     logger.debug({ method: 'GET', path }, 'n8n request');
+
+    // Staging kill switch (src/egress.ts): ingestion never polls a real n8n from staging. Surfaces as
+    // a normal per-connection failure, so the reason shows wherever sync errors are recorded.
+    if (!checkEgress(url, 'n8n_api')) throw new N8nApiError(STAGING_BLOCKED_MESSAGE, 0);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
