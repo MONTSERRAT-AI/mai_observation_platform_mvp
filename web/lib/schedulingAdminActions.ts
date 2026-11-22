@@ -12,6 +12,7 @@ import { localWallClockToUtc, utcToZonedParts } from "@worker/scheduling/timezon
 import { loadAvailability } from "@worker/db/repositories/scheduling/availabilityData.js";
 import { dialingRegionForTimezone, normalizeE164 } from "@worker/scheduling/phone.js";
 import { checkCategoryInput, checkIncludes, E164_RE, safeMapsUrl } from "./bookingPage";
+import { ADDRESS_TAKEN, checkBookingAddress, normalizeAddress } from "@worker/scheduling/bookingAddress.js";
 import { checkPublicBio, checkPublicLine } from "./staffPublicProfile";
 import {
   createPromotion,
@@ -39,6 +40,7 @@ import {
   getSiteById,
   listSites,
   reactivateSite,
+  renameSiteSlug,
   updateSite,
 } from "@worker/db/repositories/scheduling/sites.js";
 import {
@@ -157,14 +159,14 @@ export async function createSiteAction(input: {
 }): Promise<AdminResult> {
   const auth = await requireSchedulingAdmin(input.clientId, "settings.sites");
   if (!auth.ok) return auth;
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(input.slug)) {
-    return { ok: false, error: "Slug must be lowercase letters, numbers and hyphens." };
-  }
+  // A new site's address follows the «Dirección de tu página» rules (format, 3–40, reserved).
+  const address = checkBookingAddress(input.slug);
+  if (!address.ok) return { ok: false, error: `Dirección de la página: ${address.error}` };
   try {
     const site = await createSite({
       tenantId: auth.tenantId,
       clientId: input.clientId, // the VALIDATED route client — never a form selector
-      slug: input.slug,
+      slug: address.value,
       name: input.name.trim(),
       address: input.address ?? null,
       timezone: input.timezone,
@@ -174,8 +176,35 @@ export async function createSiteAction(input: {
     revalidateAdmin(input.clientId);
     return { ok: true, id: site.id };
   } catch (err) {
+    if ((err as { code?: string }).code === "23505") return { ok: false, error: `Dirección de la página: ${ADDRESS_TAKEN}` };
     return { ok: false, error: errText(err, "Could not create site (slug may be taken).") };
   }
+}
+
+/**
+ * «Dirección de tu página» — change a site's booking address. Dueño and agency only (the
+ * owner-tier key `booking_page.address`). The new address follows checkBookingAddress; the
+ * database refuses one that any other page uses now or used before, and keeps every previous
+ * address of this page answering with a 308 to the new one (migration 1850900000000).
+ */
+export async function setBookingAddressAction(
+  clientId: string,
+  siteId: string,
+  slug: string,
+): Promise<{ ok: true; slug: string; changed: boolean } | { ok: false; error: string }> {
+  const auth = await requireSchedulingAdmin(clientId, "booking_page.address");
+  if (!auth.ok) return auth;
+  if (!(await siteInClient(auth.tenantId, clientId, siteId))) return { ok: false, error: FOREIGN };
+  const current = await getSiteById(auth.tenantId, siteId);
+  const wanted = normalizeAddress(slug);
+  // Saving the address it already has is a no-op, even when it predates the rules (`test`).
+  if (current && wanted === current.slug) return { ok: true, slug: current.slug, changed: false };
+  const address = checkBookingAddress(wanted);
+  if (!address.ok) return { ok: false, error: address.error };
+  const r = await renameSiteSlug(auth.tenantId, clientId, siteId, address.value);
+  if (!r.ok) return { ok: false, error: r.reason === "taken" ? ADDRESS_TAKEN : FOREIGN };
+  revalidateAdmin(clientId);
+  return { ok: true, slug: r.site.slug, changed: r.changed };
 }
 
 export async function updateSiteAction(
@@ -210,6 +239,11 @@ export async function updateSiteAction(
     if (!canAny(auth.scope, typeof g === "string" ? [g] : g, clientId)) return { ok: false, error: NO_PERMISSION };
   }
   if (!(await siteInClient(auth.tenantId, clientId, id))) return { ok: false, error: FOREIGN };
+  // The address has ONE place to change (with its rules, its owner-only permission and the
+  // redirect history): setBookingAddressAction. Sedes may only resend the current value.
+  if (patch.slug !== undefined && patch.slug !== (await getSiteById(auth.tenantId, id))?.slug) {
+    return { ok: false, error: "La dirección se cambia en Página de reservas → Dirección de tu página." };
+  }
   const contact = validatePublicContact(patch, patch.timezone ?? (await getSiteById(auth.tenantId, id))?.timezone ?? "America/Bogota");
   if (!contact.ok) return { ok: false, error: contact.error, field: contact.field };
 

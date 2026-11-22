@@ -116,6 +116,7 @@ export const PERMISSIONS = [
   { key: "promotions.manage", area: "catalog", module: "scheduling", requires: [], label: "Gestionar promociones", help: "Crear, editar, publicar, pausar y duplicar promociones." },
   // ── Página de reservas, reseñas y campañas ─────────────────────────────────────
   { key: "booking_page.manage", area: "presence", module: "scheduling", requires: [], sensitive: true, label: "Página de reservas", help: "Editar y publicar la página pública donde los clientes reservan." },
+  { key: "booking_page.address", area: "presence", module: "scheduling", requires: [], sensitive: true, ownerOnly: true, label: "Dirección de la página de reservas", help: "Cambiar la dirección (enlace) de la página de reservas. Las anteriores siguen funcionando. Solo el Dueño y la agencia." },
   { key: "reviews.moderate", area: "presence", module: "scheduling", requires: [], label: "Moderar reseñas", help: "Publicar u ocultar reseñas y pedir la revisión o el retiro de una reseña externa." },
   { key: "campaigns.view", area: "presence", module: "campaigns", requires: [], label: "Ver campañas", help: "Ver anuncios detectados, campañas, lo que promete cada anuncio y el origen de los contactos." },
   { key: "campaigns.manage", area: "presence", module: "campaigns", requires: ["campaigns.view"], label: "Gestionar campañas", help: "Crear, editar y terminar campañas, asignar anuncios y corregir el origen de un contacto." },

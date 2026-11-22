@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
+import { movedBookingHref } from "@/lib/bookingLink";
 import { getPublicBookingSiteBySlug } from "@worker/db/repositories/scheduling/sites.js";
 import { getPublicBrandLogo, listPublicCategories, listPublicServicesForSite } from "@worker/db/repositories/scheduling/publicCatalog.js";
 import { publicServiceRatings, publicServiceReviews, publicSiteRating, publicSiteReviews } from "@worker/db/repositories/scheduling/reviews.js";
@@ -62,10 +63,19 @@ export async function generateMetadata({ params }: { params: Promise<{ siteSlug:
   };
 }
 
-export default async function PublicBookingPage({ params }: { params: Promise<{ siteSlug: string }> }) {
+export default async function PublicBookingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ siteSlug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { siteSlug } = await params;
   const site = await resolve(siteSlug);
   if (!site) notFound();
+  // A previous address of this page (renamed once or many times): 308 to the CURRENT one, on
+  // the same host, keeping the query (campaign tags). Old shared links never die.
+  if (site.slug !== siteSlug) permanentRedirect(movedBookingHref(site.slug, await searchParams));
 
   const [serviceRows, logoUrl, ratings, serviceReviews, categoryRows, siteRating, siteReviews, promotionRows, mapQuery] = await Promise.all([
     listPublicServicesForSite(site.tenant_id, site.id),
