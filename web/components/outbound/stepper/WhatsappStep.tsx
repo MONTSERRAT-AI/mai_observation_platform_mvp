@@ -22,6 +22,7 @@ import { placeholders, quickReplyButtons, toUnsaved, type StepperState, type WaP
 import type { MetaTemplateView, PreviewResult, RegistryButtonAction, RegistryEvent, RegistryWhatsapp, TemplateList } from "@/lib/outbound/types";
 import { useOutbound } from "../OutboundData";
 import { RelTime, StatusChip } from "../kit";
+import { WhatsAppTemplateBubble } from "../../whatsapp/WhatsAppTemplateBubble";
 
 const SELECT = `${INPUT} pr-8`;
 const FALLBACK_LANGUAGES: RegistryWhatsapp["languages"] = [{ code: "es_CO", label: "Español (Colombia)" }];
@@ -77,29 +78,10 @@ export function PhonePreview({
         <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-line" aria-hidden />
         <div className="min-h-[9rem] rounded-2xl bg-surface/60 p-2.5">
           {text ? (
-            <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-line bg-[color-mix(in_oklab,var(--success)_12%,var(--surface))] px-3 py-2 text-[0.8125rem] leading-relaxed text-foreground">
-              {shownHeader ? (
-                <p className="mb-1 font-semibold" data-testid="wa-preview-header">
-                  {shownHeader}
-                </p>
-              ) : null}
-              <p className="whitespace-pre-wrap break-words" data-testid="wa-preview-text">
-                {text}
-              </p>
-              {footer ? <p className="mt-1 text-[0.75rem] text-muted">{footer}</p> : null}
-            </div>
+            <WhatsAppTemplateBubble header={shownHeader || null} body={text} footer={footer || null} buttons={labels} className="max-w-[92%]" />
           ) : (
             <p className="p-2 text-xs text-muted">{preview.state === "loading" ? "…" : (error ?? emptyText)}</p>
           )}
-          {text && labels.length > 0 ? (
-            <div className="mt-1.5 flex max-w-[92%] flex-col gap-1">
-              {labels.map((label, i) => (
-                <span key={i} className="rounded-xl border border-line bg-surface px-3 py-1.5 text-center text-xs font-medium text-[var(--status-confirmed-fg)]">
-                  {label}
-                </span>
-              ))}
-            </div>
-          ) : null}
         </div>
       </div>
       {text ? <p className="text-center text-xs text-muted">{WHATSAPP_COPY.previewSample}</p> : null}
