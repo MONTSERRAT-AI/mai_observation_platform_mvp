@@ -12,19 +12,8 @@ import { json, withOutboundAccess } from "@/lib/outboundApi";
  * hooks-3: `anchors` (scheduled triggers: label, allowed direction, offsets, defaults, and the catalog of
  * their payload type) and `whatsapp` (languages, quick-reply limits and tokens; WA-1: button_actions).
  */
-/** One field on the wire. wa-2: `technical` (listed under «Técnico») and `human` (the field a
- *  customer should read instead of this raw timestamp) — both only when set. */
-const fieldOf = (f: OutboundEventDef["fields"][number]) => ({
-  key: f.key,
-  label: f.label,
-  example: f.example,
-  personal: f.personal === true,
-  ...(f.technical ? { technical: true } : {}),
-  ...(f.human ? { human: f.human } : {}),
-});
-
 const catalogOf = (e: OutboundEventDef) => ({
-  fields: e.fields.map(fieldOf),
+  fields: e.fields.map((f) => ({ key: f.key, label: f.label, example: f.example, personal: f.personal === true })),
   default_fields: e.defaultFields,
   filter_keys: e.filterKeys,
 });
@@ -41,7 +30,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ clientId
         label: e.label,
         description: e.description,
         entity: e.entity,
-        fields: e.fields.map(fieldOf),
+        fields: e.fields.map((f) => ({ key: f.key, label: f.label, example: f.example, personal: "personal" in f && f.personal === true })),
         default_fields: e.defaultFields,
         filter_keys: e.filterKeys,
       })),

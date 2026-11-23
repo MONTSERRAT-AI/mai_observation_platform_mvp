@@ -28,10 +28,6 @@ export interface RegistryField {
   label: string;
   example: string | number | null;
   personal: boolean;
-  /** wa-2: raw / machine format (id, ISO timestamp, code) → the WhatsApp menu's «Técnico» group. */
-  technical?: boolean;
-  /** wa-2: for a raw timestamp, the field a customer should read instead. */
-  human?: string;
 }
 
 /** GET /registry → events[i] */

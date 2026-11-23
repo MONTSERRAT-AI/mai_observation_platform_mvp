@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { DEFAULT_CURRENCY } from './constants.js';
-import { isoWithOffset, localDate, localText, localTime, localTime12h } from './localTime.js';
+import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
 import type { BookingChannel } from './registry.js';
 
 /**
@@ -135,13 +135,11 @@ function appointmentSnapshotFromRow(a: AppointmentSnapRow, extras: AppointmentEx
     'appointment.duration_minutes': a.duration_min_snapshot,
     'appointment.starts_at_local_date': localDate(start, tz),
     'appointment.starts_at_local_time': localTime(start, tz),
-    'appointment.starts_at_time_ampm': localTime12h(start, tz),
     'appointment.starts_at_local_text': localText(start, tz),
     'appointment.booking_channel': bookingChannelOf(a.origin, a.source_conversation_id !== null),
     'appointment.previous_starts_at': prev ? isoWithOffset(prev, tz) : null,
     'appointment.previous_starts_at_local_date': prev ? localDate(prev, tz) : null,
     'appointment.previous_starts_at_local_time': prev ? localTime(prev, tz) : null,
-    'appointment.previous_starts_at_time_ampm': prev ? localTime12h(prev, tz) : null,
     'appointment.previous_starts_at_local_text': prev ? localText(prev, tz) : null,
     'appointment.cancelled_by': extras.cancelledBy ?? null,
     'appointment.cancellation_reason': extras.cancellationReason?.trim() || null,

@@ -19,7 +19,7 @@ import { Button, Field, INPUT, TEXTAREA, buttonClass } from "@/components/ui/con
 import { templateCategoryLabel, templateDisplayName, templateLanguageLabel, templateStatusLabel } from "@worker/inboxTemplates/model.js";
 import { WA_META_COPY as M, WHATSAPP_COPY } from "@/lib/outbound/labels";
 import { placeholders, quickReplyButtons, toUnsaved, type StepperState, type WaParam, type WhatsappState } from "@/lib/outbound/stepper";
-import type { MetaTemplateView, PreviewResult, RegistryButtonAction, RegistryEvent, RegistryField, RegistryWhatsapp, TemplateList } from "@/lib/outbound/types";
+import type { MetaTemplateView, PreviewResult, RegistryButtonAction, RegistryEvent, RegistryWhatsapp, TemplateList } from "@/lib/outbound/types";
 import { useOutbound } from "../OutboundData";
 import { RelTime, StatusChip } from "../kit";
 import { WhatsAppTemplateBubble } from "../../whatsapp/WhatsAppTemplateBubble";
@@ -413,74 +413,26 @@ function VariableRow({
   onChange: (patch: Partial<WaParam>) => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="grid items-end gap-2 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
-        <span className="pb-3 text-[0.8125rem]">
-          <span className="u-mono font-semibold text-foreground">{`{{${token}}}`}</span>
-          <span className="block truncate text-xs text-muted" title={example}>
-            {M.example(example)}
-          </span>
+    <div className="grid items-end gap-2 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
+      <span className="pb-3 text-[0.8125rem]">
+        <span className="u-mono font-semibold text-foreground">{`{{${token}}}`}</span>
+        <span className="block truncate text-xs text-muted" title={example}>
+          {M.example(example)}
         </span>
-        <Field label={WHATSAPP_COPY.field}>
-          <select className={SELECT} value={value.field} aria-invalid={!value.field || undefined} onChange={(e) => onChange({ field: e.target.value })}>
-            <FieldOptions fields={event.fields} />
-          </select>
-        </Field>
-        <Field label={WHATSAPP_COPY.fallback}>
-          <input className={INPUT} value={value.fallback} maxLength={200} placeholder={WHATSAPP_COPY.fallbackPlaceholder} onChange={(e) => onChange({ fallback: e.target.value })} />
-        </Field>
-      </div>
-      <RawTimeWarning field={value.field} fields={event.fields} onSwitch={(key) => onChange({ field: key })} />
-    </div>
-  );
-}
-
-/** A raw ISO timestamp, as a customer would read it ("2026-11-23T10:00:00-05:00"). */
-export const isRawTimestamp = (f: Pick<RegistryField, "example">): boolean => typeof f.example === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(f.example);
-
-/**
- * wa-2 — the variable menu: what a customer should read first (with an example, «Hora de la cita
- * (3:30 p.m.)»), then ids / ISO timestamps / codes under «Técnico». Same keys and values as before.
- */
-export function FieldOptions({ fields }: { fields: readonly RegistryField[] }) {
-  const main = fields.filter((f) => !f.technical);
-  const technical = fields.filter((f) => f.technical);
-  return (
-    <>
-      <option value="">{WHATSAPP_COPY.pickField}</option>
-      <optgroup label={WHATSAPP_COPY.fieldGroupMain}>
-        {main.map((f) => (
-          <option key={f.key} value={f.key}>
-            {f.example !== null && f.example !== "" ? `${f.label} (${f.example})` : f.label}
-          </option>
-        ))}
-      </optgroup>
-      {technical.length ? (
-        <optgroup label={WHATSAPP_COPY.fieldGroupTechnical}>
-          {technical.map((f) => (
+      </span>
+      <Field label={WHATSAPP_COPY.field}>
+        <select className={SELECT} value={value.field} aria-invalid={!value.field || undefined} onChange={(e) => onChange({ field: e.target.value })}>
+          <option value="">{WHATSAPP_COPY.pickField}</option>
+          {event.fields.map((f) => (
             <option key={f.key} value={f.key}>
               {f.label}
             </option>
           ))}
-        </optgroup>
-      ) : null}
-    </>
-  );
-}
-
-/** Under a variable mapped to a raw ISO timestamp: how the customer would read it + a one-click switch. */
-export function RawTimeWarning({ field, fields, onSwitch }: { field: string; fields: readonly RegistryField[]; onSwitch: (key: string) => void }) {
-  const f = fields.find((x) => x.key === field);
-  if (!f || !isRawTimestamp(f)) return null;
-  const human = f.human ? fields.find((x) => x.key === f.human) : undefined;
-  return (
-    <div role="status" data-testid="wa-raw-time-warning" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sch-card border border-warn/40 bg-warn-soft px-3 py-2 text-xs sm:ml-[7.5rem]">
-      <span className="min-w-0 break-words text-foreground">{WHATSAPP_COPY.rawTimeWarning(String(f.example), !!human)}</span>
-      {human ? (
-        <Button variant="secondary" size="sm" onClick={() => onSwitch(human.key)}>
-          {WHATSAPP_COPY.rawTimeSwitch(human.label)}
-        </Button>
-      ) : null}
+        </select>
+      </Field>
+      <Field label={WHATSAPP_COPY.fallback}>
+        <input className={INPUT} value={value.fallback} maxLength={200} placeholder={WHATSAPP_COPY.fallbackPlaceholder} onChange={(e) => onChange({ fallback: e.target.value })} />
+      </Field>
     </div>
   );
 }
@@ -647,12 +599,16 @@ function ManualEditor({
           {indices.map((n) => {
             const p = w.params[n] ?? EMPTY;
             return (
-              <div key={n} className="flex min-w-0 flex-col gap-1">
-              <div className="grid items-end gap-2 sm:grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)]">
+              <div key={n} className="grid items-end gap-2 sm:grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)]">
                 <span className="u-mono pb-3 text-[0.8125rem] font-semibold text-foreground">{`{{${n}}}`}</span>
                 <Field label={WHATSAPP_COPY.field}>
                   <select className={SELECT} value={p.field} aria-invalid={!p.field || undefined} onChange={(e) => h.onParam(n, { field: e.target.value })}>
-                    <FieldOptions fields={event.fields} />
+                    <option value="">{WHATSAPP_COPY.pickField}</option>
+                    {event.fields.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.label}
+                      </option>
+                    ))}
                   </select>
                 </Field>
                 <Field label={WHATSAPP_COPY.fallback}>
@@ -664,8 +620,6 @@ function ManualEditor({
                     onChange={(e) => h.onParam(n, { fallback: e.target.value })}
                   />
                 </Field>
-              </div>
-              <RawTimeWarning field={p.field} fields={event.fields} onSwitch={(key) => h.onParam(n, { field: key })} />
               </div>
             );
           })}

@@ -56,8 +56,7 @@ Body (the **envelope**; versioned — its shape never changes without a new `api
 
 `data` contains **only the fields the trigger selected**, nested by entity. Times come ready to use:
 ISO 8601 with the site's UTC offset, plus Spanish text in the site's timezone
-(`*_local_date`, `*_local_time`, `*_local_text`, and `*_time_ampm` = "3:30 p.m." for customer-facing
-messages) — never do timezone arithmetic on your side.
+(`*_local_date`, `*_local_time`, `*_local_text`) — never do timezone arithmetic on your side.
 `"test": true` marks a test send from MAI's screen: its data is fabricated ("Cliente de prueba",
 `+573000000000`); do not message anyone for it.
 
