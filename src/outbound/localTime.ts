@@ -52,6 +52,16 @@ export function localTime(date: Date, timeZone: string): string {
   return `${hour12(p.hour)}:${pad(p.minute)} ${p.hour < 12 ? 'a. m.' : 'p. m.'}`;
 }
 
+/**
+ * wa-2 — the time a CUSTOMER reads in a WhatsApp message: "3:30 p.m." (12 h, «a.m.»/«p.m.» without
+ * inner space; 12:00 p.m. = noon, 12:00 a.m. = midnight). A separate field key from localTime's
+ * "3:30 p. m." so no saved trigger changes what it sends.
+ */
+export function localTime12h(date: Date, timeZone: string): string {
+  const p = utcToZonedParts(date, timeZone);
+  return `${hour12(p.hour)}:${pad(p.minute)} ${p.hour < 12 ? 'a.m.' : 'p.m.'}`;
+}
+
 export function localText(date: Date, timeZone: string): string {
   const p = utcToZonedParts(date, timeZone);
   return `${localDate(date, timeZone)} ${hour12(p.hour) === 1 ? 'a la' : 'a las'} ${localTime(date, timeZone)}`;

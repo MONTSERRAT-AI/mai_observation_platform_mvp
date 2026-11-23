@@ -28,7 +28,7 @@ import {
 import { MAX_DESTINATIONS_PER_CLIENT, MAX_TRIGGERS_PER_CLIENT, RESEND_RATE_WINDOW_MS, SECRET_ROTATION_GRACE_MS, publicId } from './constants.js';
 import { CLAIM_COLS, defaultDispatchDeps, deliverClaimed, type ClaimedDelivery, type DispatchDeps } from './dispatch.js';
 import { parseFilters } from './filters.js';
-import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
+import { isoWithOffset, localDate, localText, localTime, localTime12h } from './localTime.js';
 import { buildEnvelope, selectData, serializeEnvelope, withDeliveryId, type Envelope } from './payload.js';
 import { isOutboundEventType, payloadTypeDef, validateFields } from './registry.js';
 import { anchorDef, parseSchedule, type Schedule } from './schedule.js';
@@ -775,11 +775,13 @@ export function fabricatedSnapshot(eventType: string, clientId: string, now: Dat
     'appointment.duration_minutes': 60,
     'appointment.starts_at_local_date': localDate(start, timeZone),
     'appointment.starts_at_local_time': localTime(start, timeZone),
+    'appointment.starts_at_time_ampm': localTime12h(start, timeZone),
     'appointment.starts_at_local_text': localText(start, timeZone),
     'appointment.booking_channel': 'whatsapp',
     'appointment.previous_starts_at': isoWithOffset(prev, timeZone),
     'appointment.previous_starts_at_local_date': localDate(prev, timeZone),
     'appointment.previous_starts_at_local_time': localTime(prev, timeZone),
+    'appointment.previous_starts_at_time_ampm': localTime12h(prev, timeZone),
     'appointment.previous_starts_at_local_text': localText(prev, timeZone),
     'appointment.cancelled_by': 'client',
     'appointment.cancellation_reason': 'Motivo de prueba',

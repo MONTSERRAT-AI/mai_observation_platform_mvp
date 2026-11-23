@@ -82,6 +82,12 @@ export const WHATSAPP_COPY = {
   fallbackPlaceholder: "No enviar",
   fallbackHint: "Sin valor por defecto, el mensaje no se envía cuando el dato falta.",
   pickField: "Elige un dato",
+  /** wa-2: the variable menu's groups — what a customer should read, then raw machine formats. */
+  fieldGroupMain: "Para el cliente",
+  fieldGroupTechnical: "Técnico (formato de sistema)",
+  /** wa-2: under a variable mapped to a raw ISO timestamp. */
+  rawTimeWarning: (example: string, hasHuman: boolean) => `Así lo verá el cliente: ${example}.${hasHuman ? " ¿Querías la hora de la cita?" : ""}`,
+  rawTimeSwitch: (label: string) => `Usar «${label}»`,
   buttons: "Respuestas rápidas",
   buttonsHint: "Una por botón, en el orden de la plantilla. Puedes usar {appointment.id} y {contact.id}.",
   addButton: "Agregar botón",
