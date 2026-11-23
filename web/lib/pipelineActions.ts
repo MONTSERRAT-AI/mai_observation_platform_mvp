@@ -16,6 +16,8 @@ import {
   getOpportunityById,
   getOpportunityPaymentSummary,
   getPipelineSettings,
+  decodePipelineColumnCursor,
+  listPipelineColumn,
   listOpportunityAppointments,
   listOpportunityStageEvents,
   setPipelineSettings,
@@ -25,6 +27,8 @@ import {
 } from "@worker/db/repositories/pipeline.js";
 import { listMessages, type MessageSender } from "@worker/db/repositories/handoff.js";
 import { listMembersForTenant } from "@worker/db/repositories/tenantMembers.js";
+import { toBoardCard, type BoardCard } from "./pipelineBoard";
+import { isBoardStage, parseColumnScope } from "./pipelineColumnScope";
 
 /**
  * SALES PIPELINE actions (PL-2). Every mutation goes through PL-1's engine functions (which lock
@@ -273,4 +277,24 @@ export async function loadOpportunityDrawerAction(clientId: string, opportunityI
       })),
     },
   };
+}
+
+export type PipelineColumnResult = { ok: true; cards: BoardCard[]; nextCursor: string | null } | { ok: false; error: string };
+
+/**
+ * pipeline-board-2 §1 — one board column, 20 sales at a time (keyset `cursor`; null = first page).
+ * Gate = reading the pipeline (`pipeline.view` under CRM), exactly like the page. The scope is
+ * re-validated server-side (`parseColumnScope`) and always tenant + client scoped, so a tampered
+ * scope can only narrow what this viewer may already read. Per-card amounts follow `payments.view`
+ * alone (RESTORE GUARD: a Setter holding payments.view still sees them).
+ */
+export async function loadPipelineColumnAction(clientId: string, scope: unknown, stage: string, cursor: string | null): Promise<PipelineColumnResult> {
+  const res = await resolveClientModuleContext(clientId, "crm", "pipeline.view");
+  if (!res.ok) return { ok: false, error: res.forbidden ? NO_PERMISSION : UNAVAILABLE };
+  if (!isBoardStage(stage)) return { ok: false, error: "Etapa desconocida." };
+  const { scope: access } = res.context;
+  const canViewPayments = can(access, "payments.view", clientId);
+  const { rows, nextCursor } = await listPipelineColumn(access.tenantId, clientId, parseColumnScope(scope), stage, decodePipelineColumnCursor(cursor));
+  const nowMs = Date.now();
+  return { ok: true, cards: rows.map((r) => toBoardCard(r, canViewPayments, nowMs)), nextCursor };
 }
