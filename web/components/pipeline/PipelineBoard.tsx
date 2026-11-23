@@ -38,7 +38,7 @@ export function PipelineBoard({ clientId, scope, stages, totals, reloadToken, re
   const wide = useSyncExternalStore(subscribeWide, readWide, () => false);
   const resetKey = `${columnScopeKey(scope)}|${reloadToken}`;
   return (
-    <div className="pc-board" aria-label="Tablero de ventas por etapa">
+    <div className="pc-board" aria-label="Tablero de ventas por etapa" style={{ ["--pc-cols" as string]: stages.length }}>
       {stages.map((stage) => (
         // The total is part of the key: after an action the refreshed snapshot can move a column
         // from 0 to N (or back), and that column must start over with the new count.

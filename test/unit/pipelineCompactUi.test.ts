@@ -19,7 +19,7 @@ const summary={total:100,open:45,won:30,lost:25,current:{lead:20,qualified:15,bo
 const columnTotals={lead:20,qualified:15,booked:19,attended:0,paid:25};
 const boardScope={origin:'',campaign:'',ad:'',openedFrom:'2025-11-01T05:00:00.000Z',openedTo:'2025-12-01T05:00:00.000Z',status:'',q:'',stage:'',tab:'all',loss:'',test:false};
 const steps=cohortFunnelSteps({cohort:100,reached_qualified:60,reached_qualified_explicit:60,reached_qualified_implicit:0,reached_booked:40,reached_attended:30,reached_paid:25,lost:25,lost_precio:5,lost_horario:0,lost_no_respondio:20,lost_no_asistio:0,lost_otro:0});
-function props(patch:any={}){return {clientId:'test',cards:[card()],initialCard:null,summary,boardScope,columnTotals,pagination:{page:3,pageSize:10,total:75},period:{key:'2026-11',controlLabel:'Entraron: Noviembre',label:'Noviembre'},periodMonths:[],cohort:{steps,size:100,lost:25},reopenWindowDays:30,campaigns:[],ads:[],filters:{origin:'',campaign:'',ad:'',status:'',q:'',stage:'',tab:'all',loss:''},...patch};}
+function props(patch:any={}){return {clientId:'test',cards:[card()],initialCard:null,summary,boardScope,columnTotals,pagination:{page:3,pageSize:10,total:75},period:{key:'2026-11',controlLabel:'Entraron: Noviembre',label:'Noviembre'},periodMonths:[],cohort:{steps,size:100,lost:25},reopenWindowDays:30,lostRules:{autoLostAfterHours:72,settingsHref:'/clients/test/campaigns/settings'},campaigns:[],ads:[],filters:{origin:'',campaign:'',ad:'',status:'',q:'',stage:'',tab:'all',loss:''},...patch};}
 async function render(patch:any={},query='period=2026-11&page=3'){
  globals.__pipelineQA={query,navigation:[],actions:[]};return d.render(d.h(ui.PipelinePanel,props(patch)));
 }
@@ -174,4 +174,40 @@ test('board: a failed column load offers a retry instead of claiming the column 
  assert.ok(!d.textOf(column(host,'Lead')).includes('Sin ventas en esta etapa'));
  fail=false;await d.click(d.getButton('Reintentar',column(host,'Lead')));await d.flush();
  assert.equal(column(host,'Lead').querySelectorAll('.pc-sale-card').length,3);
+});
+
+// ── pipeline-board-2 §4: the lost view by stage ─────────────────────────────────────────────────
+const lostFilters={...props().filters,tab:'lost'};
+test('lost board: headers are the LOST totals per stage (not the open ones); Pagó only when it has rows',async()=>{
+ const lostTotals={lead:30,qualified:5,booked:6,attended:0,paid:0};
+ const host=await board(fakeColumns(lostTotals),{filters:lostFilters,columnTotals:lostTotals,boardScope:{...boardScope,tab:'lost'}});
+ assert.deepEqual(Array.from(host.querySelectorAll('.pc-column h2')).map(h=>d.textOf(h)),['Lead30 en el periodo','Calificado5 en el periodo','Reservó6 en el periodo','Asistió0 en el periodo']);
+ assert.equal(column(host,'Pagó'),undefined,'no paid sale can be lost → no Pagó column');
+ assert.equal(column(host,'Reservó').querySelectorAll('.pc-sale-card').length,6);
+ for(const c of colCalls())assert.equal(c[1].tab,'lost');
+ await d.cleanup();
+ const withPaid=await board(fakeColumns({...lostTotals,paid:1}),{filters:lostFilters,columnTotals:{...lostTotals,paid:1},boardScope:{...boardScope,tab:'lost'}});
+ assert.ok(column(withPaid,'Pagó'),'a (data-error) lost sale with a payment is not hidden');
+ await d.cleanup();
+ const open=await board(fakeColumns({}),{columnTotals:{lead:0,qualified:0,booked:0,attended:0,paid:0}});
+ assert.ok(column(open,'Pagó'),'the open board keeps its five columns');
+});
+test('lost board: «¿Cuándo se pierde una venta?» explains the CURRENT settings and where to change them',async()=>{
+ const host=await render({filters:lostFilters,lostRules:{autoLostAfterHours:48,settingsHref:'/clients/test/campaigns/settings'},reopenWindowDays:15},'tab=lost');
+ assert.ok(d.findButton('¿Cuándo se pierde una venta?',host));
+ await d.click(d.getButton('¿Cuándo se pierde una venta?',host));
+ const dialog=document.querySelector('[role="dialog"][aria-label="¿Cuándo se pierde una venta?"]')!;
+ const text=d.textOf(dialog);
+ assert.match(text,/48 horas \(2 días\)/);assert.ok(!text.includes('72'));
+ assert.match(text,/15 días/);
+ assert.match(text,/inasistencia en la Agenda/);assert.match(text,/Reservó/);
+ assert.match(text,/Precio, Horario, No respondió, No asistió, Otro/);
+ assert.equal(dialog.querySelector('a')?.getAttribute('href'),'/clients/test/campaigns/settings');
+ await d.cleanup();
+ const setter=await render({filters:lostFilters,lostRules:{autoLostAfterHours:5,settingsHref:null}},'tab=lost');
+ await d.click(d.getButton('¿Cuándo se pierde una venta?',setter));
+ const text2=d.textOf(document.querySelector('[role="dialog"]'));
+ assert.match(text2,/5 horas/);assert.match(text2,/los cambia la agencia/);assert.equal(document.querySelector('[role="dialog"] a'),null);
+ // Only in Perdidas.
+ await d.cleanup();assert.equal(d.findButton('¿Cuándo se pierde una venta?',await render()),null);
 });

@@ -16,7 +16,7 @@ import {
 import { listAdsWithStats, listCampaignsWithStats } from "@worker/db/repositories/attribution.js";
 import { isOriginGroupKey, kindsForGroup } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
-import { can } from "@/lib/access";
+import { can, hasFullAccess } from "@/lib/access";
 import { cohortFunnelSteps, cohortTopLoss, toBoardCard } from "@/lib/pipelineBoard";
 import { periodMonthOptions, resolvePeriod } from "@/lib/pipelinePeriod";
 import { PipelinePanel } from "@/components/pipeline/PipelinePanel";
@@ -114,6 +114,11 @@ export default async function PipelinePage({
       periodMonths={periodMonths}
       cohort={cohort}
       reopenWindowDays={reopenWindowDays}
+      lostRules={{
+        // §4: explained from the CURRENT settings; only the agency (who can edit them) gets the link.
+        autoLostAfterHours: pipelineSettings?.auto_lost_after_hours ?? 72,
+        settingsHref: hasFullAccess(scope) ? `/clients/${client.id}/campaigns/settings` : null,
+      }}
       campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
       ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id, campaignId: a.campaign_id }))}
       filters={{

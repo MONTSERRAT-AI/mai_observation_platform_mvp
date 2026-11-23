@@ -475,7 +475,7 @@
    least 480 px); every column scrolls inside itself with its header pinned at the top. */
 .pc-board {
   display:grid;
-  grid-template-columns:repeat(5,minmax(0,1fr));
+  grid-template-columns:repeat(var(--pc-cols,5),minmax(0,1fr));
   grid-template-rows:minmax(0,1fr);
   gap:12px;
   padding:14px;
@@ -616,6 +616,26 @@
 }
 .pc-sale-card .pc-action {
   align-self:flex-end
+}
+.pc-lost-bar {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 12px
+}
+.pc-lost-bar .pc-lost-help {
+  margin:0 14px 0 auto
+}
+.pc-lost-rules {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  font-size:13px;
+  line-height:1.5;
+  color:var(--foreground)
+}
+.pc-lost-rules strong {
+  font-weight:600
 }
 .pc-board-empty {
   font-size:11px;
