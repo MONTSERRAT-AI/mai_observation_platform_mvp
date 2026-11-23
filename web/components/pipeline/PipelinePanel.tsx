@@ -49,6 +49,9 @@ interface Props {
     lost: number;
   };
   reopenWindowDays: number;
+  /** pipeline-board-2 §4: the CURRENT lost rules, for «¿Cuándo se pierde una venta?». The settings
+   *  link is only for a viewer who can change them (agency); everyone else is told who can. */
+  lostRules: { autoLostAfterHours: number; settingsHref: string | null };
   campaigns: Array<{
     id: string;
     name: string;
@@ -88,7 +91,7 @@ function makePref(key: string, fallback: string) {
 }
 const viewPref = makePref('mai.pipelineView', 'list');
 const periodPref = makePref('mai.pipelinePeriod', 'all');
-export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, campaigns, ads, filters }: Props) {
+export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, lostRules, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +100,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
     kind: 'qualify' | 'lost';
     card: BoardCard;
   } | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
+  const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [lostHelpOpen, setLostHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server);
   // A completed action changes what the columns hold → they reload from their first 20.
   const [boardReload, setBoardReload] = useState(0);
@@ -196,6 +199,8 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
     ...(filters.q ? [{ label: `Búsqueda: ${filters.q}`, patch: { q: null } }] : []),
     ...(filters.loss ? [{ label: `Motivo: ${LOST_REASON_LABEL[filters.loss as keyof typeof LOST_REASON_LABEL]}`, patch: { loss: null } }] : []),
   ];
+  // §4: in Perdidas a paid sale cannot be lost, so Pagó shows only when something is actually there.
+  const boardStages = filters.tab === 'lost' && !columnTotals.paid ? BOARD_STAGES.filter(s => s.key !== 'paid') : BOARD_STAGES;
   const rangeStart = pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0, rangeEnd = Math.min(pagination.page * pagination.pageSize, pagination.total);
   const stageOptions = [{ value: '', label: `Todas las etapas · ${summary.tabs[filters.tab]}` }, ...BOARD_STAGES.map(s => ({ value: s.key, label: `${s.label} · ${summary.current[s.key]} aquí ahora` }))];
   const renderSale = (card: BoardCard, board = false) => {
@@ -236,17 +241,18 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
      <div className="pc-view-toggle" role="group" aria-label="Presentación de ventas">{['list', 'board'].map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => viewPref.write(v)}>{v === 'list' ? 'Lista' : 'Tablero'}</button>)}</div></div>
     <p className="pc-scope">Etapa, estado, vista y búsqueda: solo las ventas de abajo. El resumen conserva el periodo y los filtros de origen.</p>
     {chips.length > 0 ? <div className="pc-chips" aria-label="Filtros activos">{chips.map(c => <button type="button" key={c.label} onClick={() => go(c.patch)} aria-label={`Quitar ${c.label}`}>{c.label} <span aria-hidden>×</span></button>)}</div> : null}
-    {filters.tab === 'lost' && summary.lost > 0 ? <div className="pc-chips" aria-label="Motivos de pérdida">{LOST_REASONS.map(reason => <button type="button" aria-pressed={filters.loss === reason} key={reason} onClick={() => go({ loss: filters.loss === reason ? null : reason })}>{LOST_REASON_LABEL[reason]} · {summary.losses[reason]}</button>)}</div> : null}
+    {filters.tab === 'lost' ? <div className="pc-lost-bar">{summary.lost > 0 ? <div className="pc-chips" aria-label="Motivos de pérdida">{LOST_REASONS.map(reason => <button type="button" aria-pressed={filters.loss === reason} key={reason} onClick={() => go({ loss: filters.loss === reason ? null : reason })}>{LOST_REASON_LABEL[reason]} · {summary.losses[reason]}</button>)}</div> : null}<button type="button" className="pc-help pc-lost-help" onClick={() => setLostHelpOpen(true)}>¿Cuándo se pierde una venta? ⓘ</button></div> : null}
     {error ? <p role="alert" className="pc-error">{error}</p> : null}
     {cards.length === 0 ? <div className="pc-empty"><h2>{summary.total === 0 ? 'No hay ventas iniciadas en este ámbito' : filters.q ? 'Sin coincidencias para esta búsqueda' : 'Sin ventas en esta vista'}</h2><p>{summary.total === 0 ? 'Prueba otro periodo u origen.' : `${summary.total} ventas en el resumen. Ajusta los filtros del listado para ver otras ventas.`}</p>{localFilters ? <button className="pc-button" onClick={() => go({ stage: null, q: null, status: null, tab: null, loss: null })}>Ver todas las ventas del periodo</button> : null}</div> : <>
      <div className={`pc-list ${view === 'board' ? 'pc-list-on-mobile' : ''}`}><div className="pc-list-heading"><span>Contacto · origen</span><span>Etapa</span><span>Qué está pasando</span><span>Importe · COP</span><span>Siguiente paso</span></div>{cards.map(c => renderSale(c))}</div>
-     {view === 'board' ? <PipelineBoard clientId={clientId} scope={boardScope} stages={BOARD_STAGES} totals={columnTotals} reloadToken={boardReload} renderCard={c => renderSale(c, true)}/> : null}
+     {view === 'board' ? <PipelineBoard clientId={clientId} scope={boardScope} stages={boardStages} totals={columnTotals} reloadToken={boardReload} renderCard={c => renderSale(c, true)}/> : null}
     </>}
     <footer className={`pc-pagination ${view === 'board' ? 'pc-pagination-list-only' : ''}`}><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
    </section>
   </div>
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
   {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta ventas iniciadas en el periodo que llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
+  {lostHelpOpen ? <LostRulesModal rules={lostRules} reopenWindowDays={reopenWindowDays} onClose={() => setLostHelpOpen(false)}/> : null}
   {selected ? <OpportunityDrawer key={selected.id} clientId={clientId} card={selected} now={now} pending={pending} reopenWindowDays={reopenWindowDays} trapActive={!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
@@ -269,6 +275,29 @@ function ModalShell({ title, children, onClose }: {
     {children}
    </section>
   </div>);
+}
+/** "72 horas (3 días)" — the real configured value, never a hard-coded one. */
+export function hoursLabel(hours: number): string {
+  const h = `${hours} ${hours === 1 ? 'hora' : 'horas'}`;
+  return hours >= 24 && hours % 24 === 0 ? `${h} (${hours / 24} ${hours === 24 ? 'día' : 'días'})` : h;
+}
+/** pipeline-board-2 §4 — when a sale is lost, explained from the client's CURRENT settings. */
+function LostRulesModal({ rules, reopenWindowDays, onClose }: {
+  rules: { autoLostAfterHours: number; settingsHref: string | null };
+  reopenWindowDays: number;
+  onClose: () => void;
+}) {
+  return (<ModalShell title="¿Cuándo se pierde una venta?" onClose={onClose}>
+   <ul className="pc-lost-rules">
+    <li><strong>Sin respuesta del cliente.</strong> Una venta en Lead o Calificado se marca perdida con el motivo «{LOST_REASON_LABEL.no_respondio}» cuando el negocio escribió último y el cliente no contesta en <b>{hoursLabel(rules.autoLostAfterHours)}</b>. Si el cliente escribió último, nunca se pierde sola.</li>
+    <li><strong>Inasistencia.</strong> Al marcar una cita como inasistencia en la Agenda, su venta se marca perdida con el motivo «{LOST_REASON_LABEL.no_asistio}» y aparece aquí en Reservó.</li>
+    <li><strong>A mano.</strong> Desde la venta, «Marcar perdida» con un motivo: {LOST_REASONS.map(r => LOST_REASON_LABEL[r]).join(', ')}. «{LOST_REASON_LABEL.otro}» pide una nota.</li>
+    <li>Si el cliente vuelve a escribir o reserva en los <b>{reopenWindowDays} {reopenWindowDays === 1 ? 'día' : 'días'}</b> siguientes, la misma venta se reabre. Una venta con pago registrado no se pierde.</li>
+   </ul>
+   <p className="text-xs text-muted">Cada venta perdida aparece en la etapa en la que estaba al perderse.</p>
+   <p className="text-xs text-muted">{rules.settingsHref ? <>Las horas y los días se cambian en <a className="underline" href={rules.settingsHref}>Configuración de atribución → Pipeline de ventas</a>.</> : 'Las horas y los días los cambia la agencia en Configuración de atribución → Pipeline de ventas.'}</p>
+   <button type="button" className="pc-button pc-primary" onClick={onClose}>Entendido</button>
+  </ModalShell>);
 }
 function QualifyModal({ card, pending, onClose, onSubmit }: {
   card: BoardCard;

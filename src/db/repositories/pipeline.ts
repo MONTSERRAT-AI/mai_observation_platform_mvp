@@ -205,6 +205,9 @@ export interface BoardOpportunityRow {
   /** §5 follow-up: the attended appointment falls in the client's payment-tracking era. When false
    *  (a pre-tracking visit, e.g. a backfilled sale), the board must NOT prompt to collect. */
   appt_payment_tracked: boolean | null;
+  /** pipeline-board-2 §4: for a LOST sale, the stage it was in when it was lost (the to_stage of
+   *  its latest "→ lost" stage event); null while open/won or when no such event exists. */
+  lost_stage: OpportunityStage | null;
 }
 
 export interface BoardFilters {
@@ -276,7 +279,8 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
             -- §5 follow-up: is the attended appointment in the client's payment-TRACKING era? A visit
             -- before payments_tracking_started_at (e.g. a pre-tracking backfilled sale) is NOT "pending
             -- collection" — there was no payment system then. Mirrors the agenda (payments.ts).
-            (appt.start_at IS NOT NULL AND appt.start_at >= COALESCE(ps.payments_tracking_started_at, cl.created_at)) AS appt_payment_tracked
+            (appt.start_at IS NOT NULL AND appt.start_at >= COALESCE(ps.payments_tracking_started_at, cl.created_at)) AS appt_payment_tracked,
+            ls.lost_stage
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
        JOIN clients cl ON cl.id = o.client_id AND cl.tenant_id = o.tenant_id
@@ -311,6 +315,14 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
            LEFT JOIN payment_methods pm ON pm.tenant_id = p.tenant_id AND pm.client_id = p.client_id AND pm.key = p.method_key
           WHERE ap.tenant_id = o.tenant_id AND ap.opportunity_id = o.id
        ) pay ON true
+       LEFT JOIN LATERAL (
+         -- pipeline-board-2 §4: where a lost sale was WHEN it was lost — the stage on its latest
+         -- "→ lost" event (every loss path writes one: auto-lost, no-show, manual). Only looked up
+         -- for lost rows (index opportunity_stage_events_opportunity_idx).
+         SELECT e.to_stage AS lost_stage FROM opportunity_stage_events e
+          WHERE o.status = 'lost' AND e.tenant_id = o.tenant_id AND e.opportunity_id = o.id AND e.to_status = 'lost'
+          ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+       ) ls ON true
 `;
 
 /** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
@@ -518,8 +530,10 @@ const REPLY_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') A
 const WAITING_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender IN ('bot','human_agent') AND g.last_message_at <= now() - interval '24 hours'`;
 const BOARD_STAGE_KEYS: OpportunityStage[] = ['lead', 'qualified', 'booked', 'attended', 'paid'];
 
-/** The board column a row of `g` belongs to. */
-const BOARD_STAGE = `g.stage`;
+/** The board column a row of `g` belongs to. pipeline-board-2 §4: a LOST sale sits in the stage it
+ *  was in when it was lost (not its current stage field, if that ever drifted); a no-show is always
+ *  Reservó (it missed a booked appointment). Open and won sales: their current stage. */
+const BOARD_STAGE = `(CASE WHEN g.status = 'lost' THEN (CASE WHEN g.lost_reason = 'no_asistio' THEN 'booked' ELSE COALESCE(g.lost_stage, g.stage) END) ELSE g.stage END)`;
 
 /** The shared scope of the page, the snapshot and every board column: the global facets build `g`,
  *  the tab/status/stage/reason/search narrow it. One builder, so a column can never count or list a
