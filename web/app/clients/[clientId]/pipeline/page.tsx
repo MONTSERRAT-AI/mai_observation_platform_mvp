@@ -20,6 +20,7 @@ import { can } from "@/lib/access";
 import { cohortFunnelSteps, cohortTopLoss, toBoardCard } from "@/lib/pipelineBoard";
 import { periodMonthOptions, resolvePeriod } from "@/lib/pipelinePeriod";
 import { PipelinePanel } from "@/components/pipeline/PipelinePanel";
+import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 
 const STATUSES = new Set<OpportunityStatus>(["open", "won", "lost"]);
 
@@ -93,6 +94,12 @@ export default async function PipelinePage({
 
   const cards = result.rows.map(r => toBoardCard(r, canViewPayments, now.getTime()));
   const initialCard = detail ? toBoardCard(detail, canViewPayments, now.getTime()) : null;
+  // pipeline-board-2 §1: the board's columns load on their own under exactly this resolved scope.
+  const boardScope: PipelineColumnScope = {
+    origin: originGroup ?? "", campaign: campaignId ?? "", ad: adId ?? "",
+    openedFrom: openedFrom ?? "", openedTo: openedTo ?? "", status: statusFilter ?? "", q: search ?? "",
+    stage: stage ?? "", tab, loss: lossReason ?? "", test: includeTest,
+  };
 
   return (
     <PipelinePanel
@@ -100,6 +107,8 @@ export default async function PipelinePage({
       cards={cards}
       initialCard={initialCard}
       summary={result.summary}
+      boardScope={boardScope}
+      columnTotals={result.columns}
       pagination={{ page: result.page, pageSize: result.pageSize, total: result.total }}
       period={period}
       periodMonths={periodMonths}

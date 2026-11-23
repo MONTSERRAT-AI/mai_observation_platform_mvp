@@ -6,6 +6,8 @@ import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PeriodControl } from "@/components/ui/PeriodControl";
 import { OpportunityDrawer } from "./OpportunityDrawer";
+import { PipelineBoard } from "./PipelineBoard";
+import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 import { priceLabelCOP } from "@/lib/money";
 import { ORIGIN_GROUPS } from "@/lib/originDisplay";
 import { appendReplyDraft, draftKey } from "@/lib/inboxDrafts";
@@ -30,6 +32,10 @@ interface Props {
   cards: BoardCard[];
   initialCard: BoardCard | null;
   summary: PipelineSnapshot;
+  /** pipeline-board-2 §1: the resolved scope every board column loads under. */
+  boardScope: PipelineColumnScope;
+  /** Each board column's total under that scope (the header count). */
+  columnTotals: Record<BoardCard['stage'], number>;
   pagination: {
     page: number;
     pageSize: number;
@@ -82,7 +88,7 @@ function makePref(key: string, fallback: string) {
 }
 const viewPref = makePref('mai.pipelineView', 'list');
 const periodPref = makePref('mai.pipelinePeriod', 'all');
-export function PipelinePanel({ clientId, cards, initialCard, summary, pagination, period, periodMonths, cohort, reopenWindowDays, campaigns, ads, filters }: Props) {
+export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +99,8 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
   } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server);
+  // A completed action changes what the columns hold → they reload from their first 20.
+  const [boardReload, setBoardReload] = useState(0);
   const now = new Date();
   const go = (patch: Record<string, string | null>) => {
     if ('period' in patch)
@@ -132,6 +140,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
         else {
           setModal(null);
           setSelected(null);
+          setBoardReload(n => n + 1);
           router.refresh();
         }
       }
@@ -231,9 +240,9 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
     {error ? <p role="alert" className="pc-error">{error}</p> : null}
     {cards.length === 0 ? <div className="pc-empty"><h2>{summary.total === 0 ? 'No hay ventas iniciadas en este ámbito' : filters.q ? 'Sin coincidencias para esta búsqueda' : 'Sin ventas en esta vista'}</h2><p>{summary.total === 0 ? 'Prueba otro periodo u origen.' : `${summary.total} ventas en el resumen. Ajusta los filtros del listado para ver otras ventas.`}</p>{localFilters ? <button className="pc-button" onClick={() => go({ stage: null, q: null, status: null, tab: null, loss: null })}>Ver todas las ventas del periodo</button> : null}</div> : <>
      <div className={`pc-list ${view === 'board' ? 'pc-list-on-mobile' : ''}`}><div className="pc-list-heading"><span>Contacto · origen</span><span>Etapa</span><span>Qué está pasando</span><span>Importe · COP</span><span>Siguiente paso</span></div>{cards.map(c => renderSale(c))}</div>
-     {view === 'board' ? <div className="pc-board" aria-label="Tablero de las ventas de esta página">{BOARD_STAGES.map(stage => <section key={stage.key}><h2>{stage.label}<span>{summary.current[stage.key]} en el periodo</span></h2>{cards.filter(c => c.stage === stage.key).map(c => renderSale(c, true))}{!cards.some(c => c.stage === stage.key) ? <p className="pc-board-empty">Sin ventas en esta página</p> : null}</section>)}</div> : null}
+     {view === 'board' ? <PipelineBoard clientId={clientId} scope={boardScope} stages={BOARD_STAGES} totals={columnTotals} reloadToken={boardReload} renderCard={c => renderSale(c, true)}/> : null}
     </>}
-    <footer className="pc-pagination"><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
+    <footer className={`pc-pagination ${view === 'board' ? 'pc-pagination-list-only' : ''}`}><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
    </section>
   </div>
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
