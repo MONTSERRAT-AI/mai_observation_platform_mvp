@@ -11,7 +11,7 @@ import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 import { priceLabelCOP } from "@/lib/money";
 import { ORIGIN_GROUPS } from "@/lib/originDisplay";
 import { appendReplyDraft, draftKey } from "@/lib/inboxDrafts";
-import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
+import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, originTitleOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
 import { markOpportunityLostAction, qualifyOpportunityAction, reopenOpportunityAction, unqualifyOpportunityAction } from "@/lib/pipelineActions";
 import { confirmAppointmentAction } from "@/lib/schedulingActions";
 import type { Period, PeriodOption } from "@/lib/pipelinePeriod";
@@ -206,11 +206,27 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   const renderSale = (card: BoardCard, board = false) => {
     const kind = pipelineNextAction(card, now), label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
     const amount = card.stage === 'paid' ? card.paidAmount : card.stage === 'booked' || (card.stage === 'attended' && card.paymentTracked && !card.hasPayment) ? card.apptListAmount : null;
-    return <article key={card.id} className={`pc-sale ${board ? 'pc-sale-card' : ''}`}>
+    const context = card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada');
+    const attention = card.spokeLast === 'customer' && card.status === 'open' && ['lead', 'qualified'].includes(card.stage);
+    // The wait time is its own part so the compact card can keep it visible when the text shortens.
+    const waitTail = card.status !== 'lost' && (card.stage === 'lead' || card.stage === 'qualified') && card.lastMessageAt ? ` · ${agoShort(card.lastMessageAt, now)}` : '';
+    const statusHead = card.status === 'lost' ? `Perdida · ${card.lostReason ? LOST_REASON_LABEL[card.lostReason] : 'Sin motivo'}` : card.stage === 'lead' || card.stage === 'qualified' ? card.spokeLast === 'customer' ? 'Espera tu respuesta' : card.lastMessageAt ? 'Esperando al cliente' : 'Sin conversación reciente' : card.stage === 'booked' ? card.apptStatus === 'confirmed' ? 'Cita confirmada' : new Date(card.apptStartAt ?? 0) <= now ? 'Revisar el estado de la cita' : 'Sin confirmar' : card.stage === 'attended' ? !card.paymentTracked ? 'Histórica · fuera del seguimiento de cobros' : card.hasPayment ? 'Pago registrado' : 'Revisar registro de cobro' : card.paidMethod ?? 'Pago registrado';
+    const status = statusHead + waitTail;
+    if (board) {
+      // pipeline-board-2 §3 — the compact board card: same information in three tight lines.
+      // The whole card opens the drawer; the action button keeps its own action.
+      const amountLabel = labels[card.stage as keyof typeof labels];
+      return <article key={card.id} className="pc-sale-card pc-card" onClick={e => { if (!(e.target as HTMLElement).closest('button, a')) setSelected(card); }}>
+     <div className="pc-card-top"><span className="pc-avatar" aria-hidden>{card.avatar}</span><button type="button" className="pc-name" title={card.name} onClick={() => setSelected(card)}>{card.name}</button><span className={`pc-origin ${card.originChip.tone}`} title={originTitleOf(card)}>{originLineOf(card)}</span></div>
+     <div className="pc-card-context"><p title={context}>{context}</p>{amount !== null ? <strong className={card.stage === 'paid' ? 'pc-collected' : ''} title={amountLabel} aria-label={`${amountLabel}: ${priceLabelCOP(amount)}`}>{priceLabelCOP(amount)}</strong> : null}</div>
+     <div className="pc-card-foot"><span className={attention ? 'pc-attention' : ''} title={status}><span>{statusHead}</span>{waitTail ? <span>{waitTail}</span> : null}</span><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
+    </article>;
+    }
+    return <article key={card.id} className={`pc-sale ${amount === null ? 'pc-no-amount' : ''}`}>
    <div className="pc-contact"><span className="pc-avatar" aria-hidden>{card.avatar}</span><div><button type="button" className="pc-name" onClick={() => setSelected(card)}>{card.name}</button><p>{originLineOf(card)}</p></div></div>
    <span className="pc-sale-stage">{STAGE_LABEL[card.stage]}</span>
-   <div className="pc-context"><p>{card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada')}</p>
-    <span className={card.spokeLast === 'customer' && ['lead', 'qualified'].includes(card.stage) ? 'pc-attention' : ''}>{card.status === 'lost' ? `Perdida · ${card.lostReason ? LOST_REASON_LABEL[card.lostReason] : 'Sin motivo'}` : card.stage === 'lead' || card.stage === 'qualified' ? card.spokeLast === 'customer' ? `Espera tu respuesta${card.lastMessageAt ? ' · ' + agoShort(card.lastMessageAt, now) : ''}` : card.lastMessageAt ? `Esperando al cliente · ${agoShort(card.lastMessageAt, now)}` : 'Sin conversación reciente' : card.stage === 'booked' ? card.apptStatus === 'confirmed' ? 'Cita confirmada' : new Date(card.apptStartAt ?? 0) <= now ? 'Revisar el estado de la cita' : 'Sin confirmar' : card.stage === 'attended' ? !card.paymentTracked ? 'Histórica · fuera del seguimiento de cobros' : card.hasPayment ? 'Pago registrado' : 'Revisar registro de cobro' : card.paidMethod ?? 'Pago registrado'}</span>
+   <div className="pc-context"><p>{context}</p>
+    <span className={attention ? 'pc-attention' : ''}>{status}</span>
    </div>
    <div className={`pc-money ${card.stage === 'paid' ? 'pc-collected' : ''}`}>{amount !== null ? <><strong>{priceLabelCOP(amount)}</strong><span>{labels[card.stage as keyof typeof labels]}</span></> : <span aria-label="Importe no disponible">—</span>}</div>
    <div className="pc-action"><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>

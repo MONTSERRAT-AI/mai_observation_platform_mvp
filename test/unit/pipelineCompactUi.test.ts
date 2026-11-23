@@ -211,3 +211,53 @@ test('lost board: «¿Cuándo se pierde una venta?» explains the CURRENT settin
  // Only in Perdidas.
  await d.cleanup();assert.equal(d.findButton('¿Cuándo se pierde una venta?',await render()),null);
 });
+
+// ── pipeline-board-2 §3: compact cards ─────────────────────────────────────────────────────────
+const one=(c:BoardCard)=>()=>({ok:true,cards:[c],nextCursor:null});
+test('compact card: three lines — name + origin chip, one-line context, status + action; full text on hover',async()=>{
+ const c=card({id:'c1',name:'María Fernanda Castañeda',lastMessageText:'Hola, ¿cuánto cuesta un tatuaje pequeño en el antebrazo?',originChip:{label:'Anuncio',tone:'bg-origin-ad-bg text-origin-ad-fg'},adName:'Factos Fede',originDetail:'Factos Fede · Noviembre',lastMessageAt:new Date(Date.now()-4*3600_000).toISOString()});
+ const host=await board(one(c),only('lead',1));
+ const el=host.querySelector<HTMLElement>('.pc-card')!;
+ assert.equal(el.querySelectorAll(':scope>div').length,3,'three rows');
+ const chip=el.querySelector('.pc-origin')!;
+ assert.equal(d.textOf(chip),'Anuncio · Factos Fede');assert.equal(chip.getAttribute('title'),'Anuncio · Factos Fede · Noviembre');
+ assert.ok(chip.className.includes('bg-origin-ad-bg'),'the origin palette is kept');
+ assert.equal(el.querySelector('.pc-name')?.getAttribute('title'),'María Fernanda Castañeda');
+ assert.equal(el.querySelector('.pc-card-context p')?.getAttribute('title'),'“Hola, ¿cuánto cuesta un tatuaje pequeño en el antebrazo?”');
+ const foot=el.querySelector('.pc-card-foot>span')!;
+ assert.match(d.textOf(foot),/^Espera tu respuesta · 4 h$/);assert.ok(foot.classList.contains('pc-attention'),'warn only for the urgent case');
+ assert.ok(d.findButton('Responder: María Fernanda Castañeda',el));
+});
+test('compact card: no amount → no amount and no «—» line; paid amount is the only success colour',async()=>{
+ const lead=await board(one(card({id:'l'})),only('lead',1));
+ const el=lead.querySelector('.pc-card')!;
+ assert.equal(el.querySelector('.pc-card-context strong'),null);assert.ok(!d.textOf(el).includes('—'));
+ await d.cleanup();
+ const paid=await board(one(card({id:'p',stage:'paid',status:'won',paidAmount:90000 as never,paidMethod:'Nequi',spokeLast:null})),only('paid',1));
+ const amount=paid.querySelector('.pc-card .pc-card-context strong')!;
+ assert.match(d.textOf(amount),/90\.000/);assert.ok(amount.classList.contains('pc-collected'));
+ assert.equal(amount.getAttribute('title'),'Cobrado registrado');
+ await d.cleanup();
+ // A viewer without payments.view gets cards with null amounts → nothing to show (the gate stays server-side).
+ const hidden=await board(one(card({id:'h',stage:'paid',status:'won',paidAmount:null,spokeLast:null})),only('paid',1));
+ assert.equal(hidden.querySelector('.pc-card .pc-card-context strong'),null);assert.ok(!d.textOf(hidden.querySelector('.pc-card')).includes('$'));
+ await d.cleanup();
+ // A lost sale whose customer spoke last is not "urgent": no warn colour.
+ const lost=await board(one(card({id:'x',status:'lost',lostReason:'no_respondio'})),{...only('lead',1),filters:lostFilters});
+ assert.ok(!lost.querySelector('.pc-card-foot>span')!.classList.contains('pc-attention'));
+ assert.match(d.textOf(lost.querySelector('.pc-card-foot')),/Perdida · No respondió/);
+});
+test('compact card: the whole card opens the drawer; the action button keeps its own action',async()=>{
+ const host=await board(one(card({id:'c2',name:'Lucía'})),only('lead',1));
+ await d.click(host.querySelector('.pc-card-context p'));
+ assert.equal(document.querySelector('[role="dialog"]')?.getAttribute('aria-label'),'Lucía','clicking the card body opens the sale');
+ await d.click(d.getButton('Cerrar venta'));assert.equal(document.querySelector('[role="dialog"]'),null);
+ await d.click(d.getButton('Responder: Lucía',host));
+ assert.equal(document.querySelector('[role="dialog"]'),null,'the button does not open the drawer');
+ assert.equal(href().pathname,'/clients/test/inbox');assert.equal(href().searchParams.get('c'),'conversation');
+});
+test('list rows below 1000 px: no «—» line when there is no amount (class hook), the desktop Importe column keeps it',async()=>{
+ const host=await render({cards:[card({id:'n'}),card({id:'b',stage:'booked',apptListAmount:60000 as never,apptStartAt:new Date(Date.now()+86400_000).toISOString()})]});
+ const rows=host.querySelectorAll('.pc-list .pc-sale');
+ assert.ok(rows[0].classList.contains('pc-no-amount'));assert.ok(!rows[1].classList.contains('pc-no-amount'));
+});
