@@ -7,6 +7,7 @@ import type {
 } from "@/lib/inboxView";
 import { clock24, daySeam, firstName, localDayKey } from "@/lib/inboxPresent";
 import { templateDisplayName } from "@worker/inboxTemplates/model.js";
+import { WhatsAppTemplateBubble } from "./whatsapp/WhatsAppTemplateBubble";
 
 const GROUP_GAP_MS = 3 * 60_000; // same sender within 3min stacks into one group
 
@@ -341,9 +342,33 @@ function Bubble({
         ? `[${msg.contentType}]`
         : "…";
 
+  // wa-2: a WhatsApp template (reminder / Inbox send) is drawn as THE template bubble — the same
+  // one the automation stepper previews — on the business side; time, author and status unchanged.
+  const tpl = msg.template;
+  const bubble = tpl ? (
+    <div data-sender={msg.sender} data-failed={failed ? "" : undefined} data-template="" className="contents">
+    <WhatsAppTemplateBubble
+      header={tpl.header}
+      media={tpl.media}
+      body={tpl.body.trim() !== "" ? tpl.body : body}
+      footer={tpl.footer}
+      buttons={tpl.buttons}
+      tail="right"
+      label={msg.officialTemplate ? `Plantilla · ${templateDisplayName(msg.officialTemplate.name)}` : null}
+      className="max-w-[min(62ch,86%)] md:max-w-[min(62ch,100%)]"
+      bubbleClassName={`${failed ? "!border-danger" : ""} ${sending ? "opacity-70" : ""} ${highlighted ? "ring-2 ring-[var(--warn-rule)]" : ""}`}
+      footerSlot={
+        <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${failed ? "text-danger/80" : "text-faint"}`}>
+          {time}
+        </span>
+      }
+    />
+    </div>
+  ) : null;
+
   return (
     <div className={`flex min-w-0 max-w-full flex-col gap-1 ${isUser ? "items-start" : "items-end"}`}>
-      <div
+      {bubble ?? <div
         data-sender={msg.sender}
         data-failed={failed ? "" : undefined}
         className={`max-w-[min(62ch,86%)] rounded-bubble px-3.5 pb-1.5 pt-2.5 md:max-w-[min(62ch,100%)] md:px-3 md:pt-2 text-[0.9375rem] leading-[1.45] md:text-[0.875rem] ${bubbleClass} ${
@@ -354,7 +379,7 @@ function Bubble({
         <span className="block whitespace-pre-wrap break-words [text-wrap:pretty]">{body}</span>
         {msg.payload ? <PayloadBlock payload={msg.payload} onDark={!isUser && !isAgent} /> : null}
         <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${timeColor}`}>{time}</span>
-      </div>
+      </div>}
       {sending ? <span className="px-0.5 text-xs text-faint">Enviando…</span> : null}
       {msg.status === "unconfirmed" ? <span role="status" className="max-w-[min(62ch,100%)] px-0.5 text-right text-xs text-muted">Envío sin confirmar. Revisa su estado antes de volver a enviarlo.</span> : null}
       {failed ? (

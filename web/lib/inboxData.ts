@@ -20,6 +20,8 @@ import {
   type ThreadMessageRow,
 } from "@worker/db/repositories/handoff.js";
 import { parseAutomatedAuthor, parseMessagePayload } from "./inboxView";
+import { plainTemplateBubble, resolveTemplateBubbles, templateKind } from "@worker/whatsappMeta/inboxBubbles.js";
+import { metaTemplatesByName, officialSnapshots, sentTemplateRefs, triggerTemplates } from "@worker/db/repositories/templateBubbles.js";
 import { getInboxContactPipeline } from "@worker/db/repositories/pipeline.js";
 import { originColumnChip, originColumnDetail, originGroupOf } from "./originDisplay";
 import { STAGE_LABEL } from "./pipelineBoard";
@@ -120,6 +122,28 @@ function toConversationView(
   };
 }
 
+/**
+ * wa-2 — the thread's messages, with each WhatsApp template laid out as its bubble. The lookups are
+ * read-only SELECTs batched per thread (src/db/repositories/templateBubbles.ts); any failure there
+ * leaves the body-only bubbles from toMessageView — a lookup can never break or hide the thread.
+ */
+async function withTemplateBubbles(tenantId: string, clientId: string, rows: ThreadMessageRow[]): Promise<InboxMessageView[]> {
+  const views = rows.map(toMessageView);
+  if (!views.some((v) => v.template)) return views;
+  try {
+    const bubbles = await resolveTemplateBubbles(rows, {
+      sentTemplateRefs: (ids) => sentTemplateRefs(tenantId, clientId, ids),
+      triggerTemplates: (ids) => triggerTemplates(tenantId, clientId, ids),
+      metaTemplatesByName: (names) => metaTemplatesByName(tenantId, clientId, names),
+      officialSnapshots: (ids) => officialSnapshots(tenantId, clientId, ids),
+    });
+    return views.map((v) => (bubbles.has(v.id) ? { ...v, template: bubbles.get(v.id)! } : v));
+  } catch (err) {
+    console.warn("wa-2: template bubble lookup failed; showing body-only bubbles", String(err));
+    return views;
+  }
+}
+
 function parseOfficialTemplate(metadata: unknown): InboxMessageView['officialTemplate'] {
   if (!metadata || typeof metadata !== 'object' || !('official_template' in metadata)) return null;
   const t = metadata.official_template;
@@ -142,6 +166,12 @@ export function toMessageView(m: ThreadMessageRow): InboxMessageView {
     // Defensive by construction — `metadata` is an unknown jsonb column and a malformed
     // payload must degrade to a plain text message, never break the thread.
     officialTemplate: parseOfficialTemplate(m.metadata),
+    // wa-2: a template message starts as a body-only bubble; loadInboxThread fills in its header /
+    // footer / buttons from the catalogs (read-only). Old and unmatched messages keep this.
+    template: (() => {
+      const kind = templateKind(m.sender, m.metadata);
+      return kind ? plainTemplateBubble(m.text, kind) : null;
+    })(),
     payload: parseMessagePayload(m.metadata),
     authorLabel: parseAutomatedAuthor(m.sender, m.metadata),
   };
@@ -323,7 +353,7 @@ export async function loadInboxThread(
   return {
     header: { ...toHeaderView(conversation), channelAccount:await loadInboxChannel(tenantId,clientId,conversationId) },
     pipeline,
-    messages: messages.map(toMessageView),
+    messages: await withTemplateBubbles(tenantId, clientId, messages),
     events: transitions.map((t) => ({
       id: t.id,
       fromMode: t.from_mode,
