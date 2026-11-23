@@ -56,9 +56,9 @@ export function WhatsAppTemplateBubble({
   const shownHeader = header && header.trim() ? fill(header) : null;
   const text = compact ? "text-xs leading-snug" : "text-[0.8125rem] leading-relaxed";
   return (
-    <div data-testid="wa-bubble" className={`flex min-w-0 flex-col gap-1 ${className}`}>
-      <div
-        className={`min-w-0 rounded-xl border border-line bg-[color-mix(in_oklab,var(--success)_12%,var(--surface))] text-foreground ${
+    <span data-testid="wa-bubble" className={`flex min-w-0 flex-col gap-1 ${className}`}>
+      <span
+        className={`block min-w-0 rounded-xl border border-line bg-[color-mix(in_oklab,var(--success)_12%,var(--surface))] text-foreground ${
           tail === "right" ? "rounded-tr-sm" : "rounded-tl-sm"
         } ${compact ? "px-2.5 py-1.5" : "px-3 py-2"} ${text} ${bubbleClassName}`}
       >
@@ -72,22 +72,22 @@ export function WhatsAppTemplateBubble({
           </span>
         ) : null}
         {shownHeader ? (
-          <p className="mb-1 font-semibold break-words [overflow-wrap:anywhere]" data-testid="wa-preview-header">
+          <span className="mb-1 block font-semibold break-words [overflow-wrap:anywhere]" data-testid="wa-preview-header">
             {shownHeader}
-          </p>
+          </span>
         ) : null}
-        <p className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${compact ? "line-clamp-6" : ""}`} data-testid="wa-preview-text">
+        <span className={`block whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${compact ? "line-clamp-6" : ""}`} data-testid="wa-preview-text">
           {fill(body)}
-        </p>
+        </span>
         {footer && footer.trim() ? (
-          <p className={`mt-1 text-muted ${compact ? "text-[0.6875rem]" : "text-[0.75rem]"}`} data-testid="wa-preview-footer">
+          <span className={`mt-1 block text-muted ${compact ? "text-[0.6875rem]" : "text-[0.75rem]"}`} data-testid="wa-preview-footer">
             {footer}
-          </p>
+          </span>
         ) : null}
         {footerSlot}
-      </div>
+      </span>
       {buttons.length > 0 ? (
-        <div className="flex flex-col gap-1" data-testid="wa-preview-buttons">
+        <span className="flex flex-col gap-1" data-testid="wa-preview-buttons">
           {buttons.map((b, i) => (
             <span
               key={`${i}-${b}`}
@@ -96,8 +96,8 @@ export function WhatsAppTemplateBubble({
               {b}
             </span>
           ))}
-        </div>
+        </span>
       ) : null}
-    </div>
+    </span>
   );
 }
