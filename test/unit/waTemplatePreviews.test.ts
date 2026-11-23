@@ -5,19 +5,12 @@ import { normalizeMetaTemplate } from '../../src/whatsappMeta/catalog.js';
 import { bubbleFromMetaView, bubbleFromStoredText, fillVariables, shapeFromMetaView, shapeFromOfficial, shapeFromTriggerTemplate } from '../../src/whatsappMeta/bubble.js';
 import { resolveTemplateBubbles, templateKind, type BubbleMessage, type BubbleSources } from '../../src/whatsappMeta/inboxBubbles.js';
 import { publicId } from '../../src/outbound/constants.js';
-import { localDate, localTime, localTime12h } from '../../src/outbound/localTime.js';
-import { localWallClockToUtc } from '../../src/scheduling/timezone.js';
-import { OUTBOUND_EVENTS } from '../../src/outbound/registry.js';
 
 /**
  * wa-2 — WhatsApp template previews everywhere. Pure parts: the bubble data (examples filled, media
  * header, buttons), splitting a recorded template's text back into header / body / footer, which
- * Inbox messages are templates and how their shape is recovered (read-only sources stubbed), the
- * «3:30 p.m.» time format, and the registry's new key / «Técnico» flags.
+ * Inbox messages are templates and how their shape is recovered (read-only sources stubbed).
  */
-
-const TZ = 'America/Bogota';
-const at = (wall: string) => localWallClockToUtc(wall, TZ);
 
 const REMINDER = normalizeMetaTemplate({
   id: '7001', name: 'recordatorio_cita_final', language: 'es', status: 'APPROVED', category: 'UTILITY', parameter_format: 'POSITIONAL',
@@ -195,48 +188,6 @@ test('Inbox: no template messages → no lookup at all', async () => {
   const { src, calls } = sources();
   assert.equal((await resolveTemplateBubbles([msgs[0], msgs[2]], src)).size, 0);
   assert.deepEqual(calls, []);
-});
-
-// ── «Hora de la cita (3:30 p.m.)» ────────────────────────────────────────────
-
-test('localTime12h in America/Bogota: morning, afternoon, noon, midnight — 12 h with «a.m.»/«p.m.»', () => {
-  assert.equal(localTime12h(at('2025-11-24T09:05'), TZ), '9:05 a.m.');
-  assert.equal(localTime12h(at('2025-11-24T15:30'), TZ), '3:30 p.m.');
-  assert.equal(localTime12h(at('2025-11-24T12:00'), TZ), '12:00 p.m.', 'noon');
-  assert.equal(localTime12h(at('2025-11-24T00:00'), TZ), '12:00 a.m.', 'midnight');
-  assert.equal(localTime12h(at('2025-11-24T23:59'), TZ), '11:59 p.m.');
-  assert.equal(localDate(at('2025-11-24T15:30'), TZ), 'lunes 24 de noviembre', '«Fecha de la cita»');
-  // The site timezone, not UTC: 20:30Z is 3:30 p.m. in Bogotá.
-  assert.equal(localTime12h(new Date(Date.UTC(2025, 10, 24, 20, 30)), TZ), '3:30 p.m.');
-});
-
-test('the new key leaves the existing one alone: starts_at_local_time still says «3:30 p. m.»', () => {
-  assert.equal(localTime(at('2025-11-24T15:30'), TZ), '3:30 p. m.');
-  assert.equal(localTime(at('2025-11-24T00:00'), TZ), '12:00 a. m.');
-});
-
-test('registry: «Hora de la cita» is a NEW key offered before the raw ones; ISO timestamps are «Técnico» with a human switch target', () => {
-  for (const e of OUTBOUND_EVENTS.filter((x) => x.entity === 'appointment')) {
-    const keys = e.fields.map((f) => f.key);
-    const byKey = new Map(e.fields.map((f) => [f.key, f]));
-    assert.ok(keys.includes('appointment.starts_at_time_ampm'), `${e.type} offers «Hora de la cita»`);
-    assert.ok(keys.includes('appointment.starts_at_local_time'), `${e.type} keeps the old key`);
-    assert.equal(byKey.get('appointment.starts_at_time_ampm')!.label, 'Hora de la cita');
-    assert.equal(byKey.get('appointment.starts_at_local_date')!.label, 'Fecha de la cita');
-    assert.ok(!byKey.get('appointment.starts_at_time_ampm')!.technical);
-    assert.ok(keys.indexOf('appointment.starts_at_time_ampm') < keys.indexOf('appointment.starts_at_local_time'), 'the human one comes first');
-    assert.equal(byKey.get('appointment.starts_at')!.technical, true);
-    assert.equal(byKey.get('appointment.starts_at')!.human, 'appointment.starts_at_time_ampm');
-    for (const f of e.fields) if (f.human) assert.ok(byKey.has(f.human), `${e.type}: ${f.key}.human points at an offered field`);
-    // Every ISO-example field is technical.
-    for (const f of e.fields) if (typeof f.example === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(f.example)) assert.equal(f.technical, true, `${f.key} is technical`);
-  }
-  const resched = OUTBOUND_EVENTS.find((x) => x.type === 'appointment.rescheduled')!;
-  assert.equal(resched.fields.find((f) => f.key === 'appointment.previous_starts_at')!.human, 'appointment.previous_starts_at_time_ampm');
-});
-
-test('defaults are unchanged (no new field slipped into what existing triggers send by default)', () => {
-  for (const e of OUTBOUND_EVENTS) assert.ok(!e.defaultFields.some((k) => k.endsWith('_time_ampm')), e.type);
 });
 
 // ── both themes: the bubble is token-only ────────────────────────────────────

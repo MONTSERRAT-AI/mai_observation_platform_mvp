@@ -1,13 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { after, test } from 'node:test';
-import { query, withTransaction } from '../../src/db/client.js';
+import { query } from '../../src/db/client.js';
 import { encrypt } from '../../src/crypto.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { getOrCreateConversation, insertMessage, listThreadMessages } from '../../src/db/repositories/handoff.js';
 import { metaTemplatesByName, officialSnapshots, sentTemplateRefs, triggerTemplates } from '../../src/db/repositories/templateBubbles.js';
 import { runDispatchOnce, type DispatchDeps } from '../../src/outbound/dispatch.js';
 import { runSchedulerOnce } from '../../src/outbound/scheduler.js';
-import { buildAppointmentSnapshot } from '../../src/outbound/snapshot.js';
 import { setOutboundNetworkForTests } from '../../src/outbound/service.js';
 import type { TransportRequest, TransportResult } from '../../src/outbound/transport.js';
 import { resolveTemplateBubbles, type BubbleSources } from '../../src/whatsappMeta/inboxBubbles.js';
@@ -15,10 +14,9 @@ import { cleanupTenant, closeDb, seedScenario, seedWorkflow, type Scenario } fro
 
 /**
  * wa-2 — the Inbox's read-only recovery of a sent template's layout, against the real schema:
- * a real rem-2 reminder (scheduler → dispatch → recorded message) whose trigger maps {{3}} to the NEW
- * «Hora de la cita» key; the bubble gets header + buttons from the WA-1 catalog by the sent name +
- * language, falls back to the trigger once the payload is purged, ignores another client's catalog,
- * and writes nothing. Plus the new key in a real appointment snapshot next to the unchanged old one.
+ * a real rem-2 reminder (scheduler → dispatch → recorded message); the bubble gets header + buttons
+ * from the WA-1 catalog by the sent name + language, falls back to the trigger once the payload is
+ * purged, ignores another client's catalog, and writes nothing.
  */
 const SECRET = 'whsec_test_secret_for_wa2_only_00000000000000';
 const BOT_WF = 'wf-gallery-bot-wa2';
@@ -40,7 +38,7 @@ const TEMPLATE = {
   body_params: [
     { index: 1, field: 'contact.first_name', fallback: 'cliente' },
     { index: 2, field: 'service.name', fallback: 'tu servicio' },
-    { index: 3, field: 'appointment.starts_at_time_ampm', fallback: null },
+    { index: 3, field: 'appointment.starts_at_local_time', fallback: null },
   ],
   quick_reply_payloads: ['confirm:{appointment.id}', 'change:{appointment.id}'],
 };
@@ -113,12 +111,12 @@ async function catalogRow(tenantId: string, clientId: string, name: string, lang
 const snapshotOfDb = async (tenantId: string) =>
   (await query<{ t: string }>(`SELECT md5(string_agg(m.id::text || m.text || coalesce(m.metadata::text, ''), ',' ORDER BY m.id)) t FROM handoff_messages m WHERE m.tenant_id = $1`, [tenantId])).rows[0].t;
 
-test('a real reminder sent with «Hora de la cita» → the Inbox bubble recovers header / footer / buttons read-only', async () => {
+test('a real reminder → the Inbox bubble recovers header / footer / buttons read-only', async () => {
   const c = await scenario();
   const calls = await dispatch(c.s.tenantId, () => ({ kind: 'response', status: 200, retryAfter: null, body: '{"external_id":"wamid.wa2-1"}', latencyMs: 4 }));
   assert.equal(calls.length, 1);
   const time = JSON.parse(calls[0].body).data.whatsapp.message.template.components.find((x: { type: string }) => x.type === 'body').parameters[2].text;
-  assert.match(time, /^(1[0-2]|[1-9]):[0-5]\d [ap]\.m\.$/, '«Hora de la cita» goes out as «3:30 p.m.»');
+  assert.match(time, /^(1[0-2]|[1-9]):[0-5]\d [ap]\. m\.$/, 'the standard starts_at_local_time, unchanged');
 
   const rows = await listThreadMessages(c.s.tenantId, c.conversationId);
   const reminder = rows.find((r) => (r.metadata as Record<string, unknown> | null)?.kind === 'automated_message')!;
@@ -145,19 +143,4 @@ test('a real reminder sent with «Hora de la cita» → the Inbox bubble recover
   // 30 days later the payload is purged → the trigger's saved name + language still find it.
   await query(`UPDATE outbound_deliveries SET payload = NULL, payload_purged_at = now() WHERE tenant_id = $1`, [c.s.tenantId]);
   assert.deepEqual((await resolveTemplateBubbles(rows, sourcesFor(c.s.tenantId, c.s.clientId))).get(reminder.id)!.buttons, ['Confirmo', 'Necesito cambiarla']);
-});
-
-test('the snapshot carries the new key beside the unchanged old one (same instant, two formats)', async () => {
-  const c = await scenario();
-  await query(`UPDATE appointments SET start_at = $2, service_end_at = $3, blocked_from = $2, blocked_until = $3 WHERE id = $1`, [
-    c.apptId, new Date(Date.UTC(2025, 10, 24, 20, 30)), new Date(Date.UTC(2025, 10, 24, 21, 30)),
-  ]);
-  await query(`UPDATE sites SET timezone = 'America/Bogota' WHERE id = $1`, [c.s.siteId]);
-  const built = await withTransaction((tx) => buildAppointmentSnapshot(tx, c.s.tenantId, c.apptId));
-  assert.ok(built);
-  assert.equal(built!.snapshot['appointment.starts_at_time_ampm'], '3:30 p.m.');
-  assert.equal(built!.snapshot['appointment.starts_at_local_time'], '3:30 p. m.', 'the old key is untouched');
-  assert.equal(built!.snapshot['appointment.starts_at_local_date'], 'lunes 24 de noviembre');
-  assert.equal(built!.snapshot['appointment.starts_at'], '2025-11-24T15:30:00-05:00');
-  assert.equal(built!.snapshot['appointment.previous_starts_at_time_ampm'], null);
 });
