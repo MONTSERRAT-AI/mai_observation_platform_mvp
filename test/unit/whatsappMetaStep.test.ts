@@ -29,8 +29,11 @@ const registry = {
       description: 'Se reservó una cita nueva.',
       entity: 'appointment',
       fields: [
-        { key: 'appointment.id', label: 'ID de la cita', example: '7c1e', personal: false },
+        { key: 'appointment.id', label: 'ID de la cita', example: '7c1e', personal: false, technical: true },
         { key: 'contact.first_name', label: 'Nombre', example: 'María', personal: true },
+        // wa-2: a raw timestamp (Técnico, with its human switch target) and «Hora de la cita».
+        { key: 'appointment.starts_at', label: 'Inicio (ISO 8601 con zona)', example: '2025-11-24T10:00:00-05:00', personal: false, technical: true, human: 'appointment.starts_at_time_ampm' },
+        { key: 'appointment.starts_at_time_ampm', label: 'Hora de la cita', example: '3:30 p.m.', personal: false },
         { key: 'service.name', label: 'Servicio', example: 'Corte', personal: false },
       ],
       default_fields: ['appointment.id'],
@@ -171,4 +174,90 @@ test('no connection: «Conecta WhatsApp…» linking to Integraciones, plus «Co
   await d.click(d.getButton('Configurar a mano'));
   assert.ok(d.getField('Nombre de la plantilla'), 'the hooks-3 manual form');
   assert.ok(d.getField('Texto aprobado'));
+});
+
+// ── wa-2: the picker grid and the variable menu ──────────────────────────────
+
+test('wa-2 grid: one preview card per template (compact bubble with Meta examples, name, language · category, status)', async () => {
+  d.stubFetch(...routes(CONNECTED, [GALLERY, PHOTO]));
+  await mountEdit();
+  await d.click(d.getButton('Agregar mensaje de WhatsApp'));
+  const grid = document.querySelector('[data-testid="wa-template-grid"]')!;
+  assert.ok(grid, 'a grid, not a text list');
+  assert.match(grid.className, /grid-cols-1/, '1 column on phones');
+  assert.match(grid.className, /sm:grid-cols-2/);
+  assert.match(grid.className, /xl:grid-cols-3/);
+  const cards = d.all<HTMLButtonElement>('li > button', grid);
+  assert.equal(cards.length, 2);
+  const gallery = cards.find((c) => /^Recordatorio cita/.test(d.textOf(c)))!;
+  const bubble = gallery.querySelector('[data-testid="wa-bubble"]')!;
+  assert.equal(d.textOf(bubble.querySelector('[data-testid="wa-preview-header"]')), 'Recordatorio de tu cita');
+  assert.equal(d.textOf(bubble.querySelector('[data-testid="wa-preview-text"]')), 'Hola Juan, tu cita de Corte.', "filled with Meta's examples");
+  assert.deepEqual(Array.from(bubble.querySelector('[data-testid="wa-preview-buttons"]')!.children).map((b) => d.textOf(b)), ['Confirmo', 'Necesito cambiarla']);
+  assert.match(d.textOf(gallery), /Español · Utilidad/);
+  assert.match(d.textOf(gallery), /Aprobada/);
+  // Unusable: listed, greyed, its Spanish reason on the card, not selectable.
+  const photo = cards.find((c) => /^Promo foto/.test(d.textOf(c)))!;
+  assert.equal(photo.disabled, true);
+  assert.match(photo.className, /opacity-60/);
+  assert.match(d.textOf(photo), /Tiene una imagen en el encabezado, todavía no se puede usar aquí\./);
+  assert.equal(d.textOf(photo.querySelector('[data-testid="wa-preview-media"]')), 'Imagen');
+  await d.click(photo);
+  assert.ok(document.querySelector('[data-testid="wa-template-grid"]'), 'clicking an unusable card picks nothing');
+  // While picking there is no empty phone preview beside the grid.
+  assert.equal(document.querySelector('figure[aria-label="Vista previa"]'), null);
+});
+
+test('wa-2 grid: search narrows the cards; selecting one behaves as before (chosen + full-size preview with real data)', async () => {
+  d.stubFetch(...routes(CONNECTED, [GALLERY, PHOTO]));
+  await mountEdit();
+  await d.click(d.getButton('Agregar mensaje de WhatsApp'));
+  await d.type(document.querySelector('input[type="search"]'), 'promo');
+  assert.deepEqual(d.all('[data-testid="wa-template-grid"] li > button').map((c) => d.textOf(c).split(' ')[0]), ['Promo']);
+  await d.type(document.querySelector('input[type="search"]'), '');
+  await d.click(d.getButton(/^Recordatorio cita/));
+  assert.equal(document.querySelector('[data-testid="wa-template-grid"]'), null, 'the grid gives way to the chosen template');
+  assert.match(text(), /Plantilla elegida|Recordatorio cita/);
+  await new Promise((r) => setTimeout(r, 450));
+  await d.flush();
+  const fig = document.querySelector('figure[aria-label="Vista previa"]')!;
+  assert.ok(fig, 'the full-size preview');
+  assert.equal(d.textOf(fig.querySelector('[data-testid="wa-preview-text"]')), 'Hola María, tu cita de Corte.', 'real data from the preview route');
+  assert.equal(d.textOf(fig.querySelector('[data-testid="wa-preview-header"]')), 'Recordatorio de tu cita');
+});
+
+test('wa-2 menu: «Para el cliente» with examples first, raw fields under «Técnico»; an ISO pick warns and switches in one click', async () => {
+  d.stubFetch(...routes(CONNECTED, [GALLERY]));
+  await mountEdit();
+  await d.click(d.getButton('Agregar mensaje de WhatsApp'));
+  await d.click(d.getButton(/^Recordatorio cita/));
+  const [f1] = selects();
+  const groups = Array.from(f1.querySelectorAll('optgroup')).map((g) => [g.label, Array.from(g.querySelectorAll('option')).map((o) => o.text)]);
+  assert.deepEqual(groups, [
+    ['Para el cliente', ['Nombre (María)', 'Hora de la cita (3:30 p.m.)', 'Servicio (Corte)']],
+    ['Técnico (formato de sistema)', ['ID de la cita', 'Inicio (ISO 8601 con zona)']],
+  ]);
+  assert.equal(document.querySelector('[data-testid="wa-raw-time-warning"]'), null);
+
+  await d.type(f1, 'appointment.starts_at');
+  const warning = document.querySelector('[data-testid="wa-raw-time-warning"]')!;
+  assert.ok(warning, 'the warning under the variable');
+  assert.match(d.textOf(warning), /Así lo verá el cliente: 2025-11-24T10:00:00-05:00\. ¿Querías la hora de la cita\?/);
+  await d.click(d.getButton('Usar «Hora de la cita»', warning));
+  assert.equal(selects()[0].value, 'appointment.starts_at_time_ampm', 'switched');
+  assert.equal(document.querySelector('[data-testid="wa-raw-time-warning"]'), null, 'and the warning is gone');
+});
+
+test('wa-2 menu: the hooks-3 manual form gets the same groups and the same ISO warning', async () => {
+  d.stubFetch(...routes({ connected: false }, []));
+  await mountEdit();
+  await d.click(d.getButton('Configurar a mano'));
+  await d.type(d.getField('Texto aprobado') as unknown as HTMLTextAreaElement, 'Tu cita es a las {{1}}');
+  const sel = selects().find((x) => x.querySelector('optgroup'))!;
+  assert.deepEqual(Array.from(sel.querySelectorAll('optgroup')).map((g) => g.label), ['Para el cliente', 'Técnico (formato de sistema)']);
+  await d.type(sel, 'appointment.starts_at');
+  const warning = document.querySelector('[data-testid="wa-raw-time-warning"]')!;
+  assert.ok(warning);
+  await d.click(d.getButton('Usar «Hora de la cita»', warning));
+  assert.equal(selects().find((x) => x.querySelector('optgroup'))!.value, 'appointment.starts_at_time_ampm');
 });
