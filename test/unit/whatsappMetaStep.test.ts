@@ -172,3 +172,53 @@ test('no connection: «Conecta WhatsApp…» linking to Integraciones, plus «Co
   assert.ok(d.getField('Nombre de la plantilla'), 'the hooks-3 manual form');
   assert.ok(d.getField('Texto aprobado'));
 });
+
+// ── wa-2: the picker grid ──────────────────────────────
+
+test('wa-2 grid: one preview card per template (compact bubble with Meta examples, name, language · category, status)', async () => {
+  d.stubFetch(...routes(CONNECTED, [GALLERY, PHOTO]));
+  await mountEdit();
+  await d.click(d.getButton('Agregar mensaje de WhatsApp'));
+  const grid = document.querySelector('[data-testid="wa-template-grid"]')!;
+  assert.ok(grid, 'a grid, not a text list');
+  assert.match(grid.className, /grid-cols-1/, '1 column on phones');
+  assert.match(grid.className, /sm:grid-cols-2/);
+  assert.match(grid.className, /xl:grid-cols-3/);
+  const cards = d.all<HTMLButtonElement>('li > button', grid);
+  assert.equal(cards.length, 2);
+  const gallery = cards.find((c) => /^Recordatorio cita/.test(d.textOf(c)))!;
+  const bubble = gallery.querySelector('[data-testid="wa-bubble"]')!;
+  assert.equal(d.textOf(bubble.querySelector('[data-testid="wa-preview-header"]')), 'Recordatorio de tu cita');
+  assert.equal(d.textOf(bubble.querySelector('[data-testid="wa-preview-text"]')), 'Hola Juan, tu cita de Corte.', "filled with Meta's examples");
+  assert.deepEqual(Array.from(bubble.querySelector('[data-testid="wa-preview-buttons"]')!.children).map((b) => d.textOf(b)), ['Confirmo', 'Necesito cambiarla']);
+  assert.match(d.textOf(gallery), /Español · Utilidad/);
+  assert.match(d.textOf(gallery), /Aprobada/);
+  // Unusable: listed, greyed, its Spanish reason on the card, not selectable.
+  const photo = cards.find((c) => /^Promo foto/.test(d.textOf(c)))!;
+  assert.equal(photo.disabled, true);
+  assert.match(photo.className, /opacity-60/);
+  assert.match(d.textOf(photo), /Tiene una imagen en el encabezado, todavía no se puede usar aquí\./);
+  assert.equal(d.textOf(photo.querySelector('[data-testid="wa-preview-media"]')), 'Imagen');
+  await d.click(photo);
+  assert.ok(document.querySelector('[data-testid="wa-template-grid"]'), 'clicking an unusable card picks nothing');
+  // While picking there is no empty phone preview beside the grid.
+  assert.equal(document.querySelector('figure[aria-label="Vista previa"]'), null);
+});
+
+test('wa-2 grid: search narrows the cards; selecting one behaves as before (chosen + full-size preview with real data)', async () => {
+  d.stubFetch(...routes(CONNECTED, [GALLERY, PHOTO]));
+  await mountEdit();
+  await d.click(d.getButton('Agregar mensaje de WhatsApp'));
+  await d.type(document.querySelector('input[type="search"]'), 'promo');
+  assert.deepEqual(d.all('[data-testid="wa-template-grid"] li > button').map((c) => d.textOf(c).split(' ')[0]), ['Promo']);
+  await d.type(document.querySelector('input[type="search"]'), '');
+  await d.click(d.getButton(/^Recordatorio cita/));
+  assert.equal(document.querySelector('[data-testid="wa-template-grid"]'), null, 'the grid gives way to the chosen template');
+  assert.match(text(), /Plantilla elegida|Recordatorio cita/);
+  await new Promise((r) => setTimeout(r, 450));
+  await d.flush();
+  const fig = document.querySelector('figure[aria-label="Vista previa"]')!;
+  assert.ok(fig, 'the full-size preview');
+  assert.equal(d.textOf(fig.querySelector('[data-testid="wa-preview-text"]')), 'Hola María, tu cita de Corte.', 'real data from the preview route');
+  assert.equal(d.textOf(fig.querySelector('[data-testid="wa-preview-header"]')), 'Recordatorio de tu cita');
+});
