@@ -22,6 +22,8 @@ import { placeholders, quickReplyButtons, toUnsaved, type StepperState, type WaP
 import type { MetaTemplateView, PreviewResult, RegistryButtonAction, RegistryEvent, RegistryWhatsapp, TemplateList } from "@/lib/outbound/types";
 import { useOutbound } from "../OutboundData";
 import { RelTime, StatusChip } from "../kit";
+import { WhatsAppTemplateBubble } from "../../whatsapp/WhatsAppTemplateBubble";
+import { bubbleFromMetaView } from "@worker/whatsappMeta/bubble.js";
 
 const SELECT = `${INPUT} pr-8`;
 const FALLBACK_LANGUAGES: RegistryWhatsapp["languages"] = [{ code: "es_CO", label: "Español (Colombia)" }];
@@ -77,29 +79,10 @@ export function PhonePreview({
         <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-line" aria-hidden />
         <div className="min-h-[9rem] rounded-2xl bg-surface/60 p-2.5">
           {text ? (
-            <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-line bg-[color-mix(in_oklab,var(--success)_12%,var(--surface))] px-3 py-2 text-[0.8125rem] leading-relaxed text-foreground">
-              {shownHeader ? (
-                <p className="mb-1 font-semibold" data-testid="wa-preview-header">
-                  {shownHeader}
-                </p>
-              ) : null}
-              <p className="whitespace-pre-wrap break-words" data-testid="wa-preview-text">
-                {text}
-              </p>
-              {footer ? <p className="mt-1 text-[0.75rem] text-muted">{footer}</p> : null}
-            </div>
+            <WhatsAppTemplateBubble header={shownHeader || null} body={text} footer={footer || null} buttons={labels} className="max-w-[92%]" />
           ) : (
             <p className="p-2 text-xs text-muted">{preview.state === "loading" ? "…" : (error ?? emptyText)}</p>
           )}
-          {text && labels.length > 0 ? (
-            <div className="mt-1.5 flex max-w-[92%] flex-col gap-1">
-              {labels.map((label, i) => (
-                <span key={i} className="rounded-xl border border-line bg-surface px-3 py-1.5 text-center text-xs font-medium text-[var(--status-confirmed-fg)]">
-                  {label}
-                </span>
-              ))}
-            </div>
-          ) : null}
         </div>
       </div>
       {text ? <p className="text-center text-xs text-muted">{WHATSAPP_COPY.previewSample}</p> : null}
@@ -244,7 +227,9 @@ export function WhatsappStep({
   const m = w.meta;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    // While picking, the grid of previews takes the full width (each card IS a preview); once a
+    // template is chosen, the full-size phone preview with real data sits beside the form.
+    <div className={m ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]" : "flex flex-col gap-6"}>
       <div className="flex min-w-0 flex-col gap-5">
         {reviewBanner}
         {invalid ? (
@@ -284,7 +269,7 @@ export function WhatsappStep({
         </details>
       </div>
 
-      <PhonePreview preview={m ? preview : { state: "idle" }} header={m?.header_text ?? ""} buttons={m ? m.buttons.map((b) => b.text) : 0} footer={m?.footer ?? ""} emptyText={M.previewEmpty} />
+      {m ? <PhonePreview preview={preview} header={m.header_text ?? ""} buttons={m.buttons.map((b) => b.text)} footer={m.footer ?? ""} emptyText={M.previewEmpty} /> : null}
     </div>
   );
 }
@@ -358,28 +343,37 @@ function TemplatePicker({
       {catalog.state === "ready" && catalog.data.templates.length === 0 ? <p className="text-[0.8125rem] text-muted">{M.empty}</p> : null}
       {catalog.state === "ready" && catalog.data.templates.length > 0 && list.length === 0 ? <p className="text-[0.8125rem] text-muted">{M.noMatch}</p> : null}
       {list.length ? (
-        <ul className="flex max-h-[26rem] flex-col overflow-y-auto rounded-sch-card border border-line" aria-label={M.pickTitle}>
-          {list.map((t) => (
-            <li key={t.id} className="border-b border-line-soft last:border-b-0">
-              <button
-                type="button"
-                disabled={!t.usable}
-                aria-disabled={!t.usable}
-                onClick={() => onPick(t)}
-                className={`u-focus flex w-full flex-col gap-1 px-4 py-3 text-left ${t.usable ? "hover:bg-subtle" : "cursor-not-allowed opacity-60"}`}
-              >
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-foreground">{templateDisplayName(t.name)}</span>
-                  <StatusChip tone={statusTone(t.status)}>{templateStatusLabel(t.status)}</StatusChip>
-                </span>
-                <span className="text-xs text-muted">
-                  {templateLanguageLabel(t.language)} · {templateCategoryLabel(t.category)}
-                </span>
-                {t.body.text ? <span className="line-clamp-2 text-[0.8125rem] text-foreground/80">{t.body.text}</span> : null}
-                {t.reason ? <span className="text-xs text-muted">{t.reason}</span> : null}
-              </button>
-            </li>
-          ))}
+        // wa-2: a grid of previews — each template drawn as the customer will see it, filled with
+        // Meta's example values, so the business recognises it by its look. 1 column on phones.
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={M.pickTitle} data-testid="wa-template-grid">
+          {list.map((t) => {
+            const b = bubbleFromMetaView(t);
+            return (
+              <li key={t.id} className="min-w-0">
+                <button
+                  type="button"
+                  disabled={!t.usable}
+                  aria-disabled={!t.usable}
+                  onClick={() => onPick(t)}
+                  className={`u-focus flex h-full w-full min-w-0 flex-col gap-2 rounded-sch-card border border-line bg-surface p-3 text-left transition-colors ${
+                    t.usable ? "hover:border-line-strong hover:bg-subtle" : "cursor-not-allowed opacity-60 grayscale"
+                  }`}
+                >
+                  <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 font-semibold break-words text-foreground">{templateDisplayName(t.name)}</span>
+                    <StatusChip tone={statusTone(t.status)}>{templateStatusLabel(t.status)}</StatusChip>
+                  </span>
+                  <span className="text-xs text-muted">
+                    {templateLanguageLabel(t.language)} · {templateCategoryLabel(t.category)}
+                  </span>
+                  <span className="block flex-1 rounded-xl bg-subtle p-2" aria-hidden>
+                    <WhatsAppTemplateBubble compact header={b.header} media={b.media} body={b.body} footer={b.footer} buttons={b.buttons} className="max-w-[94%]" />
+                  </span>
+                  {t.reason ? <span className="text-xs font-medium text-[var(--status-no_show-fg)]">{t.reason}</span> : null}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>

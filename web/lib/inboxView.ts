@@ -1,4 +1,5 @@
 import type { ConversationChannel } from '@worker/inboxChannels/types.js';
+import type { TemplateBubble } from '@worker/whatsappMeta/bubble.js';
 /**
  * CLIENT-SAFE inbox view types + formatters. No server imports (not even type
  * imports from the worker data layer), so client components can import this freely.
@@ -133,6 +134,10 @@ export function parseAutomatedAuthor(sender: string, metadata: unknown): string 
 
 export interface InboxMessageView {
   officialTemplate?: { id:string; name:string; language:string; accountId:string } | null;
+  /** wa-2: a WhatsApp template message (rem-2 reminder or #88 Inbox send), laid out as the
+   *  template bubble — header / body / footer / buttons recovered read-only at load time; a body-only
+   *  bubble when nothing matched. null/absent = a normal message. */
+  template?: TemplateBubble | null;
   id: string;
   sender: InboxSender;
   /** rem-2: an automated message's author («Recordatorio automático»); null/absent = the default. */
