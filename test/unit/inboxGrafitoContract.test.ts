@@ -11,10 +11,9 @@ test('the palette is dark-only and scoped to the Inbox root', () => {
   const css = r('web/app/inbox-grafito.css');
   assert.ok(r('web/app/globals.css').startsWith('@import "tailwindcss";\n/* Inbox · Grafito (palette 3a): dark-only tokens scoped to `.u-ib`. */\n@import "./inbox-grafito.css";'));
   assert.ok(r('web/components/ClientInboxWorkspace.tsx').includes('<PageShell as="main" row ariaLabel="Inbox" className="u-ib '));
-  // Every rule but the "hide the icon chip" default is under `.dark .u-ib` — Claro is untouched.
+  // Every rule is under `.dark .u-ib` — Claro is untouched (and test/unit/themeParity keeps it paint-only).
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}@]+\{/g) ?? [];
   for (const sel of rules.map((s) => s.replace('{', '').trim()).filter((s) => s && !s.startsWith('media'))) {
-    if (sel === '.u-ib [data-ib-who-icon]') continue;
     for (const part of sel.split(',')) assert.ok(part.trim().startsWith('.dark .u-ib'), `dark-only: ${part.trim()}`);
   }
   for (const v of ['--surface: #16171a', '--thread-bg: #0e0f11', '--chip: #1f2125', '--line: #2a2c31', '--foreground: #ececee', '--muted: #a6a6ae', '--faint: #80808a', '--queue-row-active: #24262b', '--bubble-in: #24262b', '--bubble-in-border: #2f3136', '--bubble-bot: #e9e9ec', '--bubble-bot-fg: #16171a', '--bubble-agent: #e9e9ec']) {
@@ -39,8 +38,9 @@ test('every Inbox function is kept (history shown in full, search, filters, fich
   assert.ok(thread.includes('const whatsapp = header.channelAccount?.kind === "whatsapp";') && thread.includes('const chip = whatsapp ? windowChip(win) : null;'), 'the WhatsApp window is shown only for WhatsApp');
   assert.ok(thread.includes('{chip ? <StateChip kind={chip.open ? "open" : "closed"}>{chip.label}</StateChip> : null}'), 'the window has a visible textual chip');
   assert.ok(thread.includes('aria-label="Ficha del cliente"'), 'the ficha');
-  // Who answers: an icon chip from md in Grafito, still named (aria-label + title); the text chip elsewhere.
-  assert.ok(thread.includes('<span data-ib-who-icon="" data-kind={who.kind} role="img" aria-label={who.label} title={who.label}>'));
+  // ux-1 C: who answers is ONE indicator, the same in both themes (no dark-only icon chip).
+  assert.ok(thread.includes('<ResponderIndicator state={indicator} />'));
+  assert.ok(!thread.includes('data-ib-who-icon') && !thread.includes('data-ib-who-text'));
   const list = r('web/components/ClientInboxWorkspace.tsx');
   assert.ok(list.includes('aria-label="Buscar conversaciones"') && list.includes('<InboxTabs tab={tab} counts={counts} onChange={setTab} />') && list.includes('<WorkflowSelector'), 'search, tabs, workflow filter');
   assert.ok(thread.includes('onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}') && thread.includes('<TemplateSelector'), 'the real selector is wired only on WhatsApp conversations');

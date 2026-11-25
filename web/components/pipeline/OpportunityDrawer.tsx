@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { OriginChip } from "@/components/ui/OriginChip";
 import Link from "next/link";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { formatStampFull, relativeAgeShort } from "@/lib/format";
@@ -145,10 +146,7 @@ export function OpportunityDrawer({
                   internal status stays `won`; only the redundant label next to the stage is removed. */}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${card.originChip.tone}`}>
-                {card.originChip.label}
-                {card.originDetail ? <span className="font-normal opacity-80">· {card.originDetail}</span> : null}
-              </span>
+              <OriginChip chip={card.originChip} detail={card.originDetail} />
             </div>
           </div>
           <button type="button" onClick={close} aria-label="Cerrar" className="u-focus -mr-1 shrink-0 rounded-lg p-1.5 text-muted transition hover:bg-subtle hover:text-foreground">

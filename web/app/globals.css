@@ -1000,7 +1000,9 @@ html:not(.dark)[data-sidebar-theme='black'] {
 html:not(.dark)[data-sidebar-theme='black'] [data-collapsed] {
   --focus-edge: #2f6be4;
 }
-html:not(.dark)[data-sidebar-theme='black'] [data-collapsed] :where(a, button, input, [tabindex]):focus-visible {
+/* The ring's offset is geometry, so it holds in both themes (ux-1 C theme parity); only the
+   ring colour above is light-only. */
+html[data-sidebar-theme='black'] [data-collapsed] :where(a, button, input, [tabindex]):focus-visible {
   outline-offset: 2px;
 }
 html.dark {
