@@ -119,10 +119,10 @@ const workspace = (initial = grid) => d.render(d.h(ui.ClientInboxWorkspace, {
   clientId: 'test', initial, scope: 'test-flow', workflowHandoffActive: true,
   viewerUserId: 'reception', viewerName: 'Recepción', viewerIsFullAccess: false, workflows: null,
 }));
-test('Miguel from Pendientes shows matches elsewhere; all-results keeps search and workflow scope', async () => {
+test('Miguel from Escaladas shows matches elsewhere; all-results keeps search and workflow scope', async () => {
   const host = await workspace();
   await d.type(host.querySelector('input[type="search"]'), 'Miguel');
-  assert.match(d.textOf(host), /Sin coincidencias en Pendientes/);
+  assert.match(d.textOf(host), /Sin coincidencias en Escaladas/);
   assert.match(d.textOf(host), /Hay 1 resultado en otras pestañas/);
   assert.ok(!d.textOf(host).includes('Estás al día'));
   await d.click(d.getButton('Ver resultados en todas', host));
@@ -141,19 +141,20 @@ test('empty inbox, global search miss, empty tab and actual zero pending stay di
   await d.cleanup();
   host = await workspace({ ...grid, conversations: [conversations[2]] });
   assert.match(d.textOf(host), /Estás al día/);
-  await d.click(d.getButton('En atención', host));
+  await d.click(d.getButton('Con persona', host));
   assert.match(d.textOf(host), /Nada en esta pestaña/);
 });
 test('restored visual filters keep accessible names, counts and selection; search names its scope', async () => {
   const host = await workspace();
-  for (const label of ['Pendientes', 'En atención', 'Asistente', 'Todas']) {
-    const button = d.getButton(label, host);
-    if (label === 'Pendientes') assert.match(d.textOf(button), /Escalado/);
-    else if (label === 'Todas') assert.match(d.textOf(button), /Todas/);
-    else assert.ok(button.querySelector('svg'), 'the restored person/bot controls keep their icons');
+  const segments = host.querySelector('[role="group"][aria-label="Filtrar conversaciones"]')!;
+  for (const label of ['Escaladas', 'Con persona', 'Con bot', 'Todas']) {
+    const button = d.getButton(label, segments);
+    // ux-1 B: words, not bare icons — the visible text names the segment.
+    assert.match(d.textOf(button), new RegExp(label));
+    assert.equal(button.querySelector('svg'), null, 'no bare icon stands in for the word');
     assert.match(button.getAttribute('aria-label')!, /, \d/);
     assert.ok(button.classList.contains('u-focus'));
-    assert.equal(button.getAttribute('aria-pressed'), label === 'Pendientes' ? 'true' : 'false');
+    assert.equal(button.getAttribute('aria-pressed'), label === 'Escaladas' ? 'true' : 'false');
   }
   const search = host.querySelector('input')!;
   assert.equal(search.placeholder, 'Buscar contacto o último mensaje');
@@ -252,11 +253,10 @@ test('original filter row switches states with one selection and capped visible 
     return d.h(ui.InboxTabs, { tab, counts: { pending: 1234, human: 456, bot: 789, all: 2479 }, onChange: setTab });
   }
   const host = await d.render(d.h(Filters));
-  const pending = d.getButton('Pendientes', host);
-  assert.equal(pending.getAttribute('aria-label'), 'Escalado: Pendientes, 1234');
-  assert.match(d.textOf(pending), /99\+/);
-  assert.equal(pending.querySelector('svg')?.getAttribute('aria-hidden'), 'true');
-  for (const label of ['En atención', 'Asistente', 'Todas', 'Pendientes']) {
+  const pending = d.getButton('Escaladas', host);
+  assert.equal(pending.getAttribute('aria-label'), 'Escaladas, 1234');
+  assert.match(d.textOf(pending), /Escaladas\s*99\+/);
+  for (const label of ['Con persona', 'Con bot', 'Todas', 'Escaladas']) {
     const button = d.getButton(label, host);
     await d.click(button);
     assert.equal(button.getAttribute('aria-pressed'), 'true');
@@ -384,18 +384,18 @@ test('open WhatsApp window: one bar with channel, quick replies and template ico
   assert.equal(d.findButton(/Usar plantilla/,host),null);
 });
 
-test('channel row sits below the state row; choosing a channel names it, keeps counts and shows the account', async () => {
+test('ux-1 B: no channel row; a conversation still names its channel on its row', async () => {
   const ig={...conversations[1],channelAccount:{...conversations[1].channelAccount!,accountId:'test-ig-account',kind:'instagram' as const,address:'@prueba'}};
   const data={...grid,conversations:[conversations[0],ig,conversations[2]]};
   globals.fetch=async()=>new Response(JSON.stringify(data));
   const host=await workspace(data);
   const head=host.querySelector('[data-ib-list-head]')!;
   const groups=[...head.querySelectorAll('[role="group"]')].map(g=>g.getAttribute('aria-label'));
-  assert.deepEqual(groups.slice(0,2),['Filtrar conversaciones','Filtrar por canal'],'state first, channel second');
-  assert.ok(d.getButton('Todos los canales, 3',head)); assert.ok(d.getButton('WhatsApp, 2',head));
-  await d.click(d.getButton('Instagram, 1',head));
-  assert.equal(d.getButton('Instagram, 1',head).getAttribute('aria-pressed'),'true');
-  assert.match(d.textOf(d.getButton('Instagram, 1',head)),/Instagram\s*1/,'the chosen channel shows its name and count');
-  assert.equal(host.querySelectorAll('[data-ib-row]').length,1);
-  assert.match(d.textOf(host.querySelector('[data-ib-row-channel]')),/Instagram · @prueba/);
+  assert.ok(!groups.includes('Filtrar por canal'),'the channel row is gone');
+  assert.equal(d.findButton('Todos los canales',head),null);
+  assert.equal(head.querySelector('select[aria-label="Filtrar por cuenta"]'),null);
+  assert.doesNotMatch(d.textOf(head),/Mostrando solo el flujo/,'no explanatory sentence');
+  await d.click(d.getButton('Todas',head));
+  assert.equal(host.querySelectorAll('[data-ib-row]').length,3);
+  assert.ok([...host.querySelectorAll('[data-ib-row-channel]')].some(n=>/Instagram · @prueba/.test(d.textOf(n))));
 });

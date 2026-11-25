@@ -1,6 +1,5 @@
 import { connection } from "next/server";
 import { getAgentSummary, isWorkflowHandoffActive } from "@worker/db/repositories/handoff.js";
-import { listChannelAccounts } from "@worker/db/repositories/inboxChannels.js";
 import { can, canAny, hasFullAccess } from "@/lib/access";
 import { listWorkflowsWithClientForTenant } from "@worker/db/repositories/workflows.js";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
@@ -73,7 +72,6 @@ export default async function ClientInboxPage({
   return (
     <ClientInboxWorkspace
       key={`${client.id}:${effective}`}
-      channelAccounts={await listChannelAccounts(scope.tenantId,client.id)}
       canReply={can(scope,"inbox.reply",client.id)}
       clientId={client.id}
       scope={effective}

@@ -4,13 +4,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChannelBadge, ChannelMark, CHANNEL_LABEL } from "./inbox/ChannelBadge";
-import type { ChannelAccountDTO, ChannelKind } from "@worker/inboxChannels/types.js";
+import { activeInboxFilters, activeFiltersLabel, flowFilterAvailable, type ActiveInboxFilter } from "@/lib/inboxFilters";
 import { InboxThread } from "./InboxThread";
 import { CustomerDetailsPanel } from "./CustomerDetailsPanel";
 import { PageShell } from "@/components/ui/PageShell";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PageTitle } from "@/components/ui/PageTitle";
-import { InboxAvatar, StateChip, IconBot, IconCheck, IconClockAlert, IconClose, IconFilter, IconLock, IconPerson, IconSearch } from "./inbox/InboxUi";
+import { InboxAvatar, StateChip, IconCheck, IconClose, IconFilter, IconLock, IconSearch } from "./inbox/InboxUi";
 import {
   conversationPreview,
   type HistoryTurnView,
@@ -90,11 +90,9 @@ export function ClientInboxWorkspace({
   viewerName,
   viewerIsFullAccess,
   workflows,
-  channelAccounts = [],
   canReply = true,
 }: {
   clientId: string;
-  channelAccounts?: ChannelAccountDTO[];
   canReply?: boolean;
   initial: GridPayload;
   /** The active workflow scope: 'all' or a workflow id (resolved by the page). */
@@ -123,8 +121,6 @@ export function ClientInboxWorkspace({
   const [stale, setStale] = useState(false);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<InboxTab>(() => INBOX_TABS.find((candidate) => candidate.key === requestedTab)?.key ?? DEFAULT_INBOX_TAB);
-  const [channel,setChannel] = useState<"all"|"none"|ChannelKind>(()=>{const kind=searchParams.get("channel");return kind==="whatsapp"||kind==="instagram"||kind==="messenger"||kind==="none"?kind:"all";});
-  const [account,setAccount] = useState("all");
 
   // MAI and other deep links may select a state without losing the saved drafts.
   useEffect(() => {
@@ -178,7 +174,7 @@ export function ClientInboxWorkspace({
 
   const now = new Date(data.asOf);
   const unfiltered = data.conversations;
-  const all = useMemo(()=>unfiltered.filter(v=>(channel==="all"||(channel==="none"?!v.channelAccount:v.channelAccount?.kind===channel))&&(account==="all"||v.channelAccount?.accountId===account)),[unfiltered,channel,account]);
+  const all = unfiltered;
   // Workflow-scoped at the data layer; here only the search and the tab narrow it.
   const searched = useMemo(() => all.filter((v) => matchesSearch(v, search)), [all, search]);
   const counts = tabCounts(searched);
@@ -193,13 +189,11 @@ export function ClientInboxWorkspace({
   useEffect(() => {
     if (!selectedView || revealedFor.current === selectedView.id) return;
     revealedFor.current = selectedView.id;
-    const inChannel = (channel === "all" || (channel === "none" ? !selectedView.channelAccount : selectedView.channelAccount?.kind === channel)) && (account === "all" || selectedView.channelAccount?.accountId === account);
     /* eslint-disable react-hooks/set-state-in-effect -- one-off reveal of an externally opened conversation */
-    if (!inChannel) { setChannel("all"); setAccount("all"); }
     if (!matchesSearch(selectedView, search)) setSearch("");
     if (!inTab(selectedView.mode, tab)) setTab("all");
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [selectedView, channel, account, search, tab]);
+  }, [selectedView, search, tab]);
 
   const hrefFor = useCallback(
     (id: string) => {
@@ -274,6 +268,23 @@ export function ClientInboxWorkspace({
     setSearch("");
     setTab("all");
   };
+
+  // ── Extra filters (lib/inboxFilters.ts): today the workflow scope only ──
+  const { setScope } = useScope();
+  const filters = activeInboxFilters({ scope, workflows, fallbackName: all.find((v) => v.workflowName)?.workflowName ?? null });
+  const clearScope = () => {
+    setScope(clientId, "all");
+    const p = new URLSearchParams(searchParams.toString());
+    p.delete("workflow");
+    const qs = p.toString();
+    router.push(`/clients/${encodeURIComponent(clientId)}/inbox${qs ? `?${qs}` : ""}`);
+  };
+  const clearFilter = (key: ActiveInboxFilter["key"]) => {
+    if (key === "flow") clearScope();
+  };
+  const clearAllFilters = () => {
+    for (const f of filters) clearFilter(f.key);
+  };
   const threadReady = thread && thread.header.id === selectedId ? thread : null;
 
   return (
@@ -305,7 +316,7 @@ export function ClientInboxWorkspace({
                 Historial
               </Link>
               {/* The in-list workflow selector writes the SAME scope as the header switcher. */}
-              {workflows && workflows.length > 0 ? <WorkflowSelector clientId={clientId} scope={scope} workflows={workflows} /> : null}
+              {workflows && flowFilterAvailable(workflows) ? <WorkflowSelector clientId={clientId} scope={scope} workflows={workflows} activeCount={filters.length} /> : null}
             </div>
             <div data-ib-search="" className="u-focus flex h-11 items-center gap-2 rounded-xl border border-transparent bg-chip px-3 md:h-9">
               <span className="text-faint">
@@ -328,15 +339,9 @@ export function ClientInboxWorkspace({
             </div>
             <p id={searchHelpId} className="sr-only">Por nombre, número o último mensaje. No busca en todo el historial.</p>
             <InboxTabs tab={tab} counts={counts} onChange={setTab} />
-            {/* Channel row, below the approved state row and independent of it: «Todos los canales N»
-                plus one brand mark per channel; the chosen one shows its name and count. */}
-            <div role="group" aria-label="Filtrar por canal" data-ib-channels="" className="flex w-full gap-1.5">
-              {(["all","whatsapp","instagram","messenger","none"] as const).filter(kind=>kind!=="none"||channel==="none"||unfiltered.some(v=>!v.channelAccount)).map(kind=>{const on=channel===kind;const n=kind==="all"?unfiltered.length:kind==="none"?unfiltered.filter(v=>!v.channelAccount).length:unfiltered.filter(v=>v.channelAccount?.kind===kind).length;const label=kind==="all"?"Todos los canales":kind==="none"?"Otras":CHANNEL_LABEL[kind];return <button key={kind} type="button" aria-pressed={on} aria-label={kind==="none"?`Otras (sin cuenta de canal conectada), ${n}`:`${label}, ${n}`} title={kind==="none"?"Conversaciones del asistente sin una cuenta de canal conectada":label} onClick={()=>{setChannel(kind);setAccount("all");setTab("all");}} className={`u-focus inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-[10px] border px-2.5 text-[13px] transition-colors md:h-8 md:min-w-9 ${on?"min-w-0 flex-1 border-foreground font-semibold text-foreground":"shrink-0 border-line-strong text-muted hover:bg-subtle"}`}>
-                {kind==="all"?<IconLayers/>:kind==="none"?<IconChat/>:<ChannelMark kind={kind}/>}{on?<><span className="truncate">{kind==="all"?"Todos":label}</span><span className="font-normal tabular-nums text-faint">{capCount(n)}</span></>:null}
-              </button>;})}
-            </div>
-            {channel!=="all"&&channelAccounts.filter(a=>a.kind===channel).length>1?<label className="flex items-center gap-2 text-xs text-muted">Cuenta<select aria-label="Filtrar por cuenta" value={account} onChange={e=>{setAccount(e.target.value);setTab("all");}} className="u-focus min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2"><option value="all">Todas las cuentas</option>{channelAccounts.filter(a=>a.kind===channel).map(a=><option key={a.id} value={a.id}>{a.label} · {a.address??"Sin dirección verificada"}</option>)}</select></label>:null}
-            {scope !== "all" ? <ActiveWorkflowFilter clientId={clientId} name={workflows?.find((w) => w.id === scope)?.name ?? all.find((v) => v.workflowName)?.workflowName ?? null} /> : null}
+            {/* Only when something beyond the default narrows the list: one compact line of
+                removable chips and a single «Limpiar». No sentence, no empty line. */}
+            {filters.length > 0 ? <ActiveFilters filters={filters} onRemove={clearFilter} onClear={clearAllFilters} /> : null}
             {stale && !threadReady ? (
               <p role="status" className="flex items-center justify-between gap-2 rounded-lg bg-chip px-2.5 py-1.5 text-xs text-muted">
                 No pudimos actualizar la bandeja. La información puede estar desactualizada.
@@ -347,13 +352,12 @@ export function ClientInboxWorkspace({
             ) : null}
           </div>
 
-          {/* pb-20: the last row can scroll clear of the floating MAI button (bottom-right). */}
-          <div className="min-h-0 flex-1 overflow-y-auto pb-20">
+          <div className="min-h-0 flex-1 overflow-y-auto pb-4">
             {all.length === 0 ? (
               scope !== "all" && workflowHandoffActive === false ? (
                 <WorkflowNotSetUp settingsHref={viewerIsFullAccess ? scopeHref(clientId, "settings", scope) : null} />
               ) : (
-                <EmptyNote title={channel==="all"?"Todavía no hay conversaciones":channel==="none"?"Todas las conversaciones tienen un canal conectado":`Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
+                <EmptyNote title="Todavía no hay conversaciones" body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
               )
             ) : search.trim() && searched.length === 0 ? (
               <div className="flex flex-col items-start gap-2 px-4 py-6">
@@ -497,32 +501,62 @@ export function ClientInboxWorkspace({
   );
 }
 
-/** Todas · Escalado · Persona · Bot — the same groups, with counts. */
+/**
+ * ux-1 B — the conversation state as ONE segmented control with words: Escaladas · Con persona ·
+ * Con bot · Todas, each with its count. The active segment is filled (unmistakable in both
+ * themes, tokens only); the urgent colour is reserved for «Escaladas» while it has any.
+ */
 export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
   return (
-    // Always the full width of the column (each tab grows from its own content), a
-    // little apart from the search field above.
-    <div role="group" aria-label="Filtrar conversaciones" className="mt-1.5 flex w-full gap-1 md:mt-1">
+    // The count sits under the word: the list column is narrow at every width (≈340 px on a
+    // desktop, the screen on a phone), and «Con persona 99+» must never crowd.
+    <div role="group" aria-label="Filtrar conversaciones" data-ib-segments="" className="mt-1.5 flex w-full gap-0.5 rounded-xl border border-line bg-chip p-0.5 md:mt-1">
       {INBOX_TABS.map((t) => {
         const on = t.key === tab;
-        const icon = t.key === "pending" ? <IconClockAlert /> : t.key === "human" ? <IconPerson className="size-3.5" /> : t.key === "bot" ? <IconBot className="size-3.5" /> : null;
+        const urgent = t.key === "pending" && counts.pending > 0;
         return (
           <button
             key={t.key}
             type="button"
             aria-pressed={on}
-            data-ib-tab=""
-            title={t.name}
-            aria-label={`${t.label && t.label !== t.name ? `${t.label}: ` : ""}${t.name}, ${counts[t.key]}`}
+            data-ib-segment=""
+            data-urgent={urgent ? "" : undefined}
+            aria-label={`${t.label}, ${counts[t.key]}`}
             onClick={() => onChange(t.key)}
-            className={`u-focus inline-flex h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-sm transition-colors min-[380px]:px-2.5 md:h-8 md:gap-1 md:px-2 md:text-[0.8125rem] ${on ? "border-ink bg-ink font-semibold text-ink-fg" : "border-line-strong text-foreground hover:bg-subtle"}`}
+            className={`u-focus inline-flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[10px] px-1 text-[0.8125rem] leading-none transition-colors md:h-11 ${on ? "bg-ink font-semibold text-ink-fg shadow-[var(--shadow-card)]" : "text-muted hover:bg-subtle hover:text-foreground"}`}
           >
-            {icon}
-            {t.label ? <span>{t.label}</span> : null}
-            <span data-ib-count="" className={`tabular-nums ${on ? "" : "text-muted"}`}>{capCount(counts[t.key])}</span>
+            <span>{t.label}</span>
+            <span
+              data-ib-count=""
+              className={`tabular-nums ${urgent ? "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[0.6875rem] font-semibold text-surface" : on ? "opacity-80" : "text-faint"}`}
+            >
+              {capCount(counts[t.key])}
+            </span>
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** The active extra filters: small removable chips on one compact line, then «Limpiar». */
+function ActiveFilters({ filters, onRemove, onClear }: { filters: ActiveInboxFilter[]; onRemove: (key: ActiveInboxFilter["key"]) => void; onClear: () => void }) {
+  return (
+    <div role="group" aria-label="Filtros activos" data-ib-active-filters="" className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+        {filters.map((f) => (
+          <span key={f.key} data-ib-filter-chip="" className="inline-flex h-7 min-w-0 max-w-full shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface pl-2.5 pr-0.5 text-xs text-foreground">
+            <span className="shrink-0 text-muted">{f.label}:</span>
+            <span className="min-w-0 max-w-[180px] truncate font-medium">{f.value}</span>
+            <button type="button" onClick={() => onRemove(f.key)} aria-label={`Quitar filtro ${f.label}: ${f.value}`} className="u-focus inline-flex size-6 shrink-0 items-center justify-center rounded-full text-faint hover:bg-subtle hover:text-foreground">
+              <IconClose />
+            </button>
+          </span>
+        ))}
+      </div>
+      <button type="button" onClick={onClear} className="u-focus inline-flex h-7 shrink-0 items-center rounded-md px-1.5 text-xs font-medium text-foreground underline-offset-2 hover:underline">
+        Limpiar
+      </button>
     </div>
   );
 }
@@ -532,7 +566,7 @@ export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Re
  * second filter: choosing writes the SAME scope (cookie + `?workflow=`), so the header, the
  * sidebar links and this list can never disagree.
  */
-function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; scope: "all" | string; workflows: InboxWorkflowOption[] }) {
+function WorkflowSelector({ clientId, scope, workflows, activeCount }: { clientId: string; scope: "all" | string; workflows: InboxWorkflowOption[]; activeCount: number }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { setScope } = useScope();
@@ -601,13 +635,19 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Elegir flujo"
+        aria-label={activeFiltersLabel(activeCount)}
+        title="Filtrar por flujo"
         data-ib-workflow=""
-        data-on={scope !== "all" ? "" : undefined}
+        data-on={activeCount > 0 ? "" : undefined}
         onClick={toggle}
-        className={`inline-flex size-11 items-center justify-center rounded-xl border transition-colors md:size-9 ${scope !== "all" ? "border-ink text-foreground" : "border-line-strong text-foreground hover:bg-subtle"}`}
+        className={`relative inline-flex size-11 items-center justify-center rounded-xl border transition-colors md:size-9 ${activeCount > 0 ? "border-ink text-foreground" : "border-line-strong text-foreground hover:bg-subtle"}`}
       >
         <IconFilter />
+        {activeCount > 0 ? (
+          <span aria-hidden data-ib-filter-count="" className="absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-[0.6875rem] font-semibold tabular-nums text-ink-fg">
+            {activeCount}
+          </span>
+        ) : null}
       </button>
       {open && pos ? (
         <div
@@ -630,14 +670,6 @@ function WorkflowSelector({ clientId, scope, workflows }: { clientId: string; sc
 
 function IconHistory() {
   return <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>;
-}
-
-function IconChat() {
-  return <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>;
-}
-
-function IconLayers() {
-  return <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>;
 }
 
 function GroupDot({ tone }: { tone: "attention" | "human" | "bot" }) {
@@ -761,30 +793,5 @@ function ThreadSkeleton() {
         ))}
       </div>
     </div>
-  );
-}
-
-/** "Mostrando solo el flujo X · Quitar filtro" — the persisted scope, visible and clearable. */
-function ActiveWorkflowFilter({ clientId, name }: { clientId: string; name: string | null }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const { setScope } = useScope();
-  const clear = () => {
-    setScope(clientId, "all");
-    const p = new URLSearchParams(searchParams.toString());
-    p.delete("workflow");
-    const qs = p.toString();
-    router.push(`/clients/${encodeURIComponent(clientId)}/inbox${qs ? `?${qs}` : ""}`);
-  };
-  return (
-    <p role="status" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
-      <span>
-        Mostrando solo el flujo <strong className="font-medium text-foreground">{name ?? "seleccionado"}</strong>
-      </span>
-      <span aria-hidden>·</span>
-      <button type="button" onClick={clear} className="u-focus inline-flex items-center rounded-md font-medium text-foreground underline-offset-2 hover:underline max-md:min-h-[44px]">
-        Quitar filtro
-      </button>
-    </p>
   );
 }
