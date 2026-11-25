@@ -22,11 +22,12 @@ export function ThreadActions({
   /** Phone second row: smaller secondary. */
   compact?: boolean;
 }) {
+  // ux-1 C: lives in the composer bar; the disabled reason is visible there (not only sr-only).
   const p = plan.primary;
   if (!p) return null;
   const isTake = p.kind === "take";
   return (
-    <div className="flex shrink-0 items-center gap-2">
+    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
       {plan.secondary ? (
         <button type="button" onClick={() => onRequest("dismiss")} disabled={busy} data-ib-pill="" data-ib-outline="" className={`${BTN_SECONDARY} ${compact ? "max-sm:hidden" : ""}`}>
           {plan.secondary.label}
@@ -45,7 +46,7 @@ export function ThreadActions({
         {p.label}
       </button>
       {p.disabledReason ? (
-        <span id="thread-action-reason" className="sr-only">
+        <span id="thread-action-reason" className="basis-full text-right text-xs text-faint">
           {p.disabledReason}
         </span>
       ) : null}

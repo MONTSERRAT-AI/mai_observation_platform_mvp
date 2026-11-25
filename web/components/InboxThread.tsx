@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { TemplateSelector } from "./inbox/TemplateSelector";
 import { ChannelBadge,CHANNEL_LABEL,CHANNEL_TEXT } from "./inbox/ChannelBadge";
 import { channelSendPolicy } from "@worker/inboxChannels/policy.js";
 import { ThreadActions } from "./ThreadActions";
 import { Composer } from "./Composer";
 import { MessageTranscript } from "./MessageTranscript";
-import { InboxAvatar, InboxConfirm, StateChip, IconAlert, IconArrowDown, IconBack, IconBot, IconPerson } from "./inbox/InboxUi";
+import { InboxAvatar, InboxConfirm, StateChip, IconArrowDown, IconBack, IconPerson } from "./inbox/InboxUi";
+import { ResponderIndicator, responderIndicatorState } from "./inbox/ResponderIndicator";
+import { OriginChip } from "@/components/ui/OriginChip";
 import {
   formatConversationRef,
   type ThreadEventView,
@@ -22,7 +23,6 @@ import {
   confirmCopy,
   conversationTitle,
   isPhoneRef,
-  responder,
   threadActionPlan,
   windowChip,
   windowState,
@@ -266,8 +266,14 @@ export function InboxThread({
   if (chip && awaitingReply && !chip.open) chip.label = "Plantilla enviada · esperando respuesta";
   const blockLine = awaitingReply && !sendPolicy.allowed && sendPolicy.code==="window_closed" ? "Plantilla enviada · esperando respuesta. El texto libre se habilita cuando el cliente responda." : sendPolicy.reason;
   const nativeAssistant=header.channelAccount?.transport==='meta'&&header.channelAccount.assistantAvailable===true;
-  const baseWho = responder(header.mode, header.assignedAgentUserId, header.assignedAgentName, viewerUserId);
-  const who=header.channelAccount?.transport==='meta'&&header.mode==='bot'?{...baseWho,label:nativeAssistant?'Asistente responde':'Asistente no disponible'}:baseWho;
+  // ux-1 C: who has the conversation — the header's right-hand indicator (same in both themes).
+  const indicator = responderIndicatorState({
+    mode: header.mode,
+    assignedName: header.assignedAgentName,
+    assignedIsViewer: header.assignedAgentUserId !== null && header.assignedAgentUserId === viewerUserId,
+    viewerName,
+    nativeAssistant: header.channelAccount?.transport === "meta" ? (nativeAssistant ? "available" : "unavailable") : null,
+  });
   const basePlan = threadActionPlan({
     mode: header.mode,
     assignedUserId: header.assignedAgentUserId,
@@ -350,30 +356,20 @@ export function InboxThread({
   };
 
   const pipeline = initial.pipeline;
-  const chips = (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span data-ib-who-text="" className="contents">
-        <StateChip kind={who.kind}>{who.label}</StateChip>
-      </span>
+  // Header chips: the WhatsApp window, origin (the platform's OriginChip) and stage. Who answers
+  // is the indicator on the right; the ficha opens from «Ficha» (no second «Ver ficha» link).
+  const hasChips = Boolean(chip || pipeline?.origin || pipeline?.oppStage);
+  const chips = hasChips ? (
+    <div data-ib-chips="" className="flex min-w-0 flex-wrap items-center gap-1.5">
       {chip ? <StateChip kind={chip.open ? "open" : "closed"}>{chip.label}</StateChip> : null}
-      {pipeline?.origin ? (
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${pipeline.origin.tone}`} title="De dónde vino este contacto">
-          {pipeline.origin.label}
-          {pipeline.origin.detail ? <span className="font-normal opacity-80">· {pipeline.origin.detail}</span> : null}
-        </span>
-      ) : null}
+      {pipeline?.origin ? <OriginChip chip={pipeline.origin} detail={pipeline.origin.detail} /> : null}
       {pipeline?.oppStage ? (
         <span className="inline-flex items-center rounded-full bg-chip px-2 py-0.5 text-[0.6875rem] font-medium text-muted" title="Etapa de la oportunidad">
           {pipeline.oppStage}
         </span>
       ) : null}
-      {pipeline?.contactId ? (
-        <Link href={`/clients/${clientId}/contacts/${pipeline.contactId}`} className="u-focus text-[0.6875rem] text-accent hover:underline">
-          Ver ficha ↗
-        </Link>
-      ) : null}
     </div>
-  );
+  ) : null;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -404,13 +400,7 @@ export function InboxThread({
               {sub ? ` · ${sub}` : ""}
             </span>
           </div>
-          {/* Grafito: who answers as a round icon chip (the text chip steps aside there). */}
-          <span data-ib-who-icon="" data-kind={who.kind} role="img" aria-label={who.label} title={who.label}>
-            {who.kind === "bot" ? <IconBot /> : who.kind === "pending" ? <IconAlert /> : <IconPerson />}
-          </span>
-          <div className="hidden lg:flex">
-            <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} />
-          </div>
+          <ResponderIndicator state={indicator} />
           {onOpenDetails ? (
             <button
               type="button"
@@ -428,15 +418,7 @@ export function InboxThread({
             </button>
           ) : null}
         </div>
-        {/* Phone: the chips get their own row and the action the next, right-aligned (3a);
-            tablet: side by side; desktop: the action lives in the first row. */}
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          {chips}
-          <div className="self-end lg:hidden">
-            <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} compact />
-          </div>
-        </div>
-        {plan.primary?.disabledReason ? <p className="text-xs text-faint">{plan.primary.disabledReason}</p> : null}
+        {chips}
       </header>
 
       {stale || inboxStale ? (
@@ -454,8 +436,7 @@ export function InboxThread({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        {/* pb-16: the newest message can scroll clear of the floating MAI button above the composer. */}
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-16 pt-4 md:px-5 md:pt-3">
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-4 pt-4 md:px-5 md:pt-3">
           {history.length > 0 ? <HistoryInline turns={history} /> : null}
           <MessageTranscript
             messages={visible}
@@ -491,7 +472,7 @@ export function InboxThread({
           onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}
           channel={header.channelAccount?.kind ?? null}
           windowNotice={whatsapp && !sendPolicy.allowed && sendPolicy.code === "window_closed" ? { kind: awaitingReply ? "awaiting" : "closed", contact: title.kind === "unknown" ? "el cliente" : title.text } : null}
-          onTake={canReply && plan.primary?.kind === "take" ? () => setConfirm("take") : undefined}
+          handoff={plan.primary ? <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} /> : null}
         />
       </div>
 

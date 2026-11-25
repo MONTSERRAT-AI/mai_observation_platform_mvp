@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OriginChip } from "@/components/ui/OriginChip";
 import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
 import { ContactAvatar } from "@/components/contacts/ContactAvatar";
@@ -77,7 +78,7 @@ function OriginCell({ c, canSeeOrigin }: { c: ContactListItem; canSeeOrigin: boo
   });
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <span className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${chip.tone}`}>{chip.label}</span>
+      <OriginChip chip={chip} />
       {detail ? (
         <span className="truncate text-[0.6875rem] text-faint" title={detail}>{detail}</span>
       ) : null}

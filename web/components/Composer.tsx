@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { loadQuickReplies } from "@/lib/quickReplyActions";
 import { beginReply, insertQuickReply, draftKey, finishReply, readReplyDraft, recoverReply, serverDraft, subscribeDraft, updateReplyDraft, type ReplyOutcome } from "@/lib/inboxDrafts";
 import type { InboxMode } from "@/lib/inboxView";
@@ -28,7 +28,12 @@ export function Composer({
   onOpenTemplate,
   channel = null,
   windowNotice = null,
+  handoff = null,
 }: {
+  /** ux-1 C: the conversation's handoff actions (take / return to the bot / return without
+   *  taking), rendered in the composer bar — the header no longer carries them. When given,
+   *  it replaces the lone «Tomar conversación» button. */
+  handoff?: ReactNode;
   /** The conversation's channel: its mark leads the bar and names the placeholder. */
   channel?: ChannelKind | null;
   /** WhatsApp only: the 24 h window is closed (or a template awaits the reply). */
@@ -100,11 +105,11 @@ export function Composer({
           <span className="min-w-0 flex-1 text-sm leading-snug text-muted">
             {mode === "bot" ? "El bot está respondiendo. Toma la conversación para escribir." : "Nadie está respondiendo todavía. Tómala para escribir."}
           </span>
-          {onTake ? (
+          {handoff ?? (onTake ? (
             <button type="button" onClick={onTake} disabled={Boolean(takeDisabledReason)} title={takeDisabledReason ?? undefined} data-ib-pill="" className={BTN_PRIMARY}>
               Tomar conversación
             </button>
-          ) : null}
+          ) : null)}
           {takeDisabledReason ? <span className="w-full text-xs text-faint">{takeDisabledReason}</span> : null}
         </div>
       );
@@ -219,11 +224,12 @@ export function Composer({
         </div>
       ) : null}
       {(blockedReason && !windowNotice) || !canReply ? <p role="status" className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted"><span className="mt-0.5"><IconLock/></span>{!canReply?"Tienes permiso de consulta: puedes leer la conversación y ver plantillas, pero no enviar mensajes.":blockedReason}</p>:null}
+      {mode === "human" && handoff ? <div data-ib-handoff="" className="flex flex-wrap items-center justify-end gap-2">{handoff}</div> : null}
       <div className="relative">
         {editor()}
         {quickOpen?<div className="absolute bottom-full right-0 z-30 mb-2 max-h-72 w-[min(340px,calc(100vw-2rem))] overflow-auto rounded-xl border border-line bg-popover p-2 shadow-[0_10px_28px_rgba(18,21,27,0.14)]" aria-label="Respuestas rápidas">
           <div className="flex items-center justify-between px-2 py-1"><span className="text-xs font-semibold">Respuestas rápidas del equipo · no son plantillas de WhatsApp</span><button type="button" className="u-focus min-h-11 px-2 text-xs md:min-h-9" onClick={()=>setQuickOpen(false)}>Cerrar</button></div>
-          {quickError?<p role="status" className="p-2 text-xs text-danger">{quickError}</p>:quick===null?<p className="p-2 text-sm text-muted">Cargando…</p>:!quick.length?<p className="p-2 text-sm text-muted">Aún no hay respuestas guardadas. Puedes gestionarlas en Plantillas.</p>:quick.map(r=><div key={r.id} className="border-t border-line p-2"><p className="text-sm font-medium">{r.title}</p><p className="my-1 line-clamp-2 text-xs text-muted">{r.body}</p><div className="flex gap-3"><button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 font-medium underline" onClick={()=>insert(r.body)}>Insertar</button>{text?<button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 underline" onClick={()=>(setReplaceError(""),setReplace({body:r.body,title:r.title,baseline:text}))}>Reemplazar borrador</button>:null}</div></div>)}
+          {quickError?<p role="status" className="p-2 text-xs text-danger">{quickError}</p>:quick===null?<p className="p-2 text-sm text-muted">Cargando…</p>:!quick.length?<p className="p-2 text-sm text-muted">Aún no hay respuestas guardadas.</p>:quick.map(r=><div key={r.id} className="border-t border-line p-2"><p className="text-sm font-medium">{r.title}</p><p className="my-1 line-clamp-2 text-xs text-muted">{r.body}</p><div className="flex gap-3"><button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 font-medium underline" onClick={()=>insert(r.body)}>Insertar</button>{text?<button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 underline" onClick={()=>(setReplaceError(""),setReplace({body:r.body,title:r.title,baseline:text}))}>Reemplazar borrador</button>:null}</div></div>)}
         </div>:null}
       </div>
       <p role="status" className={insertNotice?"text-xs text-muted":"sr-only"}>{insertNotice}</p>

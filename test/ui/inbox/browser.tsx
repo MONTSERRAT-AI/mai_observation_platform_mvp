@@ -4,6 +4,9 @@ import { ClientInboxWorkspace } from '../../../web/components/ClientInboxWorkspa
 import { grid, thread } from './fixtures';
 const qa = globalThis as any;
 const params = new URLSearchParams(location.search);
+// ?mode=bot|pending|human: the open thread's state, on an automation (n8n) channel.
+const modeParam = params.get('mode');
+if (modeParam) Object.assign(thread.header, { mode: modeParam, channelAccount: { ...thread.header.channelAccount, transport: 'automation' }, assignedAgentUserId: modeParam === 'human' ? 'reception' : null, assignedAgentName: modeParam === 'human' ? 'Recepción' : null });
 const initialId = params.get('thread') ? thread.header.id : null;
 // Review knobs: ?theme=light|dark (default dark), ?scope=all|test-flow, ?flows=0|1|2.
 document.documentElement.classList.toggle('dark', params.get('theme') !== 'light');
