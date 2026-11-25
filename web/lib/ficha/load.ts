@@ -1,0 +1,192 @@
+import "server-only";
+import { getContactById, listContactConversations } from "@worker/db/repositories/contacts.js";
+import { getContactOriginDetail } from "@worker/db/repositories/attribution.js";
+import { listAppointmentsForContact, type AppointmentListItem } from "@worker/db/repositories/scheduling/appointments.js";
+import { listNotesForContact } from "@worker/db/repositories/contactNotes.js";
+import { listTagsForContact } from "@worker/db/repositories/contactTags.js";
+import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
+import { getLatestOpportunityForContact, getOpportunityPaymentSummary } from "@worker/db/repositories/pipeline.js";
+import { listMessages } from "@worker/db/repositories/handoff.js";
+import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
+import { listStaff, type StaffRow } from "@worker/db/repositories/scheduling/staff.js";
+import { getRecordedPaymentForAppointment } from "@worker/db/repositories/scheduling/payments.js";
+import { listPaymentMethods } from "@worker/db/repositories/scheduling/paymentMethods.js";
+import { formatInternational } from "@/lib/phone";
+import type { AppointmentStatus } from "@/components/scheduling/agenda/status";
+import type { AppointmentRaw, ApptRaw, FichaViewer, PersonRaw } from "./build";
+
+/**
+ * SERVER LOADERS for the ficha system: they gather, from EXISTING repository reads only, the raw
+ * shapes lib/ficha/build.ts turns into views. Every read is scoped by (tenant, client).
+ *
+ * They skip what the viewer could never see (no messages without inbox.view, no payment without
+ * payments.view, no sale without pipeline.view), so a ficha never fetches more than its screen
+ * already may show; the builder applies the same rules again when it draws.
+ */
+
+export interface FichaModules {
+  crm: boolean;
+  scheduling: boolean;
+  inbox: boolean;
+}
+
+export async function loadModules(tenantId: string, clientId: string): Promise<FichaModules> {
+  const [crm, scheduling, inbox] = await Promise.all([
+    isClientModuleEnabled(tenantId, clientId, "crm"),
+    isClientModuleEnabled(tenantId, clientId, "scheduling"),
+    isClientModuleEnabled(tenantId, clientId, "inbox"),
+  ]);
+  return { crm, scheduling, inbox };
+}
+
+/** Staff photos by id (the PII-free operational read the Agenda already uses). */
+export async function loadStaffPhotos(tenantId: string, clientId: string): Promise<Map<string, StaffRow>> {
+  const rows = await listStaff(tenantId, { clientId, includeInactive: true });
+  return new Map(rows.map((s) => [s.id, s]));
+}
+
+export function toApptRaw(a: AppointmentListItem, staff: Map<string, StaffRow>): ApptRaw {
+  return {
+    id: a.id,
+    startAt: a.start_at.toISOString(),
+    endAt: a.service_end_at.toISOString(),
+    status: a.status as AppointmentStatus,
+    serviceName: a.service_name_snapshot,
+    staffName: a.staff_name,
+    staffPhotoUrl: staff.get(a.staff_id)?.public_photo_url ?? null,
+    siteTimezone: a.site_timezone,
+  };
+}
+
+export async function loadPersonRaw(
+  tenantId: string,
+  clientId: string,
+  contactId: string,
+  viewer: FichaViewer,
+  ctx: { modules: FichaModules; staff: Map<string, StaffRow>; timezone: string; conversationId?: string | null },
+): Promise<PersonRaw | null> {
+  const contact = await getContactById(tenantId, contactId, clientId);
+  if (!contact) return null;
+  const p = viewer.perms;
+  const { modules } = ctx;
+  const wantCrm = modules.crm && p.has("contacts.view");
+  const wantSale = modules.crm && p.has("pipeline.view");
+  const wantInbox = modules.inbox && p.has("inbox.view") && !viewer.isProfessional;
+  const wantAgenda = modules.scheduling && p.has("agenda.view");
+  const wantOriginAd = wantCrm && p.has("campaigns.view") && (contact.origin_kind === "meta_ad" || contact.origin_kind === "meta_post");
+
+  const [appts, notes, tags, fieldDefs, opp, conversations, origin] = await Promise.all([
+    wantAgenda ? listAppointmentsForContact(tenantId, contactId, clientId) : Promise.resolve([]),
+    wantCrm ? listNotesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
+    wantCrm ? listTagsForContact(tenantId, clientId, contactId) : Promise.resolve([]),
+    wantCrm ? listFieldDefinitions(tenantId, clientId, { enabledOnly: true }) : Promise.resolve([]),
+    wantSale ? getLatestOpportunityForContact(tenantId, clientId, contactId) : Promise.resolve(null),
+    wantInbox && ctx.conversationId === undefined ? listContactConversations(tenantId, contactId, clientId) : Promise.resolve([]),
+    wantOriginAd ? getContactOriginDetail(tenantId, clientId, contactId) : Promise.resolve(null),
+  ]);
+  const conversationId = wantInbox ? (ctx.conversationId !== undefined ? ctx.conversationId : (conversations[0]?.id ?? opp?.conversation_id ?? null)) : null;
+  const [messages, payment] = await Promise.all([
+    conversationId ? listMessages(tenantId, conversationId, { limit: 2 }) : Promise.resolve([]),
+    opp && p.has("payments.view") ? getOpportunityPaymentSummary(tenantId, opp.id) : Promise.resolve(null),
+  ]);
+  const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+  return {
+    clientId,
+    timezone: ctx.timezone,
+    modules,
+    contact: {
+      id: contact.id,
+      name: contact.name,
+      phoneE164: contact.phone_e164,
+      phoneDisplay: contact.phone_e164 ? formatInternational(contact.phone_e164) : null,
+      whatsappUsername: contact.whatsapp_username,
+      email: contact.email,
+      channel: contact.channel,
+      channelUserId: contact.channel_user_id,
+      customerType: contact.customer_type,
+      consent: contact.messaging_consent,
+      origin: {
+        kind: contact.origin_kind,
+        adName: null,
+        adHeadline: origin?.ad?.headline ?? null,
+        adIsTest: origin?.ad ? /^TEST-/i.test(origin.ad.externalId) : null,
+        campaignName: origin?.campaign?.name ?? null,
+      },
+      customFields: contact.custom_fields ?? {},
+    },
+    fieldDefs: fieldDefs.map((d) => ({ key: d.key, label: d.label, type: d.type })),
+    appointments: appts.map((a) => toApptRaw(a, ctx.staff)),
+    sale: opp
+      ? {
+          id: opp.id,
+          stage: opp.stage,
+          status: opp.status,
+          stamps: { lead: iso(opp.lead_at), qualified: iso(opp.qualified_at), booked: iso(opp.booked_at), attended: iso(opp.attended_at), paid: iso(opp.paid_at) },
+          lostReason: opp.lost_reason,
+          lostNote: opp.lost_note,
+          closedAt: iso(opp.closed_at),
+          qualService: opp.qualification_service,
+          qualTimeframe: opp.qualification_timeframe,
+          payment,
+        }
+      : null,
+    conversationId,
+    // listMessages is newest-first; the builder wants oldest → newest.
+    messages: messages
+      .slice()
+      .reverse()
+      .map((m) => ({ id: m.id, sender: m.sender, text: m.text, at: m.occurred_at.toISOString() })),
+    notes: notes.map((n) => ({ id: n.id, body: n.body, authorName: n.author_name, createdAt: n.created_at.toISOString() })),
+    tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+  };
+}
+
+export async function loadAppointmentRaw(
+  tenantId: string,
+  clientId: string,
+  a: AppointmentListItem,
+  viewer: FichaViewer,
+  ctx: { modules: FichaModules; staff: Map<string, StaffRow>; timezone: string; viewerUserId: string },
+): Promise<AppointmentRaw> {
+  const wantPayment = viewer.perms.has("payments.view");
+  const [recorded, methods, person] = await Promise.all([
+    wantPayment && a.status === "completed" ? getRecordedPaymentForAppointment(tenantId, clientId, a.id) : Promise.resolve(null),
+    wantPayment && a.status === "completed" ? listPaymentMethods(tenantId, clientId) : Promise.resolve([]),
+    a.contact_id
+      ? loadPersonRaw(tenantId, clientId, a.contact_id, viewer, {
+          ...ctx,
+          // The appointment's own conversation (an agent booking) wins; otherwise the person's latest.
+          ...(a.source_conversation_id ? { conversationId: a.source_conversation_id } : {}),
+        })
+      : Promise.resolve(null),
+  ]);
+  return {
+    clientId,
+    appt: {
+      ...toApptRaw(a, ctx.staff),
+      publicReference: a.public_reference,
+      durationMin: a.duration_min_snapshot,
+      origin: a.origin,
+      price: a.price_snapshot,
+      contactId: a.contact_id,
+      guestName: a.guest_name,
+      // The agenda computes this per appointment with the server's own gate; an agency viewer
+      // passes it (canAccessSchedulingSite/Staff are true for non-professional logins).
+      canModify: !viewer.isProfessional,
+      // Known only to a viewer who may see payments — the Agenda's lock reads payment_state, which
+      // is likewise only loaded with payments.view (the server refuses the change regardless).
+      paymentLocked: !!recorded,
+    },
+    payment: wantPayment
+      ? {
+          state: a.status === "completed" ? (recorded ? "recorded" : "pending") : null,
+          total: recorded?.total ?? null,
+          method: recorded ? (methods.find((m) => m.key === recorded.method_key)?.label ?? recorded.method_key) : null,
+          recordedByMe: recorded ? recorded.recorded_by === ctx.viewerUserId : null,
+          paidAt: recorded ? recorded.paid_at.toISOString() : null,
+        }
+      : null,
+    person,
+  };
+}
