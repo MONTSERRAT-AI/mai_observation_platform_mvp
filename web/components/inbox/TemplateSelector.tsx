@@ -5,7 +5,7 @@ import { Button, Field, INPUT } from "@/components/ui/controls";
 import { useFocusTrap } from "@/components/ui/Overlay";
 import { loadTemplateSelectorAction, refreshTemplateCatalogAction, sendTemplateAction } from "@/lib/templateActions";
 import { templateCategoryLabel, templateDisabledReason, templateDisplayName, templateLanguageLabel, type OfficialTemplate, type TemplateCatalog } from "@worker/inboxTemplates/model.js";
-import { TemplatePreview, TemplateStatus } from "./TemplatesPanel";
+import { TemplatePreview, TemplateStatus } from "./TemplatePreview";
 import "./templates.css";
 
 export interface TemplateSelectorProps { clientId: string; conversationId: string; channelAccountId?: string; onClose: () => void; onSent: (result: { kind: 'sent' | 'unknown'; messageId: string }) => void }
