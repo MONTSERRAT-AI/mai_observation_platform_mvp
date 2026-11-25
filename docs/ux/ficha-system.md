@@ -1,0 +1,162 @@
+# The ficha system
+
+One design for every ficha (drawer, side panel or sheet that shows a person or an appointment).
+Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline) and ux-4 to the appointment and «Nueva cita».
+This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
+
+## Where things live
+
+| What | Where |
+| --- | --- |
+| View models (what a ficha draws) | `web/lib/ficha/model.ts` |
+| Rules: identity, quick actions, section order, sale progress, links | `web/lib/ficha/rules.ts` |
+| Permissions: raw data + viewer → view (**the only place a rule is applied**) | `web/lib/ficha/build.ts` |
+| Server loaders (existing repository reads only) | `web/lib/ficha/load.ts` |
+| Date and time labels | `web/lib/ficha/format.ts` |
+| Shell, rows, footer, overflow, confirmation | `web/components/ficha/FichaShell.tsx` |
+| Identity header and quick actions | `web/components/ficha/PersonHeader.tsx` |
+| Shared sections | `web/components/ficha/sections.tsx` |
+| `PersonAvatar`, `StaffAvatar` | `web/components/ficha/Avatars.tsx` |
+| Chips (client type, appointment state; origin = `components/ui/OriginChip`) | `web/components/ficha/Chips.tsx` |
+| The three fichas | `PersonFicha.tsx`, `AppointmentFicha.tsx`, `NewAppointmentFicha.tsx` |
+
+Components never fetch data and never decide permissions: a field the viewer may not see arrives as `null` from `build.ts`, so it is not drawn.
+
+## The shell
+
+- **Size.** A right-side drawer, **440 px** from 640 px of window width up; a full-screen sheet below that. The drawer has a scrim, Escape closes it, and it traps focus (`components/ui/Overlay`). `presentation="embedded"` uses the same frame inside a column.
+- **Three zones.**
+  - Header: never scrolls.
+  - Body: scrolls. Sections are stacked and separated by hairlines (`divide-line-soft`).
+  - Footer: sticky. At most **two buttons, one primary (ink)**, plus «Más acciones» for everything else. The `FichaFooter` type allows nothing more.
+- **Sections.**
+  - Title: 12 px semibold, muted, **sentence case**, with at most one action on the right («Abrir venta», «Agregar nota»).
+  - No cards inside cards, no empty bands.
+  - An empty section is one faint line («Sin notas.»).
+- **Rows.**
+  - Label on the left, value on the right, about 32 px tall.
+  - The label column is 100 px in a phone-width ficha and 120 px from 416 px up. This is a container query, so it follows the ficha's width, not the window's.
+  - The value truncates on one line with the full text in `title`, except dates, which may wrap.
+  - In-place edit is «Cambiar» on the right of the row; the editor opens under the row.
+- **Destructive actions** («Cancelar cita», «Marcar inasistencia») are never loose red links. They live in «Más acciones» and always ask first, in the in-ficha confirmation. «Volver» is focused first.
+- **Quality floor.**
+  - Light and dark from tokens only: no hex, no structural `dark:`, no reading the theme (`test/unit/themeParity`).
+  - Works at 390 px.
+  - Visible focus (`u-focus`).
+  - `motion-reduce` on every transition.
+
+## Identity: a person looks the same everywhere
+
+- **Avatar.** `PersonAvatar` is a two-tone disc seeded by the contact id, so the same person is the same colour on every screen. It shows «#» when the person is known only by a number and «?» when nothing is known; both are drawn neutral.
+- **Name.** The real name, else «@usuario», else «Sin nombre». A phone or a channel id is never the name.
+- **One identity line.**
+  - The phone formatted for reading on the server (`formatInternational`), else «@usuario» (never repeated under an @ name), else the email.
+  - **Never a raw channel id** (BSUID «CO.…»). Ids live under the collapsed «Detalles técnicos», which only agency users get.
+- **Chips.**
+  - Client type: `ClientTypeChip`, with the derived «Sin visitas / Cliente / Recurrente / Inactivo».
+  - Origin: **`components/ui/OriginChip`**, the platform's single origin chip, with `originColumnChip` words and colours. A long ad name truncates inside it; the full text is in the tooltip.
+  - All chips are 20 px pills, 11 px text, sentence case.
+- **Quick actions.** Always in this order, and only when possible:
+
+  | Label | Full name (accessible name) | Link |
+  | --- | --- | --- |
+  | Conversación | Abrir conversación | `/clients/{c}/inbox?c={conversación}` |
+  | Llamar | Llamar | `tel:` |
+  | Agendar | Agendar cita | `/clients/{c}/scheduling/agenda?book={contacto}` |
+  | Abrir ficha completa | Abrir ficha completa | `/clients/{c}/contacts/{contacto}` |
+
+  The tile shows the short label. Its accessible name and tooltip are the action's full name, which contains the label (label in name).
+- **Professionals.** `StaffAvatar` shows the photo (`staff.public_photo_url`) or the initials, at four sizes only: `xs` 20, `sm` 24, `md` 32, `lg` 40. It is neutral, so it is never mistaken for a customer.
+
+## Shared sections
+
+| Section | Shows | Opens |
+| --- | --- | --- |
+| Próxima cita | Day, time, service, professional with photo, state | the appointment (`agenda?date=…&appt=…`) |
+| Visitas | Times attended, no-shows, last visit | — |
+| Venta | The five stages as one horizontal progress; time in stage; reason if lost; amount paid if allowed | the sale (`pipeline?opp=…`) |
+| Últimos mensajes | The last two messages | «Abrir conversación» |
+| Citas | Other upcoming and the last three (Contactos only) | each appointment; «Ver todas» |
+| Notas | The last three; «Agregar nota» | — |
+| Etiquetas | Tags; «Agregar etiqueta» | — |
+| Datos del negocio | The business's own fields, with its labels (formerly «Custom fields») | — |
+| Mensajería | One row with the consent sentence; «Registrar» when nobody asked | — |
+
+The Venta progress marks each stage as one of:
+- **done**: reached;
+- **current**: bold;
+- **skipped**: dashed, the sale jumped over it;
+- **lost**: amber, the stage where it was lost;
+- **pending**.
+
+## Context decides the order, never the design
+
+The order is set in `PERSON_SECTION_ORDER`:
+
+- **Contactos:** Próxima cita, Visitas, Venta, Últimos mensajes, Citas, Notas, Etiquetas, Datos del negocio, Mensajería, Detalles técnicos. Citas and Notas are sections, not tabs. Footer: «Editar contacto».
+- **Inbox:** Próxima cita, Venta, Notas, Etiquetas. No footer.
+- **Pipeline:** Venta, Últimos mensajes, Próxima cita.
+  - Footer primary: «Calificar».
+  - Footer secondary: «Marcar perdida».
+  - «Más acciones»: «Quitar calificación», «Reabrir venta».
+- **Agenda:** the appointment comes first, then the person (header and quick actions), then Visitas, Venta, Notas.
+
+## The appointment ficha
+
+- **Header:** the service, a read-only state chip, and who the appointment is for.
+- **The state control** is the first thing in the body: «Sin confirmar», «Confirmada», «Completada». «Completada» waits for the start time.
+- **The «time has passed» notice** is short:
+  - «Ya pasó la hora y sigue sin confirmar. Marca qué pasó.»
+  - «Ya pasó la hora. Marca si asistió.»
+- **Cita rows:** Fecha y hora · Servicio (list price) · Profesional (photo) · Origen (the person's origin chip) · Agendada por (Reserva en línea, Agente de reservas, Mostrador, Atención sin cita). Each row is editable in place, as in the Agenda today. A recorded payment locks Servicio and Profesional; the reason is said once.
+- **Cobro:** compact, one state line plus total and detail.
+- **The person:** the shared identity header and quick actions, so the WhatsApp conversation is one click away.
+- **Footer:** one primary: «Confirmar cita», «Marcar completada», «Registrar cobro» or «Reservar de nuevo». «Cancelar cita» and «Marcar inasistencia» are in «Más acciones» and always confirm first.
+
+## «Nueva cita»
+
+The same shell and the same three steps, with a thin three-part progress and «Paso N de 3»:
+
+1. **Cliente y servicio.**
+   - Recent clients are 44 px rows with the shared identity line.
+   - Services are a searchable list with name, duration and price on one line; a service with no price shows «A consultar».
+2. **Profesional y hora.** Professionals appear as pills with `StaffAvatar`, and free times as a grid.
+3. **Confirmar.** The summary rows, and «Nada se guarda hasta que confirmes».
+
+## Permissions (unchanged; applied in `build.ts`)
+
+| Shown | Requires |
+| --- | --- |
+| Contact data, notes, tags, business data, consent | `contacts.view` and the CRM module. Writing needs `contacts.edit`. |
+| Origin chip | `campaigns.view`, the same rule as the contacts list |
+| Venta | `pipeline.view` and CRM. The amount paid needs **`payments.view`**. The sale's actions need `pipeline.edit`. |
+| Appointments, visits | `agenda.view` and the scheduling module |
+| «Agendar» | `agenda.book` |
+| Service list price | `agenda.view`, as in the Agenda today |
+| Cobro | **`payments.view`**. Recording a payment needs `payments.record`; voiding needs `payments.void`. |
+| Messages, «Conversación» | `inbox.view` and the inbox module |
+| A professional login | No phone, no Inbox or CRM doors, cannot change the professional, as in the Agenda |
+| «Detalles técnicos» | Agency users only |
+
+The loaders skip what the viewer could never see, so a ficha never fetches more than its screen may already show.
+
+## Dates and money
+
+- **Dates** use the site's timezone:
+  - «Jue 26 nov», with the year only when it is not the current year;
+  - «10:00 – 10:45»;
+  - «45 min» / «1 h 30 min»;
+  - ages like «hace 3 d»;
+  - «3 d en Reservó» for time in stage.
+
+  Never an English stamp, never the viewer's timezone for an appointment.
+- **Money** always goes through `priceLabelCOP`: «$45.000».
+
+## The review page
+
+`/dev/fichas`:
+- Exists only on staging (`isStagingEnv`) or a local dev server, and only for agency users. Everyone else gets a 404.
+- Reads the chosen business's real data (read-only) and draws one ficha per context, plus the layout-breaking cases.
+- When the data has no example of a case, the page shows a variant labelled «Caso forzado», changed in memory only.
+- Has a light/dark switch and a 440 / 390 px switch.
+- Links open the current screens. Buttons only say what they would do.
