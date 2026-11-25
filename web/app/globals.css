@@ -2705,3 +2705,17 @@ textarea.c5-field { height: auto; padding: 10px 12px; line-height: 1.4; font-var
 @media (prefers-reduced-motion: reduce) {
   .u-access *, .u-session-layer * { transition: none !important; animation: none !important; }
 }
+
+/* ── MAI mascot (components/inbox/MaiMascot.tsx) ─────────────────────────────────────────
+   The red rounded character with two eyes. Same element in both themes; only --brand
+   differs. Animated: a slow blink and a gentle breath, nothing bouncy; static under
+   prefers-reduced-motion. */
+[data-mai-mascot] { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--mai-gap, 3px); width: var(--mai-size, 26px); height: var(--mai-size, 26px); border-radius: 50%; background: var(--brand); }
+[data-mai-mascot] [data-mai-eye] { display: block; width: var(--mai-eye-w, 3px); height: var(--mai-eye-h, 5px); border-radius: 9999px; background: #fff; transform-origin: center; }
+[data-mai-mascot][data-animated] { animation: mai-breathe 4.8s ease-in-out infinite; }
+[data-mai-mascot][data-animated] [data-mai-eye] { animation: mai-blink 5.6s ease-in-out infinite; }
+@keyframes mai-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
+@keyframes mai-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.12); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-mai-mascot][data-animated], [data-mai-mascot][data-animated] [data-mai-eye] { animation: none; }
+}
