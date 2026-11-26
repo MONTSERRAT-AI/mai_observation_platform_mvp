@@ -83,6 +83,15 @@ test('no production screen uses the new fichas yet (the rollout is ux-3 / ux-4)'
   assert.deepEqual(users, ['app/dev/fichas/page.tsx']);
 });
 
+test('MAI does not call: no «Llamar», tel: link or phone icon anywhere in the ficha system', () => {
+  assert.ok(FICHA.length > 5);
+  for (const f of FICHA) assert.doesNotMatch(r(f), /tel:|IconPhone|label: "Llamar"/, `${f} has no call action`);
+  const doc = r('docs/ux/ficha-system.md');
+  assert.match(doc, /MAI does not call/);
+  assert.match(doc, /Esta persona aún no ha escrito por WhatsApp/);
+  assert.match(doc, /Conversación» is always first/);
+});
+
 test('the rules are written down', () => {
   assert.ok(existsSync(join(ROOT, 'docs/ux/ficha-system.md')));
   const doc = r('docs/ux/ficha-system.md');

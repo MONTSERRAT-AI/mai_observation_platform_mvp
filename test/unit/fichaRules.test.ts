@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   fichaHref,
   identityLine,
+  NO_CONVERSATION_REASON,
   isRawChannelId,
   PERSON_SECTION_ORDER,
   personInitials,
@@ -13,7 +14,7 @@ import {
   timeInStage,
 } from '../../web/lib/ficha/rules.js';
 import { fichaDate, fichaDay, fichaDuration, fichaSpan, fichaTimeRange } from '../../web/lib/ficha/format.js';
-import { forceLongText, forceNoOrigin, forceUsernameOnly, SETTER_NO_MONEY_VIEWER, SETTER_VIEWER } from '../../web/lib/ficha/reviewVariants.js';
+import { forceLongText, forceNoConversation, forceNoOrigin, forceUsernameOnly, SETTER_NO_MONEY_VIEWER, SETTER_VIEWER } from '../../web/lib/ficha/reviewVariants.js';
 import { NOW, TZ, personRaw } from './support/fichaFixtures.js';
 
 /** ux-2 — the ficha system's pure rules (docs/ux/ficha-system.md). */
@@ -43,13 +44,32 @@ test('initials: two letters from a name, one from a handle, # for a number, ? fo
   assert.equal(staffInitialsOf('ana maría lópez'), 'AM');
 });
 
-test('quick actions: always Conversación, Llamar, Agendar, Abrir ficha completa — only when possible', () => {
-  const all = quickActions({ clientId: 'c1', contactId: 'p1', conversationId: 'v1', phoneE164: '+57 300 123 4567', canBook: true, canOpenRecord: true });
-  assert.deepEqual(all.map((a) => a.label), ['Conversación', 'Llamar', 'Agendar', 'Abrir ficha completa']);
-  assert.deepEqual(all.map((a) => a.href), ['/clients/c1/inbox?c=v1', 'tel:+573001234567', '/clients/c1/scheduling/agenda?book=p1', '/clients/c1/contacts/p1']);
+test('quick actions: Conversación (always first), Agendar, Abrir ficha completa — MAI never calls', () => {
+  const all = quickActions({ clientId: 'c1', contactId: 'p1', canOpenInbox: true, conversationId: 'v1', canBook: true, canOpenRecord: true });
+  assert.deepEqual(all.map((a) => a.label), ['Conversación', 'Agendar', 'Abrir ficha completa']);
+  assert.deepEqual(all.map((a) => a.href), ['/clients/c1/inbox?c=v1', '/clients/c1/scheduling/agenda?book=p1', '/clients/c1/contacts/p1']);
+  assert.deepEqual(all.map((a) => a.disabledReason), [null, null, null]);
   for (const a of all) assert.ok(a.name.toLocaleLowerCase('es').includes(a.label.toLocaleLowerCase('es')), `${a.key}: the full name contains the visible label (label in name)`);
-  const some = quickActions({ clientId: 'c1', contactId: 'p1', conversationId: null, phoneE164: null, canBook: false, canOpenRecord: true });
-  assert.deepEqual(some.map((a) => a.key), ['record']);
+  assert.ok(!all.some((a) => /llamar|tel:/i.test(`${a.label} ${a.name} ${a.href}`)), 'no call action');
+  assert.equal('call' in fichaHref, false, 'no tel: link builder');
+  // No conversation yet: still first, disabled, with the reason as the tooltip.
+  const none = quickActions({ clientId: 'c1', contactId: 'p1', canOpenInbox: true, conversationId: null, canBook: true, canOpenRecord: true });
+  assert.deepEqual(none.map((a) => a.key), ['conversation', 'book', 'record']);
+  assert.equal(none[0].href, null);
+  assert.equal(none[0].disabledReason, 'Esta persona aún no ha escrito por WhatsApp');
+  assert.equal(NO_CONVERSATION_REASON, 'Esta persona aún no ha escrito por WhatsApp');
+  // A viewer who can't open the Inbox gets no Conversación at all (not a false reason).
+  const noInbox = quickActions({ clientId: 'c1', contactId: 'p1', canOpenInbox: false, conversationId: 'v1', canBook: false, canOpenRecord: true });
+  assert.deepEqual(noInbox.map((a) => a.key), ['record']);
+});
+
+test('review variant: «sin conversación» drops the thread and its messages only', () => {
+  const raw = personRaw();
+  const v = forceNoConversation(raw);
+  assert.equal(v.conversationId, null);
+  assert.deepEqual(v.messages, []);
+  assert.equal(v.contact.name, raw.contact.name);
+  assert.notEqual(raw.conversationId, null, 'the original is untouched');
 });
 
 test('context decides the ORDER of the sections, never which component draws them', () => {

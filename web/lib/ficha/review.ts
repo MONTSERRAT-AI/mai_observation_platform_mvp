@@ -17,6 +17,7 @@ import { loadAppointmentRaw, loadModules, loadPersonRaw, loadStaffPhotos } from 
 import {
   AGENCY_VIEWER,
   forceLongText,
+  forceNoConversation,
   forceNoOrigin,
   forceNoStaffPhotos,
   forceUsernameOnly,
@@ -114,7 +115,12 @@ export async function loadFichaReview(tenantId: string, clientId: string, client
   // ── Layout breakers ──────────────────────────────────────────────────────────────
   if (rich) {
     const realHandle = await raw(await pickContact(tenantId, clientId, "c.phone_e164 IS NULL AND c.whatsapp_username IS NOT NULL", "c.last_contact_at DESC"));
-    person("sin-telefono", "Casos límite", "Sin teléfono, solo @usuario", "El título es el @usuario y no se repite abajo; no aparece «Llamar»; nunca un id de canal.", realHandle ?? forceUsernameOnly(rich), AGENCY_VIEWER, "contactos", !realHandle);
+    person("sin-telefono", "Casos límite", "Sin teléfono, solo @usuario", "El título es el @usuario y no se repite abajo; nunca un id de canal.", realHandle ?? forceUsernameOnly(rich), AGENCY_VIEWER, "contactos", !realHandle);
+
+    const realNoConversation = await raw(
+      await pickContact(tenantId, clientId, "NOT EXISTS (SELECT 1 FROM conversations v WHERE v.tenant_id = c.tenant_id AND v.contact_id = c.id)", "c.last_contact_at DESC NULLS LAST"),
+    );
+    person("sin-conversacion", "Casos límite", "Sin conversación", "«Conversación» sigue primera, deshabilitada, con «Esta persona aún no ha escrito por WhatsApp» al pasar el cursor. Nunca «Llamar».", realNoConversation ?? forceNoConversation(rich), SETTER_VIEWER, "contactos", !realNoConversation);
 
     person("largos", "Casos límite", "Nombre y servicio muy largos", "Todo trunca en una línea con el texto completo al pasar el cursor; nada empuja el botón de cerrar.", forceLongText(rich), AGENCY_VIEWER, "contactos", true);
 

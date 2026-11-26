@@ -14,11 +14,6 @@ export const IconChat = () => (
     <path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z" />
   </Glyph>
 );
-export const IconPhone = () => (
-  <Glyph>
-    <path d="M5.5 2.5 4 2 2.5 3.5c0 5.5 4.5 10 10 10L14 12l-.5-1.5-2.5-1-1.5 1.5a6 6 0 0 1-4-4L7 5.5l-1-2.5Z" />
-  </Glyph>
-);
 export const IconCalendarPlus = () => (
   <Glyph>
     <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
