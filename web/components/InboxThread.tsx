@@ -372,7 +372,8 @@ export function InboxThread({
   ) : null;
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    // The whole panel (header, messages, composer) is the mascot's alert zone (MaiMascot).
+    <div data-mai-hover-zone="" className="relative flex h-full min-h-0 flex-col">
       {/* Permanent live region: take / return / send outcomes are announced here. */}
       <p aria-live="polite" className="sr-only">
         {announce}

@@ -502,15 +502,16 @@ export function ClientInboxWorkspace({
 }
 
 /**
- * ux-1 B — the conversation state as ONE segmented control with words: Escaladas · Con persona ·
- * Con bot · Todas, each with its count. The active segment is filled (unmistakable in both
- * themes, tokens only); the urgent colour is reserved for «Escaladas» while it has any.
+ * ux-1 B — the conversation state as ONE segmented control with words: Escaladas · Persona ·
+ * Bot · Todas. ux-1b: ONE line per segment at every width — the word and its count side by side
+ * on the same baseline, the count smaller and muted. The selected segment is a raised neutral
+ * surface (--surface-elevated) with the word in the primary text colour; never a coloured border.
+ * Focus shows only for the keyboard (:focus-visible) in the neutral focus colour, so a click
+ * leaves no outline. The urgent colour is only the «Escaladas» count, and only while it has any.
  */
 export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
   return (
-    // The count sits under the word: the list column is narrow at every width (≈340 px on a
-    // desktop, the screen on a phone), and «Con persona 99+» must never crowd.
-    <div role="group" aria-label="Filtrar conversaciones" data-ib-segments="" className="mt-1.5 flex w-full gap-0.5 rounded-xl border border-line bg-chip p-0.5 md:mt-1">
+    <div role="group" aria-label="Filtrar conversaciones" data-ib-segments="" className="mt-1.5 flex w-full gap-0.5 rounded-[10px] bg-chip p-[3px] md:mt-1">
       {INBOX_TABS.map((t) => {
         const on = t.key === tab;
         const urgent = t.key === "pending" && counts.pending > 0;
@@ -521,16 +522,18 @@ export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Re
             aria-pressed={on}
             data-ib-segment=""
             data-urgent={urgent ? "" : undefined}
-            aria-label={`${t.label}, ${counts[t.key]}`}
+            aria-label={`${t.name}, ${counts[t.key]}`}
             onClick={() => onChange(t.key)}
-            className={`u-focus inline-flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[10px] px-1 text-[0.8125rem] leading-none transition-colors md:h-11 ${on ? "bg-ink font-semibold text-ink-fg shadow-[var(--shadow-card)]" : "text-muted hover:bg-subtle hover:text-foreground"}`}
+            className={`inline-flex h-9 min-w-0 flex-[1_1_auto] items-center justify-center whitespace-nowrap rounded-[8px] px-1.5 text-[0.8125rem] leading-none outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-focus-neutral motion-reduce:transition-none md:h-8 ${on ? "bg-surface-elevated font-semibold text-foreground shadow-[var(--shadow-card)]" : "font-medium text-muted hover:text-foreground"}`}
           >
-            <span>{t.label}</span>
-            <span
-              data-ib-count=""
-              className={`tabular-nums ${urgent ? "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[0.6875rem] font-semibold text-surface" : on ? "opacity-80" : "text-faint"}`}
-            >
-              {capCount(counts[t.key])}
+            <span className="inline-flex items-baseline gap-1">
+              <span>{t.label}</span>
+              <span
+                data-ib-count=""
+                className={`text-[0.6875rem] tabular-nums ${urgent ? "font-semibold text-danger" : "font-normal text-faint"}`}
+              >
+                {capCount(counts[t.key])}
+              </span>
             </span>
           </button>
         );

@@ -147,14 +147,15 @@ test('empty inbox, global search miss, empty tab and actual zero pending stay di
 test('restored visual filters keep accessible names, counts and selection; search names its scope', async () => {
   const host = await workspace();
   const segments = host.querySelector('[role="group"][aria-label="Filtrar conversaciones"]')!;
-  for (const label of ['Escaladas', 'Con persona', 'Con bot', 'Todas']) {
-    const button = d.getButton(label, segments);
-    // ux-1 B: words, not bare icons — the visible text names the segment.
-    assert.match(d.textOf(button), new RegExp(label));
+  for (const [name, word] of [['Escaladas', 'Escaladas'], ['Con persona', 'Persona'], ['Con bot', 'Bot'], ['Todas', 'Todas']]) {
+    const button = d.getButton(name, segments);
+    // ux-1 B: words, not bare icons — the visible text names the segment (ux-1b: the short word;
+    // the accessible name keeps the full one).
+    assert.match(d.textOf(button), new RegExp(`^${word}\\s*\\d`));
     assert.equal(button.querySelector('svg'), null, 'no bare icon stands in for the word');
-    assert.match(button.getAttribute('aria-label')!, /, \d/);
-    assert.ok(button.classList.contains('u-focus'));
-    assert.equal(button.getAttribute('aria-pressed'), label === 'Escaladas' ? 'true' : 'false');
+    assert.match(button.getAttribute('aria-label')!, new RegExp(`^${name}, \\d`));
+    assert.match(button.className, /focus-visible:outline-focus-neutral/, 'keyboard-only neutral focus');
+    assert.equal(button.getAttribute('aria-pressed'), name === 'Escaladas' ? 'true' : 'false');
   }
   const search = host.querySelector('input')!;
   assert.equal(search.placeholder, 'Buscar contacto o último mensaje');

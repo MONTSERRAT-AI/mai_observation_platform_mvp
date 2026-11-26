@@ -120,13 +120,89 @@ test('the header renders identically in light and dark', async () => {
   assert.equal(await markup(false), await markup(true));
 });
 
-test('reduced motion: the mascot is static', () => {
+test('reduced motion: the mascot is static (CSS)', () => {
   const css = readFileSync(new URL('../../web/app/globals.css', import.meta.url), 'utf8');
   const block = css.slice(css.indexOf('/* ── MAI mascot'));
-  assert.match(block, /\[data-mai-mascot\]\[data-animated\] \{ animation: mai-breathe/);
-  assert.match(block, /@media \(prefers-reduced-motion: reduce\) \{\s*\[data-mai-mascot\]\[data-animated\], \[data-mai-mascot\]\[data-animated\] \[data-mai-eye\] \{ animation: none; \}/);
+  assert.match(block, /\[data-mai-mascot\]\[data-animated\] \[data-mai-body\] \{ animation: mai-breathe/);
+  assert.match(block, /@media \(prefers-reduced-motion: reduce\) \{\s*\[data-mai-mascot\] \[data-mai-body\], \[data-mai-mascot\] \[data-mai-eye\], \[data-mai-mascot\] \[data-mai-eyes\] \{ animation: none !important; transition: none; transform: none !important; \}/);
   // Slow and gentle: no bounce keyframes, a breath under 5 % and a multi-second cycle.
   assert.match(block, /@keyframes mai-breathe \{ 0%, 100% \{ transform: scale\(1\); \} 50% \{ transform: scale\(1\.0[0-4]\d*\); \} \}/);
   assert.match(block, /mai-breathe [4-9](\.\d+)?s/);
   assert.match(block, /mai-blink [4-9](\.\d+)?s/);
+  // The launcher's exact red in both themes, never the theme's (lighter, in dark) --brand.
+  assert.doesNotMatch(block, /var\(--brand\)/);
+});
+
+// ── ux-1b: the mascot is the launcher's character, alive in the header ───────────────────────
+const zone = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-mai-hover-zone]')!;
+const mascot = (host: HTMLElement) => head(host).querySelector<HTMLElement>('[data-mai-mascot]')!;
+const shape = (host: HTMLElement) => mascot(host).querySelector('[data-mai-shape]')!.getAttribute('d');
+const pointer = (type: string, pointerType = 'mouse') => {
+  const P = (window as any).PointerEvent ?? window.MouseEvent;
+  const e = new P(type, { bubbles: false });
+  Object.defineProperty(e, 'pointerType', { value: pointerType });
+  return e;
+};
+const frames = (ms = 120) => d.act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+test('mascot artwork: an SVG blob in the launcher red, two glowing oval eyes, 32 px, no badge', async () => {
+  const host = await render({ mode: 'bot', assignedAgentUserId: null, assignedAgentName: null });
+  const m = mascot(host);
+  assert.equal(m.style.getPropertyValue('--mai-size'), '32px');
+  const svg = m.querySelector('svg')!;
+  assert.equal(svg.getAttribute('width'), '32');
+  assert.equal(svg.getAttribute('aria-hidden'), 'true', 'the span carries the name, the drawing is decorative');
+  assert.equal(m.querySelector('[data-mai-shape]')!.getAttribute('fill'), '#e60a2f');
+  assert.equal(m.querySelectorAll('[data-mai-eye] ellipse').length, 4, 'each eye: a glow + the crisp oval');
+  assert.ok(m.querySelector('filter feGaussianBlur'), 'the eyes glow');
+  assert.doesNotMatch(d.textOf(m), /\d/, 'no number badge');
+  assert.equal(m.getAttribute('data-state'), 'idle');
+});
+
+test('mascot: idle until the pointer enters the conversation panel, alert (morphing) while inside, idle again on leave', async () => {
+  const host = await render({ mode: 'bot', assignedAgentUserId: null, assignedAgentName: null });
+  const round = shape(host);
+  assert.ok(zone(host).contains(head(host)) && zone(host).contains(composer(host)), 'the zone is the whole middle panel');
+  await frames();
+  assert.equal(mascot(host).getAttribute('data-state'), 'idle');
+  assert.equal(shape(host), round, 'idle stays round');
+  await d.act(async () => { zone(host).dispatchEvent(pointer('pointerenter')); });
+  assert.equal(mascot(host).getAttribute('data-state'), 'alert');
+  await frames(200);
+  const morphed = shape(host);
+  assert.notEqual(morphed, round, 'the body morphs away from round');
+  await frames(200);
+  assert.notEqual(shape(host), morphed, 'and keeps moving while the pointer stays inside');
+  await d.act(async () => { zone(host).dispatchEvent(pointer('pointerleave')); });
+  assert.equal(mascot(host).getAttribute('data-state'), 'idle');
+  await frames(2500);
+  assert.equal(shape(host), round, 'eases back to round');
+});
+
+test('mascot: a touch does not trigger the alert', async () => {
+  const host = await render({ mode: 'bot', assignedAgentUserId: null, assignedAgentName: null });
+  await d.act(async () => { zone(host).dispatchEvent(pointer('pointerenter', 'touch')); });
+  assert.equal(mascot(host).getAttribute('data-state'), 'idle');
+});
+
+test('mascot: reduced motion keeps it static and round on hover', async () => {
+  const original = window.matchMedia;
+  window.matchMedia = ((q: string) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {} })) as any;
+  try {
+    const host = await render({ mode: 'bot', assignedAgentUserId: null, assignedAgentName: null });
+    const round = shape(host);
+    await d.act(async () => { zone(host).dispatchEvent(pointer('pointerenter')); });
+    await frames(200);
+    assert.equal(mascot(host).getAttribute('data-state'), 'idle');
+    assert.equal(shape(host), round);
+  } finally { window.matchMedia = original; }
+});
+
+test('mascot: only while the bot handles the conversation', async () => {
+  for (const mode of ['human', 'pending'] as const) {
+    const host = await render({ mode, assignedAgentUserId: mode === 'human' ? 'diego' : null, assignedAgentName: mode === 'human' ? 'Diego Pérez' : null });
+    await d.act(async () => { zone(host).dispatchEvent(pointer('pointerenter')); });
+    assert.equal(host.querySelector('[data-mai-mascot]'), null, `${mode}: no mascot`);
+    await d.cleanup();
+  }
 });
