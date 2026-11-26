@@ -78,35 +78,51 @@ export const fichaHref = {
   sale: (clientId: string, opportunityId: string) => `/clients/${clientId}/pipeline?opp=${opportunityId}`,
   book: (clientId: string, contactId: string) => `/clients/${clientId}/scheduling/agenda?book=${contactId}`,
   record: (clientId: string, contactId: string) => `/clients/${clientId}/contacts/${contactId}`,
-  call: (e164: string) => `tel:${e164.replace(/[^\d+]/g, "")}`,
 };
 
 // ── Quick actions ──────────────────────────────────────────────────────────────────
 
 const QUICK_ACTION_COPY: Record<QuickActionKey, { label: string; name: string }> = {
   conversation: { label: "Conversación", name: "Abrir conversación" },
-  call: { label: "Llamar", name: "Llamar" },
   book: { label: "Agendar", name: "Agendar cita" },
   record: { label: "Abrir ficha completa", name: "Abrir ficha completa" },
 };
 
-/** The quick actions, always in the same order, each only when possible for this viewer. */
+/** The tooltip of a disabled «Conversación»: the person has no WhatsApp thread yet. */
+export const NO_CONVERSATION_REASON = "Esta persona aún no ha escrito por WhatsApp";
+
+/**
+ * The quick actions, always in the same order: Conversación, Agendar, Abrir ficha completa.
+ * MAI does not call, so there is no «Llamar» (docs/ux/ficha-system.md).
+ *
+ * «Conversación» is always first for a viewer who may open the Inbox: it opens the person's
+ * conversation, or — when they have none (e.g. a booking-page contact) — it is shown DISABLED
+ * with NO_CONVERSATION_REASON. A viewer who may not open the Inbox doesn't get it at all (a
+ * disabled tile would give them a false reason). Agendar and the full record appear only when
+ * possible for this viewer.
+ */
 export function quickActions(input: {
   clientId: string;
   contactId: string | null;
-  /** The person's conversation, when the viewer may open the Inbox. */
+  /** The viewer may open the Inbox (module on + inbox.view, not a professional login). */
+  canOpenInbox: boolean;
+  /** The person's conversation, if they have one. */
   conversationId: string | null;
-  /** E.164, when the viewer may see contact points. */
-  phoneE164: string | null;
   canBook: boolean;
   canOpenRecord: boolean;
 }): QuickAction[] {
-  const hrefs: Partial<Record<QuickActionKey, string>> = {};
-  if (input.conversationId) hrefs.conversation = fichaHref.conversation(input.clientId, input.conversationId);
-  if (input.phoneE164) hrefs.call = fichaHref.call(input.phoneE164);
-  if (input.contactId && input.canBook) hrefs.book = fichaHref.book(input.clientId, input.contactId);
-  if (input.contactId && input.canOpenRecord) hrefs.record = fichaHref.record(input.clientId, input.contactId);
-  return QUICK_ACTION_ORDER.filter((k) => hrefs[k]).map((key) => ({ key, ...QUICK_ACTION_COPY[key], href: hrefs[key]! }));
+  const out: QuickAction[] = [];
+  for (const key of QUICK_ACTION_ORDER) {
+    const copy = { key, ...QUICK_ACTION_COPY[key] };
+    if (key === "conversation" && input.canOpenInbox) {
+      out.push(input.conversationId
+        ? { ...copy, href: fichaHref.conversation(input.clientId, input.conversationId), disabledReason: null }
+        : { ...copy, href: null, disabledReason: NO_CONVERSATION_REASON });
+    }
+    if (key === "book" && input.contactId && input.canBook) out.push({ ...copy, href: fichaHref.book(input.clientId, input.contactId), disabledReason: null });
+    if (key === "record" && input.contactId && input.canOpenRecord) out.push({ ...copy, href: fichaHref.record(input.clientId, input.contactId), disabledReason: null });
+  }
+  return out;
 }
 
 // ── Section order ──────────────────────────────────────────────────────────────────

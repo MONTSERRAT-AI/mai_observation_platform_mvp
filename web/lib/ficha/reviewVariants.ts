@@ -52,6 +52,14 @@ export function forceNoOrigin(raw: PersonRaw): PersonRaw {
   return r;
 }
 
+/** No WhatsApp conversation (a booking-page contact): «Conversación» shows disabled. */
+export function forceNoConversation(raw: PersonRaw): PersonRaw {
+  const r = clone(raw);
+  r.conversationId = null;
+  r.messages = [];
+  return r;
+}
+
 /** Strip every staff photo (the «no photo» case, when the data has photos). */
 export function forceNoStaffPhotos(raw: PersonRaw): PersonRaw {
   const r = clone(raw);

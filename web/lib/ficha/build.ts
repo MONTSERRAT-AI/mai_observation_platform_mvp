@@ -175,8 +175,8 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
   const actions = quickActions({
     clientId: raw.clientId,
     contactId: c.id,
+    canOpenInbox: inbox,
     conversationId,
-    phoneE164: contactPoints ? c.phoneE164 : null,
     canBook: raw.modules.scheduling && has(viewer, "agenda.book"),
     canOpenRecord: crm && !viewer.isProfessional,
   });

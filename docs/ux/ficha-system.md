@@ -56,16 +56,18 @@ Components never fetch data and never decide permissions: a field the viewer may
   - Client type: `ClientTypeChip`, with the derived «Sin visitas / Cliente / Recurrente / Inactivo».
   - Origin: **`components/ui/OriginChip`**, the platform's single origin chip, with `originColumnChip` words and colours. A long ad name truncates inside it; the full text is in the tooltip.
   - All chips are 20 px pills, 11 px text, sentence case.
-- **Quick actions.** Always in this order, and only when possible:
+- **Quick actions.** Always in this order:
 
   | Label | Full name (accessible name) | Link |
   | --- | --- | --- |
   | Conversación | Abrir conversación | `/clients/{c}/inbox?c={conversación}` |
-  | Llamar | Llamar | `tel:` |
   | Agendar | Agendar cita | `/clients/{c}/scheduling/agenda?book={contacto}` |
   | Abrir ficha completa | Abrir ficha completa | `/clients/{c}/contacts/{contacto}` |
 
-  The tile shows the short label. Its accessible name and tooltip are the action's full name, which contains the label (label in name).
+  - **MAI does not call.** There is no «Llamar» quick action, no `tel:` link and no phone icon anywhere in the ficha system. This includes the appointment ficha: when ux-4 replaces the Agenda drawer, it does not bring over that drawer's call icon. The phone stays as information on the identity line only.
+  - **«Conversación» is always first** for a viewer who may open the Inbox. When the person has a conversation, it opens it in the Inbox. When they have none (for example a contact who booked on the booking page and never wrote), it is shown **disabled** with the tooltip «Esta persona aún no ha escrito por WhatsApp». A viewer without the Inbox (module off, no `inbox.view`, or a professional login) doesn't get the tile at all: a disabled tile would give them a false reason.
+  - **Agendar** and **Abrir ficha completa** appear only when possible for the viewer.
+  - The tile shows the short label. Its accessible name is the action's full name, which contains the label (label in name). A disabled tile adds its reason to the accessible name and stays focusable, so keyboard and screen-reader users also learn why.
 - **Professionals.** `StaffAvatar` shows the photo (`staff.public_photo_url`) or the initials, at four sizes only: `xs` 20, `sm` 24, `md` 32, `lg` 40. It is neutral, so it is never mistaken for a customer.
 
 ## Shared sections

@@ -21,6 +21,23 @@ afterEach(() => d.cleanup());
 
 const q = (sel: string, root: ParentNode = document) => root.querySelector<HTMLElement>(sel);
 
+test('person ficha without a conversation: «Conversación» first, disabled, with the reason as tooltip', async () => {
+  const view = buildPersonFicha({ ...personRaw(), conversationId: null, messages: [] }, SETTER_VIEWER, 'contactos', NOW);
+  await d.render(d.h(PersonFicha, { view, presentation: 'embedded' }));
+  const tiles = d.all('[data-quick-action]');
+  assert.deepEqual(tiles.map((a) => a.getAttribute('data-quick-action')), ['conversation', 'book', 'record']);
+  const conv = tiles[0];
+  assert.equal(conv.tagName, 'SPAN', 'not a link');
+  assert.equal(conv.getAttribute('href'), null);
+  assert.equal(conv.getAttribute('aria-disabled'), 'true');
+  assert.equal(conv.getAttribute('role'), 'link');
+  assert.equal(conv.getAttribute('tabindex'), '0', 'still reachable by keyboard, to learn why');
+  assert.equal(conv.getAttribute('title'), 'Esta persona aún no ha escrito por WhatsApp');
+  assert.equal(conv.getAttribute('aria-label'), 'Abrir conversación. Esta persona aún no ha escrito por WhatsApp');
+  assert.match(d.textOf(conv), /^Conversación$/);
+  assert.equal(tiles[1].tagName, 'A', 'the others stay links');
+});
+
 test('person ficha: identity header (name, ONE identity line, shared chips) and quick actions in order', async () => {
   const view = buildPersonFicha(personRaw(), SETTER_VIEWER, 'inbox', NOW);
   await d.render(d.h(PersonFicha, { view, presentation: 'embedded' }));
@@ -31,8 +48,10 @@ test('person ficha: identity header (name, ONE identity line, shared chips) and 
   const origin = q('[data-origin-chip]')!;
   assert.match(d.textOf(origin), /^Anuncio\s*· Promo corte$/);
   assert.equal(origin.getAttribute('title'), 'Origen: Anuncio de Meta · Promo corte · Noviembre', 'full text on hover');
-  assert.deepEqual(d.all('[data-quick-action]').map((a) => a.getAttribute('data-quick-action')), ['conversation', 'call', 'book', 'record']);
+  assert.deepEqual(d.all('[data-quick-action]').map((a) => a.getAttribute('data-quick-action')), ['conversation', 'book', 'record']);
   assert.equal(q('[data-quick-action="conversation"]')!.getAttribute('href'), '/clients/c1/inbox?c=conv1');
+  assert.equal(document.querySelector('a[href^="tel:"]'), null, 'MAI does not call');
+  assert.doesNotMatch(d.textOf(q('[data-ficha-person]')), /Llamar/);
   // Inbox order: Próxima cita, Venta, Notas, Etiquetas — nothing else.
   assert.deepEqual(d.all('[data-ficha-section]').map((s) => s.getAttribute('data-ficha-section')), ['next', 'sale', 'notes', 'tags']);
   assert.ok(!document.body.innerHTML.includes('CO.STGC'), 'no raw channel id anywhere in the markup');

@@ -76,18 +76,22 @@ export interface PersonIdentity {
   origin: OriginChipView | null;
 }
 
-export type QuickActionKey = "conversation" | "call" | "book" | "record";
+/** MAI does not call: there is no «Llamar» action anywhere in the ficha system (ux-1b). */
+export type QuickActionKey = "conversation" | "book" | "record";
 
-/** The quick actions, ALWAYS in this order, each only when it is possible. */
-export const QUICK_ACTION_ORDER: readonly QuickActionKey[] = ["conversation", "call", "book", "record"];
+/** The quick actions, ALWAYS in this order. «Conversación» is always first. */
+export const QUICK_ACTION_ORDER: readonly QuickActionKey[] = ["conversation", "book", "record"];
 
 export interface QuickAction {
   key: QuickActionKey;
-  /** The visible label: «Conversación», «Llamar», «Agendar», «Abrir ficha completa». */
+  /** The visible label: «Conversación», «Agendar», «Abrir ficha completa». */
   label: string;
-  /** The action's full name (accessible name + tooltip); contains `label`. */
+  /** The action's full name (accessible name); contains `label`. */
   name: string;
-  href: string;
+  /** Where it goes; null when it is shown DISABLED (then `disabledReason` says why). */
+  href: string | null;
+  /** Why it can't be used, shown as its tooltip (e.g. no conversation yet). */
+  disabledReason: string | null;
 }
 
 // ── Sections ───────────────────────────────────────────────────────────────────────

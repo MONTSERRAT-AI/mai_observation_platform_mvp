@@ -30,11 +30,15 @@ test('person: the identity header never shows a raw id, and its chips are the sh
 });
 
 test('person: quick actions in order, each gated like its screen', () => {
-  assert.deepEqual(buildPersonFicha(personRaw(), SETTER_VIEWER, 'inbox', NOW).actions.map((a) => a.key), ['conversation', 'call', 'book', 'record']);
+  assert.deepEqual(buildPersonFicha(personRaw(), SETTER_VIEWER, 'inbox', NOW).actions.map((a) => a.key), ['conversation', 'book', 'record']);
+  // No WhatsApp thread (a booking-page contact): Conversación stays first, disabled, with the reason.
+  const noThread = buildPersonFicha({ ...personRaw(), conversationId: null, messages: [] }, SETTER_VIEWER, 'contactos', NOW).actions;
+  assert.deepEqual(noThread.map((a) => [a.key, a.href === null]), [['conversation', true], ['book', false], ['record', false]]);
+  assert.equal(noThread[0].disabledReason, 'Esta persona aún no ha escrito por WhatsApp');
   // No inbox.view → no Conversación and no messages.
   const noInbox = viewer([...SYSTEM_ROLE_PERMISSIONS.setter].filter((k) => k !== 'inbox.view'));
   const v = buildPersonFicha(personRaw(), noInbox, 'pipeline', NOW);
-  assert.deepEqual(v.actions.map((a) => a.key), ['call', 'book', 'record']);
+  assert.deepEqual(v.actions.map((a) => a.key), ['book', 'record']);
   assert.equal(v.messages, null);
   // A module that is off hides its door even with the permission.
   const raw = personRaw();
@@ -113,7 +117,8 @@ test('appointment: a professional login acts on its appointment but never sees t
   const v = buildAppointmentFicha(appointmentRaw(), PROFESSIONAL_VIEWER, NOW);
   assert.equal(v.person?.identity.identityLine, null);
   assert.equal(v.rows.staff.editable, false);
-  assert.ok(!v.person?.actions.some((a) => a.key === 'conversation' || a.key === 'call'));
+  assert.ok(!v.person?.actions.some((a) => a.key === 'conversation'));
+  assert.ok(!JSON.stringify(v).includes('tel:'), 'MAI does not call');
   const walkIn = buildAppointmentFicha({ ...appointmentRaw({ contactId: null, origin: 'walk_in' }), person: null }, SETTER_VIEWER, NOW);
   assert.equal(walkIn.guestLabel, 'Atención sin cita');
   assert.equal(walkIn.rows.bookedVia, 'Atención sin cita');

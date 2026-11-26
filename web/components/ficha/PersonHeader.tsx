@@ -1,7 +1,7 @@
 import type { PersonIdentity, QuickAction, QuickActionKey } from "@/lib/ficha/model";
 import { PersonAvatar } from "./Avatars";
 import { ClientTypeChip, FichaOriginChip } from "./Chips";
-import { IconCalendarPlus, IconChat, IconPhone, IconRecord } from "./icons";
+import { IconCalendarPlus, IconChat, IconRecord } from "./icons";
 
 /**
  * THE identity header for a person — identical wherever a person appears (docs/ux/ficha-system.md
@@ -48,30 +48,52 @@ export function PersonHeader({ identity, actions, as: Title = "h2", reserveClose
 
 const ICON: Record<QuickActionKey, () => React.ReactElement> = {
   conversation: IconChat,
-  call: IconPhone,
   book: IconCalendarPlus,
   record: IconRecord,
 };
 
-/** Equal tiles, icon over label, in the fixed order the view already sorted them in. */
+const TILE = "flex h-[3.25rem] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-0.5 text-center text-[0.6875rem] font-medium leading-[1.1] @min-[26rem]:text-[0.75rem]";
+
+/**
+ * Equal tiles, icon over label, in the fixed order the view already sorted them in. A tile with
+ * no href is DISABLED: muted, not a link, its reason as the tooltip and in its accessible name. It
+ * stays focusable so a keyboard or screen-reader user also learns why.
+ */
 export function QuickActions({ actions }: { actions: QuickAction[] }) {
   return (
     <nav aria-label="Acciones rápidas" className="mt-3">
       <ul className="grid gap-1.5 @min-[26rem]:gap-2" style={{ gridTemplateColumns: `repeat(${actions.length}, minmax(0, 1fr))` }}>
         {actions.map((a) => {
           const Icon = ICON[a.key];
+          const label = a.name === a.label ? undefined : a.name;
           return (
             <li key={a.key} className="min-w-0">
-              <a
-                href={a.href}
-                title={a.name}
-                aria-label={a.name === a.label ? undefined : a.name}
-                data-quick-action={a.key}
-                className="u-focus flex h-[3.25rem] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-line px-0.5 text-center text-[0.6875rem] font-medium leading-[1.1] text-foreground @min-[26rem]:text-[0.75rem] transition-colors hover:bg-subtle motion-reduce:transition-none"
-              >
-                <Icon />
-                <span className="line-clamp-2">{a.label}</span>
-              </a>
+              {a.href ? (
+                <a
+                  href={a.href}
+                  title={a.name}
+                  aria-label={label}
+                  data-quick-action={a.key}
+                  className={`u-focus ${TILE} border-line text-foreground transition-colors hover:bg-subtle motion-reduce:transition-none`}
+                >
+                  <Icon />
+                  <span className="line-clamp-2">{a.label}</span>
+                </a>
+              ) : (
+                <span
+                  role="link"
+                  aria-disabled="true"
+                  tabIndex={0}
+                  title={a.disabledReason ?? undefined}
+                  aria-label={a.disabledReason ? `${a.name}. ${a.disabledReason}` : label}
+                  data-quick-action={a.key}
+                  data-disabled=""
+                  className={`u-focus ${TILE} cursor-not-allowed border-line text-faint`}
+                >
+                  <Icon />
+                  <span className="line-clamp-2">{a.label}</span>
+                </span>
+              )}
             </li>
           );
         })}
