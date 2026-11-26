@@ -1178,6 +1178,13 @@ body {
     animation: none;
   }
 }
+/* The ficha in a list's lane (Contactos) is a column beside the list from xl up: picking another
+   row swaps it in place, so it does not slide in there. */
+@media (min-width: 1280px) {
+  [data-ficha-lane] .u-drawer-in {
+    animation: none;
+  }
+}
 
 /* New-row highlight: a fresh execution arriving via auto-refresh fades from an
    accent tint back to transparent. Applied only to genuinely new rows (see

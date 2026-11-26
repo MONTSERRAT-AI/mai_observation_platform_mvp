@@ -1,0 +1,152 @@
+import { strict as assert } from 'node:assert';
+import { test, after, afterEach } from 'node:test';
+import { dom } from './support/dom.js';
+import { buildPersonFicha, type FichaViewer, type PersonRaw } from '../../web/lib/ficha/build.js';
+import { SYSTEM_ROLE_PERMISSIONS, type PermissionKey } from '../../web/lib/permissions/catalog.js';
+import { AGENCY_VIEWER, PROFESSIONAL_VIEWER, SETTER_VIEWER } from '../../web/lib/ficha/reviewVariants.js';
+import { fichaViewerFor } from '../../web/lib/ficha/viewer.js';
+import { NOW, personRaw } from './support/fichaFixtures.js';
+import type { FichaIntent } from '../../web/components/ficha/sections.js';
+
+/**
+ * ux-3 — the rolled-out person fichas, PER ROLE: which sections, quick actions, footer buttons and
+ * «Más acciones» items each login gets. The server side of the same matrix (what fields come back)
+ * is test/integration/fichaPermissions.test.ts.
+ */
+const d = await dom();
+const { PersonFicha } = await import('../../web/components/ficha/PersonFicha.js');
+after(() => d.cleanup());
+afterEach(() => d.cleanup());
+
+const OWNER: FichaViewer = { perms: SYSTEM_ROLE_PERMISSIONS.owner, isAgency: false, isProfessional: false };
+const CUSTOM: FichaViewer = { perms: new Set<PermissionKey>(['contacts.view', 'contacts.edit']), isAgency: false, isProfessional: false };
+const ROLES: Array<[string, FichaViewer]> = [
+  ['agencia', AGENCY_VIEWER],
+  ['Dueño', OWNER],
+  ['Recepción (Setter)', SETTER_VIEWER],
+  ['Profesional', PROFESSIONAL_VIEWER],
+  ['rol personalizado «Solo contactos»', CUSTOM],
+];
+
+function raw(): PersonRaw {
+  const r = personRaw();
+  r.tagCatalogue = [...r.tags, { id: 't2', name: 'Referido', color: 'blue' }];
+  r.duplicates = [{ candidateId: 'd1', keepId: 'p1', duplicateId: 'p2', otherName: 'Laura G.' }];
+  r.contact.origin.campaignId = 'camp1';
+  r.campaignsModule = true;
+  return r;
+}
+
+const sections = () => d.all('[data-ficha-section]').map((s) => s.getAttribute('data-ficha-section'));
+const actions = () => d.all('[data-quick-action]').map((a) => a.getAttribute('data-quick-action'));
+const footerButtons = () => d.all('[data-ficha-footer] button').map((b) => b.getAttribute('aria-label') ?? d.textOf(b));
+
+const EXPECT: Record<string, { sections: string[]; actions: string[]; footer: string[] }> = {
+  agencia: {
+    sections: ['next', 'visits', 'sale', 'messages', 'appointments', 'notes', 'tags', 'business-data', 'consent', 'technical'],
+    actions: ['conversation', 'book', 'record'],
+    footer: ['Más acciones', 'Editar contacto'],
+  },
+  Dueño: {
+    sections: ['next', 'visits', 'sale', 'messages', 'appointments', 'notes', 'tags', 'business-data', 'consent'],
+    actions: ['conversation', 'book', 'record'],
+    footer: ['Editar contacto'],
+  },
+  'Recepción (Setter)': {
+    sections: ['next', 'visits', 'sale', 'messages', 'appointments', 'notes', 'tags', 'business-data', 'consent'],
+    actions: ['conversation', 'book', 'record'],
+    footer: ['Editar contacto'],
+  },
+  Profesional: { sections: ['next', 'visits', 'appointments'], actions: ['book'], footer: [] },
+  'rol personalizado «Solo contactos»': {
+    sections: ['notes', 'tags', 'business-data', 'consent'],
+    actions: ['record'],
+    footer: ['Editar contacto'],
+  },
+};
+
+for (const [label, viewer] of ROLES) {
+  test(`Contactos ficha, ${label}: sections, quick actions and footer`, async () => {
+    await d.render(d.h(PersonFicha, { view: buildPersonFicha(raw(), viewer, 'contactos', NOW), presentation: 'embedded' }));
+    const e = EXPECT[label];
+    assert.deepEqual(sections(), e.sections, 'sections, in the Contactos order, no tabs');
+    assert.equal(document.querySelector('[role="tablist"]'), null, 'Citas and Notas are sections, not tabs');
+    assert.deepEqual(actions(), e.actions, 'quick actions');
+    assert.deepEqual(footerButtons(), e.footer, 'footer');
+    const html = document.body.innerHTML;
+    assert.ok(!/tel:|Llamar/.test(html), 'MAI does not call');
+    if (label !== 'agencia') assert.ok(!html.includes('CO.STGC'), 'no raw channel id for a business login');
+    if (label === 'Profesional') assert.ok(!html.includes('+57'), 'no phone for a professional');
+    if (label === 'rol personalizado «Solo contactos»') {
+      assert.equal(document.querySelector('[data-ficha-chip="origin"]'), null, 'no origin without campaigns.view');
+      assert.ok(!html.includes('45.000'), 'no money');
+    }
+  });
+}
+
+test('Contactos ficha, agency: «Más acciones» — merge (asks first), not the same person, delete (asks first)', async () => {
+  const got: FichaIntent[] = [];
+  await d.render(d.h(PersonFicha, { view: buildPersonFicha(raw(), AGENCY_VIEWER, 'contactos', NOW), presentation: 'embedded', onIntent: (i: FichaIntent) => void got.push(i) }));
+  await d.click(d.getButton('Más acciones'));
+  assert.deepEqual(d.all('[role="menuitem"]').map((m) => d.textOf(m)), ['Fusionar con Laura G.', 'No es la misma persona que Laura G.', 'Eliminar contacto']);
+  await d.click(d.all('[role="menuitem"]')[2]);
+  assert.equal(got.length, 0, 'delete waits for the confirmation');
+  const dialog = document.querySelector('[role="alertdialog"]')!;
+  assert.match(d.textOf(dialog), /¿Eliminar este contacto\?/);
+  assert.equal(document.activeElement?.textContent, 'Volver', '«Volver» is focused first');
+  await d.click(d.getButton('Eliminar contacto', dialog));
+  assert.deepEqual(got, [{ type: 'delete_contact' }]);
+  await d.click(d.getButton('Más acciones'));
+  await d.click(d.all('[role="menuitem"]')[1]);
+  assert.deepEqual(got[1], { type: 'dismiss_duplicate', candidateId: 'd1' }, 'dismissing needs no confirmation');
+});
+
+test('Contactos ficha: the origin chip and the sale link through to their screens; each appointment opens itself', async () => {
+  await d.render(d.h(PersonFicha, { view: buildPersonFicha(raw(), SETTER_VIEWER, 'contactos', NOW), presentation: 'embedded' }));
+  const origin = document.querySelector<HTMLAnchorElement>('a[data-ficha-chip="origin"]');
+  assert.equal(origin?.getAttribute('href'), '/clients/c1/campaigns/camp1', 'an ad origin opens its campaign');
+  assert.equal(document.querySelector('[data-ficha-section="sale"] a')?.getAttribute('href'), '/clients/c1/pipeline?opp=o1');
+  const appts = d.all<HTMLAnchorElement>('[data-ficha-section="next"] a[aria-label^="Abrir la cita"], [data-ficha-section="appointments"] a');
+  assert.ok(appts.length >= 2);
+  for (const a of appts) assert.match(a.getAttribute('href') ?? '', /scheduling\/agenda\?date=\d{4}-\d{2}-\d{2}&appt=a-/, 'the appointment itself, not just the day');
+  // Without a campaign the chip leads to the contacts who came the same way.
+  const r = raw();
+  r.contact.origin = { kind: 'organic_whatsapp', adName: null, adHeadline: null, adIsTest: null, campaignName: null, campaignId: null };
+  await d.cleanup();
+  await d.render(d.h(PersonFicha, { view: buildPersonFicha(r, SETTER_VIEWER, 'contactos', NOW), presentation: 'embedded' }));
+  assert.equal(document.querySelector('a[data-ficha-chip="origin"]')?.getAttribute('href'), '/clients/c1/contacts?origin=organico');
+  // An origin that was never classified draws no chip (no invented «Desconocido»).
+  r.contact.origin.kind = null;
+  await d.cleanup();
+  await d.render(d.h(PersonFicha, { view: buildPersonFicha(r, SETTER_VIEWER, 'contactos', NOW), presentation: 'embedded' }));
+  assert.equal(document.querySelector('[data-ficha-chip="origin"]'), null);
+});
+
+test('Etiquetas: «Agregar etiqueta» offers the business\'s other tags; × takes one off (real intents)', async () => {
+  const got: FichaIntent[] = [];
+  await d.render(d.h(PersonFicha, { view: buildPersonFicha(raw(), SETTER_VIEWER, 'contactos', NOW), presentation: 'embedded', onIntent: (i: FichaIntent) => void got.push(i) }));
+  await d.click(d.getButton('Agregar etiqueta'));
+  const picker = document.querySelector('[data-ficha-tag-picker]')!;
+  assert.deepEqual(d.all('button', picker).map((b) => b.getAttribute('aria-label')), ['Agregar la etiqueta Referido'], 'only the tags not on the person');
+  await d.click(d.getButton(/Referido/, picker));
+  await d.click(d.getButton(/Quitar la etiqueta VIP|×/));
+  assert.deepEqual(got, [{ type: 'add_tag', tagId: 't2' }, { type: 'remove_tag', tagId: 't1' }]);
+});
+
+test('Notas: a refused save keeps what was typed and shows why', async () => {
+  const view = buildPersonFicha(raw(), SETTER_VIEWER, 'contactos', NOW);
+  await d.render(d.h(PersonFicha, { view, presentation: 'embedded', onIntent: async () => false, message: { tone: 'warn', text: 'Ya no tienes permiso para hacer esto.' } }));
+  await d.click(d.getButton('Agregar nota'));
+  await d.type(document.querySelector('#ficha-note'), 'Llamar el lunes');
+  await d.click(d.getButton('Guardar nota'));
+  await d.flush();
+  assert.equal(document.querySelector<HTMLTextAreaElement>('#ficha-note')?.value, 'Llamar el lunes');
+  assert.equal(d.textOf(document.querySelector('[data-ficha-message]')), 'Ya no tienes permiso para hacer esto.');
+});
+
+test('fichaViewerFor: the login\'s scope → the ficha viewer (nothing outside its business)', () => {
+  const perms = new Set<PermissionKey>(['contacts.view']);
+  assert.deepEqual(fichaViewerFor({ memberClientId: null, schedulingStaffId: null, permissions: perms }, 'c1'), { perms, isAgency: true, isProfessional: false });
+  assert.equal(fichaViewerFor({ memberClientId: 'c2', schedulingStaffId: null, permissions: perms }, 'c1').perms.size, 0, 'another business: no permissions at all');
+  assert.equal(fichaViewerFor({ memberClientId: 'c1', schedulingStaffId: 's1', permissions: perms }, 'c1').isProfessional, true);
+});

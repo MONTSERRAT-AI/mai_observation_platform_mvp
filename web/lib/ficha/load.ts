@@ -3,7 +3,9 @@ import { getContactById, listContactConversations } from "@worker/db/repositorie
 import { getContactOriginDetail } from "@worker/db/repositories/attribution.js";
 import { listAppointmentsForContact, type AppointmentListItem } from "@worker/db/repositories/scheduling/appointments.js";
 import { listNotesForContact } from "@worker/db/repositories/contactNotes.js";
-import { listTagsForContact } from "@worker/db/repositories/contactTags.js";
+import { listTags, listTagsForContact } from "@worker/db/repositories/contactTags.js";
+import { listCandidatesForContact } from "@worker/db/repositories/contactIdentities.js";
+import { listSites } from "@worker/db/repositories/scheduling/sites.js";
 import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
 import { getLatestOpportunityForContact, getOpportunityPaymentSummary } from "@worker/db/repositories/pipeline.js";
 import { listMessages } from "@worker/db/repositories/handoff.js";
@@ -13,7 +15,9 @@ import { getRecordedPaymentForAppointment } from "@worker/db/repositories/schedu
 import { listPaymentMethods } from "@worker/db/repositories/scheduling/paymentMethods.js";
 import { formatInternational } from "@/lib/phone";
 import type { AppointmentStatus } from "@/components/scheduling/agenda/status";
-import type { AppointmentRaw, ApptRaw, FichaViewer, PersonRaw } from "./build";
+import { buildPersonFicha, type AppointmentRaw, type ApptRaw, type FichaViewer, type PersonRaw } from "./build";
+import type { FichaContext, PersonFichaView } from "./model";
+import { personTitle } from "./rules";
 
 /**
  * SERVER LOADERS for the ficha system: they gather, from EXISTING repository reads only, the raw
@@ -28,15 +32,24 @@ export interface FichaModules {
   crm: boolean;
   scheduling: boolean;
   inbox: boolean;
+  /** The campaigns screen (where an ad origin leads). Optional: the review page doesn't need it. */
+  campaigns?: boolean;
 }
 
 export async function loadModules(tenantId: string, clientId: string): Promise<FichaModules> {
-  const [crm, scheduling, inbox] = await Promise.all([
+  const [crm, scheduling, inbox, campaigns] = await Promise.all([
     isClientModuleEnabled(tenantId, clientId, "crm"),
     isClientModuleEnabled(tenantId, clientId, "scheduling"),
     isClientModuleEnabled(tenantId, clientId, "inbox"),
+    isClientModuleEnabled(tenantId, clientId, "campaigns"),
   ]);
-  return { crm, scheduling, inbox };
+  return { crm, scheduling, inbox, campaigns };
+}
+
+/** The business's own clock: its first site's timezone (Bogotá when it has none yet). */
+export async function loadClientTimezone(tenantId: string, clientId: string): Promise<string> {
+  const sites = await listSites(tenantId, { clientId });
+  return sites[0]?.timezone ?? "America/Bogota";
 }
 
 /** Staff photos by id (the PII-free operational read the Agenda already uses). */
@@ -48,6 +61,7 @@ export async function loadStaffPhotos(tenantId: string, clientId: string): Promi
 export function toApptRaw(a: AppointmentListItem, staff: Map<string, StaffRow>): ApptRaw {
   return {
     id: a.id,
+    staffId: a.staff_id,
     startAt: a.start_at.toISOString(),
     endAt: a.service_end_at.toISOString(),
     status: a.status as AppointmentStatus,
@@ -63,7 +77,14 @@ export async function loadPersonRaw(
   clientId: string,
   contactId: string,
   viewer: FichaViewer,
-  ctx: { modules: FichaModules; staff: Map<string, StaffRow>; timezone: string; conversationId?: string | null },
+  ctx: {
+    modules: FichaModules;
+    staff: Map<string, StaffRow>;
+    timezone: string;
+    conversationId?: string | null;
+    /** Contactos' «Más acciones» needs the open duplicate candidates (contacts.delete only). */
+    withDuplicates?: boolean;
+  },
 ): Promise<PersonRaw | null> {
   const contact = await getContactById(tenantId, contactId, clientId);
   if (!contact) return null;
@@ -74,8 +95,10 @@ export async function loadPersonRaw(
   const wantInbox = modules.inbox && p.has("inbox.view") && !viewer.isProfessional;
   const wantAgenda = modules.scheduling && p.has("agenda.view");
   const wantOriginAd = wantCrm && p.has("campaigns.view") && (contact.origin_kind === "meta_ad" || contact.origin_kind === "meta_post");
+  const wantCatalogue = wantCrm && p.has("contacts.edit");
+  const wantDuplicates = wantCrm && p.has("contacts.delete") && ctx.withDuplicates === true;
 
-  const [appts, notes, tags, fieldDefs, opp, conversations, origin] = await Promise.all([
+  const [appts, notes, tags, fieldDefs, opp, conversations, origin, catalogue, candidates] = await Promise.all([
     wantAgenda ? listAppointmentsForContact(tenantId, contactId, clientId) : Promise.resolve([]),
     wantCrm ? listNotesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
     wantCrm ? listTagsForContact(tenantId, clientId, contactId) : Promise.resolve([]),
@@ -83,6 +106,8 @@ export async function loadPersonRaw(
     wantSale ? getLatestOpportunityForContact(tenantId, clientId, contactId) : Promise.resolve(null),
     wantInbox && ctx.conversationId === undefined ? listContactConversations(tenantId, contactId, clientId) : Promise.resolve([]),
     wantOriginAd ? getContactOriginDetail(tenantId, clientId, contactId) : Promise.resolve(null),
+    wantCatalogue ? listTags(tenantId, clientId) : Promise.resolve([]),
+    wantDuplicates ? listCandidatesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
   ]);
   const conversationId = wantInbox ? (ctx.conversationId !== undefined ? ctx.conversationId : (conversations[0]?.id ?? opp?.conversation_id ?? null)) : null;
   const [messages, payment] = await Promise.all([
@@ -112,6 +137,7 @@ export async function loadPersonRaw(
         adHeadline: origin?.ad?.headline ?? null,
         adIsTest: origin?.ad ? /^TEST-/i.test(origin.ad.externalId) : null,
         campaignName: origin?.campaign?.name ?? null,
+        campaignId: origin?.campaign?.id ?? null,
       },
       customFields: contact.custom_fields ?? {},
     },
@@ -139,7 +165,46 @@ export async function loadPersonRaw(
       .map((m) => ({ id: m.id, sender: m.sender, text: m.text, at: m.occurred_at.toISOString() })),
     notes: notes.map((n) => ({ id: n.id, body: n.body, authorName: n.author_name, createdAt: n.created_at.toISOString() })),
     tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+    tagCatalogue: catalogue.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+    duplicates: candidates.map((d) => {
+      const otherIsKeep = d.contact_id_keep !== contactId;
+      return {
+        candidateId: d.id,
+        keepId: d.contact_id_keep,
+        duplicateId: d.contact_id_duplicate,
+        otherName: personTitle({ name: otherIsKeep ? d.keep_name : d.dup_name, whatsappUsername: null }).name,
+      };
+    }),
+    campaignsModule: modules.campaigns ?? true,
   };
+}
+
+/**
+ * THE server entry for a person's ficha on a product screen: loads only what `viewer` may see and
+ * returns the BUILT view (every permission rule already applied), so a field the viewer may not
+ * see never leaves the server. Null for a missing or cross-client contact (indistinguishable).
+ */
+export async function loadPersonFicha(
+  tenantId: string,
+  clientId: string,
+  contactId: string,
+  viewer: FichaViewer,
+  context: FichaContext,
+  opts: { now?: Date; conversationId?: string | null } = {},
+): Promise<PersonFichaView | null> {
+  const [modules, staff, timezone] = await Promise.all([
+    loadModules(tenantId, clientId),
+    loadStaffPhotos(tenantId, clientId),
+    loadClientTimezone(tenantId, clientId),
+  ]);
+  const raw = await loadPersonRaw(tenantId, clientId, contactId, viewer, {
+    modules,
+    staff,
+    timezone,
+    withDuplicates: context === "contactos",
+    ...(opts.conversationId !== undefined ? { conversationId: opts.conversationId } : {}),
+  });
+  return raw ? buildPersonFicha(raw, viewer, context, opts.now ?? new Date()) : null;
 }
 
 export async function loadAppointmentRaw(

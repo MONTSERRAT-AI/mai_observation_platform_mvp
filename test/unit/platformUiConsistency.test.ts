@@ -151,7 +151,9 @@ test('the keyboard inset is what the keyboard covers, ignoring browser-chrome ji
 });
 
 test('the phone form sheet is full width; sm+ keeps the shared panel width', () => {
-  for (const rel of ['components/contacts/form/ContactFormDrawer.tsx', 'components/contacts/ContactSidePanel.tsx']) {
+  // ux-3: the Contactos ficha is the shared FichaShell lane (full screen below 640px, 440px from
+  // sm); the editor keeps this geometry.
+  for (const rel of ['components/contacts/form/ContactFormDrawer.tsx']) {
     const src = read(rel);
     assert.ok(src.includes('fixed inset-y-0 right-0 z-50 flex xl:contents max-sm:left-0'), `${rel}: full-bleed on a phone`);
     assert.ok(src.includes('flex w-full shrink-0 self-stretch sm:w-[var(--contact-panel-region-w)] sm:max-w-[90vw]'), `${rel}: one region geometry`);

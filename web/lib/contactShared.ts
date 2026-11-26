@@ -1,6 +1,7 @@
 import type { AppointmentStatus } from "@worker/db/repositories/scheduling/appointments.js";
 import type { ContactStage, CustomerType, MessagingConsent, PreferredBookingChannel } from "@worker/db/repositories/contacts.js";
 import type { IdentityKind } from "@worker/db/repositories/contactIdentities.js";
+import { personTitle } from "./ficha/rules";
 
 /**
  * The SERIALIZABLE view shapes that cross the server→client boundary and feed the
@@ -119,11 +120,14 @@ export interface ContactEditInitial {
 }
 
 /** Display name: the contact's name, else its primary phone identity, else a fallback. */
-export function contactDisplayName(name: string | null, identities: IdentityView[], fallback: string): string {
-  if (name && name.trim()) return name.trim();
-  const phone = identities.find((i) => i.kind === "phone");
-  if (phone) return phone.value;
-  return identities[0]?.value ?? fallback;
+/**
+ * The contact's TITLE (record, editor, Inbox panel) — THE shared rule of lib/ficha/rules
+ * personTitle: a real name, else «@usuario», else «Sin nombre». Never a phone (it is the identity
+ * line under the title) and never the raw channel id (a BSUID «CO.…» used to become the title
+ * here). ux-3 fixed it at this source so every screen that reads it agrees.
+ */
+export function contactDisplayName(src: { name: string | null; whatsappUsername: string | null }): string {
+  return personTitle(src).name;
 }
 
 /** The agenda date in the appointment's site zone. Legacy callers without a zone keep

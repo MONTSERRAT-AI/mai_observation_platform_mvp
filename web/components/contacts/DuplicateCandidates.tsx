@@ -4,21 +4,20 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { mergeContactsAction, dismissCandidateAction } from "@/lib/contactActions";
 
+/** One open duplicate pair, as the page hands it over: display titles only (the shared title rule,
+ *  lib/ficha/rules personTitle) — never the raw channel refs. */
 export interface CandidateView {
   id: string;
   contact_id_keep: string;
-  keep_name: string | null;
-  keep_ref: string;
+  keepLabel: string;
   contact_id_duplicate: string;
-  dup_name: string | null;
-  dup_ref: string;
-  reason: string | null;
+  dupLabel: string;
 }
 
 /**
- * Owner/admin-only "Possible duplicates" section (C-2). Plain styling — C-4 restyles.
- * Merge keeps the survivor (the older contact) and moves the duplicate's history into
- * it; Dismiss marks the pair "not the same person". Both are server-action gated.
+ * «Posibles duplicados» (contacts.delete only; server-gated too). «Fusionar» keeps the survivor
+ * (the older contact) and moves the duplicate's history into it; «No es la misma persona» clears
+ * the pair. Both are server actions that re-check the permission.
  */
 export function DuplicateCandidates({ clientId, candidates }: { clientId: string; candidates: CandidateView[] }) {
   const router = useRouter();
@@ -31,7 +30,7 @@ export function DuplicateCandidates({ clientId, candidates }: { clientId: string
     setErr(null);
     startTransition(async () => {
       const r = await fn();
-      if (!r.ok) setErr(r.error ?? "Failed.");
+      if (!r.ok) setErr(r.error && !/^Not found\.?$/.test(r.error) ? r.error : "No se pudo completar. Recarga la página e inténtalo otra vez.");
       else router.refresh();
     });
   };
@@ -48,9 +47,9 @@ export function DuplicateCandidates({ clientId, candidates }: { clientId: string
         {candidates.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-card px-3 py-2 text-sm">
             <span className="min-w-0">
-              <strong>Keep:</strong> {c.keep_name ?? c.keep_ref}{" "}
-              <span className="text-faint">↔</span> <strong>Duplicate:</strong> {c.dup_name ?? c.dup_ref}
-              <span className="ml-2 text-[11px] text-faint">({c.reason})</span>
+              <strong className="font-semibold">{c.keepLabel}</strong> <span className="text-faint">y</span>{" "}
+              <strong className="font-semibold">{c.dupLabel}</strong>
+              <span className="ml-2 text-[11px] text-faint">Comparten un teléfono o un correo</span>
             </span>
             <span className="flex shrink-0 gap-2">
               <button
@@ -59,7 +58,7 @@ export function DuplicateCandidates({ clientId, candidates }: { clientId: string
                 onClick={() => run(() => mergeContactsAction(clientId, c.contact_id_keep, c.contact_id_duplicate))}
                 className="rounded-md bg-brand px-2.5 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                Merge
+                Fusionar
               </button>
               <button
                 type="button"
@@ -67,7 +66,7 @@ export function DuplicateCandidates({ clientId, candidates }: { clientId: string
                 onClick={() => run(() => dismissCandidateAction(clientId, c.id))}
                 className="rounded-lg border border-line px-2.5 py-1 text-xs text-muted hover:bg-subtle disabled:opacity-50"
               >
-                Dismiss
+                No es la misma persona
               </button>
             </span>
           </li>

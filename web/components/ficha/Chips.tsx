@@ -24,9 +24,20 @@ function Pill({ className, title, children, testId }: { className: string; title
  * truncates inside it with the full text on hover.
  */
 export function FichaOriginChip({ origin }: { origin: OriginChipView }) {
-  return (
+  const chip = <OriginChip chip={{ label: origin.label, tone: origin.toneClass }} detail={origin.detail} title={origin.title} />;
+  // With a destination (the campaign, or everyone who came the same way) the chip is the link.
+  return origin.href ? (
+    <a
+      href={origin.href}
+      className="u-focus inline-flex min-w-0 max-w-[16rem] rounded-full transition-opacity hover:opacity-80 motion-reduce:transition-none"
+      data-ficha-chip="origin"
+      aria-label={`${origin.title}. Ver de dónde llegó`}
+    >
+      {chip}
+    </a>
+  ) : (
     <span className="inline-flex min-w-0 max-w-[16rem]" data-ficha-chip="origin">
-      <OriginChip chip={{ label: origin.label, tone: origin.toneClass }} detail={origin.detail} title={origin.title} />
+      {chip}
     </span>
   );
 }

@@ -402,7 +402,7 @@ test('contacts: there is exactly ONE contact editor, and the old modal is gone',
   );
   for (const rel of [
     CONTACTS_PAGE,
-    'components/contacts/ContactSidePanel.tsx',
+    'components/contacts/ContactFicha.tsx',
     'components/contacts/ContactRecord.tsx',
     'components/contacts/ContactProperties.tsx',
   ]) {
@@ -416,7 +416,7 @@ test('contacts: EVERY door into editing opens the same drawer', () => {
   // "+ Add email" / "+ Add number" links also open via ?edit=1). Both must mount
   // ContactEditForm — the point of removing the modal was to end up with one editor,
   // not with a newer second one.
-  const panel = read('components/contacts/ContactSidePanel.tsx');
+  const panel = read('components/contacts/ContactFicha.tsx');
   assert.ok(panel.includes('<ContactEditForm'), 'the customer panel opens the drawer');
   assert.ok(panel.includes('openEdit'), 'and still honours ?edit=1 from the row prompts');
 
@@ -535,11 +535,10 @@ test('contacts: `from` (the origin workflow) survives search, facets, paging and
     'hrefWith merges from (and the open panel)',
   );
   assert.ok(src.includes('page: page > 1 ? String(page) : undefined'), 'and the page number rides along');
-  assert.ok(src.includes('const fromQS = from ? `?from=${encodeURIComponent(from)}` : ""'), 'from is preserved…');
-  // The row now SELECTS (?c=) rather than navigating away, so `from` rides hrefWith;
-  // the link on into the full record lives in the panel and still carries fromQS.
+  // The row SELECTS (?c=) rather than navigating away, so `from` rides hrefWith. (ux-3: the link
+  // on into the full record is the ficha's shared «Abrir ficha completa», lib/ficha/rules.)
   assert.ok(read(CONTACTS_TABLE).includes('href={hrefWith({ c: c.id })}'), '…on the row link, which opens the panel');
-  assert.ok(src.includes('recordHref={`${base}/${panelId}${fromQS}`}'), '…and on the panel link into the record');
+  assert.ok(src.includes('closeHref={hrefWith({ c: undefined, edit: undefined })}'), '…and closing the ficha keeps the rest');
   // The toolbar preserves whatever is in the URL rather than rebuilding it.
   const toolbar = read(TOOLBAR);
   assert.ok(toolbar.includes('new URLSearchParams(searchParams.toString())'), 'the toolbar preserves existing params');
@@ -768,7 +767,7 @@ test('panel + rail + drawer: section headings share ONE component', () => {
   // drift this test exists to catch, wherever it appears.
   const defs = allTsx().filter((rel) => /(export )?function SectionHeading\(/.test(read(rel)));
   assert.deepEqual(defs, ['components/ui/primitives.tsx'], `one definition only, found: ${defs.join(', ')}`);
-  for (const rel of ['components/contacts/ContactSidePanel.tsx', 'components/contacts/ContactAssociations.tsx']) {
+  for (const rel of ['components/contacts/ContactAssociations.tsx']) {
     const src = read(rel);
     // Either the heading alone or the whole section card — both route through
     // SectionHeading, which is the point.
@@ -778,7 +777,6 @@ test('panel + rail + drawer: section headings share ONE component', () => {
   }
   // Icons on all of them or none — never half and half.
   for (const rel of [
-    'components/contacts/ContactSidePanel.tsx',
     'components/contacts/ContactAssociations.tsx',
     'components/contacts/form/ContactSections.tsx',
   ]) {
@@ -789,26 +787,17 @@ test('panel + rail + drawer: section headings share ONE component', () => {
   }
 });
 
-test('quick view + drawer: same components, deliberately different geometry', () => {
-  const panel = read('components/contacts/ContactSidePanel.tsx');
+test('quick view + drawer: the ficha looks, the drawer edits — one editor, different behaviour', () => {
+  const panel = read('components/contacts/ContactFicha.tsx');
   const drawer = read('components/contacts/form/ContactFormDrawer.tsx');
   const editForm = read('components/contacts/form/ContactEditForm.tsx');
 
-  // SAME COMPONENTS — sections, heading, identity block, metric tiles.
-  assert.ok(panel.includes('<FormSection'), 'the quick view uses the drawer section card');
-  assert.equal(/className="flex flex-col gap-2 border-t border-line pt-3"/.test(panel), false, 'no flat divided blocks left');
-  for (const src of [panel, editForm]) {
-    // Both compose the header through the shared helper, so neither can restate the
-    // identity differently from the other.
-    assert.ok(src.includes('<ContactPanelHeader'), 'both use the shared header');
-  }
+  // ux-3: the quick view IS the shared «Desde Contactos» ficha (docs/ux/ficha-system.md), in the
+  // list's lane; the editor keeps the shared contact header.
+  assert.ok(/<PersonFicha\b[\s\S]*presentation="lane"/.test(panel), 'the quick view is the shared person ficha, in the lane');
+  assert.ok(editForm.includes('<ContactPanelHeader'), 'the editor uses the shared contact header');
   const shell = read('components/contacts/shared/ContactPanelShell.tsx');
   assert.ok(shell.includes('<ContactHeaderBlock'), 'which composes the identity block');
-  // THE METRIC STRIP IS GONE, and with it ContactMetrics. It was a CITAS / ÚLTIMA / CANAL
-  // band that the artboard (22a) does not draw, and every one of the three was restated
-  // within 200px: CITAS is now "· 14 citas" on the name line, CANAL is "Canal preferido"
-  // in Mensajería, ÚLTIMA is derivable from the appointments one tab away. It spent ~56px
-  // of a 380px panel repeating the panel.
   assert.equal(/<ContactMetrics/.test(shell), false, 'and no longer a metric strip');
   assert.equal(
     /export function ContactMetrics/.test(read('components/contacts/shared/ContactHeaderBlock.tsx')),
@@ -817,25 +806,13 @@ test('quick view + drawer: same components, deliberately different geometry', ()
   );
 
   // DIFFERENT BEHAVIOUR, on purpose: looking must not interrupt, changing must.
-  // The drawer no longer DIMS (it opens on the quick view's own box, so a scrim was a
-  // jolt for a panel that does not move) — but it still intercepts clicks, or a stray
-  // tap on a table row would navigate away from unsaved edits.
   assert.ok(/fixed inset-0 z-40/.test(drawer), 'the drawer still catches outside clicks');
   assert.equal(/bg-black\/\d+/.test(drawer), false, 'without darkening the window');
   assert.ok(drawer.includes('u-panel-in'), 'motion announces the swap instead');
   assert.ok(drawer.includes('useTrappedPanel'), 'and it traps focus while there are unsaved changes');
-  assert.equal(/fixed inset-0/.test(panel), false, 'the quick view intercepts nothing');
-  assert.equal(panel.includes('role="dialog"'), false, 'it is a card beside the table, not a dialog');
-  assert.ok(panel.includes('aria-label="Detalles del contacto"'), 'it stays an aside');
-  // The quick view saves nothing, so it must not grow a save bar.
-  for (const bar of ['unsavedLabel(', 'Guardar cambios', '<footer']) {
-    assert.equal(panel.includes(bar), false, `the quick view has no ${bar}`);
-  }
-  // …and its actions stay at the TOP, above the tab strip.
-  assert.ok(
-    panel.indexOf('CRM_COPY.actions.openRecord') < panel.indexOf('role="tablist"'),
-    'the actions sit above the tabs, not in a footer',
-  );
+  // The ficha saves nothing itself: «Editar contacto» swaps in the ONE editor, in the same lane.
+  assert.ok(/<ContactEditForm\s+placement="lane"/.test(panel), 'editing opens the one editor in the lane');
+  for (const bar of ['unsavedLabel(', 'Guardar cambios']) assert.equal(panel.includes(bar), false, `the quick view has no ${bar}`);
 });
 
 test('panel header: the wash is the CONTACT\'S OWN tone, from the avatar hash', () => {
@@ -868,7 +845,8 @@ test('panel header: the wash is the CONTACT\'S OWN tone, from the avatar hash', 
 
   // Both panels feed it; the create form does NOT — there is no contact to be the
   // colour of yet.
-  assert.ok(read('components/contacts/ContactSidePanel.tsx').includes('headerToneStyle={contactToneStyle('), 'the quick view tints');
+  // ux-3: the quick view is the shared ficha, whose identity colour is the PersonAvatar disc —
+  // no header wash (docs/ux/ficha-system.md). The editor keeps its wash.
   assert.ok(read('components/contacts/form/ContactEditForm.tsx').includes('headerToneStyle={contactToneStyle('), 'the drawer tints');
   assert.equal(read('components/contacts/form/ContactCreateForm.tsx').includes('headerTone'), false, 'creating tints nothing');
   // And the wash only ever paints the header, never the scrolling body.
@@ -877,40 +855,26 @@ test('panel header: the wash is the CONTACT\'S OWN tone, from the avatar hash', 
   assert.equal(body.includes('u-contact-wash'), false, 'the body stays a neutral reading surface');
 });
 
-test('quick view: the contact READS without opening the editor, now inside Resumen', () => {
-  const panel = read('components/contacts/ContactSidePanel.tsx');
-  // The gap this closes is unchanged: owner, consent and "no contactar" were readable
-  // only by opening the edit drawer — reading through an editing surface, which is
-  // exactly the pattern the record page dropped when its left column went read-only.
-  //
-  // What changed is WHERE. The separate `Datos` tab folded into `Resumen` (§2.5): "the
-  // contact's fields" and "a summary of this contact" were never two different
-  // questions, and splitting them cost two clicks in a panel with room for neither tab.
-  assert.equal(panel.includes('"data"'), false, 'the separate Datos tab is gone');
-  assert.ok(/tab === "summary" \?/.test(panel), 'Resumen is what renders');
-  // It must still be the SHARED read-mode body, not a second spelling of what a contact is.
-  assert.ok(/<ContactSections\s+mode="read"/.test(panel), 'it renders the shared sections in read mode');
-  // …fed by the payload the panel ALREADY loaded for the Editar button: no new query.
-  assert.ok(panel.includes('edit.initial.consent'), 'from the existing payload');
-  // No new query: the panel takes the loader's payload as a PROP and only imports its
-  // type (a value import of a `server-only` loader into this client component would
-  // not even build).
-  assert.ok(/import type \{[^}]*ContactEditPayload/.test(panel), 'the payload arrives as a prop, type-only');
-  assert.equal(/loadContactEditPayload\s*\(/.test(panel), false, 'the panel never calls the loader itself');
-  // Read mode only: the facts block must not smuggle an editing control back in.
-  const facts = panel.slice(panel.indexOf('<ContactSections'), panel.indexOf('<FormSection'));
-  assert.equal(/mode="edit"|<input/.test(facts), false, 'the facts block writes nothing');
-  // ONE column at the panel's 380px — two would leave ~70px for a phone number.
-  assert.ok(facts.includes('columns={1}'), 'and it is a single column of fact rows');
+test('quick view: the contact READS without opening the editor — a server-built view, no tabs', () => {
+  const panel = read('components/contacts/ContactFicha.tsx');
+  // ux-3: every section at once (Citas and Notas are sections, not tabs), from a view the
+  // SERVER built for this viewer — the component never loads and never decides permissions.
+  assert.equal(/role="tablist"|setTab\(/.test(panel), false, 'no tabs');
+  assert.ok(/import type \{[^}]*PersonFichaView/.test(panel), 'the view arrives as a prop, type-only');
+  assert.ok(/import type \{[^}]*ContactEditPayload/.test(panel), 'and so does the editor payload');
+  assert.equal(/load(PersonFicha|ContactEditPayload|ContactPanel)\s*\(/.test(panel), false, 'the panel never calls a loader itself');
+  const page = read(CONTACTS_PAGE);
+  assert.ok(page.includes('loadPersonFicha(scope.tenantId, client.id, panelId, fichaViewerFor(scope, client.id), "contactos")'), 'the page builds it for this viewer');
 });
 
 test('quick view + drawer: ONE panel interior — no double frame, one fill, one width', () => {
   const shell = read('components/contacts/shared/ContactPanelShell.tsx');
-  const panel = read('components/contacts/ContactSidePanel.tsx');
+  const panel = read('components/contacts/ContactFicha.tsx');
   const drawer = read('components/contacts/form/ContactFormDrawer.tsx');
 
   // Both render the same interior; neither hand-rolls header/body chrome.
-  for (const [rel, src] of [['panel', panel], ['drawer', drawer]] as const) {
+  void panel; // ux-3: the quick view is the shared ficha (FichaShell); the editor keeps this interior.
+  for (const [rel, src] of [['drawer', drawer]] as const) {
     assert.ok(src.includes('<ContactPanelShell'), `the ${rel} renders the shared interior`);
     assert.equal(/overflow-y-auto[^"]*bg-background/.test(src), false, `the ${rel} has no grey interior`);
   }
@@ -930,8 +894,9 @@ test('quick view + drawer: ONE panel interior — no double frame, one fill, one
 
   // ONE width, exported so neither can drift.
   assert.ok(shell.includes('export const CONTACT_PANEL_WIDTH'), 'the width is a shared constant');
-  for (const src of [panel, drawer]) assert.ok(src.includes('CONTACT_PANEL_WIDTH'), 'both use it');
-  assert.equal(/w-\[3[0-9]{2}px\]|2xl:w-\[/.test(panel), false, 'the quick view no longer hard-codes its own width');
+  assert.ok(drawer.includes('CONTACT_PANEL_WIDTH'), 'the drawer uses it');
+  // The ficha's lane reads the SAME variable, so the ficha and «Nuevo contacto» match at xl+.
+  assert.ok(read('components/ficha/FichaShell.tsx').includes('xl:w-[var(--contact-panel-w)]'), 'and so does the ficha lane');
 
   // The body is declared once, in the shell, and pads nothing: sections bring their own.
   assert.ok(/flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface/.test(shell), 'one body rhythm');
@@ -957,16 +922,15 @@ test('both panels are THREE zones — fixed header, one scrolling body, fixed fo
   assert.equal(/justify-center|items-center/.test(shell), false, 'the body never centres short content');
   assert.equal(/min-h-\[|h-\[\d+px\]/.test(shell), false, 'and never pads to a fixed pixel height');
 
-  // The quick view takes its height from the ROW, not from the active tab.
-  const panel = read('components/contacts/ContactSidePanel.tsx');
-  assert.ok(/min-h-0 flex-1 \$\{CONTACT_PANEL_FRAME\}/.test(panel), 'the panel stretches to its container');
+  // The quick view (the ficha lane) takes its height from the ROW.
+  const fichaShell = read('components/ficha/FichaShell.tsx');
+  assert.ok(fichaShell.includes('xl:shrink-0 xl:self-stretch'), 'the ficha lane stretches to its row and holds its width');
   // The frame now comes from the neutral chrome (the staff panel draws the same card),
   // so the clip is asserted where it is actually defined.
   assert.ok(read('components/ui/panelChrome.tsx').includes('overflow-hidden'),
     'and the shared frame clips the body scrollbar to its radius');
   assert.ok(read('components/contacts/shared/ContactPanelShell.tsx').includes('CONTACT_PANEL_FRAME = PANEL_FRAME'),
     'the contact frame IS the shared one, not a copy of its classes');
-  assert.ok(panel.includes('scrollResetKey={tab}'), 'switching tabs returns the body to the top');
   // Its wrapper must be a flex column, or the aside sizes to content again.
   const page = read(CONTACTS_PAGE);
   // TWO TOP-LEVEL COLUMNS. The ficha is a sibling of the LIST COLUMN (duplicates +
@@ -989,7 +953,7 @@ test('both panels are THREE zones — fixed header, one scrolling body, fixed fo
   const lane = page.indexOf('<ContactsPanelLane');
   assert.ok(lane > 0, 'the lane owns the right column');
   assert.ok(lane < page.indexOf('flex min-h-0 min-w-0 flex-1 flex-col'), 'and wraps the list column');
-  assert.ok(page.indexOf('<ContactSidePanel') < page.indexOf('<PageShell>'), 'the ficha is handed to the lane, never nested in the table card');
+  assert.ok(page.indexOf('<ContactFicha') > 0 && page.indexOf('<ContactFicha') < page.indexOf('<PageShell>'), 'the ficha is handed to the lane, never nested in the table card');
   const laneSrc = read('components/contacts/ContactsPanelLane.tsx');
   assert.ok(laneSrc.includes('<ContactCreateForm'), 'and the create drawer is the lane\'s other occupant');
   assert.ok(laneSrc.includes('placement="lane"'), 'in the ficha\'s geometry, not floating over the page');
@@ -1001,26 +965,28 @@ test('both panels are THREE zones — fixed header, one scrolling body, fixed fo
   // The two geometries are the SAME wrapper, or "same lane" is a claim the code does not keep.
   const drawer = read('components/contacts/form/ContactFormDrawer.tsx');
   for (const shape of ['fixed inset-y-0 right-0 z-50 flex xl:contents', 'shrink-0 self-stretch']) {
-    assert.ok(drawer.includes(shape), `the lane placement reuses the ficha's wrapper: ${shape}`);
-    assert.ok(read('components/contacts/ContactSidePanel.tsx').includes(shape), `and the ficha still defines it: ${shape}`);
+    assert.ok(drawer.includes(shape), `the lane placement keeps its wrapper: ${shape}`);
   }
+  // The ficha's lane is the same kind of box: a fixed sheet below xl, an in-flow column from xl.
+  assert.ok(fichaShell.includes('fixed inset-0 z-50 flex justify-end xl:static'), 'the ficha lane is a sheet below xl, in flow from xl');
   assert.equal(/xl:block/.test(page), false, 'the panel column is never a block');
   // The panel must not GROW on the row axis: `flex-1` there swallowed its own width and
   // took half the screen from the table.
   const shellSrc = read('components/contacts/shared/ContactPanelShell.tsx');
   const regionVal = shellSrc.slice(shellSrc.indexOf('CONTACT_PANEL_REGION =')).match(/"([^"]*)"/)?.[1] ?? '';
   assert.equal(/flex-1/.test(regionVal), false, `the region never grows on its own: "${regionVal}"`);
-  assert.ok(panel.includes('shrink-0'), 'the panel holds its width in the row');
+
 });
 
 test('quick view and drawer are the SAME box — one geometry, one anchor', () => {
   const shell = read('components/contacts/shared/ContactPanelShell.tsx');
-  const panel = read('components/contacts/ContactSidePanel.tsx');
+  const panel = read('components/contacts/ContactFicha.tsx');
   const drawer = read('components/contacts/form/ContactFormDrawer.tsx');
 
   // Width, radius, hairline and fill are declared ONCE.
   assert.ok(shell.includes('export const CONTACT_PANEL_FRAME'), 'the box is a shared constant');
-  for (const [rel, src] of [['quick view', panel], ['drawer', drawer]] as const) {
+  void panel; // ux-3: the quick view is the ficha lane (FichaShell), asserted in the M-4 case.
+  for (const [rel, src] of [['drawer', drawer]] as const) {
     assert.ok(src.includes('CONTACT_PANEL_FRAME'), `the ${rel} uses the shared frame`);
     assert.ok(src.includes('CONTACT_PANEL_WIDTH'), `the ${rel} uses the shared width`);
     // Neither may re-declare the box's own look.
@@ -1033,7 +999,6 @@ test('quick view and drawer are the SAME box — one geometry, one anchor', () =
   assert.ok(drawer.includes('absolute inset-y-0 right-0'), 'the drawer anchors to the region');
   assert.equal(/className=\{?`?[^`"]*\bfixed inset-y-0/.test(drawer), false, 'the drawer is never window-fixed');
   assert.ok(shell.includes('export const CONTACT_PANEL_REGION'), 'the region is a shared constant');
-  assert.ok(panel.includes('CONTACT_PANEL_REGION'), 'the list wraps its panel column in one');
   assert.ok(
     read('app/clients/[clientId]/contacts/[contactId]/page.tsx').includes('relative flex w-full flex-1 flex-col'),
     'and the record makes its content column one too',
@@ -1052,19 +1017,17 @@ test('quick view and drawer are the SAME box — one geometry, one anchor', () =
 });
 
 test('M-4: the customer panel is reachable at EVERY width — a sheet below xl, not display:none', () => {
-  // The bug: the region was `hidden ... xl:flex`, so below 1280px a row click selected the
-  // row and rendered NOTHING, with no sheet and no explanation. The fix is the shared
-  // overlay contract (the same one the staff drawer and inbox details use): a scrim + a
-  // fixed sheet below the beside-breakpoint, a focus trap while it covers the table, and
-  // Esc / scrim close by navigating ?c= away. At xl+ the layer is display:contents, so the
-  // beside-card row is byte-identical to before.
-  const panel = stripComments(read('components/contacts/ContactSidePanel.tsx')); // a comment may quote the old class
-  assert.equal(/hidden[^"'`]*\bxl:flex\b/.test(panel), false, 'the region no longer hides itself below xl with no fallback');
-  assert.ok(panel.includes('OVERLAY_SCRIM'), 'it renders the shared scrim below the breakpoint');
-  assert.ok(panel.includes('useIsOverlayWidth(1279.98)'), 'it knows when it is an overlay (below xl, matching xl:contents)');
-  assert.ok(panel.includes('useTrappedPanel'), 'the overlay traps focus + closes on Esc');
-  assert.ok(/role=\{overlaying \? "dialog"/.test(panel), 'dialog semantics only while it covers the table');
-  assert.ok(panel.includes('xl:contents'), 'the positioning layer vanishes at xl+, leaving the beside-card row untouched');
+  // The bug: the region was `hidden ... xl:flex`, so below 1280px a row click selected the row
+  // and rendered NOTHING. ux-3: the ficha's «lane» presentation keeps the contract — a scrim + a
+  // fixed sheet below xl, a focus trap only while it covers the table, an in-flow column from xl.
+  const shell = stripComments(read('components/ficha/FichaShell.tsx'));
+  assert.equal(/hidden[^"'`]*\bxl:flex\b/.test(shell), false, 'the lane never hides itself below xl');
+  assert.ok(shell.includes('OVERLAY_SCRIM'), 'it renders the shared scrim below the breakpoint');
+  assert.ok(shell.includes('useIsOverlayWidth(1279.98)'), 'it knows when it covers the list (below xl)');
+  assert.ok(shell.includes('useTrappedPanel'), 'the overlay traps focus + closes on Esc');
+  assert.ok(/const modal = presentation === "drawer" \|\| \(lane && laneCovering\)/.test(shell), 'dialog semantics only while it covers the table');
+  assert.ok(/xl:hidden/.test(shell) && /xl:static/.test(shell), 'the scrim and the fixed layer go away at xl+');
+  assert.ok(read('components/contacts/ContactFicha.tsx').includes('presentation="lane"'), 'and Contactos uses it');
 });
 
 test('panel widths are inline styles, not scanner-invisible Tailwind classes', () => {
@@ -1074,25 +1037,17 @@ test('panel widths are inline styles, not scanner-invisible Tailwind classes', (
   // variable that itself holds literal class strings, as the tab strip does, is fine:
   // the scanner sees those literals.)
   const interpolatedArbitrary = /\[[^\]\n]*\$\{[^}\n]*\}[^\]\n]*\]/;
-  for (const rel of ['components/contacts/form/ContactFormDrawer.tsx', 'components/contacts/ContactSidePanel.tsx']) {
+  for (const rel of ['components/contacts/form/ContactFormDrawer.tsx', 'components/contacts/ContactFicha.tsx', 'components/ficha/FichaShell.tsx']) {
     const src = stripComments(read(rel));
     assert.equal(interpolatedArbitrary.test(src), false, `${rel} interpolates nothing into an arbitrary value`);
-    assert.ok(src.includes('CONTACT_PANEL_WIDTH'), `${rel} takes its width from the shared constant`);
   }
+  assert.ok(read('components/contacts/form/ContactFormDrawer.tsx').includes('CONTACT_PANEL_WIDTH'), 'the drawer takes its width from the shared constant');
+  assert.ok(read('components/ficha/FichaShell.tsx').includes('xl:w-[var(--contact-panel-w)]'), 'the ficha lane from the same variable, as a static class');
 });
 
-test('quick view: the header facts come from the same payload the drawer opens with', () => {
-  const panel = read('components/contacts/ContactSidePanel.tsx');
-  // A second source for a header fact is how the two surfaces start quoting different
-  // numbers for one contact.
-  assert.ok(panel.includes('edit?.initial.activityCount'), 'activity count comes from the shared payload');
-  // The visit count on the name line comes from the panel payload's own summary, which is
-  // the SAME derivation the list and the record read (summarizeAppointments) — not a
-  // second count computed here.
-  assert.ok(panel.includes('visitCount: data.summary.visitCount'), 'and the visit count from the summary');
-  // `lastContactAt` / `sourceChannel` were the metric strip's inputs. That strip is gone
-  // (see the case above), so requiring them here would be requiring dead plumbing.
-  assert.equal(panel.includes('edit.initial.sourceChannel'), false, 'the metric inputs are no longer threaded');
+test('the editor\'s header facts are derived once, in the loader', () => {
+  // ux-3: the quick view is the shared ficha (no metric facts); the editor's customer flag still
+  // comes from one derivation.
   const loader = read('lib/contactPanel.ts');
   assert.ok(loader.includes('isCustomer: appts.some('), 'the customer flag is derived once, in the loader');
 });
@@ -1102,7 +1057,7 @@ test('panel: the CRM surfaces speak Spanish, from the shared helper', () => {
   assert.ok(labels.includes('export const CRM_COPY'), 'the copy is centralised');
   // No inline English left on the surfaces that compose the panel and the rail.
   const surfaces = [
-    'components/contacts/ContactSidePanel.tsx',
+    'components/contacts/ContactFicha.tsx',
     'components/contacts/ContactAssociations.tsx',
     'components/contacts/shared/AppointmentsSection.tsx',
     'components/contacts/shared/TagsSection.tsx',
@@ -1138,7 +1093,7 @@ test('panel: appointment status is humanised and tinted from tokens', () => {
 
 test('CRM surfaces carry no raw palette colour', () => {
   for (const rel of [
-    'components/contacts/ContactSidePanel.tsx',
+    'components/contacts/ContactFicha.tsx',
     'components/contacts/ContactAssociations.tsx',
     'components/contacts/DuplicateBanner.tsx',
     'components/contacts/DuplicateCandidates.tsx',

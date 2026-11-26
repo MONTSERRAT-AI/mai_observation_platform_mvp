@@ -14,7 +14,11 @@ import { FICHA_PRIMARY_CLS, FICHA_SECONDARY_CLS, FichaRow, FichaRows, FichaSecti
 
 export type FichaIntent =
   | { type: "add_note"; body: string }
-  | { type: "add_tag" }
+  | { type: "add_tag"; tagId: string }
+  | { type: "remove_tag"; tagId: string }
+  | { type: "merge"; candidateId: string; keepId: string; duplicateId: string }
+  | { type: "dismiss_duplicate"; candidateId: string }
+  | { type: "delete_contact" }
   | { type: "consent" }
   | { type: "edit_contact" }
   | { type: "sale"; action: "qualify" | "unqualify" | "lose" | "reopen" }
@@ -226,9 +230,14 @@ export function FichaMessages({ items, href }: { items: MessageView[]; href: str
 
 // ── Notas ──────────────────────────────────────────────────────────────────────────
 
-export function FichaNotes({ items, total, canAdd, onIntent }: { items: NoteItem[]; total: number; canAdd: boolean; onIntent?: (i: FichaIntent) => void }) {
+/** What a ficha's owner does with an intent. Returning `false` (or a promise of it) means it
+ *  failed, so a section keeps what the person typed. */
+export type FichaIntentHandler = (i: FichaIntent) => void | boolean | Promise<void | boolean>;
+
+export function FichaNotes({ items, total, canAdd, onIntent }: { items: NoteItem[]; total: number; canAdd: boolean; onIntent?: FichaIntentHandler }) {
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
   return (
     <FichaSection
       title={total > 0 ? `Notas (${total})` : "Notas"}
@@ -238,10 +247,13 @@ export function FichaNotes({ items, total, canAdd, onIntent }: { items: NoteItem
       {composing ? (
         <form
           className="mb-2 flex flex-col gap-2"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!body.trim()) return;
-            onIntent?.({ type: "add_note", body: body.trim() });
+            if (!body.trim() || saving) return;
+            setSaving(true);
+            const ok = await onIntent?.({ type: "add_note", body: body.trim() });
+            setSaving(false);
+            if (ok === false) return;
             setBody("");
             setComposing(false);
           }}
@@ -262,8 +274,8 @@ export function FichaNotes({ items, total, canAdd, onIntent }: { items: NoteItem
             <button type="button" className={FICHA_SECONDARY_CLS} onClick={() => (setComposing(false), setBody(""))}>
               Cancelar
             </button>
-            <button type="submit" className={FICHA_PRIMARY_CLS} disabled={!body.trim()}>
-              Guardar nota
+            <button type="submit" className={FICHA_PRIMARY_CLS} disabled={!body.trim() || saving}>
+              {saving ? "Guardando…" : "Guardar nota"}
             </button>
           </div>
         </form>
@@ -286,24 +298,99 @@ export function FichaNotes({ items, total, canAdd, onIntent }: { items: NoteItem
 
 // ── Etiquetas ──────────────────────────────────────────────────────────────────────
 
-export function FichaTags({ items, canEdit, onIntent }: { items: TagItem[]; canEdit: boolean; onIntent?: (i: FichaIntent) => void }) {
+/**
+ * The person's tags. With `canEdit`: each tag has a quiet «×» that takes it off, and «Agregar
+ * etiqueta» opens the business's other tags right under the section — one tap adds one. Creating
+ * a NEW tag stays in the contact editor (it needs contacts.tags).
+ */
+export function FichaTags({
+  items,
+  canEdit,
+  catalogue = [],
+  onIntent,
+}: {
+  items: TagItem[];
+  canEdit: boolean;
+  /** The business's tags not on this person yet. */
+  catalogue?: TagItem[];
+  onIntent?: FichaIntentHandler;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (i: { type: "add_tag" | "remove_tag"; tagId: string }) => {
+    setBusy(i.tagId);
+    const ok = await onIntent?.(i);
+    setBusy(null);
+    if (ok !== false && i.type === "add_tag" && catalogue.length <= 1) setPicking(false);
+  };
   return (
     <FichaSection
       title="Etiquetas"
       testId="tags"
-      action={canEdit ? <SectionButton onClick={() => onIntent?.({ type: "add_tag" })}>Agregar etiqueta</SectionButton> : undefined}
+      action={
+        canEdit ? (
+          <SectionButton onClick={() => setPicking((p) => !p)} expanded={picking}>
+            {picking ? "Listo" : "Agregar etiqueta"}
+          </SectionButton>
+        ) : undefined
+      }
     >
       {items.length === 0 ? (
         <p className="py-1 text-[0.8125rem] text-faint">Sin etiquetas.</p>
       ) : (
         <ul className="flex flex-wrap gap-1.5">
           {items.map((t) => (
-            <li key={t.id} className={`inline-flex h-6 max-w-full items-center rounded-full px-2.5 text-[0.75rem] font-medium ${tagChipClass(t.color)}`} title={t.name}>
+            <li
+              key={t.id}
+              className={`inline-flex h-6 max-w-full items-center gap-0.5 rounded-full pl-2.5 text-[0.75rem] font-medium ${canEdit ? "pr-0.5" : "pr-2.5"} ${tagChipClass(t.color)}`}
+              title={t.name}
+            >
               <span className="truncate">{t.name}</span>
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={() => run({ type: "remove_tag", tagId: t.id })}
+                  disabled={busy !== null}
+                  aria-label={`Quitar la etiqueta ${t.name}`}
+                  title={`Quitar «${t.name}»`}
+                  className="u-focus inline-flex size-5 shrink-0 items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100 disabled:opacity-40 motion-reduce:transition-none"
+                >
+                  <svg aria-hidden viewBox="0 0 12 12" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                    <path d="M3 3l6 6M9 3l-6 6" />
+                  </svg>
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
+      {picking ? (
+        <div className="mt-2.5 rounded-lg border border-line-soft p-2" data-ficha-tag-picker>
+          {catalogue.length === 0 ? (
+            <p className="px-1 text-[0.8125rem] text-faint">No hay más etiquetas en el negocio.</p>
+          ) : (
+            <>
+              <p className="px-1 pb-1.5 text-[0.75rem] text-faint">Toca una para agregarla.</p>
+              <ul className="flex flex-wrap gap-1.5">
+                {catalogue.map((t) => (
+                  <li key={t.id} className="min-w-0 max-w-full">
+                    <button
+                      type="button"
+                      onClick={() => run({ type: "add_tag", tagId: t.id })}
+                      disabled={busy !== null}
+                      title={t.name}
+                      aria-label={`Agregar la etiqueta ${t.name}`}
+                      className={`u-focus inline-flex h-6 max-w-full items-center rounded-full px-2.5 text-[0.75rem] font-medium transition-opacity hover:opacity-80 disabled:opacity-50 motion-reduce:transition-none ${tagChipClass(t.color)}`}
+                    >
+                      <span className="truncate">+ {t.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : null}
     </FichaSection>
   );
 }
@@ -328,7 +415,7 @@ export function FichaBusinessData({ fields }: { fields: FieldItem[] }) {
 
 // ── Consentimiento de mensajería ───────────────────────────────────────────────────
 
-export function FichaConsent({ consent, onIntent }: { consent: ConsentView; onIntent?: (i: FichaIntent) => void }) {
+export function FichaConsent({ consent, onIntent }: { consent: ConsentView; onIntent?: FichaIntentHandler }) {
   return (
     <div className="px-5 py-2" data-ficha-section="consent">
       <FichaRows>

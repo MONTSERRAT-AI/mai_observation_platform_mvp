@@ -1,4 +1,4 @@
-import { isMeaningfulName } from "@/lib/contactName";
+import { isMeaningfulName, isRawChannelId } from "@/lib/contactName";
 import { STAGE_LABEL } from "@/lib/pipelineBoard";
 import type { OpportunityStage, OpportunityStatus } from "@worker/db/repositories/pipeline.js";
 import { fichaAgo, fichaSpan } from "./format";
@@ -12,13 +12,8 @@ import { QUICK_ACTION_ORDER, type FichaContext, type PersonSectionKey, type Quic
 
 // ── Identity ───────────────────────────────────────────────────────────────────────
 
-/** A raw channel id (a WhatsApp BSUID such as «CO.STGC1A2B…»). Same shape as
- *  src/scheduling/phone.ts isBsuid. It is NEVER shown as a name or an identity line. */
-const RAW_CHANNEL_ID = /^[A-Za-z]{2}(?:\.[A-Za-z0-9]+)+$/;
-export function isRawChannelId(value: string | null | undefined): boolean {
-  const v = (value ?? "").trim();
-  return v.length > 0 && v.length <= 128 && RAW_CHANNEL_ID.test(v);
-}
+/** Re-exported: the raw-channel-id rule lives with the shared name formatter (lib/contactName). */
+export { isRawChannelId };
 
 export const NO_NAME = "Sin nombre";
 
@@ -78,6 +73,9 @@ export const fichaHref = {
   sale: (clientId: string, opportunityId: string) => `/clients/${clientId}/pipeline?opp=${opportunityId}`,
   book: (clientId: string, contactId: string) => `/clients/${clientId}/scheduling/agenda?book=${contactId}`,
   record: (clientId: string, contactId: string) => `/clients/${clientId}/contacts/${contactId}`,
+  campaign: (clientId: string, campaignId: string) => `/clients/${clientId}/campaigns/${campaignId}`,
+  /** The contacts who came the same way (the list's origin facet). */
+  contactsByOrigin: (clientId: string, group: string) => `/clients/${clientId}/contacts?origin=${group}`,
 };
 
 // ── Quick actions ──────────────────────────────────────────────────────────────────

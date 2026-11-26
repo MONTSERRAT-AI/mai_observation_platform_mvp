@@ -1,4 +1,5 @@
 import { ModuleSurface, SurfaceHeader } from "@/components/ui/module/ModuleSurface";
+import { personTitle } from "@/lib/ficha/rules";
 import { NoSitesState } from "@/components/scheduling/NoSitesState";
 import { connection } from "next/server";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
@@ -81,6 +82,20 @@ export default async function ClientAgendaPage({
         const p = utcToZonedParts(appt.start_at, at.timezone);
         forcedDate = `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
       }
+    }
+  }
+
+  // ux-3 «open THIS appointment» deep link (the fichas' Citas / Próxima cita): resolve the
+  // appointment the same way (tenant-scoped, this client, a site this login may see) and land on
+  // ITS site + day, so `?appt=` opens it even when it is at another site or the link's `date`
+  // is stale. Anything else is ignored, exactly as before.
+  if (!openReschedule && sp.appt && isUuid(sp.appt)) {
+    const appt = await getAppointmentById(tenantId, sp.appt);
+    const at = appt && appt.client_id === client.id ? sites.find((s) => s.id === appt.site_id) : undefined;
+    if (appt && at) {
+      forcedSiteId = appt.site_id;
+      const p = utcToZonedParts(appt.start_at, at.timezone);
+      forcedDate = `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
     }
   }
 
@@ -192,7 +207,8 @@ export default async function ClientAgendaPage({
   let prefillBook: { contactId: string; contactName: string } | null = null;
   if (canBook && sp.book && isUuid(sp.book) && crmEnabled && can(scope, "contacts.view", client.id)) {
     const c = await getContactById(tenantId, sp.book, client.id);
-    if (c) prefillBook = { contactId: c.id, contactName: c.name ?? c.channel_user_id };
+    // Never the raw channel id (a WhatsApp BSUID) as the name: the shared title rule.
+    if (c) prefillBook = { contactId: c.id, contactName: personTitle({ name: c.name, whatsappUsername: c.whatsapp_username }).name };
   }
 
   // C-5 0b: after a deep-linked book/reschedule, return to the contact record the user

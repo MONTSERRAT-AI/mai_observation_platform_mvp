@@ -43,6 +43,9 @@ export interface OriginChipView {
   title: string;
   /** The categorical tone utilities from lib/originDisplay (tokens only). */
   toneClass: string;
+  /** Where the origin leads: the campaign it came from, else the contacts who came the same way.
+   *  Null when the viewer may not open that screen. */
+  href: string | null;
 }
 
 export interface ClientTypeView {
@@ -53,6 +56,8 @@ export interface ClientTypeView {
 
 /** A professional, drawn by the ONE staff avatar (photo, else initials). */
 export interface StaffView {
+  /** The professional's id (the same staff row the Agenda draws), null for a historic name only. */
+  id: string | null;
   name: string;
   photoUrl: string | null;
   initials: string;
@@ -166,6 +171,15 @@ export interface TagItem {
   color: string;
 }
 
+/** A possible duplicate of this person (an open candidate), for «Más acciones». */
+export interface DuplicateOption {
+  candidateId: string;
+  keepId: string;
+  duplicateId: string;
+  /** The OTHER contact's display title (never a raw id). */
+  otherName: string;
+}
+
 export interface FieldItem {
   label: string;
   value: string;
@@ -196,11 +210,14 @@ export interface PersonFichaView {
   sale: SaleView | null;
   messages: { items: MessageView[]; href: string | null } | null;
   notes: { items: NoteItem[]; total: number; canAdd: boolean } | null;
-  tags: { items: TagItem[]; canEdit: boolean } | null;
+  /** `catalogue` = the business's tags not on this person yet (only when the viewer may edit). */
+  tags: { items: TagItem[]; canEdit: boolean; catalogue: TagItem[] } | null;
   businessData: FieldItem[] | null;
   consent: ConsentView | null;
   technical: TechItem[] | null;
   canEditContact: boolean;
+  /** Contactos' «Más acciones»: merge or dismiss a duplicate, delete the contact (contacts.delete). */
+  manage: { duplicates: DuplicateOption[]; canDelete: boolean } | null;
 }
 
 // ── The appointment ficha ──────────────────────────────────────────────────────────
