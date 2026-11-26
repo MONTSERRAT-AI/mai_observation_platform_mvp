@@ -2726,8 +2726,10 @@ textarea.c5-field { height: auto; padding: 10px 12px; line-height: 1.4; font-var
    Only transforms animate here; the box never changes size. Static under reduced motion. */
 [data-mai-mascot] { display: inline-flex; flex: none; width: var(--mai-size, 32px); height: var(--mai-size, 32px); }
 [data-mai-mascot] svg { display: block; overflow: visible; filter: drop-shadow(0 0 calc(var(--mai-size, 32px) * 0.11) rgb(230 10 47 / 0.5)); }
-[data-mai-mascot] [data-mai-body] { transform-box: view-box; transform-origin: 50% 50%; }
-[data-mai-mascot] [data-mai-eyes] { transform-box: view-box; transform-origin: 50% 50%; transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+/* Scale around the drawing's own centre. (view-box + 50% put the origin at user (16,16) in the
+   −16…16 viewBox, so the breath and the alert scale pulled everything up-left.) */
+[data-mai-mascot] [data-mai-body] { transform-box: fill-box; transform-origin: center; }
+[data-mai-mascot] [data-mai-eyes] { transform-box: fill-box; transform-origin: center; transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
 [data-mai-mascot] [data-mai-eye] { transform-box: fill-box; transform-origin: center; }
 [data-mai-mascot][data-state="alert"] [data-mai-eyes] { transform: scale(1.2); }
 [data-mai-mascot][data-animated] [data-mai-body] { animation: mai-breathe 4.8s ease-in-out infinite; }

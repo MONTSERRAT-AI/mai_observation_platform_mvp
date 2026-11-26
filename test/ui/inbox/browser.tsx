@@ -25,7 +25,12 @@ qa.__inboxQA = {
     return { ok: false, code: 'disabled', error: 'El envío está desactivado en esta prueba. Tu texto se conserva.' };
   },
   retry: async () => ({ ok: false, code: 'disabled', error: 'Reintento desactivado en esta prueba.' }),
+  // Take / return flip the synthetic thread, so the handoff bar, toast and «Deshacer» can be reviewed.
+  take: async () => { Object.assign(thread.header, { mode: 'human', assignedAgentUserId: 'reception', assignedAgentName: 'Recepción' }); return { ok: true, header: { ...thread.header } }; },
+  return: async () => { Object.assign(thread.header, { mode: 'bot', assignedAgentUserId: null, assignedAgentName: null }); return { ok: true, header: { ...thread.header } }; },
 };
+// ?who=other: a colleague (Diego) has the human thread.
+if (modeParam === 'human' && params.get('who') === 'other') Object.assign(thread.header, { assignedAgentUserId: 'diego', assignedAgentName: 'Diego Pérez' });
 qa.fetch = async (input: string) => {
   const failed = params.get('stale') && input.includes('/messages') && !input.includes('history=1');
   return new Response(JSON.stringify(input.includes('/messages') ? thread : data), { status: failed ? 503 : 200 });

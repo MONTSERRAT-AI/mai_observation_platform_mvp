@@ -96,12 +96,17 @@ test('every handoff action is reachable from the composer area', async () => {
   assert.ok(d.getButton('Tomar conversación', composer(host)));
   assert.ok(d.getButton('Devolver al bot', composer(host)));
   await d.cleanup();
-  // mine → return to the bot
+  // mine → return to the bot, straight away (ux-3: «Deshacer» replaces the confirmation)
   host = await render({ mode: 'human', assignedAgentUserId: 'reception', assignedAgentName: 'Recepción' });
   const back = d.getButton('Devolver al bot', composer(host));
   assert.equal(back.disabled, false);
   await d.click(back);
-  assert.ok(document.querySelector('[role="alertdialog"]'), 'it still asks to confirm');
+  assert.equal(document.querySelector('[role="alertdialog"]'), null, 'your own return does not ask');
+  await d.cleanup();
+  // an admin returning a colleague's → it still asks (there is nothing to undo to)
+  host = await render({ mode: 'human', assignedAgentUserId: 'diego', assignedAgentName: 'Diego Pérez' }, { viewerIsFullAccess: true });
+  await d.click(d.getButton('Devolver al bot', composer(host)));
+  assert.ok(document.querySelector('[role="alertdialog"]'), 'a colleague\'s return asks to confirm');
   await d.cleanup();
   // someone else's → visible but disabled, with the reason in words
   host = await render({ mode: 'human', assignedAgentUserId: 'diego', assignedAgentName: 'Diego Pérez' });
@@ -202,7 +207,8 @@ test('mascot: only while the bot handles the conversation', async () => {
   for (const mode of ['human', 'pending'] as const) {
     const host = await render({ mode, assignedAgentUserId: mode === 'human' ? 'diego' : null, assignedAgentName: mode === 'human' ? 'Diego Pérez' : null });
     await d.act(async () => { zone(host).dispatchEvent(pointer('pointerenter')); });
-    assert.equal(host.querySelector('[data-mai-mascot]'), null, `${mode}: no mascot`);
+    // The header indicator; (ux-3) the composer's «Devolver al bot» carries a static one.
+    assert.equal(head(host).querySelector('[data-mai-mascot]'), null, `${mode}: no mascot in the header`);
     await d.cleanup();
   }
 });

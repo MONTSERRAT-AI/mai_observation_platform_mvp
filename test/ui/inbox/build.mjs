@@ -25,7 +25,7 @@ export async function bundleInbox({ outfile, platform = 'node', entry = resolve(
         else if (path.endsWith('sendActions')) contents = `export const sendMessageAction = (...args) => globalThis.__inboxQA.send(...args);
           export const retrySendAction = (...args) => globalThis.__inboxQA.retry(...args);`;
         else contents = `const unavailable = async () => ({ok:false,error:'Acción de prueba desactivada'});
-          export const takeConversationAction = (...args)=>globalThis.__inboxQA?.take?.(...args)??unavailable(); export const returnConversationToBotAction = unavailable; export const dismissConversationAction = unavailable;`;
+          export const takeConversationAction = (...args)=>globalThis.__inboxQA?.take?.(...args)??unavailable(); export const returnConversationToBotAction = (...args)=>globalThis.__inboxQA?.return?.(...args)??unavailable(); export const dismissConversationAction = (...args)=>globalThis.__inboxQA?.dismiss?.(...args)??unavailable();`;
         return { contents, loader: 'tsx', resolveDir: resolve(root, 'web') };
       });
     }}],
