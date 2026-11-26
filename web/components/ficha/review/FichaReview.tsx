@@ -26,6 +26,14 @@ const INTENT_LABEL = (i: FichaIntent): string => {
       return "Guardar nota";
     case "add_tag":
       return "Agregar etiqueta";
+    case "remove_tag":
+      return "Quitar etiqueta";
+    case "merge":
+      return "Fusionar contactos";
+    case "dismiss_duplicate":
+      return "No es la misma persona";
+    case "delete_contact":
+      return "Eliminar contacto";
     case "consent":
       return "Registrar el consentimiento";
     case "edit_contact":
@@ -101,7 +109,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
       <header className="mx-auto max-w-[1400px]">
         <h1 className="text-[1.25rem] font-semibold">Revisión de fichas</h1>
         <p className="mt-1 max-w-[70ch] text-[0.875rem] leading-6 text-muted">
-          Las fichas nuevas con datos reales de <span className="font-medium text-foreground">{data.clientName}</span>. Ninguna pantalla del producto las usa todavía. Los
+          Las fichas nuevas con datos reales de <span className="font-medium text-foreground">{data.clientName}</span>. Contactos ya usa la ficha «Desde Contactos». Los
           enlaces abren las pantallas actuales; los botones no hacen nada aquí.
         </p>
         <div className="sticky top-0 z-30 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-b border-line bg-background/95 px-4 py-3 sm:-mx-6 sm:px-6">

@@ -9,6 +9,15 @@
  * a neutral "Sin nombre".
  */
 
+/** A raw channel id (a WhatsApp BSUID such as «CO.STGC1A2B…»). Same shape as
+ *  src/scheduling/phone.ts isBsuid. It is NEVER shown as a name or an identity line — it is an
+ *  id, not something a person can read (ux-3: fixed here, at the source, for every screen). */
+const RAW_CHANNEL_ID = /^[A-Za-z]{2}(?:\.[A-Za-z0-9]+)+$/;
+export function isRawChannelId(value: string | null | undefined): boolean {
+  const v = (value ?? "").trim();
+  return v.length > 0 && v.length <= 128 && RAW_CHANNEL_ID.test(v);
+}
+
 /** A character that makes a name "real": any letter or number, OR an emoji / pictograph / flag
  *  (so "😀" stays a name, but ".", "!!", "—" and "   " do not). */
 const MEANINGFUL = /[\p{L}\p{N}]|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
@@ -17,6 +26,7 @@ const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 export function isMeaningfulName(name: string | null | undefined): boolean {
   if (!name) return false;
   const t = name.trim();
+  if (isRawChannelId(t)) return false; // a channel id stored as the name is not a name
   if (!MEANINGFUL.test(t)) return false; // empty / whitespace / punctuation-only (e.g. ".")
   // JP-7b §7: a lone alphanumeric character ("a", "x", "1") is a placeholder, not a name. A single
   // EMOJI stays a real name (one pictograph), so only plain letters/digits of length 1 are junk.
@@ -59,7 +69,9 @@ export function displayContactName(src: ContactNameSource): string {
   if (isMeaningfulName(src.name)) return src.name!.trim();
   const handle = src.whatsappUsername?.trim();
   if (handle) return `@${handle}`;
-  return maskPhone(src.phoneE164) ?? maskPhone(src.channelUserId) ?? "Sin nombre";
+  // The channel id is only a phone on the old WhatsApp ids; a BSUID («CO.…») is never masked
+  // into a fake number.
+  return maskPhone(src.phoneE164) ?? (isRawChannelId(src.channelUserId) ? null : maskPhone(src.channelUserId)) ?? "Sin nombre";
 }
 
 /**

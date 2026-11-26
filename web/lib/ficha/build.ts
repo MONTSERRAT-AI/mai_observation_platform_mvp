@@ -5,7 +5,7 @@ import type { PermissionKey } from "@/lib/permissions/catalog";
 import { appointmentActionPlan } from "@/lib/appointmentActionPlan";
 import { customFieldLabel, customerTypeLabel, CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
 import { priceLabelCOP } from "@/lib/money";
-import { originColumnAdName, originColumnChip, originColumnDetail, originKindLabel } from "@/lib/originDisplay";
+import { originColumnAdName, originColumnChip, originColumnDetail, originGroupOf, originKindLabel } from "@/lib/originDisplay";
 import { LOST_REASON_LABEL, STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
 import { siteDayKey } from "@/lib/siteCalendar";
 import { STATUS_NAME, type AppointmentStatus } from "@/components/scheduling/agenda/status";
@@ -14,6 +14,7 @@ import type {
   ApptBrief,
   AppointmentFichaView,
   ClientTypeView,
+  DuplicateOption,
   FichaContext,
   OriginChipView,
   PersonFichaView,
@@ -58,10 +59,13 @@ export interface OriginSource {
   adHeadline: string | null;
   adIsTest: boolean | null;
   campaignName: string | null;
+  /** The campaign the origin belongs to (its screen), when known. */
+  campaignId?: string | null;
 }
 
 export interface ApptRaw {
   id: string;
+  staffId?: string | null;
   startAt: string;
   endAt: string;
   status: AppointmentStatus;
@@ -111,30 +115,45 @@ export interface PersonRaw {
   messages: Array<{ id: string; sender: "user" | "bot" | "human_agent"; text: string | null; at: string }>;
   notes: Array<{ id: string; body: string; authorName: string | null; createdAt: string }>;
   tags: Array<{ id: string; name: string; color: string }>;
+  /** The business's tag catalogue (loaded only for a viewer who may edit tags). */
+  tagCatalogue?: Array<{ id: string; name: string; color: string }>;
+  /** Open duplicate candidates of this person (loaded only with contacts.delete). */
+  duplicates?: DuplicateOption[];
+  /** Which modules beyond the three ficha ones are on (the campaign screen needs `campaigns`). */
+  campaignsModule?: boolean;
 }
 
 const has = (v: FichaViewer, k: PermissionKey) => v.perms.has(k);
 
 // ── Shared pieces ──────────────────────────────────────────────────────────────────
 
-/** THE origin chip for a person — one label, one tone, one tooltip on every screen. */
-export function originChipView(src: OriginSource): OriginChipView {
+/** THE origin chip for a person — one label, one tone, one tooltip on every screen. `links`
+ *  says where it may lead: the campaign (its screen), else the contacts list filtered to the
+ *  same origin; null = a plain chip. */
+export function originChipView(src: OriginSource, links: { clientId: string; campaign: boolean; contacts: boolean } | null = null): OriginChipView {
   const chip = originColumnChip(src.kind);
   const col = { originKind: src.kind, adName: src.adName, adHeadline: src.adHeadline, adIsTest: src.adIsTest, campaignName: src.campaignName };
   const ad = originColumnAdName(col);
   const kindLabel = src.kind === "meta_ad" && src.adIsTest ? "Anuncio de prueba" : originKindLabel(src.kind);
   const detail = originColumnDetail(col);
   const title = detail && !kindLabel.includes(detail) ? `${kindLabel} · ${detail}` : kindLabel;
-  return { kind: src.kind, label: chip.label, detail: ad, title: `Origen: ${title}`, toneClass: chip.tone };
+  const href = !links
+    ? null
+    : src.campaignId && links.campaign
+      ? fichaHref.campaign(links.clientId, src.campaignId)
+      : links.contacts
+        ? fichaHref.contactsByOrigin(links.clientId, originGroupOf(src.kind))
+        : null;
+  return { kind: src.kind, label: chip.label, detail: ad, title: `Origen: ${title}`, toneClass: chip.tone, href };
 }
 
 export function clientTypeView(type: CustomerType): ClientTypeView {
   return { type, label: customerTypeLabel(type), title: CUSTOMER_TYPE_HELP };
 }
 
-export function staffView(name: string | null, photoUrl: string | null): StaffView | null {
+export function staffView(name: string | null, photoUrl: string | null, id: string | null = null): StaffView | null {
   if (!name) return null;
-  return { name, photoUrl: photoUrl && /^https:\/\//.test(photoUrl) ? photoUrl : null, initials: staffInitialsOf(name) };
+  return { id, name, photoUrl: photoUrl && /^https:\/\//.test(photoUrl) ? photoUrl : null, initials: staffInitialsOf(name) };
 }
 
 function apptBrief(a: ApptRaw, clientId: string, canOpenAgenda: boolean, now: Date): ApptBrief {
@@ -143,7 +162,7 @@ function apptBrief(a: ApptRaw, clientId: string, canOpenAgenda: boolean, now: Da
     dayLabel: fichaDay(a.startAt, a.siteTimezone, now),
     timeLabel: fichaTimeRange(a.startAt, a.endAt, a.siteTimezone),
     service: a.serviceName,
-    staff: staffView(a.staffName, a.staffPhotoUrl),
+    staff: staffView(a.staffName, a.staffPhotoUrl, a.staffId ?? null),
     status: a.status,
     statusLabel: STATUS_NAME[a.status] ?? a.status,
     href: canOpenAgenda ? fichaHref.appointment(clientId, a.id, siteDayKey(a.startAt, a.siteTimezone)) : null,
@@ -210,7 +229,11 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
       initials: personInitials(title.name, title.placeholder, !!c.phoneE164),
       avatarSeed: c.id,
       clientType: crm ? clientTypeView(c.customerType) : null,
-      origin: crm && has(viewer, "campaigns.view") ? originChipView(c.origin) : null,
+      // No chip for a person whose origin was never classified (never an invented «Desconocido»).
+      origin:
+        crm && has(viewer, "campaigns.view") && c.origin.kind
+          ? originChipView(c.origin, { clientId: raw.clientId, campaign: raw.campaignsModule !== false, contacts: !viewer.isProfessional })
+          : null,
     },
     actions,
     schedulingVisible: agenda,
@@ -266,7 +289,13 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
           canAdd: has(viewer, "contacts.edit"),
         }
       : null,
-    tags: crm ? { items: raw.tags, canEdit: has(viewer, "contacts.edit") } : null,
+    tags: crm
+      ? {
+          items: raw.tags,
+          canEdit: has(viewer, "contacts.edit"),
+          catalogue: has(viewer, "contacts.edit") ? (raw.tagCatalogue ?? []).filter((t) => !raw.tags.some((x) => x.id === t.id)) : [],
+        }
+      : null,
     businessData: businessData && businessData.length > 0 ? businessData : null,
     consent: crm
       ? { state: c.consent, label: CONSENT_LINE[c.consent], actionLabel: c.consent === "unknown" && has(viewer, "contacts.edit") ? "Registrar" : null }
@@ -279,6 +308,10 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
         ]
       : null,
     canEditContact: crm && has(viewer, "contacts.edit"),
+    manage:
+      crm && context === "contactos" && has(viewer, "contacts.delete")
+        ? { duplicates: raw.duplicates ?? [], canDelete: true }
+        : null,
   };
 }
 
@@ -398,7 +431,7 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
         editable: plan.changeService && !a.paymentLocked,
       },
       staff: {
-        staff: staffView(a.staffName, a.staffPhotoUrl),
+        staff: staffView(a.staffName, a.staffPhotoUrl, a.staffId ?? null),
         editable: plan.correctTime && !a.paymentLocked && !viewer.isProfessional,
       },
       origin: person?.identity.origin ?? null,

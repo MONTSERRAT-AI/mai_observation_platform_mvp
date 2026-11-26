@@ -163,7 +163,7 @@ export async function loadContactEditPayload(
   return {
     initial: {
       contactId: contact.id,
-      displayName: contactDisplayName(contact.name, identityViews, contact.channel_user_id),
+      displayName: contactDisplayName({ name: contact.name, whatsappUsername: contact.whatsapp_username }),
       name: contact.name,
       stage: contact.stage,
       customerType: contact.customer_type,
@@ -256,7 +256,7 @@ export async function loadContactPanel(
   const appointments = summarizeAppointments(appts);
   const summary: ContactSummary = {
     id: contact.id,
-    displayName: contactDisplayName(contact.name, identityViews, contact.channel_user_id),
+    displayName: contactDisplayName({ name: contact.name, whatsappUsername: contact.whatsapp_username }),
     stage: contact.stage,
     customerType: contact.customer_type,
     isCustomer: appointments.isCustomer,

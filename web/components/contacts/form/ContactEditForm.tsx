@@ -45,6 +45,7 @@ export function ContactEditForm({
   canDelete,
   canManageTagCatalog,
   onClose,
+  placement = "region",
 }: {
   clientId: string;
   initial: ContactEditInitial;
@@ -58,6 +59,8 @@ export function ContactEditForm({
   canDelete: boolean;
   canManageTagCatalog: boolean;
   onClose: () => void;
+  /** «region» lands on the box it replaces; «lane» is its own column (Contactos, from the ficha). */
+  placement?: "region" | "lane";
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -188,6 +191,7 @@ export function ContactEditForm({
 
   return (
     <ContactFormDrawer
+      placement={placement}
       title={initial.displayName}
       headerToneStyle={contactToneStyle({
         displayName: initial.displayName,

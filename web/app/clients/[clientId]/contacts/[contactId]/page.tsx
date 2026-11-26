@@ -93,7 +93,7 @@ export default async function ClientContactDetailPage({
 
   const identityViews: IdentityView[] = identities.map((i) => ({ kind: i.kind, value: i.value, label: i.label }));
   const appointments = summarizeAppointments(appts);
-  const displayName = contactDisplayName(contact.name, identityViews, contact.channel_user_id);
+  const displayName = contactDisplayName({ name: contact.name, whatsappUsername: contact.whatsapp_username });
 
   // Owner/admin may assign to any user with client access; a member only to themselves.
   const assignableMembers = members

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
+import { OVERLAY_SCRIM, useIsOverlayWidth, useTrappedPanel } from "@/components/ui/Overlay";
 import type { ConfirmCopy } from "@/lib/ficha/model";
 import { IconChevron, IconClose, IconMore } from "./icons";
 
@@ -16,6 +16,10 @@ import { IconChevron, IconClose, IconMore } from "./icons";
  *   drawer    a right-side drawer, 440px from `sm` (640px) up, a full-screen sheet below it;
  *             scrim, Escape and a focus trap (components/ui/Overlay), like every covering panel.
  *   embedded  the same frame filling its container (an in-flow column, or the review page).
+ *   lane      a list's right-hand column (Contactos): from `xl` (1280px) up an in-flow card at the
+ *             lane's width (--contact-panel-w, shared with «Nuevo contacto»), so the list narrows
+ *             instead of being covered; below `xl` the same drawer as above. The focus trap is on
+ *             only while it covers the list.
  *
  * Light and dark come only from the theme tokens: nothing here branches on the theme.
  */
@@ -33,7 +37,7 @@ export function FichaShell({
 }: {
   /** The dialog's accessible name («Ficha de Laura Gómez»). */
   label: string;
-  presentation?: "drawer" | "embedded";
+  presentation?: "drawer" | "embedded" | "lane";
   onClose?: () => void;
   header: ReactNode;
   footer?: ReactNode;
@@ -41,22 +45,31 @@ export function FichaShell({
   overlay?: ReactNode;
   children: ReactNode;
 }) {
-  const drawer = presentation === "drawer";
-  const trapRef = useTrappedPanel({ active: drawer, onClose: onClose ?? (() => {}) });
+  const lane = presentation === "lane";
+  // A lane covers the list below xl (a drawer there) and sits beside it from xl up.
+  const laneCovering = useIsOverlayWidth(1279.98);
+  const modal = presentation === "drawer" || (lane && laneCovering);
+  const trapRef = useTrappedPanel({ active: modal, onClose: onClose ?? (() => {}) });
+
+  const frameCls =
+    presentation === "drawer"
+      ? "u-drawer-in z-50 h-full border-line shadow-[var(--shadow-float)] sm:w-[440px] sm:border-l"
+      : lane
+        ? "u-drawer-in z-50 h-full border-line shadow-[var(--shadow-float)] sm:w-[440px] sm:border-l xl:z-auto xl:w-[var(--contact-panel-w)] xl:overflow-hidden xl:rounded-xl xl:border xl:shadow-[var(--shadow-card)]"
+        : "h-full";
 
   const frame = (
     <section
-      ref={drawer ? (trapRef as React.RefObject<HTMLElement>) : undefined}
-      role={drawer ? "dialog" : "region"}
-      aria-modal={drawer || undefined}
+      ref={presentation !== "embedded" ? (trapRef as React.RefObject<HTMLElement>) : undefined}
+      role={modal ? "dialog" : "region"}
+      aria-modal={modal || undefined}
       aria-label={label}
       data-ficha-shell={presentation}
-      className={`relative flex min-h-0 w-full flex-col bg-surface text-foreground ${
-        drawer ? "u-drawer-in h-full border-line shadow-[var(--shadow-float)] sm:w-[440px] sm:border-l" : "h-full"
-      }`}
+      className={`relative flex min-h-0 w-full flex-col bg-surface text-foreground ${frameCls}`}
     >
       <header className="@container relative shrink-0 border-b border-line-soft px-5 pb-4 pt-4">
-        {header}
+        {/* «Cerrar» comes first in the DOM (it is drawn top-right), so opening the ficha puts the
+            focus on it rather than on the first chip or link of the header. */}
         {onClose ? (
           <button
             type="button"
@@ -68,6 +81,7 @@ export function FichaShell({
             <IconClose />
           </button>
         ) : null}
+        {header}
       </header>
       <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain" data-ficha-body>
         <div className="divide-y divide-line-soft">{children}</div>
@@ -81,7 +95,14 @@ export function FichaShell({
     </section>
   );
 
-  if (!drawer) return frame;
+  if (presentation === "embedded") return frame;
+  if (lane)
+    return (
+      <div className="fixed inset-0 z-50 flex justify-end xl:static xl:z-auto xl:flex xl:shrink-0 xl:self-stretch" data-ficha-lane>
+        <button type="button" tabIndex={-1} aria-hidden onClick={onClose} className={`${OVERLAY_SCRIM} cursor-default xl:hidden`} />
+        {frame}
+      </div>
+    );
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button type="button" tabIndex={-1} aria-hidden onClick={onClose} className={`${OVERLAY_SCRIM} cursor-default`} />
@@ -130,9 +151,9 @@ export function SectionLink({ href, children }: { href: string; children: string
   );
 }
 
-export function SectionButton({ onClick, children }: { onClick: () => void; children: string }) {
+export function SectionButton({ onClick, children, expanded }: { onClick: () => void; children: string; expanded?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className={SECTION_ACTION_CLS}>
+    <button type="button" onClick={onClick} aria-expanded={expanded} className={SECTION_ACTION_CLS}>
       {children}
     </button>
   );

@@ -87,7 +87,7 @@ export function ContactFormDrawer({
   discardBody?: string;
 }) {
   const lane = placement === "lane";
-  // The SAME breakpoint the ficha beside-s at (see ContactSidePanel): a lane panel is a
+  // The SAME breakpoint the ficha beside-s at (see FichaShell «lane»): a lane panel is a
   // column from xl up and an overlay below it. A region panel always covers something,
   // so it is always modal.
   const overlaying = useIsOverlayWidth(1279.98);
@@ -179,7 +179,7 @@ export function ContactFormDrawer({
   // ── LANE: the ficha's geometry ────────────────────────────────────────────────
   // An in-flow column from xl up, so the header card and the table NARROW to make room
   // instead of being covered; a fixed right-hand sheet below xl, where there is no room
-  // to narrow into. Byte-for-byte the wrapper ContactSidePanel uses, which is the point:
+  // to narrow into. The ficha lane (FichaShell) is the same kind of box, which is the point:
   // the ficha and `Nuevo contacto` occupy the same lane, at the same width, with the same
   // top and bottom edges — one of them is simply a form.
   if (lane) {

@@ -153,7 +153,7 @@ export function ContactPanelHeader({
   /** The quiet `Ficha ↗` link on the name line — see ContactHeaderBlock. */
   recordAction?: ReactNode;
   /** Rendered under the metrics. Now empty on the contacts panel: the redesign moved
-   *  its three buttons onto the name line and the tab row (see ContactSidePanel). */
+   *  its three buttons onto the name line and the tab row (the old quick view, replaced by the shared ficha in ux-3). */
   extra?: ReactNode;
 }) {
   return (

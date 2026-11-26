@@ -75,12 +75,25 @@ test('/dev/fichas: staging or local dev only, agency users only, a 404 for every
   assert.ok(!/Action\(/.test(r('web/components/ficha/review/FichaReview.tsx')), 'the board calls no server action');
 });
 
-test('no production screen uses the new fichas yet (the rollout is ux-3 / ux-4)', () => {
+test('the fichas reach production only through the rolled-out surfaces (ux-3), never as a local copy', () => {
   const users = [...files('web/app'), ...files('web/components'), ...files('web/lib')]
     .filter((f) => !f.startsWith(join('web', 'components', 'ficha')) && !f.startsWith(join('web', 'lib', 'ficha')))
     .filter((f) => /from ["']@\/(components|lib)\/ficha\//.test(r(f)))
-    .map((f) => relative('web', f));
-  assert.deepEqual(users, ['app/dev/fichas/page.tsx']);
+    .map((f) => relative('web', f))
+    .sort();
+  assert.deepEqual(users, [
+    'app/clients/[clientId]/contacts/page.tsx', // ux-3 A: the Contactos ficha, built for the viewer
+    'app/clients/[clientId]/scheduling/agenda/page.tsx', // the shared title rule for «Agendar»
+    'app/dev/fichas/page.tsx',
+    'components/contacts/ContactFicha.tsx',
+    'components/contacts/usePersonFichaActions.ts',
+  ]);
+  // A surface hosts the shared ficha; it never re-draws a section of its own.
+  for (const f of ['web/components/contacts/ContactFicha.tsx']) {
+    const src = code(r(f));
+    assert.ok(/<PersonFicha\b/.test(src), `${f} renders the shared PersonFicha`);
+    assert.doesNotMatch(src, /<(FichaSection|FichaRow|SaleProgress|ApptRow)\b|function Ficha\w+\(/, `${f} has no local section`);
+  }
 });
 
 test('MAI does not call: no «Llamar», tel: link or phone icon anywhere in the ficha system', () => {

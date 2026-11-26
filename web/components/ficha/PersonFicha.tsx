@@ -16,6 +16,7 @@ import {
   FichaTags,
   FichaVisits,
   type FichaIntent,
+  type FichaIntentHandler,
 } from "./sections";
 
 /**
@@ -25,7 +26,7 @@ import {
  */
 
 /** The person's sections in the context's order — also used inside the appointment ficha. */
-export function PersonSections({ view, onIntent, exclude = [] }: { view: PersonFichaView; onIntent?: (i: FichaIntent) => void; exclude?: PersonSectionKey[] }) {
+export function PersonSections({ view, onIntent, exclude = [] }: { view: PersonFichaView; onIntent?: FichaIntentHandler; exclude?: PersonSectionKey[] }) {
   const out: ReactNode[] = [];
   for (const key of PERSON_SECTION_ORDER[view.context]) {
     if (exclude.includes(key)) continue;
@@ -35,7 +36,7 @@ export function PersonSections({ view, onIntent, exclude = [] }: { view: PersonF
   return <>{out}</>;
 }
 
-function section(view: PersonFichaView, key: PersonSectionKey, onIntent?: (i: FichaIntent) => void): ReactNode {
+function section(view: PersonFichaView, key: PersonSectionKey, onIntent?: FichaIntentHandler): ReactNode {
   switch (key) {
     case "next":
       return view.schedulingVisible ? <FichaNextAppointment next={view.next} /> : null;
@@ -57,7 +58,7 @@ function section(view: PersonFichaView, key: PersonSectionKey, onIntent?: (i: Fi
     case "notes":
       return view.notes ? <FichaNotes items={view.notes.items} total={view.notes.total} canAdd={view.notes.canAdd} onIntent={onIntent} /> : null;
     case "tags":
-      return view.tags ? <FichaTags items={view.tags.items} canEdit={view.tags.canEdit} onIntent={onIntent} /> : null;
+      return view.tags ? <FichaTags items={view.tags.items} canEdit={view.tags.canEdit} catalogue={view.tags.catalogue} onIntent={onIntent} /> : null;
     case "businessData":
       return view.businessData ? <FichaBusinessData fields={view.businessData} /> : null;
     case "consent":
@@ -72,14 +73,17 @@ export function PersonFicha({
   presentation = "drawer",
   onClose,
   onIntent,
+  message = null,
 }: {
   view: PersonFichaView;
-  presentation?: "drawer" | "embedded";
+  presentation?: "drawer" | "embedded" | "lane";
   onClose?: () => void;
-  onIntent?: (i: FichaIntent) => void;
+  onIntent?: FichaIntentHandler;
+  /** One status line over the footer (an action the server refused, «Guardando…»). */
+  message?: { tone: "neutral" | "warn"; text: string } | null;
 }) {
   const [confirming, setConfirming] = useState<OverflowItem | null>(null);
-  const emit = (i: FichaIntent) => onIntent?.(i);
+  const emit = (i: FichaIntent) => void onIntent?.(i);
 
   // The footer by context: Pipeline carries the sale's actions; Contactos the edit; Inbox none.
   let footer: ReactNode = null;
@@ -95,8 +99,14 @@ export function PersonFicha({
         overflow={overflow}
       />
     );
-  } else if (view.context === "contactos" && view.canEditContact) {
-    footer = <FichaFooter secondary={{ label: "Editar contacto", onClick: () => emit({ type: "edit_contact" }) }} />;
+  } else if (view.context === "contactos" && (view.canEditContact || view.manage)) {
+    footer = (
+      <FichaFooter
+        secondary={view.canEditContact ? { label: "Editar contacto", onClick: () => emit({ type: "edit_contact" }) } : null}
+        overflow={contactOverflow(view, emit)}
+        onConfirmRequest={setConfirming}
+      />
+    );
   }
 
   return (
@@ -105,7 +115,18 @@ export function PersonFicha({
       presentation={presentation}
       onClose={onClose}
       header={<PersonHeader identity={view.identity} actions={view.actions} reserveClose={!!onClose} />}
-      footer={footer}
+      footer={
+        footer || message ? (
+          <>
+            {message ? (
+              <p role="status" className={`mb-2 text-[0.8125rem] leading-5 ${message.tone === "warn" ? "text-warn" : "text-muted"}`} data-ficha-message>
+                {message.text}
+              </p>
+            ) : null}
+            {footer}
+          </>
+        ) : null
+      }
       overlay={
         confirming?.confirm ? (
           <FichaConfirm
@@ -122,4 +143,44 @@ export function PersonFicha({
       <PersonSections view={view} onIntent={onIntent} />
     </FichaShell>
   );
+}
+
+/**
+ * Contactos' «Más acciones» (contacts.delete only — the builder hands `manage` to nobody else):
+ * for each open duplicate, «Fusionar con …» and «No es la misma persona que …»; then «Eliminar
+ * contacto». Merging and deleting cannot be undone, so both ask first.
+ */
+function contactOverflow(view: PersonFichaView, emit: (i: FichaIntent) => void): OverflowItem[] {
+  if (!view.manage) return [];
+  const me = view.identity.nameIsPlaceholder ? "este contacto" : view.identity.name;
+  const out: OverflowItem[] = [];
+  for (const d of view.manage.duplicates) {
+    out.push({
+      key: `merge-${d.candidateId}`,
+      label: `Fusionar con ${d.otherName}`,
+      confirm: {
+        title: `¿Fusionar con ${d.otherName}?`,
+        body: `Los dos contactos quedan en uno solo, con las citas, notas y conversaciones de ambos. No se puede deshacer.`,
+        confirmLabel: "Fusionar",
+      },
+      onSelect: () => emit({ type: "merge", candidateId: d.candidateId, keepId: d.keepId, duplicateId: d.duplicateId }),
+    });
+    out.push({
+      key: `dismiss-${d.candidateId}`,
+      label: `No es la misma persona que ${d.otherName}`,
+      onSelect: () => emit({ type: "dismiss_duplicate", candidateId: d.candidateId }),
+    });
+  }
+  if (view.manage.canDelete)
+    out.push({
+      key: "delete",
+      label: "Eliminar contacto",
+      confirm: {
+        title: "¿Eliminar este contacto?",
+        body: `Se borra ${me} con sus notas y etiquetas. No se puede deshacer. Si tiene cobros o ventas, no se elimina: fusiónalo o archívalo.`,
+        confirmLabel: "Eliminar contacto",
+      },
+      onSelect: () => emit({ type: "delete_contact" }),
+    });
+  return out;
 }

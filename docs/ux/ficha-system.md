@@ -1,7 +1,9 @@
 # The ficha system
 
 One design for every ficha (drawer, side panel or sheet that shows a person or an appointment).
-Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline) and ux-4 to the appointment and «Nueva cita».
+Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline, the full contact page) and ux-4 to the appointment and «Nueva cita».
+
+**Rollout (ux-3).** Contactos uses it (PR A). Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
 This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
 
 ## Where things live
@@ -11,7 +13,8 @@ This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the 
 | View models (what a ficha draws) | `web/lib/ficha/model.ts` |
 | Rules: identity, quick actions, section order, sale progress, links | `web/lib/ficha/rules.ts` |
 | Permissions: raw data + viewer → view (**the only place a rule is applied**) | `web/lib/ficha/build.ts` |
-| Server loaders (existing repository reads only) | `web/lib/ficha/load.ts` |
+| Server loaders (existing repository reads only); `loadPersonFicha` = load + build for one viewer | `web/lib/ficha/load.ts` |
+| The login's scope → the ficha viewer | `web/lib/ficha/viewer.ts` |
 | Date and time labels | `web/lib/ficha/format.ts` |
 | Shell, rows, footer, overflow, confirmation | `web/components/ficha/FichaShell.tsx` |
 | Identity header and quick actions | `web/components/ficha/PersonHeader.tsx` |
@@ -25,6 +28,7 @@ Components never fetch data and never decide permissions: a field the viewer may
 ## The shell
 
 - **Size.** A right-side drawer, **440 px** from 640 px of window width up; a full-screen sheet below that. The drawer has a scrim, Escape closes it, and it traps focus (`components/ui/Overlay`). `presentation="embedded"` uses the same frame inside a column.
+- **Lane** (`presentation="lane"`, Contactos). From 1280 px up the ficha is the list's right-hand column, at the lane's width (`--contact-panel-w`, the same as «Nuevo contacto»), so the list narrows instead of being covered; it is a card there, with no scrim and no focus trap. Below 1280 px it is the drawer above.
 - **Three zones.**
   - Header: never scrolls.
   - Body: scrolls. Sections are stacked and separated by hairlines (`divide-line-soft`).
@@ -47,6 +51,8 @@ Components never fetch data and never decide permissions: a field the viewer may
 
 ## Identity: a person looks the same everywhere
 
+The rule lives in ONE place: `lib/ficha/rules` (`personTitle`, `identityLine`) with the raw-id check in `lib/contactName` (`isRawChannelId`). `lib/contactShared` `contactDisplayName` and the lists' `displayContactName` use the same rule, so no screen can show a BSUID as a name.
+
 - **Avatar.** `PersonAvatar` is a two-tone disc seeded by the contact id, so the same person is the same colour on every screen. It shows «#» when the person is known only by a number and «?» when nothing is known; both are drawn neutral.
 - **Name.** The real name, else «@usuario», else «Sin nombre». A phone or a channel id is never the name.
 - **One identity line.**
@@ -55,6 +61,8 @@ Components never fetch data and never decide permissions: a field the viewer may
 - **Chips.**
   - Client type: `ClientTypeChip`, with the derived «Sin visitas / Cliente / Recurrente / Inactivo».
   - Origin: **`components/ui/OriginChip`**, the platform's single origin chip, with `originColumnChip` words and colours. A long ad name truncates inside it; the full text is in the tooltip.
+    - It is a link: to the campaign when the origin has one, else to the contacts who came the same way (`contacts?origin=…`).
+    - A person whose origin was never classified gets **no chip** (never an invented «Desconocido»).
   - All chips are 20 px pills, 11 px text, sentence case.
 - **Quick actions.** Always in this order:
 
@@ -74,13 +82,13 @@ Components never fetch data and never decide permissions: a field the viewer may
 
 | Section | Shows | Opens |
 | --- | --- | --- |
-| Próxima cita | Day, time, service, professional with photo, state | the appointment (`agenda?date=…&appt=…`) |
+| Próxima cita | Day, time, service, professional with photo, state | the appointment itself (`agenda?date=…&appt=…`; the Agenda resolves the appointment's own site and day from `appt`) |
 | Visitas | Times attended, no-shows, last visit | — |
 | Venta | The five stages as one horizontal progress; time in stage; reason if lost; amount paid if allowed | the sale (`pipeline?opp=…`) |
 | Últimos mensajes | The last two messages | «Abrir conversación» |
 | Citas | Other upcoming and the last three (Contactos only) | each appointment; «Ver todas» |
-| Notas | The last three; «Agregar nota» | — |
-| Etiquetas | Tags; «Agregar etiqueta» | — |
+| Notas | The last three; «Agregar nota» (a refused save keeps the text and says why) | — |
+| Etiquetas | Tags, each with «×» to take it off; «Agregar etiqueta» opens the business's other tags under the section, one tap adds one. New tags are created in the contact editor (`contacts.tags`). | — |
 | Datos del negocio | The business's own fields, with its labels (formerly «Custom fields») | — |
 | Mensajería | One row with the consent sentence; «Registrar» when nobody asked | — |
 
@@ -95,7 +103,9 @@ The Venta progress marks each stage as one of:
 
 The order is set in `PERSON_SECTION_ORDER`:
 
-- **Contactos:** Próxima cita, Visitas, Venta, Últimos mensajes, Citas, Notas, Etiquetas, Datos del negocio, Mensajería, Detalles técnicos. Citas and Notas are sections, not tabs. Footer: «Editar contacto».
+- **Contactos:** Próxima cita, Visitas, Venta, Últimos mensajes, Citas, Notas, Etiquetas, Datos del negocio, Mensajería, Detalles técnicos. Citas and Notas are sections, not tabs.
+  - Footer: «Editar contacto» (it swaps the ficha for the one contact editor, in the same lane; so does «Registrar» on Mensajería).
+  - «Más acciones» (`contacts.delete` only): «Fusionar con …» and «No es la misma persona que …» for each open duplicate, then «Eliminar contacto». Merging and deleting ask first.
 - **Inbox:** Próxima cita, Venta, Notas, Etiquetas. No footer.
 - **Pipeline:** Venta, Últimos mensajes, Próxima cita.
   - Footer primary: «Calificar».
@@ -140,7 +150,9 @@ The same shell and the same three steps, with a thin three-part progress and «P
 | A professional login | No phone, no Inbox or CRM doors, cannot change the professional, as in the Agenda |
 | «Detalles técnicos» | Agency users only |
 
-The loaders skip what the viewer could never see, so a ficha never fetches more than its screen may already show.
+The loaders skip what the viewer could never see, so a ficha never fetches more than its screen may already show. On a product screen the view is **built on the server** for the login's real scope (`loadPersonFicha(…, fichaViewerFor(scope, clientId), context)`), so a field the viewer may not see is `null` before it leaves the server. `test/integration/fichaPermissions.test.ts` checks what comes back per role.
+
+Recepción and «Setter» are the same system role (`setter`).
 
 ## Dates and money
 

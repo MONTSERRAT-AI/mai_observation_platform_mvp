@@ -73,7 +73,8 @@ const VIEWER_LABEL = new Map<FichaViewer, string>([
 export async function loadFichaReview(tenantId: string, clientId: string, clientName: string, viewerUserId: string, now: Date): Promise<ReviewData> {
   const [modules, staff, sites] = await Promise.all([loadModules(tenantId, clientId), loadStaffPhotos(tenantId, clientId), listSites(tenantId, { clientId })]);
   const timezone = sites[0]?.timezone ?? "America/Bogota";
-  const ctx = { modules, staff, timezone };
+  // withDuplicates: the Contactos case shows «Más acciones» with the person's real open duplicates.
+  const ctx = { modules, staff, timezone, withDuplicates: true };
   const notes: string[] = [];
   const cases: ReviewCase[] = [];
   const rawCache = new Map<string, PersonRaw | null>();
