@@ -150,3 +150,39 @@ test('fichaViewerFor: the login\'s scope → the ficha viewer (nothing outside i
   assert.equal(fichaViewerFor({ memberClientId: 'c2', schedulingStaffId: null, permissions: perms }, 'c1').perms.size, 0, 'another business: no permissions at all');
   assert.equal(fichaViewerFor({ memberClientId: 'c1', schedulingStaffId: 's1', permissions: perms }, 'c1').isProfessional, true);
 });
+
+// ── ux-3 B: Inbox «Ficha del cliente» ─────────────────────────────────────────────────
+
+const INBOX_ONLY: FichaViewer = { perms: new Set<PermissionKey>(['inbox.view', 'inbox.reply']), isAgency: false, isProfessional: false };
+const INBOX_EXPECT: Array<[string, FichaViewer, string[], string[]]> = [
+  ['agencia', AGENCY_VIEWER, ['next', 'sale', 'notes', 'tags', 'technical'], ['conversation', 'book', 'record']],
+  ['Dueño', OWNER, ['next', 'sale', 'notes', 'tags'], ['conversation', 'book', 'record']],
+  ['Recepción (Setter)', SETTER_VIEWER, ['next', 'sale', 'notes', 'tags'], ['conversation', 'book', 'record']],
+  ['rol personalizado «Solo conversaciones»', INBOX_ONLY, [], ['conversation']],
+];
+for (const [label, viewer, secs, acts] of INBOX_EXPECT) {
+  test(`Inbox ficha, ${label}: Próxima cita, Venta, Notas, Etiquetas — no footer`, async () => {
+    await d.render(d.h(PersonFicha, { view: buildPersonFicha(raw(), viewer, 'inbox', NOW), presentation: 'embedded', onClose: () => {} }));
+    assert.deepEqual(sections(), secs);
+    assert.deepEqual(actions(), acts);
+    assert.equal(document.querySelector('[data-ficha-footer]'), null, 'no footer: the quick actions cover it');
+    assert.ok(!/tel:|Llamar/.test(document.body.innerHTML));
+    if (label !== 'agencia') assert.ok(!document.body.innerHTML.includes('CO.STGC'));
+  });
+}
+
+test('Inbox, unlinked conversation: same header, «Vincular contacto» only for who may link; «Detalles técnicos» for the agency', async () => {
+  const { UnlinkedPersonFicha } = await import('../../web/components/ficha/PersonFicha.js');
+  const identity = { contactId: null, name: 'Sin nombre', nameIsPlaceholder: true, identityLine: '+57 310 9998877', initials: '#', avatarSeed: 'cv1', clientType: null, origin: null };
+  let linked = 0;
+  await d.render(d.h(UnlinkedPersonFicha, { identity, technical: null, canLink: true, onLink: () => void linked++ }));
+  assert.equal(d.textOf(document.querySelector('[data-ficha-identity-line]')), '+57 310 9998877');
+  await d.click(d.getButton('Vincular contacto'));
+  assert.equal(linked, 1);
+  assert.equal(document.querySelector('[data-ficha-section="technical"]'), null);
+  await d.cleanup();
+  await d.render(d.h(UnlinkedPersonFicha, { identity: { ...identity, identityLine: null }, technical: [{ label: 'ID del canal', value: 'CO.STGC5555AAAA' }], canLink: false }));
+  assert.equal(d.findButton('Vincular contacto'), null, 'no link button without inbox.reply');
+  assert.ok(document.querySelector('[data-ficha-section="technical"]'), 'the id lives under «Detalles técnicos»');
+  assert.equal(document.querySelector('[data-ficha-identity-line]'), null, 'never as the identity line');
+});

@@ -206,3 +206,76 @@ test('Profesional: no contact points, no CRM or Inbox doors (and the Contactos p
   assert.ok(!v.actions.some((a) => a.key === 'conversation' || a.key === 'record'));
   assert.ok(!JSON.stringify(v).includes('+57'), 'the phone never leaves the server');
 });
+
+// ── ux-3 B: the Inbox «Ficha del cliente» endpoint ──────────────────────────────────
+
+const { GET: inboxContact } = await import('../../web/app/api/inbox/[clientId]/conversations/[conversationId]/contact/route.js');
+type InboxBody = Record<string, unknown> & { kind?: string; view?: import('../../web/lib/ficha/model.js').PersonFichaView };
+
+async function inboxAs(user: string, conversation?: string): Promise<{ status: number; body: InboxBody }> {
+  CURRENT = { id: user, email: `${user.slice(0, 8)}@test.local` };
+  const res = await inboxContact(new Request('http://x/'), { params: Promise.resolve({ clientId: s.clientId, conversationId: conversation ?? conversationId }) });
+  return { status: res.status, body: (await res.json()) as InboxBody };
+}
+
+test('Inbox — the endpoint returns the person (stored name, @usuario, stored phone) and the sale, never the conversation ref as identity', async () => {
+  const { status, body } = await inboxAs(who.setter);
+  assert.equal(status, 200);
+  assert.equal(body.kind, 'person');
+  const v = body.view!;
+  assert.equal(v.context, 'inbox');
+  assert.equal(v.identity.name, 'Laura Gómez');
+  assert.equal(v.identity.identityLine, '+57 300 1234567', 'the stored phone, formatted');
+  assert.equal(v.sale?.stage, 'paid', "the person's sale comes back");
+  assert.ok(v.notes && v.tags, 'contact details (Recepción has contacts.view)');
+  assert.equal(v.actions[0].href, `/clients/${s.clientId}/inbox?c=${conversationId}`, '«Conversación» is this conversation');
+  assert.ok(!JSON.stringify(body).includes('CO.STGC'), 'no raw channel id for a business login');
+});
+
+test('Inbox — agency: the raw channel id only under «Detalles técnicos»', async () => {
+  const v = (await inboxAs(who.agency)).body.view!;
+  assert.ok(v.technical?.some((t) => t.label === 'ID del canal' && t.value === 'CO.STGC1A2B3C4D'));
+  assert.notEqual(v.identity.identityLine, 'CO.STGC1A2B3C4D');
+  assert.notEqual(v.identity.name, 'CO.STGC1A2B3C4D');
+});
+
+test('Inbox — Dueño: everything but «Detalles técnicos»', async () => {
+  const v = (await inboxAs(who.owner)).body.view!;
+  assert.match(v.sale?.payment?.amount ?? '', /45\.000/);
+  assert.equal(v.technical, null);
+});
+
+test('Inbox — a custom role with the Inbox but WITHOUT contacts.view gets only the name and phone the conversation already shows', async () => {
+  const inboxOnly = await login('custom', await customRole('Solo conversaciones', ['inbox.view', 'inbox.reply']));
+  const { status, body } = await inboxAs(inboxOnly);
+  assert.equal(status, 200);
+  const v = body.view!;
+  assert.equal(v.identity.name, 'Laura Gómez');
+  assert.equal(v.identity.identityLine, '+57 300 1234567');
+  for (const k of ['notes', 'tags', 'sale', 'businessData', 'consent', 'next', 'appointments', 'technical'] as const) assert.equal(v[k], null, `${k} is not sent`);
+  assert.equal(v.identity.clientType, null);
+  assert.equal(v.identity.origin, null);
+  assert.deepEqual(v.actions.map((a) => a.key), ['conversation'], 'no full record without contacts.view');
+  const json = JSON.stringify(body);
+  for (const leak of ['Prefiere la tarde', 'VIP', '45.000', 'Corte clásico']) assert.ok(!json.includes(leak), `nothing of «${leak}»`);
+});
+
+test('Inbox — no Inbox access (Profesional, «Solo contactos»): the endpoint is a 404', async () => {
+  assert.equal((await inboxAs(who.staff)).status, 404);
+  assert.equal((await inboxAs(who.custom)).status, 404);
+});
+
+test('Inbox — a conversation with no contact: no raw id as identity; a phone ref is formatted; agency sees the id under «Detalles técnicos»', async () => {
+  const bsuid = (await one<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref) VALUES ($1,'wf-ficha','CO.STGC5555AAAA') RETURNING id`, [s.tenantId])).id;
+  const phone = (await one<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref) VALUES ($1,'wf-ficha','573109998877') RETURNING id`, [s.tenantId])).id;
+  const asSetter = await inboxAs(who.setter, bsuid);
+  assert.equal(asSetter.body.kind, 'unlinked');
+  assert.equal((asSetter.body.identity as { identityLine: string | null }).identityLine, null);
+  assert.equal(asSetter.body.canLink, true);
+  assert.equal(asSetter.body.technical, null);
+  assert.ok(!JSON.stringify(asSetter.body).includes('CO.STGC'));
+  const asAgency = await inboxAs(who.agency, bsuid);
+  assert.deepEqual(asAgency.body.technical, [{ label: 'ID del canal', value: 'CO.STGC5555AAAA' }]);
+  const byPhone = await inboxAs(who.setter, phone);
+  assert.equal((byPhone.body.identity as { identityLine: string }).identityLine, '+57 310 9998877');
+});

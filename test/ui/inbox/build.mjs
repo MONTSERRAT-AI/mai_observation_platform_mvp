@@ -9,7 +9,7 @@ export async function bundleInbox({ outfile, platform = 'node', entry = resolve(
     tsconfig: resolve(root, 'web/tsconfig.json'), nodePaths: [resolve(root, 'web/node_modules')],
     external: platform === 'node' ? ['react', 'react/*', 'react-dom/*'] : [],
     plugins: [{ name: 'isolated-inbox', setup(b) {
-      b.onResolve({ filter: /^(next\/(navigation|link)|@\/lib\/(sendActions|inboxActions|quickReplyActions|templateActions)|\.\/CustomerDetailsPanel)$/ }, args => ({ path: args.path, namespace: 'inbox-stub' }));
+      b.onResolve({ filter: /^(next\/(navigation|link)|@\/lib\/(sendActions|inboxActions|quickReplyActions|templateActions)|\.\/inbox\/InboxFicha)$/ }, args => ({ path: args.path, namespace: 'inbox-stub' }));
       b.onLoad({ filter: /.*/, namespace: 'inbox-stub' }, args => {
         const path = args.path;
         let contents;
@@ -18,7 +18,7 @@ export async function bundleInbox({ outfile, platform = 'node', entry = resolve(
           const router = { push: (href) => globalThis.__inboxQA?.navigate?.(href), refresh(){} };
           export const useRouter = () => router;`;
         else if (path === 'next/link') contents = `import React from 'react'; export default function Link({href, scroll, children, ...props}) {return <a href={href} {...props}>{children}</a>}`;
-        else if (path.endsWith('CustomerDetailsPanel')) contents = `export function CustomerDetailsPanel(){return null}`;
+        else if (path.endsWith("InboxFicha")) contents = `export function InboxFicha(){return null}`;
         else if (path.endsWith('quickReplyActions')) contents = `export const loadQuickReplies = async (...args) => globalThis.__inboxQA?.quickReplies?.(...args) ?? ({ok:true,replies:[],canManage:false});`;
         else if (path.endsWith('templateActions')) contents = `const unavailable = async (...args) => globalThis.__inboxQA?.templates?.(...args) ?? ({ok:false,error:'No hay cuenta oficial de prueba'});
           export const loadTemplateSelectorAction=unavailable;export const loadTemplateCatalogAction=unavailable;export const refreshTemplateCatalogAction=unavailable;export const sendTemplateAction=unavailable;`;

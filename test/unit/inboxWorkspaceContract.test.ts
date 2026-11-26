@@ -19,7 +19,7 @@ test('workspace: three columns — conversations, conversation (chat), customer 
   const src = read('components/ClientInboxWorkspace.tsx');
   assert.ok(src.includes('aria-label="Conversations"'), 'left list column');
   assert.ok(src.includes('aria-label="Conversation"'), 'center chat column');
-  assert.ok(src.includes('aria-label="Customer details"'), 'right details column/drawer');
+  assert.ok(src.includes('aria-label="Ficha del cliente"'), 'right details column/drawer');
 });
 
 test('workspace: grouped by real state + pending counter (pure mapping)', () => {
@@ -67,41 +67,23 @@ test('workspace: keyboard + a11y — aria-current selection, Escape closes the d
   assert.ok(src.includes('e.key === "Escape"') && src.includes('setDetailsDrawer(false)'), 'Escape closes the drawer');
 });
 
-test('customer panel: assembled from SHARED contact components, loads the linked contact (C-4)', () => {
-  const src = read('components/CustomerDetailsPanel.tsx');
-  // C-4: the panel is the COMPACT variant of the record — the same shared components,
-  // not a parallel implementation. The four SECTIONS are the substance of that claim and
-  // are unchanged.
-  for (const comp of ['AppointmentsSection', 'TasksSection', 'NotesSection', 'TagsSection']) {
-    assert.ok(src.includes(comp), `reuses the shared ${comp}`);
-  }
-  // The IDENTITY block is now local, and deliberately (docs/ui-redesign-crm-inbox.md
-  // §3.5.2). `ContactIdentitySummary` is a CENTRED profile card — a disc over a centred
-  // name over a link — which is right for the record's left column and wrong beside a live
-  // conversation, where the design puts the identity on one line and hands the vertical
-  // space to the content. Expressing both shapes through one component would have meant a
-  // second `centered`-style flag on top of the two it already had.
-  //
-  // What must NOT be re-implemented is the DISC, which is the recognition cue shared
-  // across the queue, the thread and both panels — so that stays the shared component.
-  // The redesign gives the inbox ONE pastel disc (InboxAvatar), keyed by the conversation
-  // identifier, so a person wears the same disc in the queue, the thread and this card.
-  assert.ok(src.includes('<InboxAvatar'), 'the identity disc is the inbox\'s shared one');
-  assert.ok(read('components/ClientInboxWorkspace.tsx').includes('<InboxAvatar'), '… the same one the queue uses');
-  assert.ok(read('components/InboxThread.tsx').includes('<InboxAvatar'), '… and the thread header');
-  assert.equal(/function (ContactAvatar|Avatar|InboxAvatar)\(/.test(src), false, 'and is not redeclared here');
-  // The section HEADING is shared too — this panel used to define its own SECTION_LABEL
-  // string, which is how the inbox's headings and the contact panel's ended up as two
-  // different sizes of the same idea.
-  assert.ok(src.includes('<SectionHeading'), 'headings come from the shared primitive');
-  assert.equal(src.includes('const SECTION_LABEL'), false, 'no private heading style survives');
-  // Contact data loads from the session-authed, client-scoped route (re-validated
-  // server-side) — the client panel imports NO worker/db module directly.
+test('customer panel: the shared «Desde Inbox» ficha, built on the server, loads the linked contact (ux-3)', () => {
+  const src = read('components/inbox/InboxFicha.tsx');
+  // ux-3 B: the panel IS the shared person ficha — no parallel implementation of a contact.
+  assert.ok(src.includes('<PersonFicha'), 'renders the shared PersonFicha');
+  assert.ok(src.includes('<UnlinkedPersonFicha'), 'and the shared unlinked ficha');
+  assert.equal(/<(FichaSection|FichaRow|SaleProgress|ApptRow)\b/.test(src), false, 'no local section');
+  // Contact data loads from the session-authed, client-scoped route, which BUILDS the view for the
+  // viewer — the client panel imports NO worker/db module directly.
   assert.ok(src.includes('conversations/${conversationId}/contact'), 'fetches the contact payload route');
-  assert.ok(!src.includes('@worker/db'), 'no worker/db import in the client panel (pure worker helpers and types are allowed)');
-  // When the conversation has no linked contact, it offers to link through C-2's
-  // identity chokepoint (no duplicate created).
+  assert.ok(!src.includes('@worker/db'), 'no worker/db import in the client panel');
+  // Notes and tags are the real actions (the shared hook over crmActions).
+  assert.ok(src.includes('usePersonFichaActions'), 'notes and tags work from the panel');
+  // When the conversation has no linked contact, it offers to link through C-2's identity chokepoint.
   assert.ok(src.includes('linkConversationContactAction'), 'offers to link/create when unlinked');
+  const route = read('app/api/inbox/[clientId]/conversations/[conversationId]/contact/route.ts');
+  assert.ok(route.includes('loadPersonFicha(') && route.includes('fichaViewerFor(access.scope, clientId)'), 'the route builds the view for this viewer');
+  assert.equal(route.includes('loadContactPanel'), false, 'and no longer ships the whole contact panel');
 });
 
 // The "per-workflow inbox stays on the old grid + drawer (compat)" case was DELETED:

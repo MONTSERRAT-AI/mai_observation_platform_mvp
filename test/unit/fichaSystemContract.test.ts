@@ -82,14 +82,16 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     .map((f) => relative('web', f))
     .sort();
   assert.deepEqual(users, [
+    'app/api/inbox/[clientId]/conversations/[conversationId]/contact/route.ts', // ux-3 B: the Inbox ficha, built for the viewer
     'app/clients/[clientId]/contacts/page.tsx', // ux-3 A: the Contactos ficha, built for the viewer
     'app/clients/[clientId]/scheduling/agenda/page.tsx', // the shared title rule for «Agendar»
     'app/dev/fichas/page.tsx',
     'components/contacts/ContactFicha.tsx',
     'components/contacts/usePersonFichaActions.ts',
+    'components/inbox/InboxFicha.tsx',
   ]);
   // A surface hosts the shared ficha; it never re-draws a section of its own.
-  for (const f of ['web/components/contacts/ContactFicha.tsx']) {
+  for (const f of ['web/components/contacts/ContactFicha.tsx', 'web/components/inbox/InboxFicha.tsx']) {
     const src = code(r(f));
     assert.ok(/<PersonFicha\b/.test(src), `${f} renders the shared PersonFicha`);
     assert.doesNotMatch(src, /<(FichaSection|FichaRow|SaleProgress|ApptRow)\b|function Ficha\w+\(/, `${f} has no local section`);

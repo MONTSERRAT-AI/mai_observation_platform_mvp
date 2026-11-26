@@ -73,7 +73,7 @@ test('review variant: «sin conversación» drops the thread and its messages on
 });
 
 test('context decides the ORDER of the sections, never which component draws them', () => {
-  assert.deepEqual(PERSON_SECTION_ORDER.inbox, ['next', 'sale', 'notes', 'tags']);
+  assert.deepEqual(PERSON_SECTION_ORDER.inbox, ['next', 'sale', 'notes', 'tags', 'technical'], '«Detalles técnicos» is agency-only (build.ts)');
   assert.deepEqual(PERSON_SECTION_ORDER.pipeline, ['sale', 'messages', 'next']);
   assert.equal(PERSON_SECTION_ORDER.pipeline[0], 'sale', 'Pipeline: the sale first');
   assert.ok(PERSON_SECTION_ORDER.contactos.length >= 9, 'Contactos: the full ficha');

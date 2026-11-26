@@ -220,6 +220,12 @@ export interface PersonFichaView {
   manage: { duplicates: DuplicateOption[]; canDelete: boolean } | null;
 }
 
+/** The Inbox «Ficha del cliente» endpoint: the person's ficha, or — when the conversation has no
+ *  linked contact — the identity the conversation itself can give and whether it may be linked. */
+export type InboxFichaResponse =
+  | { kind: "person"; view: PersonFichaView }
+  | { kind: "unlinked"; clientId: string; identity: PersonIdentity; canLink: boolean; technical: TechItem[] | null };
+
 // ── The appointment ficha ──────────────────────────────────────────────────────────
 
 export type StateOptionKey = "scheduled" | "confirmed" | "completed";

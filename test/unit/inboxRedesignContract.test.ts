@@ -16,7 +16,7 @@ const FILES = [
   'components/Composer.tsx',
   'components/ThreadActions.tsx',
   'components/MessageTranscript.tsx',
-  'components/CustomerDetailsPanel.tsx',
+  'components/inbox/InboxFicha.tsx',
   'components/inbox/InboxUi.tsx',
 ];
 

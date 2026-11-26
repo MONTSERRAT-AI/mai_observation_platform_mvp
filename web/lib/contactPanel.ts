@@ -12,7 +12,6 @@ import {
   type AppointmentSummary,
   type AppointmentView,
   type ContactEditInitial,
-  type ContactSummary,
   type IdentityView,
   type NoteView,
   type TagView,
@@ -30,7 +29,6 @@ import {
  * All queries are bounded (no per-row lookups).
  */
 
-const RECENT_NOTES = 5;
 
 export function toAppointmentView(a: AppointmentListItem): AppointmentView {
   return {
@@ -198,90 +196,5 @@ export async function loadContactEditPayload(
     // how merge and the field definitions are already gated.
     canDelete: viewer.canDelete,
     canManageTagCatalog: viewer.canManageTagCatalog,
-  };
-}
-
-export interface ContactPanelData {
-  summary: ContactSummary;
-  identities: IdentityView[];
-  appointments: AppointmentSummary;
-  recentNotes: NoteView[];
-  tags: TagView[];
-  /** The contact's most-recent conversation (for the ficha's "Conversación" section), and
-   *  how many they have in total. Null when the contact has no linked conversation. */
-  recentConversation: { id: string; mode: string; lastMessageAt: string | null } | null;
-  conversationCount: number;
-}
-
-/**
- * Compact payload for the inbox customer panel: identity summary, next appointment,
- * most-recent notes, tags. Returns null when the contact isn't found under this client
- * (missing OR cross-client — indistinguishable). Bounded queries only.
- */
-export async function loadContactPanel(
-  tenantId: string,
-  clientId: string,
-  contactId: string,
-): Promise<ContactPanelData | null> {
-  const contact = await getContactById(tenantId, contactId, clientId);
-  if (!contact) return null;
-
-  const [identities, appts, notes, tags, conversations] = await Promise.all([
-    listIdentitiesForContact(tenantId, clientId, contactId),
-    listAppointmentsForContact(tenantId, contactId, clientId),
-    listNotesForContact(tenantId, clientId, contactId),
-    listTagsForContact(tenantId, clientId, contactId),
-    listContactConversations(tenantId, contactId, clientId),
-  ]);
-
-  // IDENTITIES + the contact's OWN columns. `contact_identities` is the canonical
-  // spine, but `contacts.email` / `contacts.phone_e164` are still written directly
-  // (the edit dialog and the CRM API both set them), so a contact can carry an email
-  // that has no identity row yet. Reading only the spine made those addresses
-  // invisible in the panel while the LIST column showed them — same person, two
-  // answers. Merge, de-duplicated by normalised value, spine first.
-  const identityViews: IdentityView[] = identities.map((i) => ({ kind: i.kind, value: i.value, label: i.label }));
-  const seen = new Set(identityViews.map((i) => i.value.toLowerCase().replace(/[^a-z0-9@.]/g, "")));
-  const addColumn = (kind: IdentityView["kind"], value: string | null) => {
-    const v = value?.trim();
-    if (!v) return;
-    const key = v.toLowerCase().replace(/[^a-z0-9@.]/g, "");
-    if (seen.has(key)) return;
-    seen.add(key);
-    identityViews.push({ kind, value: v, label: null });
-  };
-  addColumn("email", contact.email);
-  addColumn("phone", contact.phone_e164);
-
-  const appointments = summarizeAppointments(appts);
-  const summary: ContactSummary = {
-    id: contact.id,
-    displayName: contactDisplayName({ name: contact.name, whatsappUsername: contact.whatsapp_username }),
-    stage: contact.stage,
-    customerType: contact.customer_type,
-    isCustomer: appointments.isCustomer,
-    consent: contact.messaging_consent,
-    visitCount: appointments.visitCount,
-    noShowCount: appointments.noShowCount,
-    preferredBookingChannel: contact.preferred_booking_channel,
-    preferredBookingChannelIsFirstContact: contact.preferred_booking_channel_is_first_contact,
-  };
-
-  return {
-    summary,
-    identities: identityViews,
-    appointments,
-    recentNotes: notes.slice(0, RECENT_NOTES).map(toNoteView),
-    tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
-    // The most-recent conversation drives the ficha's "Conversación" section (a link into
-    // the inbox); the count tells the reader whether there are more.
-    recentConversation: conversations[0]
-      ? {
-          id: conversations[0].id,
-          mode: conversations[0].mode,
-          lastMessageAt: conversations[0].last_message_at?.toISOString() ?? null,
-        }
-      : null,
-    conversationCount: conversations.length,
   };
 }

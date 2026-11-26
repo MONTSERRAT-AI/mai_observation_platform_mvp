@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import type { PersonFichaView, PersonSectionKey } from "@/lib/ficha/model";
+import type { PersonFichaView, PersonIdentity, PersonSectionKey, TechItem } from "@/lib/ficha/model";
 import { fichaHref, PERSON_SECTION_ORDER } from "@/lib/ficha/rules";
-import { FichaConfirm, FichaFooter, FichaShell, FichaTechnical, type OverflowItem } from "./FichaShell";
+import { FICHA_PRIMARY_CLS, FichaConfirm, FichaFooter, FichaSection, FichaShell, FichaTechnical, type OverflowItem } from "./FichaShell";
 import { PersonHeader } from "./PersonHeader";
 import {
   FichaBusinessData,
@@ -183,4 +183,53 @@ function contactOverflow(view: PersonFichaView, emit: (i: FichaIntent) => void):
       onSelect: () => emit({ type: "delete_contact" }),
     });
   return out;
+}
+
+/**
+ * A conversation that is not linked to a contact yet (Inbox): the same identity header — what the
+ * conversation can say, never a raw channel id — one line saying so, and «Vincular contacto» for a
+ * viewer who may link (inbox.reply). Agency users still get «Detalles técnicos».
+ */
+export function UnlinkedPersonFicha({
+  identity,
+  technical,
+  canLink,
+  linking = false,
+  error = null,
+  onLink,
+  presentation = "embedded",
+  onClose,
+}: {
+  identity: PersonIdentity;
+  technical: TechItem[] | null;
+  canLink: boolean;
+  linking?: boolean;
+  error?: string | null;
+  onLink?: () => void;
+  presentation?: "drawer" | "embedded" | "lane";
+  onClose?: () => void;
+}) {
+  return (
+    <FichaShell
+      label="Ficha del cliente"
+      presentation={presentation}
+      onClose={onClose}
+      header={<PersonHeader identity={identity} actions={[]} reserveClose={!!onClose} />}
+    >
+      <FichaSection title="Contacto" testId="unlinked">
+        <p className="text-[0.8125rem] leading-5 text-muted">Esta conversación todavía no está vinculada a un contacto.</p>
+        {canLink ? (
+          <button type="button" onClick={onLink} disabled={linking} className={`mt-2.5 ${FICHA_PRIMARY_CLS}`}>
+            {linking ? "Vinculando…" : "Vincular contacto"}
+          </button>
+        ) : null}
+        {error ? (
+          <p role="status" className="mt-2 text-[0.8125rem] text-warn">
+            {error}
+          </p>
+        ) : null}
+      </FichaSection>
+      {technical ? <FichaTechnical items={technical} /> : null}
+    </FichaShell>
+  );
 }

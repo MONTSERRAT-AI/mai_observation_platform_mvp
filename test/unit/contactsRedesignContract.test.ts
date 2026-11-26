@@ -125,7 +125,6 @@ test('shell: the four header strips all resolve to the SAME height token', () =>
     ['components/HeaderBar.tsx', 'the app topbar'],
     ['components/AppSidebar.tsx', "the rail's brand block"],
     ['components/ui/ModuleHeader.tsx', 'the shared module header'],
-    ['components/CustomerDetailsPanel.tsx', 'the customer panel header'],
   ] as const;
   for (const [rel, what] of strips) {
     assert.ok(read(rel).includes('h-[var(--topbar-height)]'), `${what} uses the shared height`);
@@ -737,16 +736,15 @@ test('contacts: no out-of-palette green survives in the CRM surfaces', () => {
   // --accent is emerald and means links / success ticks. A composer's submit button is
   // neither, and it read as "already saved". Same correction as Inbox and Staff.
   for (const rel of [
-    'components/contacts/shared/NotesSection.tsx',
     'components/contacts/ContactTimeline.tsx',
     'components/contacts/DuplicateCandidates.tsx',
     'components/contacts/FieldDefinitions.tsx',
   ]) {
     assert.equal(read(rel).includes('bg-accent'), false, `${rel} is off the emerald accent`);
   }
-  assert.ok(read('components/contacts/shared/NotesSection.tsx').includes('bg-brand'), 'Add note uses the brand token');
+  // ux-3: the notes composer is the ficha's (components/ficha/sections FichaNotes, tokens only).
   // No raw hex anywhere in these files — colour comes from tokens.
-  for (const rel of ['components/contacts/shared/NotesSection.tsx', 'components/contacts/form/ContactSections.tsx']) {
+  for (const rel of ['components/contacts/form/ContactSections.tsx']) {
     assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(stripComments(read(rel))), false, `${rel} has no hard-coded colour`);
   }
 });
@@ -1061,7 +1059,6 @@ test('panel: the CRM surfaces speak Spanish, from the shared helper', () => {
     'components/contacts/ContactAssociations.tsx',
     'components/contacts/shared/AppointmentsSection.tsx',
     'components/contacts/shared/TagsSection.tsx',
-    'components/contacts/shared/NotesSection.tsx',
   ];
   const banned = [
     'Next appointment', 'Open tasks', '>Tags<', 'No upcoming appointment', 'No open tasks',
@@ -1099,7 +1096,6 @@ test('CRM surfaces carry no raw palette colour', () => {
     'components/contacts/DuplicateCandidates.tsx',
     'components/contacts/shared/AppointmentsSection.tsx',
     'components/contacts/shared/TagsSection.tsx',
-    'components/contacts/shared/NotesSection.tsx',
     'components/contacts/ContactTimeline.tsx',
   ]) {
     const src = stripComments(read(rel));
@@ -1158,7 +1154,7 @@ test('inbox: three columns + the details collapse and drawer are intact', () => 
   const src = read(WORKSPACE);
   assert.ok(src.includes('aria-label="Conversations"'), 'left list column');
   assert.ok(src.includes('aria-label="Conversation"'), 'center chat column');
-  assert.ok(src.includes('aria-label="Customer details"'), 'right details column/drawer');
+  assert.ok(src.includes('aria-label="Ficha del cliente"'), 'right details column/drawer');
   assert.ok(src.includes('setDetailsInline'), 'desktop collapse');
   assert.ok(src.includes('setDetailsDrawer'), 'tablet/mobile drawer');
 });
