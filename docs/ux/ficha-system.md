@@ -3,7 +3,7 @@
 One design for every ficha (drawer, side panel or sheet that shows a person or an appointment).
 Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline, the full contact page) and ux-4 to the appointment and «Nueva cita».
 
-**Rollout (ux-3).** Contactos uses it (PR A). Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
+**Rollout (ux-3).** Contactos (PR A) and the Inbox «Ficha del cliente» (PR B) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
 This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
 
 ## Where things live
@@ -106,7 +106,10 @@ The order is set in `PERSON_SECTION_ORDER`:
 - **Contactos:** Próxima cita, Visitas, Venta, Últimos mensajes, Citas, Notas, Etiquetas, Datos del negocio, Mensajería, Detalles técnicos. Citas and Notas are sections, not tabs.
   - Footer: «Editar contacto» (it swaps the ficha for the one contact editor, in the same lane; so does «Registrar» on Mensajería).
   - «Más acciones» (`contacts.delete` only): «Fusionar con …» and «No es la misma persona que …» for each open duplicate, then «Eliminar contacto». Merging and deleting ask first.
-- **Inbox:** Próxima cita, Venta, Notas, Etiquetas. No footer.
+- **Inbox:** Próxima cita, Venta, Notas, Etiquetas, and «Detalles técnicos» for agency users only. No footer.
+  - It fills the Inbox's column from 1280 px (340–360 px) and the 440 px drawer below (full screen on a phone).
+  - The person comes from the CONTACT (stored name, @usuario, stored phone), never from the conversation reference. The raw channel id is only in «Detalles técnicos».
+  - A conversation with no contact yet shows `UnlinkedPersonFicha`: the same header (a phone reference formatted for reading, never an opaque id), «Vincular contacto» for a viewer with `inbox.reply`.
 - **Pipeline:** Venta, Últimos mensajes, Próxima cita.
   - Footer primary: «Calificar».
   - Footer secondary: «Marcar perdida».
@@ -139,7 +142,7 @@ The same shell and the same three steps, with a thin three-part progress and «P
 
 | Shown | Requires |
 | --- | --- |
-| Contact data, notes, tags, business data, consent | `contacts.view` and the CRM module. Writing needs `contacts.edit`. |
+| Contact data, notes, tags, business data, consent | `contacts.view` and the CRM module. Writing needs `contacts.edit`. In the Inbox this is the key for contact details too (ux-3 B): `inbox.view` alone gives the name and the phone the conversation already shows, nothing more. |
 | Origin chip | `campaigns.view`, the same rule as the contacts list |
 | Venta | `pipeline.view` and CRM. The amount paid needs **`payments.view`**. The sale's actions need `pipeline.edit`. |
 | Appointments, visits | `agenda.view` and the scheduling module |

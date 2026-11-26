@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChannelBadge, ChannelMark, CHANNEL_LABEL } from "./inbox/ChannelBadge";
 import { activeInboxFilters, activeFiltersLabel, flowFilterAvailable, type ActiveInboxFilter } from "@/lib/inboxFilters";
 import { InboxThread } from "./InboxThread";
-import { CustomerDetailsPanel } from "./CustomerDetailsPanel";
+import { InboxFicha } from "./inbox/InboxFicha";
 import { PageShell } from "@/components/ui/PageShell";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PageTitle } from "@/components/ui/PageTitle";
@@ -458,17 +458,8 @@ export function ClientInboxWorkspace({
 
       {/* ── FICHA (inline from xl up) ── */}
       {selectedId && selectedView && detailsInline ? (
-        <aside aria-label="Customer details" className="hidden w-[340px] shrink-0 flex-col border-l border-line xl:flex 2xl:w-[360px]">
-          <CustomerDetailsPanel
-            key={selectedView.id}
-            clientId={clientId}
-            conversationId={selectedView.id}
-            conversationRef={selectedView.conversationRef}
-            workflowName={selectedView.workflowName}
-            viewerUserId={viewerUserId}
-            viewerIsFullAccess={viewerIsFullAccess}
-            onClose={() => setDetailsInline(false)}
-          />
+        <aside aria-label="Ficha del cliente" className="hidden w-[340px] shrink-0 flex-col border-l border-line xl:flex 2xl:w-[360px]">
+          <InboxFicha key={selectedView.id} clientId={clientId} conversationId={selectedView.id} onClose={() => setDetailsInline(false)} />
         </aside>
       ) : null}
 
@@ -478,22 +469,14 @@ export function ClientInboxWorkspace({
           <button type="button" aria-label="Cerrar la ficha del cliente" onClick={() => setDetailsDrawer(false)} className={`${OVERLAY_SCRIM} max-md:hidden`} />
           <aside
             ref={customerDrawerRef as React.RefObject<HTMLElement>}
-            aria-label="Customer details"
+            aria-label="Ficha del cliente"
             role="dialog"
             aria-modal
             tabIndex={-1}
-            className="fixed inset-0 z-50 flex flex-col bg-surface md:inset-y-0 md:left-auto md:right-0 md:w-[380px] md:border-l md:border-line-strong"
+            className="fixed inset-0 z-50 flex flex-col bg-surface md:inset-y-0 md:left-auto md:right-0 md:w-[440px] md:border-l md:border-line-strong"
           >
-            <CustomerDetailsPanel
-              key={selectedView.id}
-              clientId={clientId}
-              conversationId={selectedView.id}
-              conversationRef={selectedView.conversationRef}
-              workflowName={selectedView.workflowName}
-              viewerUserId={viewerUserId}
-              viewerIsFullAccess={viewerIsFullAccess}
-              onClose={() => setDetailsDrawer(false)}
-            />
+            {/* The ficha drawer is 440px (docs/ux/ficha-system.md); full screen on a phone. */}
+            <InboxFicha key={selectedView.id} clientId={clientId} conversationId={selectedView.id} onClose={() => setDetailsDrawer(false)} />
           </aside>
         </div>
       ) : null}

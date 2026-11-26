@@ -19,6 +19,7 @@ export type FichaIntent =
   | { type: "merge"; candidateId: string; keepId: string; duplicateId: string }
   | { type: "dismiss_duplicate"; candidateId: string }
   | { type: "delete_contact" }
+  | { type: "link_contact" }
   | { type: "consent" }
   | { type: "edit_contact" }
   | { type: "sale"; action: "qualify" | "unqualify" | "lose" | "reopen" }

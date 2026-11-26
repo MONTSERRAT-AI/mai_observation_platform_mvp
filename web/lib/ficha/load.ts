@@ -16,8 +16,8 @@ import { listPaymentMethods } from "@worker/db/repositories/scheduling/paymentMe
 import { formatInternational } from "@/lib/phone";
 import type { AppointmentStatus } from "@/components/scheduling/agenda/status";
 import { buildPersonFicha, type AppointmentRaw, type ApptRaw, type FichaViewer, type PersonRaw } from "./build";
-import type { FichaContext, PersonFichaView } from "./model";
-import { personTitle } from "./rules";
+import type { FichaContext, PersonFichaView, PersonIdentity } from "./model";
+import { isRawChannelId, personInitials, personTitle } from "./rules";
 
 /**
  * SERVER LOADERS for the ficha system: they gather, from EXISTING repository reads only, the raw
@@ -205,6 +205,30 @@ export async function loadPersonFicha(
     ...(opts.conversationId !== undefined ? { conversationId: opts.conversationId } : {}),
   });
   return raw ? buildPersonFicha(raw, viewer, context, opts.now ?? new Date()) : null;
+}
+
+/**
+ * A conversation with no linked contact: what the conversation itself can say about the person.
+ * The reference is shown ONLY when it is a phone (formatted for reading); an opaque channel id
+ * (a BSUID «CO.…») is never a name or an identity line — agency users find it under «Detalles
+ * técnicos».
+ */
+export function unlinkedIdentity(src: { conversationId: string; conversationRef: string }): PersonIdentity {
+  const ref = src.conversationRef.trim();
+  const digits = ref.replace(/\D/g, "");
+  const isPhone = !isRawChannelId(ref) && /^[+\d\s().-]+$/.test(ref) && digits.length >= 10 && digits.length <= 15;
+  const phone = isPhone ? formatInternational(ref.startsWith("+") ? ref : `+${digits}`) || ref : null;
+  const title = personTitle({ name: null, whatsappUsername: null });
+  return {
+    contactId: null,
+    name: title.name,
+    nameIsPlaceholder: true,
+    identityLine: phone,
+    initials: personInitials(title.name, true, !!phone),
+    avatarSeed: src.conversationId,
+    clientType: null,
+    origin: null,
+  };
 }
 
 export async function loadAppointmentRaw(

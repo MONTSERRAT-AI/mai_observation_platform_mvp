@@ -11,9 +11,9 @@ import { priceLabelCOP } from "@/lib/money";
 import { timezoneLabel } from "@/lib/siteCalendar";
 import { buildAppointmentFicha, buildPersonFicha, staffView, type FichaViewer, type PersonRaw } from "./build";
 import { fichaDate, fichaDay, fichaDuration } from "./format";
-import type { AppointmentFichaView, FichaContext, NewAppointmentView, PersonFichaView } from "./model";
+import type { AppointmentFichaView, FichaContext, NewAppointmentView, PersonFichaView, PersonIdentity, TechItem } from "./model";
 import { identityLine, personInitials, personTitle } from "./rules";
-import { loadAppointmentRaw, loadModules, loadPersonRaw, loadStaffPhotos } from "./load";
+import { loadAppointmentRaw, loadModules, loadPersonRaw, loadStaffPhotos, unlinkedIdentity } from "./load";
 import {
   AGENCY_VIEWER,
   forceLongText,
@@ -38,7 +38,8 @@ import {
 export type ReviewCase =
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "person"; view: PersonFichaView }
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "appointment"; view: AppointmentFichaView }
-  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "new"; view: NewAppointmentView };
+  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "new"; view: NewAppointmentView }
+  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "unlinked"; view: { identity: PersonIdentity; technical: TechItem[] | null; canLink: boolean } };
 
 export interface ReviewData {
   clientId: string;
@@ -110,6 +111,26 @@ export async function loadFichaReview(tenantId: string, clientId: string, client
       (await pickOpportunityContact(tenantId, clientId, "o.status = 'open' AND o.stage = 'lead'", "o.lead_at DESC NULLS LAST")) ??
         (await pickOpportunityContact(tenantId, clientId, "o.status = 'open'", "o.updated_at DESC")),
     );
+    // Inbox: a conversation nobody linked to a contact yet (ux-3 B).
+    const loose = await query<{ id: string; conversation_ref: string }>(
+      `SELECT v.id, v.conversation_ref FROM conversations v
+         JOIN workflows w ON w.tenant_id = v.tenant_id AND w.n8n_workflow_id = v.n8n_workflow_id
+        WHERE v.tenant_id = $1 AND w.client_id = $2 AND v.contact_id IS NULL
+        ORDER BY v.last_message_at DESC NULLS LAST LIMIT 1`,
+      [tenantId, clientId],
+    );
+    const lc = loose.rows[0] ?? { id: "review-unlinked", conversation_ref: "CO.STGC0000REVIEW" };
+    cases.push({
+      id: "inbox-sin-contacto",
+      group: "La persona",
+      title: "Desde Inbox, sin contacto",
+      look: "La misma cabecera; nunca el id de canal como nombre ni como línea de identidad. «Vincular contacto» y, para la agencia, «Detalles técnicos».",
+      forced: !loose.rows[0],
+      viewerLabel: "Agencia",
+      kind: "unlinked",
+      view: { identity: unlinkedIdentity({ conversationId: lc.id, conversationRef: lc.conversation_ref }), technical: [{ label: "ID del canal", value: lc.conversation_ref }], canLink: true },
+    });
+
     if (lead) person("pipeline", "La persona", "Desde Pipeline", "Venta primero, con Calificar y Marcar perdida en el pie; luego Últimos mensajes y Próxima cita.", lead, SETTER_VIEWER, "pipeline");
   }
 

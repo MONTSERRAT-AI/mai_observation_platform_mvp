@@ -128,7 +128,8 @@ export function quickActions(input: {
 /** Context decides the ORDER, never the design. Sections with no data are skipped. */
 export const PERSON_SECTION_ORDER: Record<FichaContext, readonly PersonSectionKey[]> = {
   contactos: ["next", "visits", "sale", "messages", "appointments", "notes", "tags", "businessData", "consent", "technical"],
-  inbox: ["next", "sale", "notes", "tags"],
+  // «Detalles técnicos» (the raw channel id) only ever reaches agency users (build.ts).
+  inbox: ["next", "sale", "notes", "tags", "technical"],
   pipeline: ["sale", "messages", "next"],
   agenda: ["visits", "sale", "notes"],
 };

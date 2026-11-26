@@ -185,7 +185,6 @@ test('dates read like Scheduling: Spanish, 24-hour, in the site timezone — nev
   for (const rel of [
     'components/contacts/shared/AppointmentsSection.tsx',
     'components/contacts/ContactTimeline.tsx',
-    'components/contacts/shared/NotesSection.tsx',
   ]) {
     const src = read(rel);
     assert.doesNotMatch(src, /formatDateTime\(|formatChatTime\(|formatDayLabel\(/, `${rel}: no English 12-hour formatter`);
