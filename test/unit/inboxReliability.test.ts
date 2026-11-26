@@ -36,8 +36,14 @@ test('native return control requires explicit capability, keeps draft and explai
   assert.equal(d.findButton('Devolver al asistente',host),null);assert.equal(d.findButton('Devolver al bot',host),null);
   await d.cleanup();initial.header.channelAccount.assistantAvailable=true;
   host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false}));
-  await d.type(editor(host),'Borrador conservado');await d.click(d.getButton('Devolver al asistente',host));
-  const dialog=document.querySelector('[role="alertdialog"]');assert.ok(dialog);assert.match(d.textOf(dialog),/próximo mensaje/);assert.match(d.textOf(dialog),/borrador se conserva/);assert.equal(editor(host).value,'Borrador conservado');
+  // ux-3: your own return goes straight through; the toast names the assistant, the live region
+  // says it answers the next message, and the draft stays in the store for the next take.
+  globals.__inboxQA={return:async()=>{initial.header.mode='bot';initial.header.assignedAgentUserId=null;return{ok:true,header:{...initial.header}};}};
+  await d.type(editor(host),'Borrador conservado');await d.click(d.getButton('Devolver al asistente',host));await d.flush();
+  assert.equal(document.querySelector('[role="alertdialog"]'),null);
+  assert.match(d.textOf(host.querySelector('[data-ib-return-toast]')),/El asistente volvió a atender/);
+  assert.match(d.textOf(host.querySelector('[aria-live="polite"]')),/próximo mensaje/);
+  initial.header.mode='human';initial.header.assignedAgentUserId='reception';
   await d.cleanup();initial.header.mode='bot';initial.header.channelAccount.assistantAvailable=false;
   host=await d.render(d.h(ui.InboxThread,{clientId:'test',initial,viewerUserId:'reception',viewerName:'Recepción',viewerIsFullAccess:false}));
   assert.match(d.textOf(host),/Asistente no disponible/);assert.ok(d.getButton('Tomar conversación',host));

@@ -29,7 +29,11 @@ export function Composer({
   channel = null,
   windowNotice = null,
   handoff = null,
+  handoffBar = null,
 }: {
+  /** While a person has the conversation: the status bar fused to the top of the field
+   *  (HandoffBar — who attends + «Devolver al bot»). */
+  handoffBar?: ReactNode;
   /** ux-1 C: the conversation's handoff actions (take / return to the bot / return without
    *  taking), rendered in the composer bar — the header no longer carries them. When given,
    *  it replaces the lone «Tomar conversación» button. */
@@ -138,8 +142,8 @@ export function Composer({
 
     const label = channel ? CHANNEL_LABEL[channel] : null;
     const placeholder = windowNotice || blockedReason ? "Escribe un borrador; se guarda" : label ? `Responder por ${label}` : "Escribe un mensaje";
-    return (
-      <div data-ib-field="" className="u-focus @container flex items-end gap-1 rounded-2xl border border-line bg-surface py-1.5 pl-3 pr-1.5 shadow-[0_4px_14px_rgba(18,21,27,0.06)]">
+    const field = (
+      <div data-ib-field="" className={`u-focus @container flex items-end gap-1 border border-line bg-surface py-1.5 pl-3 pr-1.5 ${handoffBar ? "rounded-b-2xl" : "rounded-2xl shadow-[0_4px_14px_rgba(18,21,27,0.06)]"}`}>
         {channel && label ? (
           <span title={`${label}: la respuesta sale por la cuenta de esta conversación.`} className="mb-3 mr-1 inline-flex shrink-0 md:mb-2">
             <ChannelMark kind={channel} size={20} />
@@ -184,6 +188,13 @@ export function Composer({
         </button>
       </div>
     );
+    // One card: the bar and the field share the border and the shadow.
+    return handoffBar ? (
+      <div data-ib-composer-card="" className="rounded-2xl shadow-[0_4px_14px_rgba(18,21,27,0.06)]">
+        {handoffBar}
+        {field}
+      </div>
+    ) : field;
   };
   // The template icon lives in the bar only while the window is open; closed, the pill offers it.
   const templateIcon = windowNotice ? undefined : onOpenTemplate;
@@ -224,7 +235,6 @@ export function Composer({
         </div>
       ) : null}
       {(blockedReason && !windowNotice) || !canReply ? <p role="status" className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted"><span className="mt-0.5"><IconLock/></span>{!canReply?"Tienes permiso de consulta: puedes leer la conversación y ver plantillas, pero no enviar mensajes.":blockedReason}</p>:null}
-      {mode === "human" && handoff ? <div data-ib-handoff="" className="flex flex-wrap items-center justify-end gap-2">{handoff}</div> : null}
       <div className="relative">
         {editor()}
         {quickOpen?<div className="absolute bottom-full right-0 z-30 mb-2 max-h-72 w-[min(340px,calc(100vw-2rem))] overflow-auto rounded-xl border border-line bg-popover p-2 shadow-[0_10px_28px_rgba(18,21,27,0.14)]" aria-label="Respuestas rápidas">
