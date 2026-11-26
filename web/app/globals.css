@@ -28,6 +28,9 @@
                             from the white panel and made the floating card look
                             full-bleed. */
   --surface: #ffffff; /* panels, tables, cards, drawers */
+  /* A control RAISED out of a --chip track (the selected Inbox segment): lighter than the
+     track in both themes. Neutral on purpose — selection here is a surface, not a colour. */
+  --surface-elevated: #ffffff;
   --chip: #edeff3; /* neutral chip / inset fill */
   --foreground: #12151b; /* ink */
   --muted: #6e7075; /* secondary text — 5.0:1 on white (AA) */
@@ -54,6 +57,9 @@
      recomputes under .dark because custom properties substitute textually — --brand and
      --line-strong are re-declared there and the mix resolves at use. */
   --focus-edge: color-mix(in srgb, var(--brand) 60%, var(--line-strong));
+  /* The NEUTRAL focus ring, for controls where any red would read as a state (the Inbox
+     segments): keyboard focus only, never the brand. */
+  --focus-neutral: #6e7075;
   --brand-soft: rgba(230, 10, 47, 0.07);
   --brand-rule: #e60a2f;
   /* WARN amber — "needs attention" / overdue, distinct from destructive red. */
@@ -125,6 +131,8 @@
      never by a shadow. */
   --background: #101012; /* canvas — content region */
   --surface: #171719; /* elevated panels (lighter than the canvas) */
+  --surface-elevated: #34343b;
+  --focus-neutral: #a8a8ad;
   --foreground: #ededed; /* off-white */
   --muted: #a8a8ad; /* ~6.5:1 on the canvas */
   --faint: #8b8b92; /* metadata — ~4.7:1, still AA for its size */
@@ -775,6 +783,8 @@
   --color-sidebar-field: var(--sidebar-field);
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-focus-neutral: var(--focus-neutral);
   --color-brand: var(--brand);
   --color-brand-soft: var(--brand-soft);
   --color-brand-rule: var(--brand-rule);
@@ -2709,15 +2719,22 @@ textarea.c5-field { height: auto; padding: 10px 12px; line-height: 1.4; font-var
 }
 
 /* ── MAI mascot (components/inbox/MaiMascot.tsx) ─────────────────────────────────────────
-   The red rounded character with two eyes. Same element in both themes; only --brand
-   differs. Animated: a slow blink and a gentle breath, nothing bouncy; static under
-   prefers-reduced-motion. */
-[data-mai-mascot] { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--mai-gap, 3px); width: var(--mai-size, 26px); height: var(--mai-size, 26px); border-radius: 50%; background: var(--brand); }
-[data-mai-mascot] [data-mai-eye] { display: block; width: var(--mai-eye-w, 3px); height: var(--mai-eye-h, 5px); border-radius: 9999px; background: #fff; transform-origin: center; }
-[data-mai-mascot][data-animated] { animation: mai-breathe 4.8s ease-in-out infinite; }
+   The launcher's character: a #e60a2f blob, two glowing white oval eyes, a soft red glow. The
+   SAME element and paint in both themes (it is artwork). Idle: a slow blink + a very gentle
+   breath. Alert (data-state="alert", set while the pointer is over the conversation panel):
+   the body morphs (the path is written per frame by the component) and the eyes open wide.
+   Only transforms animate here; the box never changes size. Static under reduced motion. */
+[data-mai-mascot] { display: inline-flex; flex: none; width: var(--mai-size, 32px); height: var(--mai-size, 32px); }
+[data-mai-mascot] svg { display: block; overflow: visible; filter: drop-shadow(0 0 calc(var(--mai-size, 32px) * 0.11) rgb(230 10 47 / 0.5)); }
+[data-mai-mascot] [data-mai-body] { transform-box: view-box; transform-origin: 50% 50%; }
+[data-mai-mascot] [data-mai-eyes] { transform-box: view-box; transform-origin: 50% 50%; transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+[data-mai-mascot] [data-mai-eye] { transform-box: fill-box; transform-origin: center; }
+[data-mai-mascot][data-state="alert"] [data-mai-eyes] { transform: scale(1.2); }
+[data-mai-mascot][data-animated] [data-mai-body] { animation: mai-breathe 4.8s ease-in-out infinite; }
 [data-mai-mascot][data-animated] [data-mai-eye] { animation: mai-blink 5.6s ease-in-out infinite; }
-@keyframes mai-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
+[data-mai-mascot][data-animated][data-state="alert"] [data-mai-eye] { animation: none; }
+@keyframes mai-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
 @keyframes mai-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.12); } }
 @media (prefers-reduced-motion: reduce) {
-  [data-mai-mascot][data-animated], [data-mai-mascot][data-animated] [data-mai-eye] { animation: none; }
+  [data-mai-mascot] [data-mai-body], [data-mai-mascot] [data-mai-eye], [data-mai-mascot] [data-mai-eyes] { animation: none !important; transition: none; transform: none !important; }
 }

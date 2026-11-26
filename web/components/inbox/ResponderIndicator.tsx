@@ -11,7 +11,8 @@ export type ResponderIndicatorState =
 /**
  * ux-1 C — who has the conversation, in the header's right-hand spot. The same element in both
  * themes (only tokens differ):
- *   bot        → the MAI mascot, small, slow blink + gentle breath (static under reduced motion),
+ *   bot        → the MAI mascot (32 px): idle blink + breath; while the pointer is over the
+ *                conversation panel it morphs into the alert blob (static under reduced motion),
  *                «El bot está respondiendo»
  *   person     → that person's initials, «Atiende {nombre}»
  *   pending    → the existing warning chip («Necesita una persona»)
@@ -39,7 +40,7 @@ export function ResponderIndicator({ state }: { state: ResponderIndicatorState }
   if (state.kind === "bot") {
     return (
       <span data-ib-indicator="" data-kind="bot" className="inline-flex size-9 shrink-0 items-center justify-center md:size-8">
-        <MaiMascot size={26} animated label={state.label} />
+        <MaiMascot size={32} animated alertZone label={state.label} />
       </span>
     );
   }

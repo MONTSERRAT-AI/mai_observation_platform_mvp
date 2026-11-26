@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test, afterEach, after } from 'node:test';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -55,7 +56,7 @@ test('segmented control: words, one active segment, and each count matches its l
   const host = await workspace();
   const expected = tabCounts(conversations);
   for (const t of INBOX_TABS) {
-    const b = d.getButton(`${t.label}, `, segments(host));
+    const b = d.getButton(`${t.name}, `, segments(host));
     assert.match(d.textOf(b), new RegExp(`${t.label}\\s*${expected[t.key]}`), `${t.label} shows its word and count`);
     await d.click(b);
     assert.equal(segments(host).querySelectorAll('[aria-pressed="true"]').length, 1, 'exactly one active segment');
@@ -64,6 +65,34 @@ test('segmented control: words, one active segment, and each count matches its l
     assert.equal(rows, conversations.filter((v) => inTab(v.mode, t.key)).length, `${t.label}: the count matches the list`);
     assert.equal(rows, expected[t.key]);
   }
+});
+
+test('ux-1b segments: one line each (word + count side by side), short words, no coloured selection or click outline', async () => {
+  const host = await workspace();
+  assert.deepEqual(INBOX_TABS.map((t) => t.label), ['Escaladas', 'Persona', 'Bot', 'Todas'], 'the short words, so four fit on one line');
+  assert.deepEqual(INBOX_TABS.map((t) => t.name), ['Escaladas', 'Con persona', 'Con bot', 'Todas'], 'the full names stay the accessible names');
+  for (const b of segments(host).querySelectorAll<HTMLButtonElement>('[data-ib-segment]')) {
+    const cls = b.className;
+    assert.doesNotMatch(cls, /flex-col/, 'never stacked');
+    assert.match(cls, /whitespace-nowrap/);
+    // The word and its count share one inline row on the same baseline.
+    const row = b.firstElementChild!;
+    assert.match(row.className, /items-baseline/);
+    assert.equal(row.children.length, 2);
+    assert.ok(row.children[1].hasAttribute('data-ib-count'));
+    assert.match(row.children[1].className, /text-\[0\.6875rem\]/, 'the count is smaller');
+    // Focus only for the keyboard, neutral; no brand ring, no coloured border, no u-focus.
+    assert.match(cls, /focus-visible:outline-focus-neutral/);
+    assert.doesNotMatch(cls, /\bu-focus\b|brand|border-(?!line)|ring-/);
+    if (b.getAttribute('aria-pressed') === 'true') {
+      assert.match(cls, /bg-surface-elevated/, 'the selected segment is the raised neutral surface');
+      assert.match(cls, /text-foreground/);
+      assert.doesNotMatch(cls, /bg-ink/);
+    }
+  }
+  const css = readFileSync(new URL('../../web/app/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /--color-surface-elevated: var\(--surface-elevated\)/);
+  assert.match(css, /--color-focus-neutral: var\(--focus-neutral\)/);
 });
 
 test('urgent colour only on «Escaladas», and only while it has any', async () => {
