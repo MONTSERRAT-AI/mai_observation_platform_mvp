@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReviewCase, ReviewData } from "@/lib/ficha/review";
 import { AppointmentFicha } from "../AppointmentFicha";
 import { NewAppointmentFicha } from "../NewAppointmentFicha";
-import { PersonFicha, UnlinkedPersonFicha } from "../PersonFicha";
+import { PersonFicha, PersonFichaLoading, UnlinkedPersonFicha } from "../PersonFicha";
 import type { FichaIntent } from "../sections";
 
 /**
@@ -36,6 +36,8 @@ const INTENT_LABEL = (i: FichaIntent): string => {
       return "Eliminar contacto";
     case "link_contact":
       return "Vincular contacto";
+    case "retry":
+      return "Reintentar";
     case "consent":
       return "Registrar el consentimiento";
     case "edit_contact":
@@ -111,7 +113,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
       <header className="mx-auto max-w-[1400px]">
         <h1 className="text-[1.25rem] font-semibold">Revisión de fichas</h1>
         <p className="mt-1 max-w-[70ch] text-[0.875rem] leading-6 text-muted">
-          Las fichas nuevas con datos reales de <span className="font-medium text-foreground">{data.clientName}</span>. Contactos e Inbox ya usan estas fichas. Los
+          Las fichas nuevas con datos reales de <span className="font-medium text-foreground">{data.clientName}</span>. Contactos, Inbox y Pipeline ya usan estas fichas. Los
           enlaces abren las pantallas actuales; los botones no hacen nada aquí.
         </p>
         <div className="sticky top-0 z-30 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-b border-line bg-background/95 px-4 py-3 sm:-mx-6 sm:px-6">
@@ -188,6 +190,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
 
 function CaseFicha({ c, onIntent, onClose }: { c: ReviewCase; onIntent: (i: FichaIntent) => void; onClose: () => void }) {
   if (c.kind === "person") return <PersonFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
+  if (c.kind === "loading") return <PersonFichaLoading error={c.view.error} onRetry={() => onIntent({ type: "retry" })} onClose={onClose} />;
   if (c.kind === "unlinked") return <UnlinkedPersonFicha {...c.view} onLink={() => onIntent({ type: "link_contact" })} onClose={onClose} />;
   if (c.kind === "appointment") return <AppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
   return <NewAppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;

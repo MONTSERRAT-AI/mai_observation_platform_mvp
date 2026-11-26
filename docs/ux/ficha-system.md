@@ -3,7 +3,7 @@
 One design for every ficha (drawer, side panel or sheet that shows a person or an appointment).
 Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline, the full contact page) and ux-4 to the appointment and «Nueva cita».
 
-**Rollout (ux-3).** Contactos (PR A) and the Inbox «Ficha del cliente» (PR B) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
+**Rollout (ux-3).** Contactos (PR A), the Inbox «Ficha del cliente» (PR B) and the Pipeline sale drawer (PR C) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
 This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
 
 ## Where things live
@@ -114,6 +114,11 @@ The order is set in `PERSON_SECTION_ORDER`:
   - Footer primary: «Calificar».
   - Footer secondary: «Marcar perdida».
   - «Más acciones»: «Quitar calificación», «Reabrir venta».
+  - The ficha is about THAT sale (`loadPersonFicha(…, { opportunityId })`), not the person's latest; its Venta has no «Abrir venta» (we are in it). Messages come from the sale's conversation.
+  - Every sale action needs `pipeline.edit`: without it there is no footer, and the board's cards open the sale instead of offering «Calificar». The server actions refuse without it regardless (`requirePipelineActor`).
+  - «Reabrir venta» only inside the business's reopen window; outside it the Venta section says why.
+  - The board's «Calificar» / «Marcar perdida» modals sit over the drawer; the ficha pauses its focus trap while one is open (`trapPaused`).
+  - The board cards carry the WhatsApp username: a person with no name is «@usuario», and a BSUID is never masked into a fake phone.
 - **Agenda:** the appointment comes first, then the person (header and quick actions), then Visitas, Venta, Notas.
 
 ## The appointment ficha

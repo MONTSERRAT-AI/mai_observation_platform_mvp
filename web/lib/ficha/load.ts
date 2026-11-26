@@ -7,7 +7,7 @@ import { listTags, listTagsForContact } from "@worker/db/repositories/contactTag
 import { listCandidatesForContact } from "@worker/db/repositories/contactIdentities.js";
 import { listSites } from "@worker/db/repositories/scheduling/sites.js";
 import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
-import { getLatestOpportunityForContact, getOpportunityPaymentSummary } from "@worker/db/repositories/pipeline.js";
+import { getLatestOpportunityForContact, getOpportunityById, getOpportunityPaymentSummary, getPipelineSettings } from "@worker/db/repositories/pipeline.js";
 import { listMessages } from "@worker/db/repositories/handoff.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
 import { listStaff, type StaffRow } from "@worker/db/repositories/scheduling/staff.js";
@@ -84,6 +84,8 @@ export async function loadPersonRaw(
     conversationId?: string | null;
     /** Contactos' «Más acciones» needs the open duplicate candidates (contacts.delete only). */
     withDuplicates?: boolean;
+    /** Pipeline: the ficha is about THIS sale, not the person's latest one. */
+    opportunityId?: string;
   },
 ): Promise<PersonRaw | null> {
   const contact = await getContactById(tenantId, contactId, clientId);
@@ -103,16 +105,21 @@ export async function loadPersonRaw(
     wantCrm ? listNotesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
     wantCrm ? listTagsForContact(tenantId, clientId, contactId) : Promise.resolve([]),
     wantCrm ? listFieldDefinitions(tenantId, clientId, { enabledOnly: true }) : Promise.resolve([]),
-    wantSale ? getLatestOpportunityForContact(tenantId, clientId, contactId) : Promise.resolve(null),
+    wantSale
+      ? ctx.opportunityId
+        ? getOpportunityById(tenantId, clientId, ctx.opportunityId).then((o) => (o && o.contact_id === contactId ? o : null))
+        : getLatestOpportunityForContact(tenantId, clientId, contactId)
+      : Promise.resolve(null),
     wantInbox && ctx.conversationId === undefined ? listContactConversations(tenantId, contactId, clientId) : Promise.resolve([]),
     wantOriginAd ? getContactOriginDetail(tenantId, clientId, contactId) : Promise.resolve(null),
     wantCatalogue ? listTags(tenantId, clientId) : Promise.resolve([]),
     wantDuplicates ? listCandidatesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
   ]);
   const conversationId = wantInbox ? (ctx.conversationId !== undefined ? ctx.conversationId : (conversations[0]?.id ?? opp?.conversation_id ?? null)) : null;
-  const [messages, payment] = await Promise.all([
+  const [messages, payment, settings] = await Promise.all([
     conversationId ? listMessages(tenantId, conversationId, { limit: 2 }) : Promise.resolve([]),
     opp && p.has("payments.view") ? getOpportunityPaymentSummary(tenantId, opp.id) : Promise.resolve(null),
+    opp?.status === "lost" && p.has("pipeline.edit") ? getPipelineSettings(tenantId, clientId) : Promise.resolve(null),
   ]);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -155,6 +162,7 @@ export async function loadPersonRaw(
           qualService: opp.qualification_service,
           qualTimeframe: opp.qualification_timeframe,
           payment,
+          reopenWindowDays: settings?.reopen_window_days ?? null,
         }
       : null,
     conversationId,
@@ -190,7 +198,7 @@ export async function loadPersonFicha(
   contactId: string,
   viewer: FichaViewer,
   context: FichaContext,
-  opts: { now?: Date; conversationId?: string | null } = {},
+  opts: { now?: Date; conversationId?: string | null; opportunityId?: string } = {},
 ): Promise<PersonFichaView | null> {
   const [modules, staff, timezone] = await Promise.all([
     loadModules(tenantId, clientId),
@@ -202,6 +210,7 @@ export async function loadPersonFicha(
     staff,
     timezone,
     withDuplicates: context === "contactos",
+    ...(opts.opportunityId ? { opportunityId: opts.opportunityId } : {}),
     ...(opts.conversationId !== undefined ? { conversationId: opts.conversationId } : {}),
   });
   return raw ? buildPersonFicha(raw, viewer, context, opts.now ?? new Date()) : null;

@@ -114,6 +114,7 @@ export default async function PipelinePage({
       periodMonths={periodMonths}
       cohort={cohort}
       reopenWindowDays={reopenWindowDays}
+      canEdit={can(scope, "pipeline.edit", client.id)}
       lostRules={{
         // §4: explained from the CURRENT settings; only the agency (who can edit them) gets the link.
         autoLostAfterHours: pipelineSettings?.auto_lost_after_hours ?? 72,

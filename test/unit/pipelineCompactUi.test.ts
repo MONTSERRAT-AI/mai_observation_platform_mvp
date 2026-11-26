@@ -19,7 +19,7 @@ const summary={total:100,open:45,won:30,lost:25,current:{lead:20,qualified:15,bo
 const columnTotals={lead:20,qualified:15,booked:19,attended:0,paid:25};
 const boardScope={origin:'',campaign:'',ad:'',openedFrom:'2025-11-01T05:00:00.000Z',openedTo:'2025-12-01T05:00:00.000Z',status:'',q:'',stage:'',tab:'all',loss:'',test:false};
 const steps=cohortFunnelSteps({cohort:100,reached_qualified:60,reached_qualified_explicit:60,reached_qualified_implicit:0,reached_booked:40,reached_attended:30,reached_paid:25,lost:25,lost_precio:5,lost_horario:0,lost_no_respondio:20,lost_no_asistio:0,lost_otro:0});
-function props(patch:any={}){return {clientId:'test',cards:[card()],initialCard:null,summary,boardScope,columnTotals,pagination:{page:3,pageSize:10,total:75},period:{key:'2026-11',controlLabel:'Entraron: Noviembre',label:'Noviembre'},periodMonths:[],cohort:{steps,size:100,lost:25},reopenWindowDays:30,lostRules:{autoLostAfterHours:72,settingsHref:'/clients/test/campaigns/settings'},campaigns:[],ads:[],filters:{origin:'',campaign:'',ad:'',status:'',q:'',stage:'',tab:'all',loss:''},...patch};}
+function props(patch:any={}){return {clientId:'test',cards:[card()],initialCard:null,summary,boardScope,columnTotals,pagination:{page:3,pageSize:10,total:75},period:{key:'2026-11',controlLabel:'Entraron: Noviembre',label:'Noviembre'},periodMonths:[],cohort:{steps,size:100,lost:25},reopenWindowDays:30,canEdit:true,lostRules:{autoLostAfterHours:72,settingsHref:'/clients/test/campaigns/settings'},campaigns:[],ads:[],filters:{origin:'',campaign:'',ad:'',status:'',q:'',stage:'',tab:'all',loss:''},...patch};}
 async function render(patch:any={},query='period=2026-11&page=3'){
  globals.__pipelineQA={query,navigation:[],actions:[]};return d.render(d.h(ui.PipelinePanel,props(patch)));
 }
@@ -260,4 +260,15 @@ test('list rows below 1000 px: no «—» line when there is no amount (class ho
  const host=await render({cards:[card({id:'n'}),card({id:'b',stage:'booked',apptListAmount:60000 as never,apptStartAt:new Date(Date.now()+86400_000).toISOString()})]});
  const rows=host.querySelectorAll('.pc-list .pc-sale');
  assert.ok(rows[0].classList.contains('pc-no-amount'));assert.ok(!rows[1].classList.contains('pc-no-amount'));
+});
+
+test('ux-3 C: without pipeline.edit a lead card never offers «Calificar» — it opens the sale instead', async () => {
+  const lead = card({ spokeLast: 'business' });
+  const host = await render({ cards: [lead], canEdit: false });
+  assert.equal(d.findButton('Calificar', host), null, 'no «Calificar» on the card');
+  await d.click(d.getButton('Ver venta', host));
+  assert.equal(document.querySelector('[role="dialog"]')?.getAttribute('aria-label'), 'María', 'the sale opens, no qualify modal');
+  await d.cleanup();
+  const editable = await render({ cards: [lead], canEdit: true });
+  assert.ok(d.findButton('Calificar', editable), 'with pipeline.edit the card qualifies');
 });

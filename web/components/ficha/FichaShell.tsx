@@ -30,6 +30,7 @@ export function FichaShell({
   label,
   presentation = "drawer",
   onClose,
+  trapPaused = false,
   header,
   footer,
   overlay,
@@ -39,6 +40,9 @@ export function FichaShell({
   label: string;
   presentation?: "drawer" | "embedded" | "lane";
   onClose?: () => void;
+  /** Pause the focus trap while a modal of the host (Calificar, Marcar perdida) sits over the
+   *  ficha, so Escape and Tab belong to that modal. */
+  trapPaused?: boolean;
   header: ReactNode;
   footer?: ReactNode;
   /** Something drawn over the body (the in-ficha confirmation). */
@@ -49,7 +53,7 @@ export function FichaShell({
   // A lane covers the list below xl (a drawer there) and sits beside it from xl up.
   const laneCovering = useIsOverlayWidth(1279.98);
   const modal = presentation === "drawer" || (lane && laneCovering);
-  const trapRef = useTrappedPanel({ active: modal, onClose: onClose ?? (() => {}) });
+  const trapRef = useTrappedPanel({ active: modal && !trapPaused, onClose: onClose ?? (() => {}) });
 
   const frameCls =
     presentation === "drawer"

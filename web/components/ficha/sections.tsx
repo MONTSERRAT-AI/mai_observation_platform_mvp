@@ -20,6 +20,7 @@ export type FichaIntent =
   | { type: "dismiss_duplicate"; candidateId: string }
   | { type: "delete_contact" }
   | { type: "link_contact" }
+  | { type: "retry" }
   | { type: "consent" }
   | { type: "edit_contact" }
   | { type: "sale"; action: "qualify" | "unqualify" | "lose" | "reopen" }
@@ -166,6 +167,7 @@ export function SaleProgress({ steps }: { steps: SaleStep[] }) {
 }
 
 export function FichaSale({ sale }: { sale: SaleView }) {
+  const note = sale.reopenNote ? <p className="mt-2 text-[0.75rem] leading-4 text-faint">{sale.reopenNote}</p> : null;
   return (
     <FichaSection title="Venta" testId="sale" action={sale.href ? <SectionLink href={sale.href}>Abrir venta</SectionLink> : undefined}>
       <SaleProgress steps={sale.steps} />
@@ -201,6 +203,7 @@ export function FichaSale({ sale }: { sale: SaleView }) {
           ) : null}
         </FichaRows>
       ) : null}
+      {note}
     </FichaSection>
   );
 }

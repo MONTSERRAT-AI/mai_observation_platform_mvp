@@ -74,10 +74,13 @@ export function PersonFicha({
   onClose,
   onIntent,
   message = null,
+  trapPaused = false,
 }: {
   view: PersonFichaView;
   presentation?: "drawer" | "embedded" | "lane";
   onClose?: () => void;
+  /** The host has a modal over the ficha (FichaShell `trapPaused`). */
+  trapPaused?: boolean;
   onIntent?: FichaIntentHandler;
   /** One status line over the footer (an action the server refused, «Guardando…»). */
   message?: { tone: "neutral" | "warn"; text: string } | null;
@@ -114,6 +117,7 @@ export function PersonFicha({
       label={`Ficha de ${view.identity.name}`}
       presentation={presentation}
       onClose={onClose}
+      trapPaused={trapPaused}
       header={<PersonHeader identity={view.identity} actions={view.actions} reserveClose={!!onClose} />}
       footer={
         footer || message ? (
@@ -230,6 +234,62 @@ export function UnlinkedPersonFicha({
         ) : null}
       </FichaSection>
       {technical ? <FichaTechnical items={technical} /> : null}
+    </FichaShell>
+  );
+}
+
+/**
+ * The ficha while its data is on the way, or when it could not load: the same shell (so the frame
+ * does not jump when the person arrives), a quiet placeholder, and «Reintentar» on an error.
+ */
+export function PersonFichaLoading({
+  label = "Ficha del cliente",
+  presentation = "embedded",
+  onClose,
+  error = false,
+  onRetry,
+}: {
+  /** The dialog's accessible name while loading (the person's name when the host knows it). */
+  label?: string;
+  presentation?: "drawer" | "embedded" | "lane";
+  onClose?: () => void;
+  error?: boolean;
+  onRetry?: () => void;
+}) {
+  return (
+    <FichaShell
+      label={label}
+      presentation={presentation}
+      onClose={onClose}
+      header={
+        error ? (
+          <p className="pr-9 text-[0.9375rem] font-semibold">Ficha del cliente</p>
+        ) : (
+          <div className="flex items-center gap-3 pr-9" aria-busy="true" aria-label="Cargando la ficha">
+            <span className="size-10 shrink-0 animate-pulse rounded-full bg-chip motion-reduce:animate-none" />
+            <span className="h-4 w-1/2 animate-pulse rounded bg-chip motion-reduce:animate-none" />
+          </div>
+        )
+      }
+    >
+      {error ? (
+        <div className="px-5 py-4" role="status">
+          <p className="text-[0.8125rem] text-muted">No se pudieron cargar los datos del contacto.</p>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="u-focus mt-2 inline-flex h-9 items-center rounded-lg border border-line-strong px-3 text-[0.8125rem] font-medium text-foreground hover:bg-subtle"
+            >
+              Reintentar
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="px-5 py-4">
+          <span className="block h-20 animate-pulse rounded-lg bg-chip motion-reduce:animate-none" />
+        </div>
+      )}
     </FichaShell>
   );
 }

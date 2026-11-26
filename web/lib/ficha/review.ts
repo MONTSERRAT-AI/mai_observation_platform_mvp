@@ -39,7 +39,8 @@ export type ReviewCase =
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "person"; view: PersonFichaView }
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "appointment"; view: AppointmentFichaView }
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "new"; view: NewAppointmentView }
-  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "unlinked"; view: { identity: PersonIdentity; technical: TechItem[] | null; canLink: boolean } };
+  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "unlinked"; view: { identity: PersonIdentity; technical: TechItem[] | null; canLink: boolean } }
+  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "loading"; view: { error: boolean } };
 
 export interface ReviewData {
   clientId: string;
@@ -153,6 +154,10 @@ export async function loadFichaReview(tenantId: string, clientId: string, client
     if (hasPhotos) person("sin-foto", "Casos límite", "Profesional sin foto", "Las iniciales ocupan el mismo disco que la foto, al mismo tamaño.", forceNoStaffPhotos(rich), AGENCY_VIEWER, "contactos", true);
     else notes.push("Ningún profesional de este negocio tiene foto: todas las fichas muestran sus iniciales (el caso con foto se ve en un negocio que las tenga).");
   }
+
+  // ── While loading (Inbox and Pipeline fetch their ficha) ──
+  cases.push({ id: "cargando", group: "Casos límite", title: "Cargando", look: "El mismo marco mientras llegan los datos: nada salta cuando aparece la persona.", forced: true, viewerLabel: "Agencia", kind: "loading", view: { error: false } });
+  cases.push({ id: "error-carga", group: "Casos límite", title: "No se pudo cargar", look: "Una línea y «Reintentar», en el mismo marco.", forced: true, viewerLabel: "Agencia", kind: "loading", view: { error: true } });
 
   // ── Sales ────────────────────────────────────────────────────────────────────────
   const lost = await raw(await pickOpportunityContact(tenantId, clientId, "o.status = 'lost'", "o.closed_at DESC NULLS LAST"));

@@ -148,6 +148,8 @@ export interface SaleView {
   payment: { amount: string; method: string | null } | null;
   /** What the sale's own actions may do (pipeline.edit). */
   actions: { qualify: boolean; unqualify: boolean; lose: boolean; reopen: boolean };
+  /** For a viewer who may edit: why a lost sale can no longer be reopened (outside the window). */
+  reopenNote: string | null;
 }
 
 export interface MessageView {

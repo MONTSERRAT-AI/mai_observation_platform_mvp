@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { InboxFichaResponse } from "@/lib/ficha/model";
-import { PersonFicha, UnlinkedPersonFicha } from "@/components/ficha/PersonFicha";
-import { FichaShell } from "@/components/ficha/FichaShell";
+import { PersonFicha, PersonFichaLoading, UnlinkedPersonFicha } from "@/components/ficha/PersonFicha";
 import { usePersonFichaActions } from "@/components/contacts/usePersonFichaActions";
 import { linkConversationContactAction } from "@/lib/inboxContactActions";
 
@@ -69,38 +68,5 @@ export function InboxFicha({ clientId, conversationId, onClose }: { clientId: st
       />
     );
 
-  return (
-    <FichaShell
-      label="Ficha del cliente"
-      presentation="embedded"
-      onClose={onClose}
-      header={
-        state.status === "error" ? (
-          <p className="pr-9 text-[0.9375rem] font-semibold">Ficha del cliente</p>
-        ) : (
-          <div className="flex items-center gap-3 pr-9" aria-busy="true" aria-label="Cargando la ficha">
-            <span className="size-10 shrink-0 animate-pulse rounded-full bg-chip motion-reduce:animate-none" />
-            <span className="h-4 w-1/2 animate-pulse rounded bg-chip motion-reduce:animate-none" />
-          </div>
-        )
-      }
-    >
-      {state.status === "error" ? (
-        <div className="px-5 py-4">
-          <p className="text-[0.8125rem] text-muted">No se pudieron cargar los datos del contacto.</p>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="u-focus mt-2 inline-flex h-9 items-center rounded-lg border border-line-strong px-3 text-[0.8125rem] font-medium text-foreground hover:bg-subtle"
-          >
-            Reintentar
-          </button>
-        </div>
-      ) : (
-        <div className="px-5 py-4">
-          <span className="block h-20 animate-pulse rounded-lg bg-chip motion-reduce:animate-none" />
-        </div>
-      )}
-    </FichaShell>
-  );
+  return <PersonFichaLoading onClose={onClose} error={state.status === "error"} onRetry={() => void load()} />;
 }

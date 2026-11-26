@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PeriodControl } from "@/components/ui/PeriodControl";
-import { OpportunityDrawer } from "./OpportunityDrawer";
+import { PipelineFicha } from "./PipelineFicha";
 import { PipelineBoard } from "./PipelineBoard";
 import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 import { priceLabelCOP } from "@/lib/money";
@@ -49,6 +49,9 @@ interface Props {
     lost: number;
   };
   reopenWindowDays: number;
+  /** ux-3 C: the viewer holds pipeline.edit. Without it no card or drawer offers Calificar /
+   *  Marcar perdida / Reabrir (and the actions refuse server-side regardless). */
+  canEdit: boolean;
   /** pipeline-board-2 §4: the CURRENT lost rules, for «¿Cuándo se pierde una venta?». The settings
    *  link is only for a viewer who can change them (agency); everyone else is told who can. */
   lostRules: { autoLostAfterHours: number; settingsHref: string | null };
@@ -91,7 +94,7 @@ function makePref(key: string, fallback: string) {
 }
 const viewPref = makePref('mai.pipelineView', 'list');
 const periodPref = makePref('mai.pipelinePeriod', 'all');
-export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, lostRules, campaigns, ads, filters }: Props) {
+export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, canEdit, lostRules, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -161,7 +164,9 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
         router.push(`/clients/${clientId}/inbox?c=${card.conversationId}`);
         break;
       case 'qualify':
-        setModal({ kind: 'qualify', card });
+        // Only a viewer with pipeline.edit qualifies; anyone else opens the sale.
+        if (canEdit) setModal({ kind: 'qualify', card });
+        else setSelected(card);
         break;
       case 'schedule':
         router.push(`/clients/${clientId}/scheduling/agenda?book=${card.contactId}`);
@@ -204,7 +209,9 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   const rangeStart = pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0, rangeEnd = Math.min(pagination.page * pagination.pageSize, pagination.total);
   const stageOptions = [{ value: '', label: `Todas las etapas · ${summary.tabs[filters.tab]}` }, ...BOARD_STAGES.map(s => ({ value: s.key, label: `${s.label} · ${summary.current[s.key]} aquí ahora` }))];
   const renderSale = (card: BoardCard, board = false) => {
-    const kind = pipelineNextAction(card, now), label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
+    // Without pipeline.edit, «Calificar» is not this viewer's next action: the card opens the sale.
+    const next = pipelineNextAction(card, now);
+    const kind = next === 'qualify' && !canEdit ? 'detail' : next, label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
     const amount = card.stage === 'paid' ? card.paidAmount : card.stage === 'booked' || (card.stage === 'attended' && card.paymentTracked && !card.hasPayment) ? card.apptListAmount : null;
     const context = card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada');
     const attention = card.spokeLast === 'customer' && card.status === 'open' && ['lead', 'qualified'].includes(card.stage);
@@ -269,7 +276,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
   {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta ventas iniciadas en el periodo que llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
   {lostHelpOpen ? <LostRulesModal rules={lostRules} reopenWindowDays={reopenWindowDays} onClose={() => setLostHelpOpen(false)}/> : null}
-  {selected ? <OpportunityDrawer key={selected.id} clientId={clientId} card={selected} now={now} pending={pending} reopenWindowDays={reopenWindowDays} trapActive={!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
+  {selected ? <PipelineFicha key={selected.id} clientId={clientId} opportunityId={selected.id} name={selected.name} pending={pending} modalOpen={!!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
   </div>
