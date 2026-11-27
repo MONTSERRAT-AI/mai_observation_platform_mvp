@@ -16,7 +16,8 @@ import type { AppointmentStatus } from "@/components/scheduling/agenda/status";
  */
 
 /** Where the ficha was opened. Context decides the ORDER of sections, never their design. */
-export type FichaContext = "contactos" | "inbox" | "pipeline" | "agenda";
+/** «record» = the full contact page (ux-3 D): the same sections, laid out for a page. */
+export type FichaContext = "contactos" | "inbox" | "pipeline" | "agenda" | "record";
 
 /** The sections of a person's ficha. Each is one shared component. */
 export type PersonSectionKey =
@@ -29,7 +30,11 @@ export type PersonSectionKey =
   | "tags"
   | "businessData"
   | "consent"
-  | "technical";
+  | "technical"
+  /** Full page only: the host's timeline, in the shared section frame. */
+  | "activity"
+  /** Full page only: assigning an unclassified origin (campaigns.manage), the host's editor. */
+  | "origin";
 
 // ── Shared chips ───────────────────────────────────────────────────────────────────
 
@@ -120,6 +125,10 @@ export interface VisitsView {
   noShows: number;
   /** «12 nov · hace 2 sem», or null when they never attended. */
   lastVisitLabel: string | null;
+  /** Full page: what they have spent — only with payments.view (it is a sum of cobros). */
+  value: { spent: string; average: string | null } | null;
+  /** Full page: their habits (agenda.view): usual professional, usual service, how often. */
+  habits: { staff: string | null; service: string | null; cadence: string | null } | null;
 }
 
 export type SaleStepState = "done" | "current" | "skipped" | "todo" | "lost";

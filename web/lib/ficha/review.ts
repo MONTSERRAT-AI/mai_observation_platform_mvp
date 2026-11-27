@@ -40,7 +40,8 @@ export type ReviewCase =
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "appointment"; view: AppointmentFichaView }
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "new"; view: NewAppointmentView }
   | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "unlinked"; view: { identity: PersonIdentity; technical: TechItem[] | null; canLink: boolean } }
-  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "loading"; view: { error: boolean } };
+  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "loading"; view: { error: boolean } }
+  | { id: string; group: string; title: string; look: string; forced: boolean; viewerLabel: string; kind: "record"; view: PersonFichaView };
 
 export interface ReviewData {
   clientId: string;
@@ -76,7 +77,7 @@ export async function loadFichaReview(tenantId: string, clientId: string, client
   const [modules, staff, sites] = await Promise.all([loadModules(tenantId, clientId), loadStaffPhotos(tenantId, clientId), listSites(tenantId, { clientId })]);
   const timezone = sites[0]?.timezone ?? "America/Bogota";
   // withDuplicates: the Contactos case shows «Más acciones» with the person's real open duplicates.
-  const ctx = { modules, staff, timezone, withDuplicates: true };
+  const ctx = { modules, staff, timezone, withDuplicates: true, withProfile: true };
   const notes: string[] = [];
   const cases: ReviewCase[] = [];
   const rawCache = new Map<string, PersonRaw | null>();
@@ -100,6 +101,16 @@ export async function loadFichaReview(tenantId: string, clientId: string, client
   if (!rich) {
     notes.push("Este negocio no tiene contactos: no hay fichas de persona que mostrar.");
   } else {
+    cases.push({
+      id: "ficha-completa",
+      group: "Ficha completa",
+      title: "Ficha completa del contacto",
+      look: "La misma cabecera, los mismos chips y las mismas secciones, en dos columnas (una en el teléfono). La línea de tiempo va en «Actividad».",
+      forced: false,
+      viewerLabel: "Agencia",
+      kind: "record",
+      view: buildPersonFicha(rich, AGENCY_VIEWER, "record", now),
+    });
     person("contactos", "La persona", "Desde Contactos", "Todas las secciones; Citas y Notas como secciones, sin pestañas. Compara su alto con el panel actual.", rich, AGENCY_VIEWER, "contactos");
 
     const inbox = await raw(

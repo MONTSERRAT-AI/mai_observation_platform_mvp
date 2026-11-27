@@ -5,6 +5,7 @@ import type { ReviewCase, ReviewData } from "@/lib/ficha/review";
 import { AppointmentFicha } from "../AppointmentFicha";
 import { NewAppointmentFicha } from "../NewAppointmentFicha";
 import { PersonFicha, PersonFichaLoading, UnlinkedPersonFicha } from "../PersonFicha";
+import { PersonRecord } from "../PersonRecord";
 import type { FichaIntent } from "../sections";
 
 /**
@@ -113,7 +114,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
       <header className="mx-auto max-w-[1400px]">
         <h1 className="text-[1.25rem] font-semibold">Revisión de fichas</h1>
         <p className="mt-1 max-w-[70ch] text-[0.875rem] leading-6 text-muted">
-          Las fichas nuevas con datos reales de <span className="font-medium text-foreground">{data.clientName}</span>. Contactos, Inbox y Pipeline ya usan estas fichas. Los
+          Las fichas nuevas con datos reales de <span className="font-medium text-foreground">{data.clientName}</span>. Contactos, Inbox, Pipeline y la ficha completa ya usan estas fichas. Los
           enlaces abren las pantallas actuales; los botones no hacen nada aquí.
         </p>
         <div className="sticky top-0 z-30 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-b border-line bg-background/95 px-4 py-3 sm:-mx-6 sm:px-6">
@@ -163,7 +164,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
             {data.cases
               .filter((c) => c.group === g)
               .map((c) => (
-                <figure key={c.id} id={c.id} className={`flex max-w-full scroll-mt-20 flex-col gap-2 ${frameW}`}>
+                <figure key={c.id} id={c.id} className={`flex max-w-full scroll-mt-20 flex-col gap-2 ${c.kind === "record" ? (width === "desktop" ? "w-full" : "w-[390px]") : frameW}`}>
                   <figcaption className="min-h-[4.5rem]">
                     <p className="flex flex-wrap items-center gap-2 text-[0.875rem] font-semibold">
                       {c.title}
@@ -172,7 +173,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
                     </p>
                     <p className="mt-0.5 text-[0.8125rem] leading-5 text-muted">{c.look}</p>
                   </figcaption>
-                  <div className={`relative max-w-full overflow-hidden border border-line bg-surface ${frameH} ${width === "desktop" ? "rounded-xl shadow-[var(--shadow-card)]" : "rounded-[2rem]"}`}>
+                  <div className={c.kind === "record" ? "max-w-full bg-background p-4" : `relative max-w-full overflow-hidden border border-line bg-surface ${frameH} ${width === "desktop" ? "rounded-xl shadow-[var(--shadow-card)]" : "rounded-[2rem]"}`}>
                     <CaseFicha c={c} onIntent={onIntent} onClose={onClose} />
                   </div>
                 </figure>
@@ -190,6 +191,8 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
 
 function CaseFicha({ c, onIntent, onClose }: { c: ReviewCase; onIntent: (i: FichaIntent) => void; onClose: () => void }) {
   if (c.kind === "person") return <PersonFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
+  if (c.kind === "record")
+    return <PersonRecord view={c.view} onIntent={onIntent} slots={{ activity: <p className="text-[0.8125rem] text-muted">Aquí va la línea de tiempo del contacto (conversaciones, citas, notas y actividad).</p> }} />;
   if (c.kind === "loading") return <PersonFichaLoading error={c.view.error} onRetry={() => onIntent({ type: "retry" })} onClose={onClose} />;
   if (c.kind === "unlinked") return <UnlinkedPersonFicha {...c.view} onLink={() => onIntent({ type: "link_contact" })} onClose={onClose} />;
   if (c.kind === "appointment") return <AppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;

@@ -44,9 +44,19 @@ test('light and dark come from tokens only: no hex colours, no `dark:` variants,
 
 test('Spanish everywhere: none of the English labels the audit found', () => {
   const banned = [/custom fields/i, /\bMerge\b/, /\bDismiss\b/, /"Customer"/, /Open conversation/i, /Preferred/i, /\bUnqualified\b/i, /ID de canal"/];
-  for (const f of FICHA) {
+  // ux-3: and every surface that hosts a ficha, plus the full page's timeline.
+  const HOSTS = [
+    'web/components/contacts/ContactFicha.tsx',
+    'web/components/contacts/ContactRecordPage.tsx',
+    'web/components/contacts/OriginAssignForm.tsx',
+    'web/components/contacts/ContactTimeline.tsx',
+    'web/components/contacts/DuplicateCandidates.tsx',
+    'web/components/inbox/InboxFicha.tsx',
+    'web/components/pipeline/PipelineFicha.tsx',
+  ];
+  for (const f of [...FICHA, ...HOSTS]) {
     const src = code(r(f));
-    for (const b of banned) assert.ok(!b.test(src), `${f}: ${b}`);
+    for (const b of [...banned, /"(Agent|Automation|System)"/, /\d+\} messages|>Keep:|>Duplicate:/]) assert.ok(!b.test(src), `${f}: ${b}`);
   }
 });
 
@@ -83,18 +93,21 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     .sort();
   assert.deepEqual(users, [
     'app/api/inbox/[clientId]/conversations/[conversationId]/contact/route.ts', // ux-3 B: the Inbox ficha, built for the viewer
+    'app/clients/[clientId]/contacts/[contactId]/page.tsx', // ux-3 D: the full contact page, built for the viewer
     'app/clients/[clientId]/contacts/page.tsx', // ux-3 A: the Contactos ficha, built for the viewer
     'app/clients/[clientId]/scheduling/agenda/page.tsx', // the shared title rule for «Agendar»
     'app/dev/fichas/page.tsx',
     'components/contacts/ContactFicha.tsx',
+    'components/contacts/ContactRecordPage.tsx',
+    'components/contacts/OriginAssignForm.tsx',
     'components/contacts/usePersonFichaActions.ts',
     'components/inbox/InboxFicha.tsx',
     'components/pipeline/PipelineFicha.tsx',
   ]);
   // A surface hosts the shared ficha; it never re-draws a section of its own.
-  for (const f of ['web/components/contacts/ContactFicha.tsx', 'web/components/inbox/InboxFicha.tsx', 'web/components/pipeline/PipelineFicha.tsx']) {
+  for (const f of ['web/components/contacts/ContactFicha.tsx', 'web/components/inbox/InboxFicha.tsx', 'web/components/pipeline/PipelineFicha.tsx', 'web/components/contacts/ContactRecordPage.tsx']) {
     const src = code(r(f));
-    assert.ok(/<PersonFicha\b/.test(src), `${f} renders the shared PersonFicha`);
+    assert.ok(/<(PersonFicha|PersonRecord)\b/.test(src), `${f} renders the shared PersonFicha / PersonRecord`);
     assert.doesNotMatch(src, /<(FichaSection|FichaRow|SaleProgress|ApptRow)\b|function Ficha\w+\(/, `${f} has no local section`);
   }
 });

@@ -25,19 +25,40 @@ import {
  * see arrive as null from the builder and are simply not drawn.
  */
 
+/** What only the HOST of a full page can provide, drawn inside the shared section frame. */
+export interface PersonSectionSlots {
+  /** «Actividad»: the contact's timeline. */
+  activity?: ReactNode;
+  /** «Origen»: the editor that assigns an unclassified origin (campaigns.manage). */
+  originEditor?: ReactNode;
+}
+
 /** The person's sections in the context's order — also used inside the appointment ficha. */
 export function PersonSections({ view, onIntent, exclude = [] }: { view: PersonFichaView; onIntent?: FichaIntentHandler; exclude?: PersonSectionKey[] }) {
   const out: ReactNode[] = [];
   for (const key of PERSON_SECTION_ORDER[view.context]) {
     if (exclude.includes(key)) continue;
-    const node = section(view, key, onIntent);
+    const node = personSection(view, key, onIntent);
     if (node) out.push(<div key={key}>{node}</div>);
   }
   return <>{out}</>;
 }
 
-function section(view: PersonFichaView, key: PersonSectionKey, onIntent?: FichaIntentHandler): ReactNode {
+/** ONE section of a person, by key — the same component on every surface (null = not drawn). */
+export function personSection(view: PersonFichaView, key: PersonSectionKey, onIntent?: FichaIntentHandler, slots: PersonSectionSlots = {}): ReactNode {
   switch (key) {
+    case "activity":
+      return slots.activity ? (
+        <FichaSection title="Actividad" testId="activity">
+          {slots.activity}
+        </FichaSection>
+      ) : null;
+    case "origin":
+      return slots.originEditor ? (
+        <FichaSection title="Origen" testId="origin">
+          {slots.originEditor}
+        </FichaSection>
+      ) : null;
     case "next":
       return view.schedulingVisible ? <FichaNextAppointment next={view.next} /> : null;
     case "visits":
@@ -48,7 +69,7 @@ function section(view: PersonFichaView, key: PersonSectionKey, onIntent?: FichaI
           upcoming={view.appointments.upcoming}
           past={view.appointments.past}
           total={view.appointments.total}
-          allHref={view.identity.contactId ? fichaHref.record(view.clientId, view.identity.contactId) : null}
+          allHref={view.identity.contactId && view.context !== "record" ? fichaHref.record(view.clientId, view.identity.contactId) : null}
         />
       ) : null;
     case "sale":
@@ -154,7 +175,7 @@ export function PersonFicha({
  * for each open duplicate, «Fusionar con …» and «No es la misma persona que …»; then «Eliminar
  * contacto». Merging and deleting cannot be undone, so both ask first.
  */
-function contactOverflow(view: PersonFichaView, emit: (i: FichaIntent) => void): OverflowItem[] {
+export function contactOverflow(view: PersonFichaView, emit: (i: FichaIntent) => void): OverflowItem[] {
   if (!view.manage) return [];
   const me = view.identity.nameIsPlaceholder ? "este contacto" : view.identity.name;
   const out: OverflowItem[] = [];

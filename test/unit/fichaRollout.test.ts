@@ -225,3 +225,41 @@ test('Pipeline drawer: a lost sale keeps its stage marker and offers «Reabrir v
   await d.click(d.all('[role="menuitem"]').find((m) => d.textOf(m) === 'Reabrir venta')!);
   assert.deepEqual(got, [{ type: 'sale', action: 'reopen' }]);
 });
+
+// ── ux-3 D: the full contact page ─────────────────────────────────────────────────────
+
+function recordRaw(): PersonRaw {
+  const r = raw();
+  r.profile = { lifetimeValue: '90000.00', averageTicket: '45000.00', usualStaffName: 'Ana María', usualServiceName: 'Corte', avgDaysBetweenVisits: 21 };
+  return r;
+}
+const RECORD_EXPECT: Array<[string, FichaViewer, string[], string[], boolean]> = [
+  ['agencia', AGENCY_VIEWER, ['next', 'sale', 'messages', 'activity'], ['visits', 'appointments', 'notes', 'tags', 'business-data', 'consent', 'technical'], true],
+  ['Dueño', OWNER, ['next', 'sale', 'messages', 'activity'], ['visits', 'appointments', 'notes', 'tags', 'business-data', 'consent'], true],
+  ['Recepción (Setter)', SETTER_VIEWER, ['next', 'sale', 'messages', 'activity'], ['visits', 'appointments', 'notes', 'tags', 'business-data', 'consent'], true],
+  ['rol personalizado «Solo contactos»', CUSTOM, ['activity'], ['notes', 'tags', 'business-data', 'consent'], false],
+];
+for (const [label, viewer, main, side, money] of RECORD_EXPECT) {
+  test(`Full contact page, ${label}: the ficha's header and sections in two columns`, async () => {
+    const { PersonRecord } = await import('../../web/components/ficha/PersonRecord.js');
+    const view = buildPersonFicha(recordRaw(), viewer, 'record', NOW);
+    await d.render(d.h(PersonRecord, { view, slots: { activity: d.h('p', { 'data-timeline': '' }, 'Línea de tiempo') } }));
+    assert.equal(document.querySelector('[data-ficha-person] h1')?.textContent, 'Laura Gómez', 'the shared header, as the page title');
+    const col = (c: string) => d.all(`[data-record-column="${c}"] > [data-record-section]`).map((s) => s.getAttribute('data-record-section'));
+    assert.deepEqual(col('main'), main.map((k) => (k === 'business-data' ? 'businessData' : k)));
+    assert.deepEqual(col('side'), side.map((k) => (k === 'business-data' ? 'businessData' : k)));
+    assert.ok(!d.all('[data-quick-action]').some((a) => a.getAttribute('data-quick-action') === 'record'), 'no «Abrir ficha completa» on the full record');
+    assert.equal(/Ha gastado/.test(document.body.textContent ?? ''), money, money ? 'customer value with payments.view' : 'no customer value without it');
+    assert.ok(document.querySelector('[data-timeline]'), 'the timeline sits in «Actividad»');
+    assert.ok(!/tel:|Llamar/.test(document.body.innerHTML));
+  });
+}
+
+test('Full contact page: the phone order is ONE column (PERSON_SECTION_ORDER.record) from the same DOM', async () => {
+  const { PersonRecord } = await import('../../web/components/ficha/PersonRecord.js');
+  const { PERSON_SECTION_ORDER } = await import('../../web/lib/ficha/rules.js');
+  await d.render(d.h(PersonRecord, { view: buildPersonFicha(recordRaw(), SETTER_VIEWER, 'record', NOW), slots: { activity: d.h('p', null, 'x') } }));
+  const byOrder = d.all('[data-record-section]').sort((a, b) => Number(a.style.order) - Number(b.style.order)).map((s) => s.getAttribute('data-record-section'));
+  assert.deepEqual(byOrder, PERSON_SECTION_ORDER.record.filter((k) => byOrder.includes(k)));
+  assert.deepEqual(byOrder.slice(0, 3), ['next', 'visits', 'sale'], 'Próxima cita, Visitas, Venta first on a phone — the Contactos order');
+});

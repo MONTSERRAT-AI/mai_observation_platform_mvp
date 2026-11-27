@@ -1,7 +1,7 @@
 import "server-only";
 import { getContactById, listContactConversations } from "@worker/db/repositories/contacts.js";
 import { getContactOriginDetail } from "@worker/db/repositories/attribution.js";
-import { listAppointmentsForContact, type AppointmentListItem } from "@worker/db/repositories/scheduling/appointments.js";
+import { getContactValueProfile, listAppointmentsForContact, type AppointmentListItem } from "@worker/db/repositories/scheduling/appointments.js";
 import { listNotesForContact } from "@worker/db/repositories/contactNotes.js";
 import { listTags, listTagsForContact } from "@worker/db/repositories/contactTags.js";
 import { listCandidatesForContact } from "@worker/db/repositories/contactIdentities.js";
@@ -14,6 +14,7 @@ import { listStaff, type StaffRow } from "@worker/db/repositories/scheduling/sta
 import { getRecordedPaymentForAppointment } from "@worker/db/repositories/scheduling/payments.js";
 import { listPaymentMethods } from "@worker/db/repositories/scheduling/paymentMethods.js";
 import { formatInternational } from "@/lib/phone";
+import type { TimelineSource } from "@worker/db/repositories/contactTimeline.js";
 import type { AppointmentStatus } from "@/components/scheduling/agenda/status";
 import { buildPersonFicha, type AppointmentRaw, type ApptRaw, type FichaViewer, type PersonRaw } from "./build";
 import type { FichaContext, PersonFichaView, PersonIdentity } from "./model";
@@ -44,6 +45,25 @@ export async function loadModules(tenantId: string, clientId: string): Promise<F
     isClientModuleEnabled(tenantId, clientId, "campaigns"),
   ]);
   return { crm, scheduling, inbox, campaigns };
+}
+
+/**
+ * Which timeline sources this viewer may read on the full page — the ficha's rules: conversation
+ * messages need the Inbox (module + inbox.view, not a professional login), appointments need the
+ * agenda (module + agenda.view); notes and CRM activity come with contacts.view (the page's gate).
+ * Used by the page AND the paging action, so «Cargar más» can't widen what the page showed.
+ */
+export function timelineSourcesFor(modules: FichaModules, viewer: FichaViewer): TimelineSource[] {
+  const out: TimelineSource[] = ["note", "activity"];
+  if (modules.inbox && viewer.perms.has("inbox.view") && !viewer.isProfessional) out.unshift("conversation");
+  if (modules.scheduling && viewer.perms.has("agenda.view")) out.splice(out.indexOf("note"), 0, "appointment");
+  return out;
+}
+
+/** The requested sources narrowed to the allowed ones; an empty result means «nothing to show»
+ *  (never «everything», which is what an empty list means to getContactTimeline). */
+export function narrowTimelineSources(requested: TimelineSource[], allowed: TimelineSource[]): TimelineSource[] {
+  return requested.length === 0 ? allowed : requested.filter((k) => allowed.includes(k));
 }
 
 /** The business's own clock: its first site's timezone (Bogotá when it has none yet). */
@@ -86,6 +106,8 @@ export async function loadPersonRaw(
     withDuplicates?: boolean;
     /** Pipeline: the ficha is about THIS sale, not the person's latest one. */
     opportunityId?: string;
+    /** The full page: the derived value profile (value, usual professional/service, cadence). */
+    withProfile?: boolean;
   },
 ): Promise<PersonRaw | null> {
   const contact = await getContactById(tenantId, contactId, clientId);
@@ -115,6 +137,7 @@ export async function loadPersonRaw(
     wantCatalogue ? listTags(tenantId, clientId) : Promise.resolve([]),
     wantDuplicates ? listCandidatesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
   ]);
+  const profile = wantAgenda && ctx.withProfile ? await getContactValueProfile(tenantId, clientId, contactId) : null;
   const conversationId = wantInbox ? (ctx.conversationId !== undefined ? ctx.conversationId : (conversations[0]?.id ?? opp?.conversation_id ?? null)) : null;
   const [messages, payment, settings] = await Promise.all([
     conversationId ? listMessages(tenantId, conversationId, { limit: 2 }) : Promise.resolve([]),
@@ -184,6 +207,15 @@ export async function loadPersonRaw(
       };
     }),
     campaignsModule: modules.campaigns ?? true,
+    profile: profile
+      ? {
+          lifetimeValue: profile.lifetime_value,
+          averageTicket: profile.average_ticket,
+          usualStaffName: profile.usual_staff_name,
+          usualServiceName: profile.usual_service_name,
+          avgDaysBetweenVisits: profile.avg_days_between_visits,
+        }
+      : null,
   };
 }
 
@@ -209,7 +241,8 @@ export async function loadPersonFicha(
     modules,
     staff,
     timezone,
-    withDuplicates: context === "contactos",
+    withDuplicates: context === "contactos" || context === "record",
+    withProfile: context === "record",
     ...(opts.opportunityId ? { opportunityId: opts.opportunityId } : {}),
     ...(opts.conversationId !== undefined ? { conversationId: opts.conversationId } : {}),
   });

@@ -12,8 +12,8 @@ import { IconCalendarPlus, IconChat, IconRecord } from "./icons";
 export function PersonHeader({ identity, actions, as: Title = "h2", reserveClose = true }: {
   identity: PersonIdentity;
   actions: QuickAction[];
-  /** h2 when it heads the ficha; h3 when the person sits inside an appointment's ficha. */
-  as?: "h2" | "h3";
+  /** h1 on the full contact page; h2 when it heads the ficha; h3 inside an appointment's ficha. */
+  as?: "h1" | "h2" | "h3";
   /** Leave room for the shell's close button on the first line. */
   reserveClose?: boolean;
 }) {

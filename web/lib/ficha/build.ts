@@ -119,6 +119,14 @@ export interface PersonRaw {
   tags: Array<{ id: string; name: string; color: string }>;
   /** The business's tag catalogue (loaded only for a viewer who may edit tags). */
   tagCatalogue?: Array<{ id: string; name: string; color: string }>;
+  /** Full page: the derived value profile over completed visits (getContactValueProfile). */
+  profile?: {
+    lifetimeValue: string | null;
+    averageTicket: string | null;
+    usualStaffName: string | null;
+    usualServiceName: string | null;
+    avgDaysBetweenVisits: number | null;
+  } | null;
   /** Open duplicate candidates of this person (loaded only with contacts.delete). */
   duplicates?: DuplicateOption[];
   /** Which modules beyond the three ficha ones are on (the campaign screen needs `campaigns`). */
@@ -199,7 +207,8 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
     canOpenInbox: inbox,
     conversationId,
     canBook: raw.modules.scheduling && has(viewer, "agenda.book"),
-    canOpenRecord: crm && !viewer.isProfessional,
+    // On the full page the record IS where we are: no «Abrir ficha completa».
+    canOpenRecord: crm && !viewer.isProfessional && context !== "record",
   });
 
   // Appointments: live + future = upcoming; the rest = past (most recent first).
@@ -244,12 +253,30 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
     actions,
     schedulingVisible: agenda,
     next: agenda && upcomingRaw[0] ? brief(upcomingRaw[0]) : null,
-    appointments: agenda ? { upcoming: upcomingRaw.slice(1, 4).map(brief), past: pastRaw.slice(0, 3).map(brief), total: raw.appointments.length } : null,
+    appointments: agenda
+      ? context === "record"
+        ? { upcoming: upcomingRaw.slice(1).map(brief), past: pastRaw.slice(0, 10).map(brief), total: raw.appointments.length }
+        : { upcoming: upcomingRaw.slice(1, 4).map(brief), past: pastRaw.slice(0, 3).map(brief), total: raw.appointments.length }
+      : null,
     visits: agenda
       ? {
           attended: completed.length,
           noShows: raw.appointments.filter((a) => a.status === "no_show").length,
           lastVisitLabel: lastVisit ? `${fichaDate(lastVisit.startAt, lastVisit.siteTimezone, now)} · ${fichaAgo(lastVisit.startAt, now)}` : null,
+          // Money: a customer's value is a sum of their cobros, so it follows payments.view
+          // (the ficha's money key) — ux-2 audit gap 1, full page.
+          value:
+            raw.profile && has(viewer, "payments.view") && raw.profile.lifetimeValue
+              ? { spent: priceLabelCOP(raw.profile.lifetimeValue) ?? raw.profile.lifetimeValue, average: raw.profile.averageTicket ? priceLabelCOP(raw.profile.averageTicket) : null }
+              : null,
+          habits:
+            raw.profile && (raw.profile.usualStaffName || raw.profile.usualServiceName || raw.profile.avgDaysBetweenVisits)
+              ? {
+                  staff: raw.profile.usualStaffName,
+                  service: raw.profile.usualServiceName,
+                  cadence: raw.profile.avgDaysBetweenVisits ? `Cada ${Math.round(raw.profile.avgDaysBetweenVisits)} días` : null,
+                }
+              : null,
         }
       : null,
     sale: sale
@@ -322,7 +349,7 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
       : null,
     canEditContact: crm && has(viewer, "contacts.edit"),
     manage:
-      crm && context === "contactos" && has(viewer, "contacts.delete")
+      crm && (context === "contactos" || context === "record") && has(viewer, "contacts.delete")
         ? { duplicates: raw.duplicates ?? [], canDelete: true }
         : null,
   };

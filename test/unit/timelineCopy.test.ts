@@ -23,7 +23,7 @@ test('timelineCopy maps every kind to its source bucket + a factual title', () =
   // English because it is storage; the words a human reads are not.
   assert.equal(timelineCopy('appointment_created').title, 'Cita agendada');
   assert.equal(timelineCopy('appointment_no_show').title, 'No asistió');
-  assert.equal(timelineCopy('stage_changed').title, 'Cambio de stage');
+  assert.equal(timelineCopy('stage_changed').title, 'Cambio de etapa', 'Spanish, no «stage»');
 });
 
 test('timelineCopy: every kind is really mapped — no raw key leaks to the screen', () => {

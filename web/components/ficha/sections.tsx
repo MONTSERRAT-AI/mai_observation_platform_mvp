@@ -92,6 +92,29 @@ export function FichaVisits({ visits }: { visits: VisitsView }) {
           </span>
         </FichaRow>
         {visits.lastVisitLabel ? <FichaRow label="Última visita">{visits.lastVisitLabel}</FichaRow> : null}
+        {visits.value ? (
+          <FichaRow label="Ha gastado">
+            <span className="truncate tabular-nums">
+              {visits.value.spent}
+              {visits.value.average ? <span className="text-muted"> · {visits.value.average} por visita</span> : null}
+            </span>
+          </FichaRow>
+        ) : null}
+        {visits.habits?.staff ? (
+          <FichaRow label="Profesional habitual">
+            <span className="truncate" title={visits.habits.staff}>
+              {visits.habits.staff}
+            </span>
+          </FichaRow>
+        ) : null}
+        {visits.habits?.service ? (
+          <FichaRow label="Servicio habitual">
+            <span className="truncate" title={visits.habits.service}>
+              {visits.habits.service}
+            </span>
+          </FichaRow>
+        ) : null}
+        {visits.habits?.cadence ? <FichaRow label="Viene">{visits.habits.cadence}</FichaRow> : null}
       </FichaRows>
     </FichaSection>
   );
