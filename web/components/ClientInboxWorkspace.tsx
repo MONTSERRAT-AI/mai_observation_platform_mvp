@@ -7,8 +7,8 @@ import { ChannelBadge, ChannelMark, CHANNEL_LABEL } from "./inbox/ChannelBadge";
 import { activeInboxFilters, activeFiltersLabel, flowFilterAvailable, type ActiveInboxFilter } from "@/lib/inboxFilters";
 import { InboxThread } from "./InboxThread";
 import { InboxFicha } from "./inbox/InboxFicha";
+import { FichaDock } from "@/components/ficha/FichaDock";
 import { PageShell } from "@/components/ui/PageShell";
-import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PageTitle } from "@/components/ui/PageTitle";
 import { InboxAvatar, StateChip, IconCheck, IconClose, IconFilter, IconLock, IconSearch } from "./inbox/InboxUi";
 import {
@@ -247,22 +247,10 @@ export function ClientInboxWorkspace({
     };
   }, [selectedId, clientId, threadAttempt]);
 
-  // ── Ficha: inline (xl+), side panel (md–xl), full screen (phone) — opened on demand ──
-  const [detailsInline, setDetailsInline] = useState(false);
-  const [detailsDrawer, setDetailsDrawer] = useState(false);
-  const customerDrawerRef = useTrappedPanel({ active: detailsDrawer, onClose: () => setDetailsDrawer(false) });
-  useEffect(() => {
-    if (!detailsDrawer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDetailsDrawer(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [detailsDrawer]);
-  const openDetails = () => {
-    if (window.matchMedia("(min-width: 1280px)").matches) setDetailsInline((o) => !o);
-    else setDetailsDrawer(true);
-  };
+  // ── Ficha: docked beside the thread from md up, full screen on a phone — opened on demand ──
+  // (components/ficha/FichaDock; ux-4 A). One state at every width: the dock decides how it looks.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const openDetails = () => setDetailsOpen((o) => !o);
 
   const clearFilters = () => {
     setSearch("");
@@ -294,7 +282,7 @@ export function ClientInboxWorkspace({
       {/* ── LIST ── */}
       <aside
         aria-label="Conversations"
-        className={`min-h-0 w-full shrink-0 border-r border-line min-[820px]:flex min-[820px]:w-[324px] lg:w-[340px] xl:w-[360px] ${selectedId ? "hidden min-[820px]:flex" : "flex"}`}
+        className={`min-h-0 w-full shrink-0 border-r border-line min-[820px]:w-[324px] lg:w-[340px] xl:w-[360px] ${selectedId ? (detailsOpen ? "hidden xl:flex" : "hidden min-[820px]:flex") : "flex"}`}
       >
         <div className="flex min-h-0 w-full flex-col overflow-hidden">
           <div data-ib-list-head="" className="flex flex-col gap-2.5 border-b border-line px-3 pb-3 pt-3 min-[380px]:px-3.5 md:gap-2 md:px-3 md:pb-2.5 md:pt-2">
@@ -448,7 +436,7 @@ export function ClientInboxWorkspace({
             onRetryInbox={()=>void load()}
             onBack={close}
             onOpenDetails={selectedView ? openDetails : undefined}
-            detailsOpen={detailsInline || detailsDrawer}
+            detailsOpen={detailsOpen}
             onModeChanged={() => void load()}
           />
         ) : (
@@ -456,29 +444,12 @@ export function ClientInboxWorkspace({
         )}
       </section>
 
-      {/* ── FICHA (inline from xl up) ── */}
-      {selectedId && selectedView && detailsInline ? (
-        <aside aria-label="Ficha del cliente" className="hidden w-[340px] shrink-0 flex-col border-l border-line xl:flex 2xl:w-[360px]">
-          <InboxFicha key={selectedView.id} clientId={clientId} conversationId={selectedView.id} onClose={() => setDetailsInline(false)} />
-        </aside>
-      ) : null}
-
-      {/* ── FICHA (side panel md–xl, full screen on the phone) ── */}
-      {selectedId && selectedView && detailsDrawer ? (
-        <div className="xl:hidden">
-          <button type="button" aria-label="Cerrar la ficha del cliente" onClick={() => setDetailsDrawer(false)} className={`${OVERLAY_SCRIM} max-md:hidden`} />
-          <aside
-            ref={customerDrawerRef as React.RefObject<HTMLElement>}
-            aria-label="Ficha del cliente"
-            role="dialog"
-            aria-modal
-            tabIndex={-1}
-            className="fixed inset-0 z-50 flex flex-col bg-surface md:inset-y-0 md:left-auto md:right-0 md:w-[440px] md:border-l md:border-line-strong"
-          >
-            {/* The ficha drawer is 440px (docs/ux/ficha-system.md); full screen on a phone. */}
-            <InboxFicha key={selectedView.id} clientId={clientId} conversationId={selectedView.id} onClose={() => setDetailsDrawer(false)} />
-          </aside>
-        </div>
+      {/* ── FICHA: docked beside the thread (md+), full screen on a phone. Below xl the
+          conversation list steps aside while it is open, so the thread keeps a readable width. ── */}
+      {selectedId && selectedView && detailsOpen ? (
+        <FichaDock label="Ficha del cliente" onClose={() => setDetailsOpen(false)} inset="surface">
+          <InboxFicha key={selectedView.id} clientId={clientId} conversationId={selectedView.id} onClose={() => setDetailsOpen(false)} />
+        </FichaDock>
       ) : null}
     </PageShell>
   );

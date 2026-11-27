@@ -757,9 +757,9 @@ test('quick view + drawer: the ficha looks, the drawer edits — one editor, dif
   const drawer = read('components/contacts/form/ContactFormDrawer.tsx');
   const editForm = read('components/contacts/form/ContactEditForm.tsx');
 
-  // ux-3: the quick view IS the shared «Desde Contactos» ficha (docs/ux/ficha-system.md), in the
-  // list's lane; the editor keeps the shared contact header.
-  assert.ok(/<PersonFicha\b[\s\S]*presentation="lane"/.test(panel), 'the quick view is the shared person ficha, in the lane');
+  // ux-3: the quick view IS the shared «Desde Contactos» ficha (docs/ux/ficha-system.md), docked
+  // beside the list (ux-4 A); the editor keeps the shared contact header.
+  assert.ok(/<PersonFicha\b[\s\S]*presentation="docked"/.test(panel), 'the quick view is the shared person ficha, docked');
   assert.ok(editForm.includes('<ContactPanelHeader'), 'the editor uses the shared contact header');
   const shell = read('components/contacts/shared/ContactPanelShell.tsx');
   assert.ok(shell.includes('<ContactHeaderBlock'), 'which composes the identity block');
@@ -860,8 +860,8 @@ test('quick view + drawer: ONE panel interior — no double frame, one fill, one
   // ONE width, exported so neither can drift.
   assert.ok(shell.includes('export const CONTACT_PANEL_WIDTH'), 'the width is a shared constant');
   assert.ok(drawer.includes('CONTACT_PANEL_WIDTH'), 'the drawer uses it');
-  // The ficha's lane reads the SAME variable, so the ficha and «Nuevo contacto» match at xl+.
-  assert.ok(read('components/ficha/FichaShell.tsx').includes('xl:w-[var(--contact-panel-w)]'), 'and so does the ficha lane');
+  // The ficha's dock reads the SAME variable, so the ficha and «Nuevo contacto» match beside the list.
+  assert.ok(read('components/ficha/FichaDock.tsx').includes('md:w-[var(--contact-panel-w)]'), 'and so does the ficha dock');
 
   // The body is declared once, in the shell, and pads nothing: sections bring their own.
   assert.ok(/flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface/.test(shell), 'one body rhythm');
@@ -887,9 +887,9 @@ test('both panels are THREE zones — fixed header, one scrolling body, fixed fo
   assert.equal(/justify-center|items-center/.test(shell), false, 'the body never centres short content');
   assert.equal(/min-h-\[|h-\[\d+px\]/.test(shell), false, 'and never pads to a fixed pixel height');
 
-  // The quick view (the ficha lane) takes its height from the ROW.
-  const fichaShell = read('components/ficha/FichaShell.tsx');
-  assert.ok(fichaShell.includes('xl:shrink-0 xl:self-stretch'), 'the ficha lane stretches to its row and holds its width');
+  // The quick view (the ficha dock) takes its height from the ROW.
+  const fichaDock = read('components/ficha/FichaDock.tsx');
+  assert.ok(fichaDock.includes('flex shrink-0 self-stretch'), 'the ficha dock stretches to its row and holds its width');
   // The frame now comes from the neutral chrome (the staff panel draws the same card),
   // so the clip is asserted where it is actually defined.
   assert.ok(read('components/ui/panelChrome.tsx').includes('overflow-hidden'),
@@ -929,11 +929,11 @@ test('both panels are THREE zones — fixed header, one scrolling body, fixed fo
   );
   // The two geometries are the SAME wrapper, or "same lane" is a claim the code does not keep.
   const drawer = read('components/contacts/form/ContactFormDrawer.tsx');
-  for (const shape of ['fixed inset-y-0 right-0 z-50 flex xl:contents', 'shrink-0 self-stretch']) {
+  for (const shape of ['fixed inset-0 z-50 flex md:contents', 'shrink-0 self-stretch']) {
     assert.ok(drawer.includes(shape), `the lane placement keeps its wrapper: ${shape}`);
   }
-  // The ficha's lane is the same kind of box: a fixed sheet below xl, an in-flow column from xl.
-  assert.ok(fichaShell.includes('fixed inset-0 z-50 flex justify-end xl:static'), 'the ficha lane is a sheet below xl, in flow from xl');
+  // The ficha's dock is the same kind of box: a full-screen sheet below md, an in-flow card from md.
+  assert.ok(fichaDock.includes('fixed inset-0 z-50 w-full text-foreground md:static'), 'the ficha dock is a sheet below md, in flow from md');
   assert.equal(/xl:block/.test(page), false, 'the panel column is never a block');
   // The panel must not GROW on the row axis: `flex-1` there swallowed its own width and
   // took half the screen from the table.
@@ -981,18 +981,18 @@ test('quick view and drawer are the SAME box — one geometry, one anchor', () =
   assert.ok(regionValue.includes('relative'), 'but it does establish the positioning context');
 });
 
-test('M-4: the customer panel is reachable at EVERY width — a sheet below xl, not display:none', () => {
+test('M-4: the customer panel is reachable at EVERY width — docked from md, full screen on a phone', () => {
   // The bug: the region was `hidden ... xl:flex`, so below 1280px a row click selected the row
-  // and rendered NOTHING. ux-3: the ficha's «lane» presentation keeps the contract — a scrim + a
-  // fixed sheet below xl, a focus trap only while it covers the table, an in-flow column from xl.
-  const shell = stripComments(read('components/ficha/FichaShell.tsx'));
-  assert.equal(/hidden[^"'`]*\bxl:flex\b/.test(shell), false, 'the lane never hides itself below xl');
-  assert.ok(shell.includes('OVERLAY_SCRIM'), 'it renders the shared scrim below the breakpoint');
-  assert.ok(shell.includes('useIsOverlayWidth(1279.98)'), 'it knows when it covers the list (below xl)');
-  assert.ok(shell.includes('useTrappedPanel'), 'the overlay traps focus + closes on Esc');
-  assert.ok(/const modal = presentation === "drawer" \|\| \(lane && laneCovering\)/.test(shell), 'dialog semantics only while it covers the table');
-  assert.ok(/xl:hidden/.test(shell) && /xl:static/.test(shell), 'the scrim and the fixed layer go away at xl+');
-  assert.ok(read('components/contacts/ContactFicha.tsx').includes('presentation="lane"'), 'and Contactos uses it');
+  // and rendered NOTHING. ux-4 A: the ficha is the shared FichaDock — an in-flow card beside the
+  // list from md up (no scrim, no trap), a full-screen sheet with a focus trap on a phone.
+  const dock = stripComments(read('components/ficha/FichaDock.tsx'));
+  assert.equal(/hidden[^"'`]*\b(md|xl):flex\b/.test(dock), false, 'the dock never hides itself');
+  assert.equal(dock.includes('OVERLAY_SCRIM'), false, 'no scrim at any width');
+  assert.ok(dock.includes('useIsOverlayWidth(FICHA_DOCK_MIN_PX - 0.02)'), 'it knows when it is the phone sheet (below md)');
+  assert.ok(/useTrappedPanel\(\{ active: sheet && !trapPaused/.test(dock), 'the phone sheet traps focus + closes on Esc');
+  assert.ok(/role=\{sheet \? "dialog" : "region"\}/.test(dock), 'dialog semantics only as the phone sheet');
+  assert.ok(/fixed inset-0 z-50[^"`]*md:static/.test(dock), 'the fixed layer goes away from md');
+  assert.ok(read('components/contacts/ContactFicha.tsx').includes('presentation="docked"'), 'and Contactos uses it');
 });
 
 test('panel widths are inline styles, not scanner-invisible Tailwind classes', () => {
@@ -1002,12 +1002,12 @@ test('panel widths are inline styles, not scanner-invisible Tailwind classes', (
   // variable that itself holds literal class strings, as the tab strip does, is fine:
   // the scanner sees those literals.)
   const interpolatedArbitrary = /\[[^\]\n]*\$\{[^}\n]*\}[^\]\n]*\]/;
-  for (const rel of ['components/contacts/form/ContactFormDrawer.tsx', 'components/contacts/ContactFicha.tsx', 'components/ficha/FichaShell.tsx']) {
+  for (const rel of ['components/contacts/form/ContactFormDrawer.tsx', 'components/contacts/ContactFicha.tsx', 'components/ficha/FichaShell.tsx', 'components/ficha/FichaDock.tsx']) {
     const src = stripComments(read(rel));
     assert.equal(interpolatedArbitrary.test(src), false, `${rel} interpolates nothing into an arbitrary value`);
   }
   assert.ok(read('components/contacts/form/ContactFormDrawer.tsx').includes('CONTACT_PANEL_WIDTH'), 'the drawer takes its width from the shared constant');
-  assert.ok(read('components/ficha/FichaShell.tsx').includes('xl:w-[var(--contact-panel-w)]'), 'the ficha lane from the same variable, as a static class');
+  assert.ok(read('components/ficha/FichaDock.tsx').includes('md:w-[var(--contact-panel-w)]'), 'the ficha dock from the same variable, as a static class');
 });
 
 test('the editor\'s header facts are derived once, in the loader', () => {
@@ -1105,9 +1105,8 @@ test('inbox: three columns + the details collapse and drawer are intact', () => 
   const src = read(WORKSPACE);
   assert.ok(src.includes('aria-label="Conversations"'), 'left list column');
   assert.ok(src.includes('aria-label="Conversation"'), 'center chat column');
-  assert.ok(src.includes('aria-label="Ficha del cliente"'), 'right details column/drawer');
-  assert.ok(src.includes('setDetailsInline'), 'desktop collapse');
-  assert.ok(src.includes('setDetailsDrawer'), 'tablet/mobile drawer');
+  assert.ok(src.includes('<FichaDock label="Ficha del cliente"'), 'right details: the docked ficha');
+  assert.ok(src.includes('setDetailsOpen((o) => !o)'), 'one open state at every width (the dock decides the look)');
 });
 
 test('inbox: the real groups and the real pending count still drive the queue', () => {

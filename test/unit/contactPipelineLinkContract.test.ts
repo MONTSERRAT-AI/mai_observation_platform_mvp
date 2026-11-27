@@ -35,7 +35,8 @@ test('§6 the pipeline page validates ?opp= and hands it to the board', () => {
 test('§6 the board initializes the separately loaded detail without a set-state effect', () => {
   const panel = read('components/pipeline/PipelinePanel.tsx');
   assert.match(panel, /useState<BoardCard\s*\|\s*null>\(initialCard\)/);
-  assert.ok(panel.includes('key={selected.id}'));
+  // ux-4 A: the dock stays mounted across sales; the ficha inside is keyed by the sale.
+  assert.ok(read('components/pipeline/PipelineFicha.tsx').includes('<PersonFicha key={opportunityId}'));
   const effects = stripComments(panel).match(/useEffect\([\s\S]*?\n {2}\}/g) ?? [];
   for (const effect of effects) assert.ok(!effect.includes('initialCard'));
 });

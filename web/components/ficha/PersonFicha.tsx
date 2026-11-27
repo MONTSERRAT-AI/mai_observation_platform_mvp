@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import type { PersonFichaView, PersonIdentity, PersonSectionKey, TechItem } from "@/lib/ficha/model";
 import { fichaHref, PERSON_SECTION_ORDER } from "@/lib/ficha/rules";
-import { FICHA_PRIMARY_CLS, FichaConfirm, FichaFooter, FichaSection, FichaShell, FichaTechnical, type OverflowItem } from "./FichaShell";
+import { FICHA_PRIMARY_CLS, FichaConfirm, FichaFooter, FichaSection, FichaShell, FichaTechnical, type FichaPresentation, type OverflowItem } from "./FichaShell";
 import { PersonHeader } from "./PersonHeader";
 import {
   FichaBusinessData,
@@ -91,14 +91,14 @@ export function personSection(view: PersonFichaView, key: PersonSectionKey, onIn
 
 export function PersonFicha({
   view,
-  presentation = "drawer",
+  presentation = "docked",
   onClose,
   onIntent,
   message = null,
   trapPaused = false,
 }: {
   view: PersonFichaView;
-  presentation?: "drawer" | "embedded" | "lane";
+  presentation?: FichaPresentation;
   onClose?: () => void;
   /** The host has a modal over the ficha (FichaShell `trapPaused`). */
   trapPaused?: boolean;
@@ -222,7 +222,7 @@ export function UnlinkedPersonFicha({
   linking = false,
   error = null,
   onLink,
-  presentation = "embedded",
+  presentation = "docked",
   onClose,
 }: {
   identity: PersonIdentity;
@@ -231,7 +231,7 @@ export function UnlinkedPersonFicha({
   linking?: boolean;
   error?: string | null;
   onLink?: () => void;
-  presentation?: "drawer" | "embedded" | "lane";
+  presentation?: FichaPresentation;
   onClose?: () => void;
 }) {
   return (
@@ -265,14 +265,14 @@ export function UnlinkedPersonFicha({
  */
 export function PersonFichaLoading({
   label = "Ficha del cliente",
-  presentation = "embedded",
+  presentation = "docked",
   onClose,
   error = false,
   onRetry,
 }: {
   /** The dialog's accessible name while loading (the person's name when the host knows it). */
   label?: string;
-  presentation?: "drawer" | "embedded" | "lane";
+  presentation?: FichaPresentation;
   onClose?: () => void;
   error?: boolean;
   onRetry?: () => void;

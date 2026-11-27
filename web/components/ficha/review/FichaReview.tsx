@@ -106,7 +106,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
   const onClose = () => notify("Cerrar");
 
   const groups = [...new Set(data.cases.map((c) => c.group))];
-  const frameW = width === "desktop" ? "w-[440px]" : "w-[390px]";
+  const frameW = width === "desktop" ? "w-[var(--contact-panel-w)]" : "w-[390px]";
   const frameH = width === "desktop" ? "h-[760px]" : "h-[844px]";
 
   return (
@@ -137,7 +137,7 @@ export function FichaReview({ data, clients }: { data: ReviewData; clients: Arra
             </select>
           </form>
           {theme ? <Seg label="Tema" value={theme} options={[["light", "Claro"], ["dark", "Oscuro"]]} onChange={applyTheme} /> : null}
-          <Seg label="Ancho" value={width} options={[["desktop", "Escritorio · 440 px"], ["phone", "Teléfono · 390 px"]]} onChange={setWidth} />
+          <Seg label="Ancho" value={width} options={[["desktop", "Escritorio · panel acoplado"], ["phone", "Teléfono · 390 px"]]} onChange={setWidth} />
         </div>
         {data.notes.length > 0 ? (
           <ul className="mt-4 flex flex-col gap-1 text-[0.8125rem] text-muted">
@@ -193,8 +193,8 @@ function CaseFicha({ c, onIntent, onClose }: { c: ReviewCase; onIntent: (i: Fich
   if (c.kind === "person") return <PersonFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
   if (c.kind === "record")
     return <PersonRecord view={c.view} onIntent={onIntent} slots={{ activity: <p className="text-[0.8125rem] text-muted">Aquí va la línea de tiempo del contacto (conversaciones, citas, notas y actividad).</p> }} />;
-  if (c.kind === "loading") return <PersonFichaLoading error={c.view.error} onRetry={() => onIntent({ type: "retry" })} onClose={onClose} />;
-  if (c.kind === "unlinked") return <UnlinkedPersonFicha {...c.view} onLink={() => onIntent({ type: "link_contact" })} onClose={onClose} />;
+  if (c.kind === "loading") return <PersonFichaLoading presentation="embedded" error={c.view.error} onRetry={() => onIntent({ type: "retry" })} onClose={onClose} />;
+  if (c.kind === "unlinked") return <UnlinkedPersonFicha presentation="embedded" {...c.view} onLink={() => onIntent({ type: "link_contact" })} onClose={onClose} />;
   if (c.kind === "appointment") return <AppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
   return <NewAppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
 }

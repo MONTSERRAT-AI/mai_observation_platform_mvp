@@ -150,13 +150,13 @@ test('the keyboard inset is what the keyboard covers, ignoring browser-chrome ji
   assert.match(drawer, /style=\{keyboard \? \{ bottom: keyboard \} : undefined\}/, 'the sheet rises above the keyboard');
 });
 
-test('the phone form sheet is full width; sm+ keeps the shared panel width', () => {
-  // ux-3: the Contactos ficha is the shared FichaShell lane (full screen below 640px, 440px from
-  // sm); the editor keeps this geometry.
+test('the phone form sheet is full screen; md+ keeps the shared panel width', () => {
+  // ux-4 A: the Contactos ficha is the shared FichaDock (full screen below 768px, docked at the
+  // panel width from md); the editor keeps this geometry.
   for (const rel of ['components/contacts/form/ContactFormDrawer.tsx']) {
     const src = read(rel);
-    assert.ok(src.includes('fixed inset-y-0 right-0 z-50 flex xl:contents max-sm:left-0'), `${rel}: full-bleed on a phone`);
-    assert.ok(src.includes('flex w-full shrink-0 self-stretch sm:w-[var(--contact-panel-region-w)] sm:max-w-[90vw]'), `${rel}: one region geometry`);
+    assert.ok(src.includes('fixed inset-0 z-50 flex md:contents'), `${rel}: full screen on a phone`);
+    assert.ok(src.includes('flex w-full shrink-0 self-stretch md:w-[var(--contact-panel-region-w)]'), `${rel}: one region geometry`);
     assert.ok(src.includes('"--contact-panel-region-w": CONTACT_PANEL_WIDTH'), `${rel}: from the shared constant`);
   }
 });

@@ -29,8 +29,8 @@ export const OVERLAY_SCRIM = "fixed inset-0 z-40 bg-black/40";
 
 /** True while the viewport is NARROWER than the panel's beside-breakpoint, i.e. while a
  *  panel that is a column on desktop is an overlay here. Defaults to Tailwind's `lg`
- *  (1023.98px) — the staff drawer's breakpoint; the contacts panel is wider so it beside-s
- *  only from `xl` and passes 1279.98. Pass the value that matches the component's own
+ *  (1023.98px) — the staff drawer's breakpoint; the ficha dock (components/ficha/FichaDock)
+ *  is a full-screen sheet only below `md` and passes 767.98. Pass the value that matches the component's own
  *  `<bp>:` classes. SSR-safe: false until mounted, which is the desktop assumption and
  *  matches what the server rendered. */
 export function useIsOverlayWidth(maxWidthPx = 1023.98): boolean {

@@ -19,7 +19,7 @@ test('workspace: three columns — conversations, conversation (chat), customer 
   const src = read('components/ClientInboxWorkspace.tsx');
   assert.ok(src.includes('aria-label="Conversations"'), 'left list column');
   assert.ok(src.includes('aria-label="Conversation"'), 'center chat column');
-  assert.ok(src.includes('aria-label="Ficha del cliente"'), 'right details column/drawer');
+  assert.ok(src.includes('<FichaDock label="Ficha del cliente"'), 'right details: the docked ficha');
 });
 
 test('workspace: grouped by real state + pending counter (pure mapping)', () => {
@@ -61,10 +61,13 @@ test('workspace: reuses the REAL chat + handoff actions (InboxThread), client-sc
   for (const client of [src, thread]) assert.ok(!client.includes('@worker/db'), 'browser components use authorized routes/actions, never import the DB');
 });
 
-test('workspace: keyboard + a11y — aria-current selection, Escape closes the details drawer', () => {
+test('workspace: keyboard + a11y — aria-current selection, Escape closes the docked ficha', () => {
   const src = read('components/ClientInboxWorkspace.tsx');
   assert.ok(src.includes('aria-current={selected ? "page" : undefined}'), 'selected row is aria-current');
-  assert.ok(src.includes('e.key === "Escape"') && src.includes('setDetailsDrawer(false)'), 'Escape closes the drawer');
+  // ux-4 A: the dock owns Escape (inside the docked card; the phone sheet's trap) and calls onClose.
+  assert.ok(src.includes('onClose={() => setDetailsOpen(false)} inset="surface"'), 'the dock closes the ficha');
+  const dock = read('components/ficha/FichaDock.tsx');
+  assert.ok(dock.includes('e.key !== "Escape"') && dock.includes('onClose();'), 'Escape closes the docked ficha');
 });
 
 test('customer panel: the shared «Desde Inbox» ficha, built on the server, loads the linked contact (ux-3)', () => {

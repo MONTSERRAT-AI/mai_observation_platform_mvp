@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { AppointmentFichaView, ApptOverflowAction, StateOptionKey } from "@/lib/ficha/model";
 import { StaffLabel } from "./Avatars";
 import { ApptStatusChip, FichaOriginChip, QuietChip } from "./Chips";
-import { FichaConfirm, FichaFooter, FichaNotice, FichaRow, FichaRows, FichaSection, FichaShell, FichaTechnical, type OverflowItem } from "./FichaShell";
+import { FichaConfirm, FichaFooter, FichaNotice, FichaRow, FichaRows, FichaSection, FichaShell, FichaTechnical, type FichaPresentation, type OverflowItem } from "./FichaShell";
 import { PersonHeader } from "./PersonHeader";
 import { PersonSections } from "./PersonFicha";
 import type { FichaIntent } from "./sections";
@@ -23,13 +23,13 @@ import type { FichaIntent } from "./sections";
  */
 export function AppointmentFicha({
   view,
-  presentation = "drawer",
+  presentation = "docked",
   onClose,
   onIntent,
   editor,
 }: {
   view: AppointmentFichaView;
-  presentation?: "drawer" | "embedded";
+  presentation?: FichaPresentation;
   onClose?: () => void;
   onIntent?: (i: FichaIntent) => void;
   /** The in-place editor for a row (the Agenda's existing ServiceEditor / StaffEditor / time editor). */

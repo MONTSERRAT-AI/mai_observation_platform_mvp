@@ -1,9 +1,9 @@
 # The ficha system
 
-One design for every ficha (drawer, side panel or sheet that shows a person or an appointment).
+One design for every ficha (the docked panel or phone sheet that shows a person or an appointment).
 Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline, the full contact page) and ux-4 to the appointment and «Nueva cita».
 
-**Rollout (ux-3).** Contactos (PR A), the Inbox «Ficha del cliente» (PR B), the Pipeline sale drawer (PR C) and the full contact page (PR D) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
+**Rollout (ux-3).** Contactos (PR A), the Inbox «Ficha del cliente» (PR B), the Pipeline sale ficha (PR C) and the full contact page (PR D) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
 This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
 
 ## Where things live
@@ -17,6 +17,7 @@ This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the 
 | The login's scope → the ficha viewer | `web/lib/ficha/viewer.ts` |
 | Date and time labels | `web/lib/ficha/format.ts` |
 | Shell, rows, footer, overflow, confirmation | `web/components/ficha/FichaShell.tsx` |
+| The docked panel every ficha opens in | `web/components/ficha/FichaDock.tsx` |
 | Identity header and quick actions | `web/components/ficha/PersonHeader.tsx` |
 | Shared sections | `web/components/ficha/sections.tsx` |
 | `PersonAvatar`, `StaffAvatar` | `web/components/ficha/Avatars.tsx` |
@@ -28,8 +29,19 @@ Components never fetch data and never decide permissions: a field the viewer may
 
 ## The shell
 
-- **Size.** A right-side drawer, **440 px** from 640 px of window width up; a full-screen sheet below that. The drawer has a scrim, Escape closes it, and it traps focus (`components/ui/Overlay`). `presentation="embedded"` uses the same frame inside a column.
-- **Lane** (`presentation="lane"`, Contactos). From 1280 px up the ficha is the list's right-hand column, at the lane's width (`--contact-panel-w`, the same as «Nuevo contacto»), so the list narrows instead of being covered; it is a card there, with no scrim and no focus trap. Below 1280 px it is the drawer above.
+### How a ficha opens (ux-4)
+
+**Every ficha opens as a docked inset card beside its content, never as an overlay with a darkened background, except on phones.**
+
+- **Docked** (`FichaDock`, from 768 px of window width up, at every desktop and tablet width). The ficha is a card beside the list, board, agenda or thread it belongs to:
+  - the panel width (`--contact-panel-w`, the same as «Nuevo contacto»: 384 px, 448 px from 1800 px);
+  - the same height as the page content, rounded (`rounded-xl`), hairline and `--shadow-card`, with the page gutter between it and the edges and 12 px between it and the content;
+  - the content shrinks to make room and keeps scrolling inside its own area (the Pipeline board scrolls horizontally); the selected card or row stays marked;
+  - no scrim, no darkened background, no focus trap: the rest of the screen stays usable. Opening it from a control moves the focus into it and closing hands it back; Escape closes it while the focus is inside;
+  - closing gives the content its full width back. Opening another sale, person or appointment swaps what is inside the same dock, so the panel never moves or re-animates.
+- **Phones** (below 768 px): a full-screen sheet. There it is a dialog: it traps focus, Escape closes it, and it slides in.
+- **Placement.** A host puts `FichaDock` as a flex sibling of its content (`min-w-0 flex-1`). `inset="page"` when the host already pads its content (Contactos); `inset="surface"` on a full-bleed surface (Pipeline, Inbox, Agenda), where the dock brings the gutter itself on the canvas colour, so the card reads the same everywhere. A `FichaShell` with `presentation="docked"` fills a host's dock, or brings its own when it has none.
+- `presentation="embedded"` draws the same frame inside a container (the review page, tests). There is no overlay presentation.
 - **Three zones.**
   - Header: never scrolls.
   - Body: scrolls. Sections are stacked and separated by hairlines (`divide-line-soft`).
@@ -108,7 +120,7 @@ The order is set in `PERSON_SECTION_ORDER`:
   - Footer: «Editar contacto» (it swaps the ficha for the one contact editor, in the same lane; so does «Registrar» on Mensajería).
   - «Más acciones» (`contacts.delete` only): «Fusionar con …» and «No es la misma persona que …» for each open duplicate, then «Eliminar contacto». Merging and deleting ask first.
 - **Inbox:** Próxima cita, Venta, Notas, Etiquetas, and «Detalles técnicos» for agency users only. No footer.
-  - It fills the Inbox's column from 1280 px (340–360 px) and the 440 px drawer below (full screen on a phone).
+  - It opens in the dock beside the thread (full screen on a phone). Below 1280 px the conversation list steps aside while it is open, so the thread keeps a readable width.
   - The person comes from the CONTACT (stored name, @usuario, stored phone), never from the conversation reference. The raw channel id is only in «Detalles técnicos».
   - A conversation with no contact yet shows `UnlinkedPersonFicha`: the same header (a phone reference formatted for reading, never an opaque id), «Vincular contacto» for a viewer with `inbox.reply`.
 - **Pipeline:** Venta, Últimos mensajes, Próxima cita.
@@ -118,7 +130,8 @@ The order is set in `PERSON_SECTION_ORDER`:
   - The ficha is about THAT sale (`loadPersonFicha(…, { opportunityId })`), not the person's latest; its Venta has no «Abrir venta» (we are in it). Messages come from the sale's conversation.
   - Every sale action needs `pipeline.edit`: without it there is no footer, and the board's cards open the sale instead of offering «Calificar». The server actions refuse without it regardless (`requirePipelineActor`).
   - «Reabrir venta» only inside the business's reopen window; outside it the Venta section says why.
-  - The board's «Calificar» / «Marcar perdida» modals sit over the drawer; the ficha pauses its focus trap while one is open (`trapPaused`).
+  - The ficha is docked beside the board (`inset="surface"`); the board's columns keep a 184 px minimum and scroll horizontally, and the open sale's card stays marked.
+  - The board's «Calificar» / «Marcar perdida» modals sit over the ficha; the phone sheet pauses its focus trap while one is open (`trapPaused`).
   - The board cards carry the WhatsApp username: a person with no name is «@usuario», and a BSUID is never masked into a fake phone.
 - **Full contact page** (`PersonRecord`, context `record`): not a third design — the same header, chips, sections and footer actions, laid out for a page.
   - Desktop (from 1024 px): two columns. Main: Próxima cita, Venta, Últimos mensajes, Actividad. Side: Visitas, Citas, Notas, Etiquetas, Datos del negocio, Mensajería, Origen, Detalles técnicos (`PERSON_RECORD_COLUMNS`).
@@ -190,5 +203,5 @@ Recepción and «Setter» are the same system role (`setter`).
 - Exists only on staging (`isStagingEnv`) or a local dev server, and only for agency users. Everyone else gets a 404.
 - Reads the chosen business's real data (read-only) and draws one ficha per context, plus the layout-breaking cases.
 - When the data has no example of a case, the page shows a variant labelled «Caso forzado», changed in memory only.
-- Has a light/dark switch and a 440 / 390 px switch.
+- Has a light/dark switch and a docked-panel width / 390 px switch.
 - Links open the current screens. Buttons only say what they would do.

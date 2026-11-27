@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { NewAppointmentView } from "@/lib/ficha/model";
 import { PersonAvatar, StaffAvatar } from "./Avatars";
-import { FichaFooter, FichaRow, FichaRows, FichaSection, FichaShell } from "./FichaShell";
+import { FichaFooter, FichaRow, FichaRows, FichaSection, FichaShell, type FichaPresentation } from "./FichaShell";
 import { IconCheck, IconSearch } from "./icons";
 import type { FichaIntent } from "./sections";
 
@@ -21,12 +21,12 @@ const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").to
 
 export function NewAppointmentFicha({
   view,
-  presentation = "drawer",
+  presentation = "docked",
   onClose,
   onIntent,
 }: {
   view: NewAppointmentView;
-  presentation?: "drawer" | "embedded";
+  presentation?: FichaPresentation;
   onClose?: () => void;
   onIntent?: (i: FichaIntent) => void;
 }) {
