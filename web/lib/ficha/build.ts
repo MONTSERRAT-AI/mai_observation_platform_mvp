@@ -109,6 +109,8 @@ export interface PersonRaw {
     qualService: string | null;
     qualTimeframe: string | null;
     payment: { total: string; method: string | null } | null;
+    /** The business's reopen window (pipeline_settings.reopen_window_days); absent = no limit known. */
+    reopenWindowDays?: number | null;
   } | null;
   conversationId: string | null;
   /** Oldest → newest; the builder keeps the last two. */
@@ -210,6 +212,10 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
 
   const sale = raw.sale && raw.modules.crm && has(viewer, "pipeline.view") ? raw.sale : null;
   const canEditSale = has(viewer, "pipeline.edit");
+  // A lost sale reopens only inside the business's window, as reopenOpportunityAction enforces.
+  const lostDays = sale?.status === "lost" && sale.closedAt ? Math.floor((now.getTime() - Date.parse(sale.closedAt)) / 86_400_000) : null;
+  const window = sale?.reopenWindowDays ?? null;
+  const inReopenWindow = sale?.status === "lost" && (window === null || (lostDays !== null && lostDays <= window));
   const recentMessages = raw.messages.slice(-2);
 
   const businessData = crm
@@ -249,7 +255,8 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
     sale: sale
       ? {
           id: sale.id,
-          href: fichaHref.sale(raw.clientId, sale.id),
+          // In the Pipeline the ficha IS the sale: no link back to where we already are.
+          href: context === "pipeline" ? null : fichaHref.sale(raw.clientId, sale.id),
           stage: sale.stage,
           stageLabel: STAGE_LABEL[sale.stage],
           status: sale.status,
@@ -266,8 +273,14 @@ export function buildPersonFicha(raw: PersonRaw, viewer: FichaViewer, context: F
             qualify: canEditSale && sale.status === "open" && sale.stage === "lead",
             unqualify: canEditSale && sale.status === "open" && sale.stage === "qualified",
             lose: canEditSale && sale.status === "open",
-            reopen: canEditSale && sale.status === "lost",
+            reopen: canEditSale && sale.status === "lost" && inReopenWindow,
           },
+          reopenNote:
+            canEditSale && sale.status === "lost" && !inReopenWindow
+              ? lostDays === null
+                ? "No se puede reabrir: no hay fecha de cierre. Una nueva conversación o reserva abrirá una venta nueva."
+                : `No se puede reabrir: pasaron ${lostDays} días desde que se perdió (el límite son ${window}). Una nueva conversación o reserva abrirá una venta nueva.`
+              : null,
         }
       : null,
     messages: inbox

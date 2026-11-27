@@ -171,6 +171,8 @@ export interface BoardOpportunityRow {
   contact_name: string | null;
   contact_channel_user_id: string | null;
   contact_phone_e164: string | null;
+  /** The visible WhatsApp username (a display label, never a match key). */
+  contact_whatsapp_username: string | null;
   origin_kind: OriginKind | null;
   ad_name: string | null;
   ad_headline: string | null;

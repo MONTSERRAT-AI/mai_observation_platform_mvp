@@ -44,6 +44,7 @@ let s: Scenario;
 let contactId: string;
 let otherId: string;
 let conversationId: string;
+let paidOppId: string;
 const who: Record<string, string> = {};
 after(async () => {
   if (s) await cleanupTenant(s.tenantId);
@@ -121,6 +122,7 @@ before(async () => {
        VALUES ($1,$2,$3,$4,'won','paid', now() - interval '9 days', now() - interval '8 days', now() - interval '3 days', now() - interval '3 days', now() - interval '3 days') RETURNING id`,
     [s.tenantId, s.clientId, contactId, conversationId],
   );
+  paidOppId = opp.id;
   await ensureClientPaymentMethods(s.tenantId, s.clientId);
   const done = await appt({ hours: -72, status: 'completed', opportunityId: opp.id });
   const rec = await recordPaymentForCompleted({ tenantId: s.tenantId, clientId: s.clientId, appointmentId: done, draft: { methodKey: 'efectivo', service: {} }, actor: { userId: who.owner } });
@@ -278,4 +280,76 @@ test('Inbox — a conversation with no contact: no raw id as identity; a phone r
   assert.deepEqual(asAgency.body.technical, [{ label: 'ID del canal', value: 'CO.STGC5555AAAA' }]);
   const byPhone = await inboxAs(who.setter, phone);
   assert.equal((byPhone.body.identity as { identityLine: string }).identityLine, '+57 310 9998877');
+});
+
+// ── ux-3 C: the Pipeline sale drawer ───────────────────────────────────────────────────
+
+const pipelineActions = await import('../../web/lib/pipelineActions.js');
+
+async function saleAs(user: string, opportunityId: string) {
+  CURRENT = { id: user, email: `${user.slice(0, 8)}@test.local` };
+  return pipelineActions.loadPipelineFichaAction(s.clientId, opportunityId);
+}
+async function openLead(): Promise<string> {
+  return (await one<{ id: string }>(
+    `INSERT INTO opportunities (tenant_id, client_id, contact_id, conversation_id, status, stage, lead_at) VALUES ($1,$2,$3,$4,'open','lead', now() - interval '2 days') RETURNING id`,
+    [s.tenantId, s.clientId, contactId, conversationId],
+  )).id;
+}
+
+test('Pipeline — the drawer is about THIS sale: Venta first, its messages, Próxima cita; amount by payments.view', async () => {
+  const lead = await openLead();
+  const r = await saleAs(who.setter, lead);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.view.sale?.id, lead, 'this sale, not the latest paid one');
+  assert.equal(r.view.sale?.payment, null, 'a lead has no payment');
+  assert.deepEqual(r.view.sale?.actions, { qualify: true, unqualify: false, lose: true, reopen: false }, 'Recepción has pipeline.edit');
+  assert.equal(r.view.messages?.items.length, 1, 'the sale\'s conversation');
+  assert.ok(r.view.next, 'Próxima cita');
+  const paid = await saleAs(who.setterNoMoney, paidOppId);
+  assert.ok(paid.ok && paid.view.sale && paid.view.sale.payment === null, 'no «Ver cobros» → no amount');
+  const owner = await saleAs(who.owner, paidOppId);
+  assert.ok(owner.ok && /45\.000/.test(owner.view.sale?.payment?.amount ?? ''), 'Dueño sees the amount');
+  const agency = await saleAs(who.agency, paidOppId);
+  assert.ok(agency.ok && agency.view.technical, 'agency: «Detalles técnicos»');
+  await query(`DELETE FROM opportunities WHERE id = $1`, [lead]);
+});
+
+test('Pipeline — a role that may SEE the pipeline but not edit it gets no actions, and the server refuses them', async () => {
+  const lead = await openLead();
+  const reader = await login('custom', await customRole('Pipeline lectura', ['contacts.view', 'pipeline.view']));
+  const r = await saleAs(reader, lead);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.view.sale?.actions, { qualify: false, unqualify: false, lose: false, reopen: false });
+  CURRENT = { id: reader, email: 'x@test.local' };
+  const q = await pipelineActions.qualifyOpportunityAction(s.clientId, lead, { service: 'Corte', timeframe: 'hoy' });
+  assert.equal(q.ok, false, 'Calificar is refused');
+  const l = await pipelineActions.markOpportunityLostAction(s.clientId, lead, { reason: 'precio', note: '' });
+  assert.equal(l.ok, false, 'Marcar perdida is refused');
+  const still = await one<{ stage: string; status: string }>(`SELECT stage, status FROM opportunities WHERE id = $1`, [lead]);
+  assert.deepEqual(still, { stage: 'lead', status: 'open' }, 'nothing changed');
+  await query(`DELETE FROM opportunities WHERE id = $1`, [lead]);
+});
+
+test('Pipeline — no pipeline.view (Profesional, «Solo contactos»): the drawer is refused', async () => {
+  assert.equal((await saleAs(who.staff, paidOppId)).ok, false);
+  assert.equal((await saleAs(who.custom, paidOppId)).ok, false);
+});
+
+test('Pipeline — a lost sale keeps its stage marker; Reabrir only inside the window, else the reason', async () => {
+  const lost = (await one<{ id: string }>(
+    `INSERT INTO opportunities (tenant_id, client_id, contact_id, status, stage, lead_at, qualified_at, closed_at, lost_reason)
+       VALUES ($1,$2,$3,'lost','qualified', now() - interval '60 days', now() - interval '59 days', now() - interval '40 days', 'precio') RETURNING id`,
+    [s.tenantId, s.clientId, contactId],
+  )).id;
+  const r = await saleAs(who.setter, lost);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.view.sale?.steps.map((x) => x.state), ['done', 'lost', 'todo', 'todo', 'todo'], 'the stage where it was lost is marked');
+  assert.equal(r.view.sale?.lost?.reason, 'Precio');
+  assert.equal(r.view.sale?.actions.reopen, false, '40 days > the default window');
+  assert.match(r.view.sale?.reopenNote ?? '', /No se puede reabrir: pasaron 40 días/);
+  await query(`DELETE FROM opportunities WHERE id = $1`, [lost]);
 });

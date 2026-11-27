@@ -2,7 +2,7 @@ import type { BoardOpportunityRow, LostReason, OpportunityStage, OpportunityStat
 
 export type { LostReason, OpportunityStage, OpportunityStatus };
 import { originColumnAdName, originColumnChip, originColumnDetail } from "./originDisplay";
-import { displayContactName, isMeaningfulName, maskPhone } from "./contactName";
+import { displayContactName, isMeaningfulName, isRawChannelId, maskPhone } from "./contactName";
 import { dayShort, fmtTime, siteDayKey, todayAtSite } from "./siteCalendar";
 import { relativeAgeShort } from "./format";
 
@@ -143,13 +143,15 @@ export function whoSpokeLast(sender: string | null): "business" | "customer" | n
  *  clock the stale thresholds are measured against (the server passes its clock at render). */
 /** The avatar glyph for a contact: initials from a real name (skipping leading symbols), "#" for a
  *  masked-phone contact, "?" for a nameless one. */
-export function contactAvatar(name: string | null, phoneE164: string | null, channelUserId: string | null): { avatar: string; nameMuted: boolean } {
+export function contactAvatar(name: string | null, phoneE164: string | null, channelUserId: string | null, whatsappUsername: string | null = null): { avatar: string; nameMuted: boolean } {
   if (isMeaningfulName(name)) {
     const words = name!.trim().split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0] ?? "").filter(Boolean);
     const initials = (words[0] ?? "") + (words.length > 1 ? words[words.length - 1] : "");
     return { avatar: (initials || "·").toLocaleUpperCase("es").slice(0, 2), nameMuted: false };
   }
-  if (maskPhone(phoneE164) ?? maskPhone(channelUserId)) return { avatar: "#", nameMuted: false };
+  const handle = whatsappUsername?.trim().replace(/^@/, "");
+  if (handle) return { avatar: (Array.from(handle)[0] ?? "@").toLocaleUpperCase("es"), nameMuted: false };
+  if (maskPhone(phoneE164) ?? (isRawChannelId(channelUserId) ? null : maskPhone(channelUserId))) return { avatar: "#", nameMuted: false };
   return { avatar: "?", nameMuted: true };
 }
 
@@ -161,14 +163,14 @@ export function toBoardCard(row: BoardOpportunityRow, showAmounts = true, nowMs 
     adIsTest: row.ad_is_test,
     campaignName: row.campaign_name,
   };
-  const av = contactAvatar(row.contact_name, row.contact_phone_e164, row.contact_channel_user_id);
+  const av = contactAvatar(row.contact_name, row.contact_phone_e164, row.contact_channel_user_id, row.contact_whatsapp_username ?? null);
   return {
     id: row.id,
     contactId: row.contact_id,
     conversationId: row.conversation_id,
     stage: row.stage,
     status: row.status,
-    name: displayContactName({ name: row.contact_name, phoneE164: row.contact_phone_e164, channelUserId: row.contact_channel_user_id }),
+    name: displayContactName({ name: row.contact_name, whatsappUsername: row.contact_whatsapp_username ?? null, phoneE164: row.contact_phone_e164, channelUserId: row.contact_channel_user_id }),
     originChip: originColumnChip(row.origin_kind),
     originDetail: originColumnDetail(originSource),
     adName: originColumnAdName(originSource),

@@ -89,9 +89,10 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     'components/contacts/ContactFicha.tsx',
     'components/contacts/usePersonFichaActions.ts',
     'components/inbox/InboxFicha.tsx',
+    'components/pipeline/PipelineFicha.tsx',
   ]);
   // A surface hosts the shared ficha; it never re-draws a section of its own.
-  for (const f of ['web/components/contacts/ContactFicha.tsx', 'web/components/inbox/InboxFicha.tsx']) {
+  for (const f of ['web/components/contacts/ContactFicha.tsx', 'web/components/inbox/InboxFicha.tsx', 'web/components/pipeline/PipelineFicha.tsx']) {
     const src = code(r(f));
     assert.ok(/<PersonFicha\b/.test(src), `${f} renders the shared PersonFicha`);
     assert.doesNotMatch(src, /<(FichaSection|FichaRow|SaleProgress|ApptRow)\b|function Ficha\w+\(/, `${f} has no local section`);

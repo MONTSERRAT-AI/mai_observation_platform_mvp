@@ -5,7 +5,7 @@ import { buildPersonFicha, type FichaViewer, type PersonRaw } from '../../web/li
 import { SYSTEM_ROLE_PERMISSIONS, type PermissionKey } from '../../web/lib/permissions/catalog.js';
 import { AGENCY_VIEWER, PROFESSIONAL_VIEWER, SETTER_VIEWER } from '../../web/lib/ficha/reviewVariants.js';
 import { fichaViewerFor } from '../../web/lib/ficha/viewer.js';
-import { NOW, personRaw } from './support/fichaFixtures.js';
+import { NOW, hoursFromNow, personRaw } from './support/fichaFixtures.js';
 import type { FichaIntent } from '../../web/components/ficha/sections.js';
 
 /**
@@ -185,4 +185,43 @@ test('Inbox, unlinked conversation: same header, «Vincular contacto» only for 
   assert.equal(d.findButton('Vincular contacto'), null, 'no link button without inbox.reply');
   assert.ok(document.querySelector('[data-ficha-section="technical"]'), 'the id lives under «Detalles técnicos»');
   assert.equal(document.querySelector('[data-ficha-identity-line]'), null, 'never as the identity line');
+});
+
+// ── ux-3 C: Pipeline sale drawer ─────────────────────────────────────────────────────
+
+function leadRaw(): PersonRaw {
+  const r = raw();
+  r.sale = { ...r.sale!, stage: 'lead', status: 'open', stamps: { lead: r.sale!.stamps.lead, qualified: null, booked: null, attended: null, paid: null }, payment: null };
+  return r;
+}
+const PIPE_READER: FichaViewer = { perms: new Set<PermissionKey>(['contacts.view', 'pipeline.view']), isAgency: false, isProfessional: false };
+const PIPELINE_EXPECT: Array<[string, FichaViewer, string[], string[]]> = [
+  ['agencia', AGENCY_VIEWER, ['sale', 'messages', 'next'], ['Marcar perdida', 'Calificar']],
+  ['Dueño', OWNER, ['sale', 'messages', 'next'], ['Marcar perdida', 'Calificar']],
+  ['Recepción (Setter)', SETTER_VIEWER, ['sale', 'messages', 'next'], ['Marcar perdida', 'Calificar']],
+  ['rol personalizado «Pipeline lectura»', PIPE_READER, ['sale'], []],
+];
+for (const [label, viewer, secs, footer] of PIPELINE_EXPECT) {
+  test(`Pipeline drawer, ${label}: Venta first; Calificar / Marcar perdida only with pipeline.edit`, async () => {
+    await d.render(d.h(PersonFicha, { view: buildPersonFicha(leadRaw(), viewer, 'pipeline', NOW), presentation: 'embedded', onClose: () => {} }));
+    assert.deepEqual(sections(), secs);
+    assert.deepEqual(footerButtons(), footer);
+    assert.equal(document.querySelector('[data-ficha-section="sale"] a'), null, 'no «Abrir venta» inside the sale');
+    const progress = document.querySelector('[data-sale-progress]')!;
+    assert.equal(progress.querySelectorAll('li').length, 5, 'the compact horizontal progress');
+    assert.match(d.textOf(document.querySelector('[data-ficha-section="sale"]')), /d en Lead/, 'time in stage');
+    assert.equal(d.all('[data-origin-chip]').length, viewer === PIPE_READER ? 0 : 1, 'ONE origin chip (no «WhatsApp · WhatsApp»)');
+  });
+}
+
+test('Pipeline drawer: a lost sale keeps its stage marker and offers «Reabrir venta» in «Más acciones»', async () => {
+  const r = raw();
+  r.sale = { ...r.sale!, stage: 'qualified', status: 'lost', lostReason: 'precio', closedAt: hoursFromNow(-48), stamps: { ...r.sale!.stamps, qualified: hoursFromNow(-72), booked: null }, payment: null, reopenWindowDays: 30 };
+  const got: FichaIntent[] = [];
+  await d.render(d.h(PersonFicha, { view: buildPersonFicha(r, SETTER_VIEWER, 'pipeline', NOW), presentation: 'embedded', onIntent: (i: FichaIntent) => void got.push(i) }));
+  assert.deepEqual(d.all('[data-step-state]').map((s) => s.getAttribute('data-step-state')), ['done', 'lost', 'todo', 'todo', 'todo']);
+  assert.match(d.textOf(document.querySelector('[data-ficha-section="sale"]')), /Perdida/);
+  await d.click(d.getButton('Más acciones'));
+  await d.click(d.all('[role="menuitem"]').find((m) => d.textOf(m) === 'Reabrir venta')!);
+  assert.deepEqual(got, [{ type: 'sale', action: 'reopen' }]);
 });
