@@ -15,7 +15,7 @@ import { linkConversationContactAction } from "@/lib/inboxContactActions";
  * the raw channel id only for agency users. Notes and tags use the real actions; each write
  * reloads the ficha from the server.
  *
- * It fills the column (xl) or the drawer (md–xl, full screen on a phone) the workspace gives it.
+ * It fills the FichaDock the workspace gives it: docked beside the thread from md up, full screen on a phone.
  */
 export function InboxFicha({ clientId, conversationId, onClose }: { clientId: string; conversationId: string; onClose?: () => void }) {
   const [state, setState] = useState<{ status: "loading" | "ready" | "error"; data?: InboxFichaResponse }>({ status: "loading" });
@@ -46,7 +46,7 @@ export function InboxFicha({ clientId, conversationId, onClose }: { clientId: st
   const { onIntent, message } = usePersonFichaActions({ clientId, contactId, refresh });
 
   if (state.status === "ready" && data?.kind === "person")
-    return <PersonFicha view={data.view} presentation="embedded" onClose={onClose} onIntent={onIntent} message={message} />;
+    return <PersonFicha view={data.view} onClose={onClose} onIntent={onIntent} message={message} />;
 
   if (state.status === "ready" && data?.kind === "unlinked")
     return (

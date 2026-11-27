@@ -223,13 +223,13 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
       // pipeline-board-2 §3 — the compact board card: same information in three tight lines.
       // The whole card opens the drawer; the action button keeps its own action.
       const amountLabel = labels[card.stage as keyof typeof labels];
-      return <article key={card.id} className="pc-sale-card pc-card" onClick={e => { if (!(e.target as HTMLElement).closest('button, a')) setSelected(card); }}>
+      return <article key={card.id} className={`pc-sale-card pc-card ${selected?.id === card.id ? 'pc-selected' : ''}`} aria-current={selected?.id === card.id || undefined} onClick={e => { if (!(e.target as HTMLElement).closest('button, a')) setSelected(card); }}>
      <div className="pc-card-top"><span className="pc-avatar" aria-hidden>{card.avatar}</span><button type="button" className="pc-name" title={card.name} onClick={() => setSelected(card)}>{card.name}</button><span className={`pc-origin ${card.originChip.tone}`} title={originTitleOf(card)}>{originLineOf(card)}</span></div>
      <div className="pc-card-context"><p title={context}>{context}</p>{amount !== null ? <strong className={card.stage === 'paid' ? 'pc-collected' : ''} title={amountLabel} aria-label={`${amountLabel}: ${priceLabelCOP(amount)}`}>{priceLabelCOP(amount)}</strong> : null}</div>
      <div className="pc-card-foot"><span className={attention ? 'pc-attention' : ''} title={status}><span>{statusHead}</span>{waitTail ? <span>{waitTail}</span> : null}</span><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
     </article>;
     }
-    return <article key={card.id} className={`pc-sale ${amount === null ? 'pc-no-amount' : ''}`}>
+    return <article key={card.id} className={`pc-sale ${amount === null ? 'pc-no-amount' : ''} ${selected?.id === card.id ? 'pc-selected' : ''}`} aria-current={selected?.id === card.id || undefined}>
    <div className="pc-contact"><span className="pc-avatar" aria-hidden>{card.avatar}</span><div><button type="button" className="pc-name" onClick={() => setSelected(card)}>{card.name}</button><p>{originLineOf(card)}</p></div></div>
    <span className="pc-sale-stage">{STAGE_LABEL[card.stage]}</span>
    <div className="pc-context"><p>{context}</p>
@@ -239,7 +239,11 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
    <div className="pc-action"><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
   </article>;
   };
+  // ux-4 A: the board and the sale ficha share ONE row. The ficha is docked beside the board
+  // (FichaDock, inset on the canvas), never over it: the board shrinks and scrolls horizontally
+  // inside its own area, and closing the ficha gives it the full width back.
   return <ModuleSurface label="Pipeline">
+  <div className="flex min-h-0 min-w-0 flex-1" data-pipeline-row>
   <div className="pipeline-compact min-h-0 min-w-0 flex flex-1 flex-col bg-surface">
   <div className="pc-surface">
    <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/>
@@ -276,9 +280,10 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
   {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta ventas iniciadas en el periodo que llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
   {lostHelpOpen ? <LostRulesModal rules={lostRules} reopenWindowDays={reopenWindowDays} onClose={() => setLostHelpOpen(false)}/> : null}
-  {selected ? <PipelineFicha key={selected.id} clientId={clientId} opportunityId={selected.id} name={selected.name} pending={pending} modalOpen={!!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
+  </div>
+  {selected ? <PipelineFicha clientId={clientId} opportunityId={selected.id} name={selected.name} pending={pending} modalOpen={!!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   </div>
  </ModuleSurface>;
 }

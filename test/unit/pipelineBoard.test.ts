@@ -361,7 +361,8 @@ test('JP-9 reminderText (Recordar): a ready reminder, never auto-sent', () => {
 
 test('ux-3 C: the sale drawer is the shared «Desde Pipeline» ficha and reuses the engine actions', () => {
   // The design is the ficha system's (docs/ux/ficha-system.md): Venta, Últimos mensajes, Próxima cita.
-  assert.ok(DRAWER.includes('<PersonFicha') && DRAWER.includes('presentation="drawer"'), 'the shared person ficha, as a drawer');
+  assert.ok(DRAWER.includes('<PersonFicha') && DRAWER.includes('<FichaDock') && DRAWER.includes('inset="surface"'), 'the shared person ficha, docked beside the board');
+  assert.equal(DRAWER.includes('presentation="drawer"'), false, 'never as an overlay drawer');
   assert.equal(/<(FichaSection|FichaRow|SaleProgress|ApptRow)\b/.test(DRAWER), false, 'no local section');
   // The actions are the SAME ones as the card — delegated to the parent (which calls the engine).
   for (const action of ['onQualify', 'onUnqualify', 'onLose', 'onReopen']) assert.ok(DRAWER.includes(action), `drawer action: ${action}`);

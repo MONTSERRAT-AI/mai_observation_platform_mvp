@@ -97,9 +97,11 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     'app/clients/[clientId]/contacts/page.tsx', // ux-3 A: the Contactos ficha, built for the viewer
     'app/clients/[clientId]/scheduling/agenda/page.tsx', // the shared title rule for «Agendar»
     'app/dev/fichas/page.tsx',
+    'components/ClientInboxWorkspace.tsx', // ux-4 A: the Inbox ficha opens in the shared dock
     'components/contacts/ContactFicha.tsx',
     'components/contacts/ContactRecordPage.tsx',
     'components/contacts/OriginAssignForm.tsx',
+    'components/contacts/form/ContactFormDrawer.tsx', // ux-4 A: «Nuevo contacto» shares the dock's breakpoint
     'components/contacts/usePersonFichaActions.ts',
     'components/inbox/InboxFicha.tsx',
     'components/pipeline/PipelineFicha.tsx',
@@ -124,7 +126,7 @@ test('MAI does not call: no «Llamar», tel: link or phone icon anywhere in the 
 test('the rules are written down', () => {
   assert.ok(existsSync(join(ROOT, 'docs/ux/ficha-system.md')));
   const doc = r('docs/ux/ficha-system.md');
-  for (const must of ['440', 'Conversación', 'Llamar', 'Agendar', 'Abrir ficha completa', 'Detalles técnicos', 'payments.view', 'StaffAvatar', 'OriginChip', '/dev/fichas']) {
+  for (const must of ['FichaDock', 'never as an overlay', 'Conversación', 'Llamar', 'Agendar', 'Abrir ficha completa', 'Detalles técnicos', 'payments.view', 'StaffAvatar', 'OriginChip', '/dev/fichas']) {
     assert.ok(doc.includes(must), `the doc covers ${must}`);
   }
 });

@@ -10,8 +10,8 @@ import { ContactEditForm } from "@/components/contacts/form/ContactEditForm";
 import { usePersonFichaActions } from "./usePersonFichaActions";
 
 /**
- * CONTACTOS → the selected person's ficha (ux-3), in the list's lane: a column beside the list
- * from 1280px up, a drawer below it. It is the shared «Desde Contactos» ficha — every section, Citas
+ * CONTACTOS → the selected person's ficha (ux-3), docked beside the list (FichaDock, ux-4 A)
+ * from 768px up, full screen on a phone. It is the shared «Desde Contactos» ficha — every section, Citas
  * and Notas as sections (no tabs) — built on the SERVER for this viewer (lib/ficha/load
  * loadPersonFicha), so a field the viewer may not see never reaches this component.
  *
@@ -79,7 +79,7 @@ export function ContactFicha({
   return (
     <PersonFicha
       view={view}
-      presentation="lane"
+      presentation="docked"
       onClose={() => router.push(closeHref, { scroll: false })}
       onIntent={onIntent}
       message={message}

@@ -1,34 +1,34 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { OVERLAY_SCRIM, useIsOverlayWidth, useTrappedPanel } from "@/components/ui/Overlay";
 import type { ConfirmCopy } from "@/lib/ficha/model";
+import { FichaDock, useFichaDock } from "./FichaDock";
 import { IconChevron, IconClose, IconMore } from "./icons";
 
 /**
- * THE FICHA SHELL (docs/ux/ficha-system.md §Contenedor) — the one frame every ficha uses.
+ * THE FICHA SHELL (docs/ux/ficha-system.md §El contenedor) — the one frame every ficha uses.
  *
  *   header   identity / title + close. Never scrolls.
  *   body     stacked sections separated by hairlines. The only part that scrolls.
  *   footer   sticky; at most TWO buttons (one primary) + an overflow menu for the rest.
  *
  * `presentation`:
- *   drawer    a right-side drawer, 440px from `sm` (640px) up, a full-screen sheet below it;
- *             scrim, Escape and a focus trap (components/ui/Overlay), like every covering panel.
- *   embedded  the same frame filling its container (an in-flow column, or the review page).
- *   lane      a list's right-hand column (Contactos): from `xl` (1280px) up an in-flow card at the
- *             lane's width (--contact-panel-w, shared with «Nuevo contacto»), so the list narrows
- *             instead of being covered; below `xl` the same drawer as above. The focus trap is on
- *             only while it covers the list.
+ *   docked    THE way a ficha opens on a product screen (components/ficha/FichaDock): an inset card
+ *             docked beside its content from md (768px) up — the content shrinks, nothing is
+ *             covered, no scrim — and a full-screen sheet on a phone. Inside a host's FichaDock the
+ *             shell just fills it (so swapping one sale for another never moves the panel); on its
+ *             own it brings its own dock.
+ *   embedded  the same frame filling its container (the review page, a test).
  *
+ * There is no overlay presentation: a ficha never darkens or covers the screen it belongs to.
  * Light and dark come only from the theme tokens: nothing here branches on the theme.
  */
 
-export const FICHA_WIDTH_PX = 440;
+export type FichaPresentation = "docked" | "embedded";
 
 export function FichaShell({
   label,
-  presentation = "drawer",
+  presentation = "docked",
   onClose,
   trapPaused = false,
   header,
@@ -36,12 +36,12 @@ export function FichaShell({
   overlay,
   children,
 }: {
-  /** The dialog's accessible name («Ficha de Laura Gómez»). */
+  /** The ficha's accessible name («Ficha de Laura Gómez»). */
   label: string;
-  presentation?: "drawer" | "embedded" | "lane";
+  presentation?: FichaPresentation;
   onClose?: () => void;
-  /** Pause the focus trap while a modal of the host (Calificar, Marcar perdida) sits over the
-   *  ficha, so Escape and Tab belong to that modal. */
+  /** Pause the phone sheet's focus trap while a modal of the host (Calificar, Marcar perdida)
+   *  sits over the ficha, so Escape and Tab belong to that modal. */
   trapPaused?: boolean;
   header: ReactNode;
   footer?: ReactNode;
@@ -49,27 +49,16 @@ export function FichaShell({
   overlay?: ReactNode;
   children: ReactNode;
 }) {
-  const lane = presentation === "lane";
-  // A lane covers the list below xl (a drawer there) and sits beside it from xl up.
-  const laneCovering = useIsOverlayWidth(1279.98);
-  const modal = presentation === "drawer" || (lane && laneCovering);
-  const trapRef = useTrappedPanel({ active: modal && !trapPaused, onClose: onClose ?? (() => {}) });
-
-  const frameCls =
-    presentation === "drawer"
-      ? "u-drawer-in z-50 h-full border-line shadow-[var(--shadow-float)] sm:w-[440px] sm:border-l"
-      : lane
-        ? "u-drawer-in z-50 h-full border-line shadow-[var(--shadow-float)] sm:w-[440px] sm:border-l xl:z-auto xl:w-[var(--contact-panel-w)] xl:overflow-hidden xl:rounded-xl xl:border xl:shadow-[var(--shadow-card)]"
-        : "h-full";
+  const dock = useFichaDock();
+  // Inside a dock the dock is the region / dialog; the shell is only its three zones.
+  const inDock = presentation === "docked" && dock !== null;
 
   const frame = (
-    <section
-      ref={presentation !== "embedded" ? (trapRef as React.RefObject<HTMLElement>) : undefined}
-      role={modal ? "dialog" : "region"}
-      aria-modal={modal || undefined}
-      aria-label={label}
+    <div
+      role={inDock ? undefined : "region"}
+      aria-label={inDock ? undefined : label}
       data-ficha-shell={presentation}
-      className={`relative flex min-h-0 w-full flex-col bg-surface text-foreground ${frameCls}`}
+      className="relative flex h-full min-h-0 w-full flex-col bg-surface text-foreground"
     >
       <header className="@container relative shrink-0 border-b border-line-soft px-5 pb-4 pt-4">
         {/* «Cerrar» comes first in the DOM (it is drawn top-right), so opening the ficha puts the
@@ -96,22 +85,14 @@ export function FichaShell({
         </footer>
       ) : null}
       {overlay}
-    </section>
+    </div>
   );
 
-  if (presentation === "embedded") return frame;
-  if (lane)
-    return (
-      <div className="fixed inset-0 z-50 flex justify-end xl:static xl:z-auto xl:flex xl:shrink-0 xl:self-stretch" data-ficha-lane>
-        <button type="button" tabIndex={-1} aria-hidden onClick={onClose} className={`${OVERLAY_SCRIM} cursor-default xl:hidden`} />
-        {frame}
-      </div>
-    );
+  if (presentation === "embedded" || inDock) return frame;
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" tabIndex={-1} aria-hidden onClick={onClose} className={`${OVERLAY_SCRIM} cursor-default`} />
+    <FichaDock label={label} onClose={onClose} trapPaused={trapPaused}>
       {frame}
-    </div>
+    </FichaDock>
   );
 }
 

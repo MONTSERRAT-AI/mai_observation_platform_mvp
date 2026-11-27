@@ -1178,10 +1178,16 @@ body {
     animation: none;
   }
 }
-/* The ficha in a list's lane (Contactos) is a column beside the list from xl up: picking another
-   row swaps it in place, so it does not slide in there. */
-@media (min-width: 1280px) {
-  [data-ficha-lane] .u-drawer-in {
+/* A ficha (components/ficha/FichaDock) slides in only as the phone's full-screen sheet. Docked
+   beside its content (md+) it does not move at all: opening another sale or appointment swaps the
+   content in place, so the panel never jumps. */
+@media (max-width: 767.98px) {
+  .u-ficha-sheet-in {
+    animation: drawer-in 160ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .u-ficha-sheet-in {
     animation: none;
   }
 }

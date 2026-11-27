@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode, type RefObject } from "react";
+import { FICHA_DOCK_MIN_PX } from "@/components/ficha/FichaDock";
 import { useIsOverlayWidth, useTrappedPanel } from "@/components/ui/Overlay";
 import { ConfirmDialog, IconButton, useModalLayer } from "@/components/ui/controls";
 import { useKeyboardInset } from "@/components/ui/useKeyboardInset";
@@ -42,7 +43,7 @@ export function DrawerCloseButton({ onClick }: { onClick: () => void }) {
  *   "region" — EDITING. Absolute inside the page's panel region, i.e. exactly on top of
  *              the ficha it replaces: same top, same bottom, same right edge, same
  *              width. Pressing "Editar" must not move the frame.
- *   "lane"   — CREATING. The ficha's OWN geometry: an in-flow column from xl up (so the
+ *   "lane"   — CREATING. The ficha's OWN geometry (FichaDock): an in-flow column from md up (so the
  *              header card and the table narrow to make room, instead of being covered)
  *              and a fixed right-hand sheet below it. There is no ficha underneath to
  *              line up with — a new contact is not a version of an existing one — so
@@ -87,10 +88,10 @@ export function ContactFormDrawer({
   discardBody?: string;
 }) {
   const lane = placement === "lane";
-  // The SAME breakpoint the ficha beside-s at (see FichaShell «lane»): a lane panel is a
-  // column from xl up and an overlay below it. A region panel always covers something,
+  // The SAME breakpoint the ficha docks at (FichaDock, md): a lane panel is a column from md
+  // up and a full-screen sheet below it. A region panel always covers something,
   // so it is always modal.
-  const overlaying = useIsOverlayWidth(1279.98);
+  const overlaying = useIsOverlayWidth(FICHA_DOCK_MIN_PX - 0.02);
   const modal = lane ? overlaying : true;
   const onEscape = guard ? guard.onEscape : onClose;
   const panelRef = useTrappedPanel({ active: modal, onClose: onEscape });
@@ -101,7 +102,7 @@ export function ContactFormDrawer({
   const keyboard = useKeyboardInset(panelRef as RefObject<HTMLElement | null>);
 
   // Escape closes at EVERY width. The focus trap owns that key while it is engaged, so
-  // this only covers the case the trap is deliberately off: a lane panel at xl+, in flow
+  // this only covers the case the trap is deliberately off: a lane panel at md+, in flow
   // beside the list, where trapping focus would make the rest of the screen unreachable
   // by keyboard for no reason.
   useEffect(() => {
@@ -113,7 +114,7 @@ export function ContactFormDrawer({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [modal, onEscape]);
 
-  // Without the trap nothing moved focus either: opening «Nuevo contacto» at xl+ left it on
+  // Without the trap nothing moved focus either: opening «Nuevo contacto» beside the list left it on
   // the button, and the next Tab went to the search box behind (auditoría 2026-11-03, F03).
   // Not modal still means a useful start: the first field. Closing hands focus back to
   // what opened it — unless the person has already moved on to something in the list.
@@ -177,8 +178,8 @@ export function ContactFormDrawer({
   );
 
   // ── LANE: the ficha's geometry ────────────────────────────────────────────────
-  // An in-flow column from xl up, so the header card and the table NARROW to make room
-  // instead of being covered; a fixed right-hand sheet below xl, where there is no room
+  // An in-flow column from md up, so the header card and the table NARROW to make room
+  // instead of being covered; a full-screen sheet on a phone, where there is no room
   // to narrow into. The ficha lane (FichaShell) is the same kind of box, which is the point:
   // the ficha and `Nuevo contacto` occupy the same lane, at the same width, with the same
   // top and bottom edges — one of them is simply a form.
@@ -192,15 +193,15 @@ export function ContactFormDrawer({
           type="button"
           aria-label="Cerrar"
           onClick={onClose}
-          className="fixed inset-0 z-40 cursor-default xl:hidden"
+          className="fixed inset-0 z-40 cursor-default md:hidden"
         />
-        {/* `xl:contents` makes this wrapper vanish from xl up, so the region below drops
+        {/* `md:contents` makes this wrapper vanish from md up, so the region below drops
             straight into the page's panel lane and the column is in flow. */}
         {/* Full width on a phone (the old 90vw cap left a 44px sliver of list beside a
             346px form); the panel width from sm up. `bottom` follows the keyboard. */}
-        <div className="fixed inset-y-0 right-0 z-50 flex xl:contents max-sm:left-0" style={keyboard ? { bottom: keyboard } : undefined}>
+        <div className="fixed inset-0 z-50 flex md:contents" style={keyboard ? { bottom: keyboard } : undefined}>
           <div
-            className={`flex w-full shrink-0 self-stretch sm:w-[var(--contact-panel-region-w)] sm:max-w-[90vw] ${CONTACT_PANEL_REGION}`}
+            className={`flex w-full shrink-0 self-stretch md:w-[var(--contact-panel-region-w)] ${CONTACT_PANEL_REGION}`}
           // The shared width rides a CSS variable so the phone can take the full width
           // (a 90vw sheet left a 44px sliver of list beside the form) while sm+ keeps it.
           style={{ "--contact-panel-region-w": CONTACT_PANEL_WIDTH } as React.CSSProperties}
@@ -213,7 +214,7 @@ export function ContactFormDrawer({
               // it plainly is.
               aria-modal={modal || undefined}
               aria-labelledby={labelledBy}
-              className={`u-panel-in relative min-h-0 flex-1 max-sm:rounded-none max-sm:border-0 ${CONTACT_PANEL_FRAME}`}
+              className={`u-panel-in relative min-h-0 flex-1 max-md:rounded-none max-md:border-0 ${CONTACT_PANEL_FRAME}`}
             >
               <div inert={guard?.asking || undefined} className="contents">
                 {shell}
