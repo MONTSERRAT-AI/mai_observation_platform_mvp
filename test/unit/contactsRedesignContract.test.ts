@@ -33,7 +33,8 @@ const allTsx = (dir = ''): string[] =>
 
 const CONTACTS_PAGE = 'app/clients/[clientId]/contacts/page.tsx';
 const TOOLBAR = 'components/contacts/ContactsToolbar.tsx';
-const RECORD = 'components/contacts/ContactRecord.tsx';
+// ux-3 D: the full contact page is the shared ficha laid out for a page.
+const RECORD = 'components/ficha/PersonRecord.tsx';
 const WORKSPACE = 'components/ClientInboxWorkspace.tsx';
 const SIDEBAR = 'components/AppSidebar.tsx';
 
@@ -402,7 +403,7 @@ test('contacts: there is exactly ONE contact editor, and the old modal is gone',
   for (const rel of [
     CONTACTS_PAGE,
     'components/contacts/ContactFicha.tsx',
-    'components/contacts/ContactRecord.tsx',
+    'components/contacts/ContactRecordPage.tsx',
     'components/contacts/ContactProperties.tsx',
   ]) {
     assert.equal(read(rel).includes('ContactEditDialog'), false, `${rel} no longer references it`);
@@ -411,20 +412,12 @@ test('contacts: there is exactly ONE contact editor, and the old modal is gone',
 });
 
 test('contacts: EVERY door into editing opens the same drawer', () => {
-  // Two doors exist: the record header and the list's customer panel (which the row's
-  // "+ Add email" / "+ Add number" links also open via ?edit=1). Both must mount
-  // ContactEditForm — the point of removing the modal was to end up with one editor,
-  // not with a newer second one.
+  // Two doors exist: the full contact page and the list's ficha (which the row's "+ Agregar
+  // email" / "+ Agregar número" links also open via ?edit=1). Both mount ContactEditForm.
   const panel = read('components/contacts/ContactFicha.tsx');
   assert.ok(panel.includes('<ContactEditForm'), 'the customer panel opens the drawer');
   assert.ok(panel.includes('openEdit'), 'and still honours ?edit=1 from the row prompts');
-
-  const button = read('components/contacts/form/EditContactButton.tsx');
-  assert.ok(button.includes('<ContactEditForm'), 'the record header opens the same drawer');
-
-  // The row prompts still route through the panel's ?edit=1 one-shot.
-  const list = read(CONTACTS_TABLE);
-  assert.ok(list.includes('hrefWith({ c: c.id, edit: "1" })'), 'the empty-cell prompts still open editing');
+  assert.ok(read('components/contacts/ContactRecordPage.tsx').includes('<ContactEditForm'), 'the full page opens the same drawer');
 });
 
 test('contacts: both doors build their payload from ONE server loader', () => {
@@ -649,60 +642,42 @@ test('contacts: loading / empty / error states exist and the empty state can cle
 
 // ─────────────────────────── Contact record ─────────────────────────────────
 
-test('record: the three-region model survives the restyle', () => {
+test('record: the full page is the ficha laid out for a page — two columns on desktop, one on a phone', () => {
+  // ux-3 D: no third design. The same header, chips, sections and actions as the ficha.
   const src = read(RECORD);
-  assert.ok(src.includes('<ContactProperties'), 'left: identity + properties + custom fields');
-  assert.ok(src.includes('<ContactTimeline'), 'center: the timeline');
-  assert.ok(src.includes('<ContactAssociations'), 'right: appointments + tags');
-  assert.ok(src.includes('xl:grid-cols-['), 'three columns at wide viewports, stacked below');
+  assert.ok(src.includes('<PersonHeader') && src.includes('as="h1"'), 'the shared identity header, as the page title');
+  assert.ok(src.includes('personSection(view, key, onIntent, slots)'), 'the shared section components, by key');
+  assert.ok(src.includes('PERSON_RECORD_COLUMNS.main') && src.includes('PERSON_RECORD_COLUMNS.side'), 'two columns on desktop');
+  assert.ok(src.includes('lg:grid-cols-[minmax(0,1fr)_22.5rem]'), '…from lg');
+  assert.ok(src.includes('max-lg:contents') && src.includes('PERSON_SECTION_ORDER.record'), 'one column on a phone, in the record order');
+  const host = read('components/contacts/ContactRecordPage.tsx');
+  assert.ok(host.includes('<PersonRecord') && host.includes('<ContactTimeline') && host.includes('bare'), 'the timeline is the «Actividad» section, without a card of its own');
 });
 
-test('record + drawer: ONE component declares the sections, their order and their fields', () => {
-  // Viewing and editing had drifted into two products. The fix is structural, not
-  // cosmetic: both surfaces render the SAME component, so a field added to one is
-  // necessarily in the other. If either stops doing that, they can diverge again.
+test('record + drawer: ONE component declares the editor\'s sections, their order and their fields', () => {
+  // The editor (and the create form) render the SAME component. (ux-3 D: the full page reads
+  // through the shared ficha sections; it no longer has a read-mode copy of the form.)
   const body = read('components/contacts/form/ContactSections.tsx');
-  // Sentence case, per the rework — `SectionHeading` moved to sans/590 and the labels
-  // stopped shouting (§2.5). "COMUNICACIÓN" also became "Mensajería", matching the
-  // artboard's own word for that group.
-  // §5 retired Dueño, so the "Asignación" section is now just the derived "Tipo de cliente".
   const order = ['Contacto', 'Tipo de cliente', 'Mensajería', 'Interno'].map((t) => body.indexOf(`title="${t}"`));
   assert.ok(order.every((i) => i > 0), 'all four sections are declared in one place');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'and in a fixed order');
-  // The optional divider and the tenant-configured block come last, in both modes.
   assert.ok(body.indexOf('<OptionalDivider') > order[3], 'the optional divider follows INTERNO');
   assert.ok(body.indexOf('COPY.businessConfigured') > body.indexOf('<OptionalDivider'), 'client fields come last');
-
-  assert.ok(read('components/contacts/ContactProperties.tsx').includes('mode="read"'), 'the record reads it');
   assert.ok(read('components/contacts/form/ContactEditForm.tsx').includes('mode="edit"'), 'the drawer edits it');
-  // CREATING is the third mode, not a fourth product. `Nuevo contacto` used to declare
-  // its own five sections in shouting caps (`IDENTIDAD`, `COMUNICACIÓN`) with its own
-  // optional divider, so the one surface where a contact is BORN looked unlike every
-  // surface that shows it afterwards.
   const create = read('components/contacts/form/ContactCreateForm.tsx');
   assert.ok(create.includes('mode="edit"'), 'and the create drawer renders the same set');
   assert.equal(/<FormSection/.test(create), false, 'it declares no sections of its own');
   assert.equal(/title="[A-ZÁÉÍÓÚÑ]{2,}"/.test(create), false, 'and no shouting-caps headings');
 });
 
-test('record: the left column is READ-ONLY — there is one place a contact is written', () => {
-  // Comments stripped: the file's own doc comment NAMES updateContactAction to explain
-  // why it survives, and prose must not satisfy or break a "does not contain" check.
-  const col = stripComments(read('components/contacts/ContactProperties.tsx'));
-  // Field-by-field editing was a second editor competing with the drawer.
-  for (const gone of ['updateContactAction', 'useTransition', '<input', '<select', 'onCommit', 'EditableRow']) {
-    assert.equal(col.includes(gone), false, `the record column no longer contains ${gone}`);
+test('record: there is ONE place a contact is written — the editor', () => {
+  // ux-3 D: the record's field-by-field left column is gone; the page reads (the ficha sections)
+  // and «Editar contacto» opens the one editor.
+  const page = stripComments(read('components/contacts/ContactRecordPage.tsx'));
+  for (const gone of ['updateContactAction', '<input', '<select', 'EditableRow']) {
+    assert.equal(page.includes(gone), false, `the record page contains no ${gone}`);
   }
-  // In read mode the shared body must not mount controls either.
-  const body = read('components/contacts/form/ContactSections.tsx');
-  const readBranches = body.match(/mode === "read" \? \(([\s\S]*?)\) : \(/g) ?? [];
-  assert.ok(readBranches.length >= 4, 'every section has an explicit read branch');
-  // …but the action itself must SURVIVE: the drawer is its caller.
-  assert.ok(
-    read('lib/contactActions.ts').includes('export async function updateContactAction'),
-    'updateContactAction stays — the drawer uses it',
-  );
-  assert.ok(read('components/contacts/form/ContactEditForm.tsx').includes('updateContactAction('), 'and calls it');
+  assert.ok(read('lib/contactActions.ts').includes('export async function updateContactAction'), 'the action survives: the drawer is its caller');
 });
 
 test('contacts: stored enums are never printed raw', () => {
@@ -765,17 +740,9 @@ test('panel + rail + drawer: section headings share ONE component', () => {
   // drift this test exists to catch, wherever it appears.
   const defs = allTsx().filter((rel) => /(export )?function SectionHeading\(/.test(read(rel)));
   assert.deepEqual(defs, ['components/ui/primitives.tsx'], `one definition only, found: ${defs.join(', ')}`);
-  for (const rel of ['components/contacts/ContactAssociations.tsx']) {
-    const src = read(rel);
-    // Either the heading alone or the whole section card — both route through
-    // SectionHeading, which is the point.
-    assert.ok(/<(SectionHeading|FormSection)\b/.test(src), `${rel} uses the shared heading`);
-    assert.equal(/<p className="u-th">/.test(src), false, `${rel} no longer hand-rolls one`);
-    assert.equal(src.includes('<PanelHeader'), false, `${rel} no longer uses the older bar`);
-  }
   // Icons on all of them or none — never half and half.
+  // ux-3: the record rail is gone (the full page is the shared ficha, with FichaSection headings).
   for (const rel of [
-    'components/contacts/ContactAssociations.tsx',
     'components/contacts/form/ContactSections.tsx',
   ]) {
     const src = read(rel);
@@ -1056,9 +1023,8 @@ test('panel: the CRM surfaces speak Spanish, from the shared helper', () => {
   // No inline English left on the surfaces that compose the panel and the rail.
   const surfaces = [
     'components/contacts/ContactFicha.tsx',
-    'components/contacts/ContactAssociations.tsx',
-    'components/contacts/shared/AppointmentsSection.tsx',
-    'components/contacts/shared/TagsSection.tsx',
+    'components/contacts/ContactRecordPage.tsx',
+    'components/contacts/OriginAssignForm.tsx',
   ];
   const banned = [
     'Next appointment', 'Open tasks', '>Tags<', 'No upcoming appointment', 'No open tasks',
@@ -1074,28 +1040,22 @@ test('panel: the CRM surfaces speak Spanish, from the shared helper', () => {
 });
 
 test('panel: appointment status is humanised and tinted from tokens', () => {
-  const appts = read('components/contacts/shared/AppointmentsSection.tsx');
-  assert.ok(appts.includes('appointmentStatusLabel(status)'), 'the badge prints the label, not the enum');
-  assert.equal(/STATUS_LABEL/.test(stripComments(appts)), false, 'no local English label map survives');
-  // The STATE words are the agenda's (audit V6/D3): the ficha no longer says
-  // "Agendada" / "No asistió" for "Sin confirmar" / "Inasistencia". Behaviour is pinned
-  // in appointmentStatusVocabulary.test.ts; here, that the map reads the agenda's source.
+  // ux-3: appointments render through the ficha's ApptStatusChip — the agenda's words, token tones.
+  const chips = read('components/ficha/Chips.tsx');
+  assert.ok(chips.includes('bg-success/10 text-success') && chips.includes('bg-warn-soft text-warn'), 'token tones');
+  assert.ok(read('lib/ficha/build.ts').includes('statusLabel: STATUS_NAME[a.status]'), 'the label is the agenda\'s, never the enum');
   const labels = read('lib/contactLabels.ts');
   for (const stored of ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show']) {
     assert.ok(new RegExp(`${stored}:\\s*STATUS_NAME\\.${stored}`).test(labels), `${stored} → the agenda's label`);
   }
-  // Tones come from --success/--warn, which flip with the theme; raw Tailwind does not.
-  assert.ok(appts.includes('bg-success/10 text-success') && appts.includes('bg-warn-soft text-warn'), 'token tones');
 });
 
 test('CRM surfaces carry no raw palette colour', () => {
   for (const rel of [
     'components/contacts/ContactFicha.tsx',
-    'components/contacts/ContactAssociations.tsx',
-    'components/contacts/DuplicateBanner.tsx',
+    'components/contacts/ContactRecordPage.tsx',
+    'components/contacts/OriginAssignForm.tsx',
     'components/contacts/DuplicateCandidates.tsx',
-    'components/contacts/shared/AppointmentsSection.tsx',
-    'components/contacts/shared/TagsSection.tsx',
     'components/contacts/ContactTimeline.tsx',
   ]) {
     const src = stripComments(read(rel));
@@ -1105,32 +1065,23 @@ test('CRM surfaces carry no raw palette colour', () => {
   }
 });
 
-test('record: the compact header carries identity + the operative facts + both actions', () => {
+test('record: the header is the shared identity header with the shared actions', () => {
   const src = read(RECORD);
-  // §5 retired Dueño from the record header.
-  for (const needle of ['summary.displayName', '<StageChip', 'Origen', 'Visitas', 'No-shows']) {
-    assert.ok(src.includes(needle), `header shows ${needle}`);
-  }
-  assert.ok(src.includes('Ver conversación'), 'the conversation action is present');
-  assert.ok(src.includes('Agendar cita'), 'the booking action is present');
-  // The origin channel is a stored machine string; the header must not print it raw.
-  assert.ok(src.includes('sourceLabel(source)'), 'the source is humanised, never the raw column');
+  assert.ok(src.includes('<PersonHeader identity={view.identity} actions={view.actions}'), 'identity + chips + quick actions');
+  assert.ok(src.includes('label: "Editar contacto"') && src.includes('contactOverflow(view, emit)'), '«Editar contacto» + «Más acciones»');
 });
 
-test('record: the primary actions exist EXACTLY once (they moved out of the rail)', () => {
-  const rail = read('components/contacts/ContactAssociations.tsx');
-  for (const label of ['Open conversation', 'Book appointment', 'Ver conversación', 'Agendar cita']) {
-    assert.ok(!rail.includes(label), `the rail no longer duplicates ${label}`);
-  }
-  // Count RENDERED occurrences only — the file's own doc comment names both actions.
-  const record = stripComments(read(RECORD));
-  assert.equal(record.match(/Ver conversación/g)?.length, 1, 'exactly one conversation action');
-  assert.equal(record.match(/Agendar cita/g)?.length, 1, 'exactly one booking action');
+test('record: the primary actions exist EXACTLY once — the quick actions', () => {
+  // Conversación / Agendar are the shared quick actions; the page renders no copy of its own.
+  const host = stripComments(read('components/contacts/ContactRecordPage.tsx')) + stripComments(read(RECORD));
+  for (const label of ['Ver conversación', 'Agendar cita', 'Open conversation', 'Book appointment']) assert.equal(host.includes(label), false, `no extra ${label}`);
+  // The full page drops «Abrir ficha completa» (it IS the full record).
+  assert.ok(read('lib/ficha/build.ts').includes('canOpenRecord: crm && !viewer.isProfessional && context !== "record"'));
 });
 
 test('record: scheduling actions stay behind the module gate', () => {
-  const src = read(RECORD);
-  assert.ok(src.includes('schedulingEnabled ? ('), 'Book appointment renders only when scheduling is enabled');
+  // «Agendar» is a quick action only with the scheduling module + agenda.book (lib/ficha/build).
+  assert.ok(read('lib/ficha/build.ts').includes('canBook: raw.modules.scheduling && has(viewer, "agenda.book")'));
 });
 
 // ───────────────────────────────── Inbox ────────────────────────────────────

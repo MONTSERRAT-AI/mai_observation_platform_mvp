@@ -3,7 +3,7 @@
 One design for every ficha (drawer, side panel or sheet that shows a person or an appointment).
 Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline, the full contact page) and ux-4 to the appointment and «Nueva cita».
 
-**Rollout (ux-3).** Contactos (PR A), the Inbox «Ficha del cliente» (PR B) and the Pipeline sale drawer (PR C) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
+**Rollout (ux-3).** Contactos (PR A), the Inbox «Ficha del cliente» (PR B), the Pipeline sale drawer (PR C) and the full contact page (PR D) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
 This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
 
 ## Where things live
@@ -22,6 +22,7 @@ This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the 
 | `PersonAvatar`, `StaffAvatar` | `web/components/ficha/Avatars.tsx` |
 | Chips (client type, appointment state; origin = `components/ui/OriginChip`) | `web/components/ficha/Chips.tsx` |
 | The three fichas | `PersonFicha.tsx`, `AppointmentFicha.tsx`, `NewAppointmentFicha.tsx` |
+| The full contact page (the person's ficha laid out for a page) | `PersonRecord.tsx` |
 
 Components never fetch data and never decide permissions: a field the viewer may not see arrives as `null` from `build.ts`, so it is not drawn.
 
@@ -119,6 +120,14 @@ The order is set in `PERSON_SECTION_ORDER`:
   - «Reabrir venta» only inside the business's reopen window; outside it the Venta section says why.
   - The board's «Calificar» / «Marcar perdida» modals sit over the drawer; the ficha pauses its focus trap while one is open (`trapPaused`).
   - The board cards carry the WhatsApp username: a person with no name is «@usuario», and a BSUID is never masked into a fake phone.
+- **Full contact page** (`PersonRecord`, context `record`): not a third design — the same header, chips, sections and footer actions, laid out for a page.
+  - Desktop (from 1024 px): two columns. Main: Próxima cita, Venta, Últimos mensajes, Actividad. Side: Visitas, Citas, Notas, Etiquetas, Datos del negocio, Mensajería, Origen, Detalles técnicos (`PERSON_RECORD_COLUMNS`).
+  - Phone: one column in `PERSON_SECTION_ORDER.record` (the Contactos order + Actividad), from the same DOM.
+  - The header carries «Editar contacto» + «Más acciones»; there is no «Abrir ficha completa» (we are on it).
+  - «Actividad» is the contact's timeline, in the section frame (no card, no composer of its own — Notas has «Agregar nota»). It reads only the sources the viewer may see: conversations need the Inbox, appointments the agenda (`timelineSourcesFor`, used by the page and by «Cargar más»).
+  - Visitas adds «Ha gastado» (with the average per visit, `payments.view` — a sum of cobros), «Profesional habitual», «Servicio habitual» and «Viene» (every N days).
+  - «Origen» appears only to assign an origin that was never captured (`campaigns.manage`); a captured origin is the header's chip.
+  - Citas lists every upcoming and the last ten.
 - **Agenda:** the appointment comes first, then the person (header and quick actions), then Visitas, Venta, Notas.
 
 ## The appointment ficha
@@ -148,7 +157,8 @@ The same shell and the same three steps, with a thin three-part progress and «P
 | Shown | Requires |
 | --- | --- |
 | Contact data, notes, tags, business data, consent | `contacts.view` and the CRM module. Writing needs `contacts.edit`. In the Inbox this is the key for contact details too (ux-3 B): `inbox.view` alone gives the name and the phone the conversation already shows, nothing more. |
-| Origin chip | `campaigns.view`, the same rule as the contacts list |
+| Origin chip | `campaigns.view`, the same rule as the contacts list. Assigning an unclassified origin (full page): `campaigns.manage`. |
+| Customer value («Ha gastado», full page) | `payments.view` |
 | Venta | `pipeline.view` and CRM. The amount paid needs **`payments.view`**. The sale's actions need `pipeline.edit`. |
 | Appointments, visits | `agenda.view` and the scheduling module |
 | «Agendar» | `agenda.book` |

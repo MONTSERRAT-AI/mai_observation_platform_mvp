@@ -132,6 +132,15 @@ export const PERSON_SECTION_ORDER: Record<FichaContext, readonly PersonSectionKe
   inbox: ["next", "sale", "notes", "tags", "technical"],
   pipeline: ["sale", "messages", "next"],
   agenda: ["visits", "sale", "notes"],
+  // The full page: the Contactos order + the timeline, on ONE column (phones).
+  record: ["next", "visits", "sale", "messages", "appointments", "notes", "tags", "businessData", "consent", "origin", "activity", "technical"],
+};
+
+/** The full page on a desktop: the same sections in two columns — what is happening (main) and
+ *  who the person is (side). On a phone they fall back to PERSON_SECTION_ORDER.record. */
+export const PERSON_RECORD_COLUMNS: { main: readonly PersonSectionKey[]; side: readonly PersonSectionKey[] } = {
+  main: ["next", "sale", "messages", "activity"],
+  side: ["visits", "appointments", "notes", "tags", "businessData", "consent", "origin", "technical"],
 };
 
 // ── The sale progress ──────────────────────────────────────────────────────────────

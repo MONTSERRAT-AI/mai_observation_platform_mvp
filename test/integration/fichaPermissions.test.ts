@@ -130,7 +130,7 @@ before(async () => {
   await appt({ hours: 48, status: 'confirmed' });
 });
 
-async function fichaAs(user: string, context: 'contactos' | 'inbox' | 'pipeline' = 'contactos') {
+async function fichaAs(user: string, context: 'contactos' | 'inbox' | 'pipeline' | 'record' = 'contactos') {
   CURRENT = { id: user, email: `${user.slice(0, 8)}@test.local` };
   const scope = await getAccessScope();
   const view = await loadPersonFicha(scope.tenantId, s.clientId, contactId, fichaViewerFor(scope, s.clientId), context);
@@ -352,4 +352,55 @@ test('Pipeline — a lost sale keeps its stage marker; Reabrir only inside the w
   assert.equal(r.view.sale?.actions.reopen, false, '40 days > the default window');
   assert.match(r.view.sale?.reopenNote ?? '', /No se puede reabrir: pasaron 40 días/);
   await query(`DELETE FROM opportunities WHERE id = $1`, [lost]);
+});
+
+// ── ux-3 D: the full contact page ─────────────────────────────────────────────────────
+
+const { loadContactTimelineAction } = await import('../../web/lib/crmActions.js');
+const { timelineSourcesFor, loadModules } = await import('../../web/lib/ficha/load.js');
+
+async function recordAs(user: string) {
+  return fichaAs(user, 'record');
+}
+
+test('Record — agency: the value («Ha gastado»), habits, sale, origin, «Más acciones», «Detalles técnicos»; no «Abrir ficha completa»', async () => {
+  const v = await recordAs(who.agency);
+  assert.equal(v.context, 'record');
+  assert.match(v.visits?.value?.spent ?? '', /45\.000/, 'customer value with payments.view');
+  assert.equal(v.visits?.habits?.service, 'Corte clásico');
+  assert.ok(v.sale && v.identity.origin && v.manage && v.technical);
+  assert.deepEqual(v.actions.map((a) => a.key), ['conversation', 'book'], 'the page IS the full record');
+});
+
+test('Record — Recepción without «Ver cobros»: no customer value and no sale amount anywhere in the payload', async () => {
+  const v = await recordAs(who.setterNoMoney);
+  assert.equal(v.visits?.value, null);
+  assert.equal(v.sale?.payment, null);
+  assert.ok(!/45\.000|45000/.test(JSON.stringify(v)));
+});
+
+test('Record — custom «Solo contactos»: no value, no origin, no sale, no appointments; the timeline has notes + activity only', async () => {
+  const v = await recordAs(who.custom);
+  assert.equal(v.visits, null);
+  assert.equal(v.identity.origin, null);
+  assert.equal(v.sale, null);
+  assert.equal(v.appointments, null);
+  CURRENT = { id: who.custom, email: 'c@test.local' };
+  const scope = await getAccessScope();
+  const sources = timelineSourcesFor(await loadModules(scope.tenantId, s.clientId), fichaViewerFor(scope, s.clientId));
+  assert.deepEqual(sources, ['note', 'activity'], 'no conversations without inbox.view, no appointments without agenda.view');
+  const widened = await loadContactTimelineAction(s.clientId, contactId, null, ['conversation']);
+  assert.ok(widened.ok && widened.page.items.length === 0, '«Cargar más» can\'t ask for conversations either');
+  const all = await loadContactTimelineAction(s.clientId, contactId, null, []);
+  assert.ok(all.ok && all.page.items.every((it) => it.kind !== 'conversation'), 'nor get them through «Todo»');
+});
+
+test('Record — Dueño: value and sale, no technical, no merge/delete; the timeline includes conversations', async () => {
+  const v = await recordAs(who.owner);
+  assert.match(v.visits?.value?.spent ?? '', /45\.000/);
+  assert.equal(v.manage, null);
+  assert.equal(v.technical, null);
+  CURRENT = { id: who.owner, email: 'o@test.local' };
+  const t = await loadContactTimelineAction(s.clientId, contactId, null, []);
+  assert.ok(t.ok && t.page.items.some((it) => it.kind === 'conversation'));
 });

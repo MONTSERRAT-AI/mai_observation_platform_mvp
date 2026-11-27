@@ -163,12 +163,11 @@ test('the phone form sheet is full width; sm+ keeps the shared panel width', () 
 
 // ── Block 2.5 + copy: the record ───────────────────────────────────────────────
 
-test('record header on a phone: actions on their own row, 44px; desktop row unchanged', () => {
-  const r = read('components/contacts/ContactRecord.tsx');
-  assert.match(r, /flex shrink-0 flex-wrap items-center gap-2 max-sm:basis-full max-sm:\[&>\*\]:flex-1/);
-  assert.match(r, /max-sm:h-\[44px\]/);
-  assert.match(r, /max-sm:\[&_button\]:min-h-\[44px\] max-sm:\[&_button\]:min-w-\[44px\] max-sm:\[&_a\]:min-h-\[44px\] max-sm:\[&_a\]:min-w-\[44px\]/, 'scoped to the record, not the shared sections');
-  assert.match(r, /xl:grid-cols-\[300px_minmax\(0,1fr\)_340px\]/, 'three columns on desktop');
+test('record on a phone: one column; the header actions wrap under the identity', () => {
+  const r = read('components/ficha/PersonRecord.tsx');
+  assert.match(r, /flex flex-col gap-3 lg:flex-row/, 'actions under the identity on a phone, beside it from lg');
+  assert.match(r, /lg:grid-cols-\[minmax\(0,1fr\)_22\.5rem\]/, 'two columns on desktop');
+  assert.match(r, /max-lg:contents/, 'one column below lg');
 });
 
 test('dates read like Scheduling: Spanish, 24-hour, in the site timezone — never a hard-coded city', () => {
@@ -183,14 +182,15 @@ test('dates read like Scheduling: Spanish, 24-hour, in the site timezone — nev
   assert.equal(formatDayLabelEs(new Date(now.getTime() - 86_400_000), now), 'Ayer');
   assert.equal(formatLocalDateTime('nope'), '—');
   for (const rel of [
-    'components/contacts/shared/AppointmentsSection.tsx',
     'components/contacts/ContactTimeline.tsx',
+    'lib/ficha/format.ts',
   ]) {
     const src = read(rel);
     assert.doesNotMatch(src, /formatDateTime\(|formatChatTime\(|formatDayLabel\(/, `${rel}: no English 12-hour formatter`);
     assert.doesNotMatch(src, /America\/Bogota/, `${rel}: no hard-coded timezone`);
   }
-  assert.match(read('components/contacts/shared/AppointmentsSection.tsx'), /formatLocalDateTime\(appt\.startAt, appt\.siteTimezone\)/);
+  // ux-3: appointment dates in the fichas are the site's own (lib/ficha/format, siteTimezone).
+  assert.match(read('lib/ficha/build.ts'), /fichaDay\(a\.startAt, a\.siteTimezone, now\)/);
 });
 
 test('Spanish labels on the touched surfaces; internal keys unchanged', () => {
@@ -205,9 +205,8 @@ test('appointment links use their OWN site-local day across midnight', () => {
   assert.equal(agendaDateKey(iso, 'America/Bogota'), '2026-10-09');
   assert.equal(agendaDateKey(iso, 'Europe/Madrid'), '2026-10-10');
   assert.equal(agendaDateKey(iso), '2026-10-10', 'legacy callers retain the UTC fallback');
-  const record = read('components/contacts/ContactRecord.tsx');
-  assert.match(record, /appointmentTimezones=\{Object.fromEntries/);
-  assert.doesNotMatch(record, /timezone=\{props.appointments.next/);
+  const record = read('app/clients/[clientId]/contacts/[contactId]/page.tsx');
+  assert.match(record, /appointmentTimezones: Object.fromEntries\(appts.map\(\(a\) => \[a.id, a.site_timezone\]\)\)/, 'each appointment\'s own zone');
   assert.match(read('components/contacts/ContactTimeline.tsx'), /appointmentTimezones\[str\(it.ref.appointmentId\)/);
-  assert.match(read('components/contacts/shared/AppointmentsSection.tsx'), /agendaDateKey\(a.startAt, a.siteTimezone\)/);
+  assert.match(read('lib/ficha/build.ts'), /siteDayKey\(a\.startAt, a\.siteTimezone\)/, 'the agenda link uses the site-local day');
 });

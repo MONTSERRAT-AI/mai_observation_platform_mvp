@@ -51,7 +51,7 @@ const COPY: Record<string, TimelineKindCopy> = {
   // reads those orphan activity rows). The icon kinds stay in the union (harmless) for the fallback.
   tag_added: { title: "Etiqueta agregada", icon: "tag", weight: "quiet", source: "activity" },
   tag_removed: { title: "Etiqueta quitada", icon: "tag", weight: "quiet", source: "activity" },
-  stage_changed: { title: "Cambio de stage", icon: "stage", weight: "quiet", source: "activity" },
+  stage_changed: { title: "Cambio de etapa", icon: "stage", weight: "quiet", source: "activity" },
   contact_merged: { title: "Contactos fusionados", icon: "merge", weight: "quiet", source: "activity" },
   consent_changed: { title: "Consentimiento actualizado", icon: "consent", weight: "quiet", source: "activity" },
   // AT-1: lead origin + ad/post touches (reuse existing icons — no new UI icon this phase).

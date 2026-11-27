@@ -41,9 +41,9 @@ test('§6 the board initializes the separately loaded detail without a set-state
 });
 
 test('§6 the record links every sale to its own drawer', () => {
-  const card = read('components/contacts/ContactOpportunityCard.tsx');
-  assert.match(card, /\/clients\/\$\{clientId\}\/pipeline\?opp=\$\{opp\.id\}/, 'each OppBlock links to its sale');
-  assert.ok(card.includes('clientId: string'), 'the card takes the validated clientId');
+  // ux-3: the sale section links through the shared rule; only inside the Pipeline is it unlinked.
+  assert.match(read('lib/ficha/rules.ts'), /sale: \(clientId: string, opportunityId: string\) => `\/clients\/\$\{clientId\}\/pipeline\?opp=\$\{opportunityId\}`/);
+  assert.ok(read('lib/ficha/build.ts').includes('href: context === "pipeline" ? null : fichaHref.sale(raw.clientId, sale.id)'));
 });
 
 test('§5/§9 the machine (bot) contact shape never carried owner / tasks / do_not_contact — and still does not', () => {
