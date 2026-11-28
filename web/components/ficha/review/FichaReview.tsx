@@ -46,7 +46,7 @@ const INTENT_LABEL = (i: FichaIntent): string => {
     case "sale":
       return { qualify: "Calificar", unqualify: "Quitar calificación", lose: "Marcar perdida", reopen: "Reabrir venta" }[i.action];
     case "appointment":
-      return i.action === "status" ? `Cambiar el estado a «${i.value === "confirmed" ? "Confirmada" : i.value === "completed" ? "Completada" : "Sin confirmar"}»` : ({ confirm: "Confirmar cita", complete: "Marcar completada", charge: "Registrar cobro", book_again: "Reservar de nuevo", cancel: "Cancelar cita", no_show: "Marcar inasistencia" } as Record<string, string>)[i.action] ?? i.action;
+      return i.action === "status" ? `Cambiar el estado a «${i.value === "confirmed" ? "Confirmada" : i.value === "completed" ? "Completada" : "Sin confirmar"}»` : ({ confirm: "Confirmar cita", complete: "Completar y cobrar", charge: "Registrar cobro", book_again: "Reservar de nuevo", cancel: "Cancelar cita", no_show: "Marcar inasistencia" } as Record<string, string>)[i.action] ?? i.action;
     case "edit_row":
       return { when: "Cambiar fecha y hora", service: "Cambiar servicio", staff: "Cambiar profesional" }[i.row];
     case "new_appointment":

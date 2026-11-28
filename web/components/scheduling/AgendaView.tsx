@@ -1808,8 +1808,8 @@ export function AgendaView(props: {
                       : null
                   }
                   onStatus={(target, reason) =>
-                    // «Marcar completada» opens the charge step for whoever may record money; anyone
-                    // else completes as before (the appointment then reads «Cobro pendiente»).
+                    // «Completar y cobrar» opens the charge step for whoever may record money; anyone
+                    // else («Marcar completada») completes as before (it then reads «Cobro pendiente»).
                     target === "completed" && props.canRecordPayments
                       ? setCharge({ apptId: appt.id, mode: "complete" })
                       : run(

@@ -432,10 +432,21 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
     }
   }
 
+  // The footer's one primary (operator decision, 2026-11-28):
+  //   Sin confirmar, still ahead           → «Confirmar cita»
+  //   Confirmada, or its time has passed   → «Completar y cobrar»: the payments phase's single
+  //     operation (the charge step completes + records in one transaction). Before the start it
+  //     waits, disabled, like «Completada» in the state control (whose hint says why). A login
+  //     without payments.record cannot charge, so it reads «Marcar completada».
+  //   Completada, no payment yet           → «Registrar cobro» (payments.record)
+  //   Completada and paid (or no cobro to take), cancelled, no-show → «Reservar de nuevo»
+  const canCharge = has(viewer, "payments.record");
+  const completeLabel = canCharge ? "Completar y cobrar" : "Marcar completada";
   let primary: AppointmentFichaView["primary"] = null;
-  if (plan.primary === "confirmed") primary = { key: "confirm", label: "Confirmar cita" };
-  else if (plan.complete) primary = { key: "complete", label: "Marcar completada" };
-  else if (a.status === "completed" && raw.payment?.state === "pending" && has(viewer, "payments.record")) primary = { key: "charge", label: "Registrar cobro" };
+  if (plan.allowed && a.status === "scheduled" && !started) primary = { key: "confirm", label: "Confirmar cita" };
+  else if (plan.complete) primary = { key: "complete", label: completeLabel };
+  else if (plan.completeWaitsForStart && a.status === "confirmed") primary = { key: "complete", label: completeLabel, disabled: true };
+  else if (a.status === "completed" && raw.payment?.state === "pending" && canCharge) primary = { key: "charge", label: "Registrar cobro" };
   else if (!live && a.contactId && has(viewer, "agenda.book")) primary = { key: "book_again", label: "Reservar de nuevo" };
 
   const who = person?.identity.nameIsPlaceholder === false ? person.identity.name : "La persona";

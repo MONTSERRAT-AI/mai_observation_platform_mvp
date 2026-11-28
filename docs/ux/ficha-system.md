@@ -157,7 +157,13 @@ The Agenda hosts it (ux-4 B: `components/scheduling/agenda/AgendaAppointmentFich
 - **Cobro:** compact, one state line plus total and detail; «Anular cobro» (payments.void) asks for the reason; voided records stay listed.
 - **Reseña** (a completed appointment) and **Actividad** stay, as sections.
 - **The person:** the shared identity header and quick actions, so the WhatsApp conversation is one click away for every booking — manual, booking page or agent (an agent booking's own conversation wins, otherwise the person's latest). Then Visitas, Venta (it opens the sale in the Pipeline ficha), Notas.
-- **Footer:** one primary: «Confirmar cita», «Marcar completada» (it opens the charge step for `payments.record`), «Registrar cobro» or «Reservar de nuevo». «Cancelar cita» and «Marcar inasistencia» are in «Más acciones» and always confirm first, saying what happens:
+- **Footer:** one primary that fits the state (operator decision, 2026-11-28):
+  - Sin confirmar (still ahead) → «Confirmar cita».
+  - Confirmada, or its time has passed → «Completar y cobrar»: the payments phase's single operation — the charge step completes the appointment and records the cobro in one transaction, not two steps. Before the start it is shown disabled, like «Completada» in the state control. A login without `payments.record` cannot charge, so for it the same button reads «Marcar completada» and only completes (the appointment then reads «Cobro pendiente»).
+  - Completada with no payment → «Registrar cobro» (`payments.record`).
+  - Completada and paid → «Reservar de nuevo» (also after a cancellation or a no-show, `agenda.book`).
+
+  The service price stays at `agenda.view` and the late notice keeps its wording. «Cancelar cita» and «Marcar inasistencia» are in «Más acciones» and always confirm first, saying what happens:
   - Cancelar: the time is freed, it stays in the history as cancelled, and nobody is told unless a business automation does it; optional reasons (Cliente canceló, Reprogramará, Profesional no disponible, Otro).
   - Inasistencia: the person is marked as not attending; an open sale on the appointment is marked lost with the reason «No asistió».
 

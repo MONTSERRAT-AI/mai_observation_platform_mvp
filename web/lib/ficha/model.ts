@@ -299,7 +299,8 @@ export interface AppointmentFichaView {
   person: PersonFichaView | null;
   /** A walk-in / guest without a contact: just a name line. */
   guestLabel: string | null;
-  primary: { key: ApptFooterAction; label: string } | null;
+  /** `disabled`: «Completar y cobrar» on a confirmed appointment that has not started yet. */
+  primary: { key: ApptFooterAction; label: string; disabled?: boolean } | null;
   overflow: Array<{ key: ApptOverflowAction; label: string; confirm: ConfirmCopy }>;
   technical: TechItem[] | null;
 }

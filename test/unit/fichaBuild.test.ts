@@ -124,3 +124,29 @@ test('appointment: a professional login acts on its appointment but never sees t
   assert.equal(walkIn.guestLabel, 'Atención sin cita');
   assert.equal(walkIn.rows.bookedVia, 'Atención sin cita');
 });
+
+test('appointment footer: the decided mapping, one primary per state', () => {
+  const owner: FichaViewer = { perms: AGENCY_PERMISSIONS, isAgency: true, isProfessional: false };
+  const noCharge = viewer([...AGENCY_PERMISSIONS].filter((k) => k !== 'payments.record'));
+  const past = { startAt: hoursFromNow(-3), endAt: hoursFromNow(-2) };
+  const foot = (raw: ReturnType<typeof appointmentRaw>, v: FichaViewer = owner) => {
+    const p = buildAppointmentFicha(raw, v, NOW).primary;
+    return p ? [p.key, p.label, Boolean(p.disabled)] : null;
+  };
+  // Sin confirmar, still ahead → «Confirmar cita».
+  assert.deepEqual(foot(appointmentRaw()), ['confirm', 'Confirmar cita', false]);
+  // Confirmada → «Completar y cobrar» (the single complete + charge operation); before the start it waits.
+  assert.deepEqual(foot(appointmentRaw({ status: 'confirmed', ...past })), ['complete', 'Completar y cobrar', false]);
+  assert.deepEqual(foot(appointmentRaw({ status: 'confirmed' })), ['complete', 'Completar y cobrar', true]);
+  // Its time has passed, still unconfirmed → «Completar y cobrar» too.
+  assert.deepEqual(foot(appointmentRaw(past)), ['complete', 'Completar y cobrar', false]);
+  // Without payments.record nobody can charge: the same action only completes.
+  assert.deepEqual(foot(appointmentRaw({ status: 'confirmed', ...past }), noCharge), ['complete', 'Marcar completada', false]);
+  // Completada with no payment → «Registrar cobro»; completada and paid → «Reservar de nuevo».
+  const pending = { state: 'pending' as const, total: null, method: null, recordedByMe: null, paidAt: null };
+  assert.deepEqual(foot(appointmentRaw({ status: 'completed', ...past }, pending)), ['charge', 'Registrar cobro', false]);
+  const paid = { state: 'recorded' as const, total: '45000.00', method: 'Efectivo', recordedByMe: true, paidAt: hoursFromNow(-2) };
+  assert.deepEqual(foot(appointmentRaw({ status: 'completed', paymentLocked: true, ...past }, paid)), ['book_again', 'Reservar de nuevo', false]);
+  // Without the right to act on it, no primary on a live appointment.
+  assert.equal(foot(appointmentRaw({ canModify: false })), null);
+});

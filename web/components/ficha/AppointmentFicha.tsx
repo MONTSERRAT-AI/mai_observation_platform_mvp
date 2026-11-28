@@ -115,7 +115,7 @@ export function AppointmentFicha({
         <FichaFooter
           primary={
             view.primary
-              ? { label: pending ? "Guardando…" : view.primary.label, disabled: pending, onClick: () => emit({ type: "appointment", action: view.primary!.key }) }
+              ? { label: pending ? "Guardando…" : view.primary.label, disabled: pending || Boolean(view.primary.disabled), onClick: () => emit({ type: "appointment", action: view.primary!.key }) }
               : null
           }
           overflow={overflow}
