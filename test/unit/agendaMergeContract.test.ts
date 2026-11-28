@@ -65,7 +65,7 @@ test('an inactive barber is NEVER offered for a new booking or a reschedule', ()
   const src = read(VIEW);
   assert.ok(src.includes('const activeStaff = props.staff.filter((staff) => staff.active)'), 'the booking roster is the ACTIVE roster');
   assert.ok(src.includes('const staffChoices = props.lockStaffId ? activeStaff.filter((s) => s.id === props.lockStaffId) : activeStaff;'), 'the booking flow picker is built from activeStaff');
-  assert.ok(src.includes('...staffChoices].map((st) =>') && src.includes('...staffChoices].map((s) =>'), 'desktop and phone render only those options');
+  assert.ok(src.includes('...staffChoices.map((st) => ({ id: st.id') && src.includes('...staffChoices].map((s) =>'), 'desktop (the shared ficha) and phone render only those options');
   assert.ok(src.includes('staff: props.staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, photoUrl: s.photoUrl, tint: tintOf(s.id) })),'), 'reschedule offers only active professionals');
   assert.ok(/<WalkInPanel[\s\S]*?staff=\{props\.staff\.filter\(\(s\) => s\.active\)/.test(src), 'the walk-in panel offers only active professionals');
 });
