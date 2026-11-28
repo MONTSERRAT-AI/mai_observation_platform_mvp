@@ -9,7 +9,8 @@ import { priceLabelCOP } from "@/lib/money";
 import { fmtTime } from "@/lib/siteCalendar";
 import type { Appt } from "../AgendaView";
 import { SidePanel, type SidePanelHandle } from "./SidePanel";
-import { dayLabel } from "./AppointmentCard";
+import { useFichaDock } from "@/components/ficha/FichaDock";
+import { fichaDay } from "@/lib/ficha/format";
 import { STATUS_NAME } from "./status";
 
 /**
@@ -128,7 +129,7 @@ export function ChargePanel(props: {
   };
 
   const title = props.mode === "complete" ? "Completar cita" : "Registrar cobro";
-  const subtitle = `${apptClientLabel(appt)} · ${appt.service_name}${appt.staff_name ? ` con ${appt.staff_name}` : ""} · ${dayLabel(appt.start_at, props.timezone)}, ${fmtTime(appt.start_at, props.timezone)} · ${STATUS_NAME[appt.status] ?? appt.status}`;
+  const subtitle = `${apptClientLabel(appt)} · ${appt.service_name}${appt.staff_name ? ` con ${appt.staff_name}` : ""} · ${fichaDay(appt.start_at, props.timezone, new Date())}, ${fmtTime(appt.start_at, props.timezone)} · ${STATUS_NAME[appt.status] ?? appt.status}`;
   const methodLabel = methods.find((m) => m.key === f.methodKey)?.label ?? null;
   const svcUnder = check.serviceCents != null && appt.price != null && check.serviceCents < Math.round(Number(appt.price) * 100);
   const blocked = already || options.state !== "ready";
@@ -176,9 +177,12 @@ export function ChargePanel(props: {
   // Portalled (inside the agenda's tokens): on a phone the detail lives in a portalled sheet
   // while the desktop column is hidden, so the step must not mount inside that column.
   const host = useSyncExternalStore(noopSubscribe, () => document.body, () => null);
+  // ux-4 B: inside the appointment's FichaDock the step fills the dock (the dock itself is
+  // portalled as the phone's sheet), so it opens beside the agenda instead of over it.
+  const docked = useFichaDock() !== null;
   if (!host) return null;
-  return createPortal(
-    <div className="u-ag">
+  const panel = (
+    <div className="u-ag contents">
       <SidePanel
         name="charge"
         variant="card"
@@ -388,9 +392,10 @@ export function ChargePanel(props: {
           </span>
         </section>
       </SidePanel>
-    </div>,
-    host,
+    </div>
   );
+  if (docked) return panel;
+  return createPortal(panel, host);
 }
 
 function SumRow({ k, v, sub }: { k: string; v: string; sub?: string }) {

@@ -23,10 +23,10 @@ const SYSTEM = (): string => {
 };
 
 const VIEW = 'web/components/scheduling/AgendaView.tsx';
-/** The appointment detail moved out of AgendaView into a side panel of its own. */
-const PANEL = 'web/components/scheduling/agenda/AppointmentPanel.tsx';
-/** The detail's body (card language 5a), framed by the panel on desktop and the sheet on a phone. */
-const CARD = 'web/components/scheduling/agenda/AppointmentCard.tsx';
+/** ux-4 B: the appointment detail is the shared AppointmentFicha, hosted by the Agenda and docked
+ *  beside it (FichaDock) — the old side panel + card + phone sheet are gone. */
+const HOST = 'web/components/scheduling/agenda/AgendaAppointmentFicha.tsx';
+const FICHA = 'web/components/ficha/AppointmentFicha.tsx';
 const PREVIEW = 'web/components/scheduling/agenda/AppointmentPreview.tsx';
 const PAGE = 'web/app/clients/[clientId]/scheduling/agenda/page.tsx';
 const REPO = 'src/db/repositories/scheduling/appointments.ts';
@@ -83,17 +83,14 @@ test('identity is canonical — primary_identity replaced the raw phone column',
 });
 
 test('the appointment detail shows canonical identity — never the internal UUID', () => {
-  for (const rel of [CARD, PREVIEW]) {
-    const src = read(rel);
-    // The title is the contact's name; a walk-in without a contact shows what was typed,
-    // and only then the generic label — never a reference.
-    // One rule (web/lib/apptClientLabel.ts): name · «Sin nombre» · guest · «Atención sin cita» (walk-in only) · «Sin contacto».
-    assert.ok(src.includes('apptClientLabel(appt)'), `${rel}: the name is the title`);
-    // The canonical identity (phone-or-email) — absent for a staff login, so only drawn when sent.
-    assert.ok(src.includes('appt.primary_identity ?'), `${rel}: the canonical identity is shown when present`);
-    // public_reference is still carried for other uses, but must not be shown as identity.
-    assert.ok(!src.includes('public_reference'), `${rel}: the UUID/reference is not shown as identity`);
-  }
+  // The preview names the client and shows the canonical identity when it was sent.
+  const preview = read(PREVIEW);
+  assert.ok(preview.includes('apptClientLabel(appt)') && preview.includes('appt.primary_identity ?'), 'preview: name + canonical identity');
+  // The ficha's person comes from the SERVER build (formatted phone or @usuario, never a raw id).
+  const host = read(HOST);
+  assert.ok(host.includes('apptClientLabel(appt)'), 'the host names the client through the one rule');
+  assert.ok(host.includes('loadAppointmentFichaAction(props.clientId, appt.id)'), 'the person is built on the server');
+  for (const rel of [HOST, FICHA, PREVIEW]) assert.ok(!read(rel).includes('public_reference'), `${rel}: the reference is not shown as identity`);
 });
 
 test('the redesigned CALENDAR survived — main\'s horizontal card list did not', () => {
@@ -104,7 +101,7 @@ test('the redesigned CALENDAR survived — main\'s horizontal card list did not'
   }
   assert.ok(src.includes('HOUR_PX'), 'the vertical time grid is intact');
   assert.ok(src.includes('GRID_FROM_HOUR') && src.includes('GRID_TO_HOUR'), 'the operating window has a fallback');
-  assert.ok(src.includes('<AppointmentPanel'), 'the detail side panel is wired');
+  assert.ok(src.includes('<AgendaAppointmentFicha') && src.includes('<FichaDock'), 'the appointment ficha is docked beside the calendar');
   assert.ok(!src.includes('flex min-h-0 flex-1 gap-3 overflow-x-auto'), 'the old card list is gone');
   assert.ok(!src.includes('function ActBtn('), 'the old inline action buttons are gone');
 });
@@ -183,7 +180,10 @@ test('module gating and the real lifecycle actions survived', () => {
   }
   // Contact / conversation links only when the owning module is enabled.
   assert.ok(src.includes('appt.contact_id && props.contactsBase'), 'contact link is CRM-gated');
-  assert.ok(src.includes('appt.source_conversation_id && props.inboxBase'), 'conversation link is inbox-gated');
+  // ux-4 B: «Conversación» is the ficha's quick action, built on the server only with the Inbox
+  // (module on + inbox.view, never for a professional login) — for every booking, not only the agent's.
+  assert.ok(read('web/lib/ficha/load.ts').includes('const wantInbox = modules.inbox && p.has("inbox.view") && !viewer.isProfessional;'), 'conversation is inbox-gated');
+  assert.ok(!src.includes('appt.source_conversation_id && props.inboxBase'), 'the agenda no longer builds its own agent-only link');
   assert.ok(src.includes('listAppointmentActivityAction'), 'activity is the real read action');
 });
 
@@ -197,33 +197,34 @@ test('the TODOs explaining still-missing backend were not dropped', () => {
 
 // ─────────────── the UX consolidation pass (Senior Frontend Engineer) ───────────────
 
-test('selecting an appointment opens a side panel built from the shared Scheduling system', () => {
-  const panel = read(PANEL);
+test('selecting an appointment opens the shared ficha, docked beside the calendar', () => {
+  const view = read(VIEW);
+  const host = read(HOST);
+  const ficha = read(FICHA);
   const frame = read('web/components/scheduling/agenda/SidePanel.tsx');
-  // ONE side-panel frame for detail, Nueva cita, walk-in and blocks: 520 px, 12 px from the
-  // top/bottom/right, the whole height; the agenda is neither darkened nor trapped.
+  // The other agenda panels (Nueva cita, walk-in, blocks) keep the shared side-panel frame.
   assert.ok(frame.includes('fixed bottom-3 right-3 top-3 z-50 flex w-[min(520px,calc(100vw-24px))]'), '520 px floating panel with 12 px margins');
-  assert.ok(frame.includes('fixed inset-0 z-50 flex flex-col'), 'the whole screen on the phone');
   assert.ok(!frame.includes('bg-black/'), 'no scrim: the agenda stays visible');
-  assert.ok(frame.includes('overflow-y-auto') && frame.includes('<footer'), 'the body scrolls; the actions stay visible');
-  // Unsaved changes: X, Escape, outside click and links ask «Seguir editando / Descartar cambios».
   assert.ok(frame.includes('cancelLabel="Seguir editando"') && frame.includes('confirmLabel="Descartar cambios"'), 'the discard question');
-  assert.ok(frame.includes('useNavigationGuard'), 'links elsewhere are guarded too');
-  assert.ok(frame.includes('e.defaultPrevented') && frame.includes('[data-own-escape]'), 'Escape closes only the top layer');
-  assert.ok(frame.includes('back.isConnected') , 'focus returns to the opener');
-  const card = read(CARD);
-  assert.ok(panel.includes('<SidePanel') && panel.includes('variant="card"') && panel.includes('<AppointmentCard'), 'the detail composes the shared frame and the card');
-  // The state in one touch, from the shared plan (behaviour-tested in appointmentActionPlan.test.ts).
-  assert.ok(panel.includes('appointmentActionPlan({') && card.includes('plan.transitions.includes'), 'transitions come from the shared plan');
-  assert.ok(card.includes('if (target === "cancelled" || target === "no_show") {') && card.includes('role="alertdialog"'), 'cancel / no-show confirm first');
-  // Reagendar happens INSIDE the same panel and moves the same appointment.
-  assert.ok(panel.includes('<RescheduleInline') && read('web/components/scheduling/agenda/RescheduleInline.tsx').includes('rescheduleAppointmentAction('), 'reschedule inside the panel, the real move action');
-  assert.ok(panel.includes('if (phone) {') && panel.includes('<MobileAppointmentSheet'), 'the phone gets its own bottom sheet');
+  assert.ok(frame.includes('useNavigationGuard') && frame.includes('e.defaultPrevented') && frame.includes('[data-own-escape]'), 'guarded, Escape on the top layer');
+  // Inside the ficha's dock the side panel fills it (the charge step, deep-linked «Reagendar»).
+  assert.ok(frame.includes('const docked = useFichaDock() !== null;') && frame.includes('u-ag u-c5 flex h-full min-h-0 flex-col'), 'a side panel fills a dock');
+  // ux-4 B: ONE dock while an appointment is open; the shared ficha inside, from the shared plan.
+  assert.ok(view.includes('<FichaDock') && view.includes('inset="surface"') && view.includes('<AgendaAppointmentFicha'), 'the ficha is docked beside the grid');
+  assert.ok(view.includes('data-agenda-row'), 'the agenda and the ficha share one row');
+  assert.ok(host.includes('<AppointmentFicha') && host.includes('appointmentActionPlan({'), 'the host composes the shared ficha from the shared plan');
+  // Cancel / no-show confirm first, saying what happens.
+  const build = read('web/lib/ficha/build.ts');
+  assert.ok(build.includes('No se le avisa a nadie, salvo que una automatización del negocio lo haga.'), 'cancelling says nobody is told');
+  assert.ok(build.includes('la venta se marca perdida con el motivo «No asistió»'), 'no-show says the sale is lost');
+  // Reagendar happens inside the same dock and moves the same appointment.
+  assert.ok(view.includes('<RescheduleInline') && host.includes('<RescheduleInline') && read('web/components/scheduling/agenda/RescheduleInline.tsx').includes('rescheduleAppointmentAction('), 'reschedule inside the dock, the real move action');
+  // The phone gets the same ficha as a full-screen sheet, portalled out of the hidden desktop column.
+  assert.ok(read('web/components/ficha/FichaDock.tsx').includes('if (sheet) return createPortal(card, document.body);'), 'phone: the sheet is portalled');
   assert.ok(read('web/components/scheduling/agenda/status.ts').includes('NEXT_STATUSES'), 'transitions mirror the engine');
-  for (const fake of ['Añadir formulario', 'política de pagos', 'cita de grupo', 'Ver venta', 'Finalizar compra', 'Nota interna', 'inasistencias ·']) {
-    assert.ok(!panel.toLowerCase().includes(fake.toLowerCase()) && !card.toLowerCase().includes(fake.toLowerCase()), `no "${fake}" control`);
+  for (const fake of ['Añadir formulario', 'política de pagos', 'cita de grupo', 'Finalizar compra', 'Nota interna', 'inasistencias ·']) {
+    assert.ok(!host.toLowerCase().includes(fake.toLowerCase()) && !ficha.toLowerCase().includes(fake.toLowerCase()), `no "${fake}" control`);
   }
-  assert.ok(read(VIEW).includes('<AppointmentPanel'), 'the panel renders beside the grid, not instead of it');
 });
 
 test('hovering an appointment shows an informational, viewport-clamped preview', () => {
@@ -314,7 +315,7 @@ test('control geometry comes from ONE Scheduling system, not per-screen strings'
 test('control heights are absolute px, because this app scales the rem ramp', () => {
   // The root font-size is a preference (90% compact), so Tailwind's rem steps shrink:
   // h-11 = 39.6px (not 44), h-9 = 32.4px. Control heights are written in px.
-  for (const rel of [VIEW, PANEL, 'web/components/scheduling/ui/system.tsx', 'web/components/ui/controls.tsx', 'web/components/scheduling/ui/Menu.tsx']) {
+  for (const rel of [VIEW, HOST, 'web/components/scheduling/ui/system.tsx', 'web/components/ui/controls.tsx', 'web/components/scheduling/ui/Menu.tsx']) {
     const src = read(rel).replace(/\/\*[\s\S]*?\*\//g, '');
     for (const rem of [' h-7\\b', ' h-8\\b', ' h-9\\b', ' h-11\\b']) {
       assert.ok(!new RegExp(rem).test(src), `${rel}: no rem-scale${rem.replace('\\\\b', '')} control height`);
@@ -323,19 +324,18 @@ test('control heights are absolute px, because this app scales the rem ramp', ()
   assert.ok(SYSTEM().includes('export const INPUT = `${FIELD} h-[44px] lg:h-[40px]`;'), 'fields are a real 44px on touch');
 });
 
-test('a confirmation inside the detail is IN PLACE (card 5a): nothing else in the card can be reached', () => {
-  const card = read(CARD);
+test('a confirmation inside the detail is IN PLACE: a sheet over the ficha, «Volver» first', () => {
+  const shell = read('web/components/ficha/FichaShell.tsx');
   const sys = SYSTEM();
-  // Cancel / no-show confirm in a box under the state (the approved sheet), not a modal: the
-  // rest of the card is inert and the footer's actions are disabled while it is open; focus
-  // lands on the safe choice; the box goes once the server applied the change.
-  assert.equal(card.match(/inert=\{Boolean\(asking\) \|\| undefined\}/g)?.length, 2, 'the state and the sections are inert behind it');
-  assert.ok(card.includes('disabled={Boolean(asking)}'), 'the footer primary waits for the answer');
-  assert.ok(card.includes('<button type="button" autoFocus data-size="sm" className="u-focus c5-btn" onClick={() => setConfirm(null)}'), 'focus lands on «Volver»');
-  assert.ok(card.includes('const asking = confirm && live && plan.transitions.includes(confirm.target) ? confirm : null;'), 'it lives only while the change is still possible');
+  // Cancel / no-show confirm in the ficha's own confirmation (docs/ux/ficha-system.md): it covers
+  // the body (nothing else can be reached), focus lands on the safe choice, cancel keeps its reasons.
+  assert.ok(shell.includes('className="absolute inset-0 z-20 flex flex-col justify-end') && shell.includes('role="alertdialog"') && shell.includes('aria-modal="true"'), 'covers the ficha');
+  assert.ok(shell.includes('back.current?.focus();'), 'focus lands on «Volver»');
+  assert.ok(shell.includes('copy.reasons && copy.reasons.length > 0'), 'optional reasons (cancel)');
+  assert.ok(read('web/lib/ficha/build.ts').includes('reasons: CANCEL_REASONS'), 'the agenda\'s cancel reasons');
+  assert.ok(read(FICHA).includes('disabled: pending'), 'the primary waits for the answer');
   assert.ok(sys.includes('querySelector<HTMLElement>("[data-autofocus]")') && sys.includes('data-autofocus>'), 'the shared confirm layer keeps its safe default');
-  const overlay = read('web/components/ui/Overlay.tsx');
-  assert.ok(overlay.includes('!el.closest("[inert]")'), 'the focus trap ignores inert content');
+  assert.ok(read('web/components/ui/Overlay.tsx').includes('!el.closest("[inert]")'), 'the focus trap ignores inert content');
 });
 
 test('blocked time shows in EVERY agenda layout, not only the day columns', () => {
@@ -412,10 +412,8 @@ test('Claro rail: graphite tokens on the default rail; Light keeps Light; dark m
 
 test('completion FILLS with the service colour — no generic green on a completed appointment', () => {
   const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
-  const panel = r('web/components/scheduling/agenda/AppointmentPanel.tsx') + r('web/components/scheduling/agenda/AppointmentCard.tsx');
-  assert.ok(!panel.includes('"var(--ag-done-bar)"'), 'the card bar keeps the service colour when completed');
-  assert.ok(panel.includes('status === "no_show" ? "var(--c5-red-fg)" : status === "cancelled" ? "var(--c5-ctrl-bd)" : "var(--appt-rule, var(--c5-sec))"'), 'only no-show / cancelled change the bar');
-  assert.equal(panel.match(/<StateChip status=\{appt\.status\} toneClass=\{props\.toneClass\} \/>/g)?.length, 1, 'the card chip gets the service family');
+  // ux-4 B: the appointment ficha's state is the shared read-only chip in its header.
+  assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('<ApptStatusChip status={view.status} label={view.statusLabel} />'), 'the ficha header chip');
   assert.ok(r('web/components/scheduling/agenda/AgendaChrome.tsx').includes('const done = status === "completed" ? `${toneClass ?? ""} u-ag-done-chip` : "";'), 'one chip rule: never green');
   assert.ok(r('web/app/globals.css').includes('.u-ag .u-ag-done-chip { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 18%, var(--surface)); color: var(--foreground);'), 'filled with the service colour');
   assert.ok(r('web/components/scheduling/agenda/AppointmentPreview.tsx').includes('<StateChip status={appt.status} size="sm" toneClass='), 'hover preview');
@@ -450,5 +448,5 @@ test('feedback: highlight only after the server confirms; recalculating is said 
   assert.ok(css.includes('.u-ag .u-ag-flash { animation: none; box-shadow: 0 0 0 2px var(--foreground); }'), 'reduced motion: a still ring');
   assert.ok(r('web/components/scheduling/agenda/ScheduleFormParts.tsx').includes('if (props.loading && items.length === 0) return <Recalc />;'), 'no stale «all clear» while recalculating');
   assert.ok(r('web/components/scheduling/agenda/AgendaChrome.tsx').includes('const POP = "u-pop-in '), 'menus open in 150 ms');
-  assert.ok(r('web/components/scheduling/agenda/AppointmentCard.tsx').includes('Guardando: ${segment.find((x) => x.status === shownSaving)?.label'), 'the state being saved is announced');
+  assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('{pending ? "Guardando…" : ""}'), 'the change being saved is announced');
 });

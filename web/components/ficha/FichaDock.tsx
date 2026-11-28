@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useIsOverlayWidth, useTrappedPanel } from "@/components/ui/Overlay";
 
 /**
@@ -92,6 +93,9 @@ export function FichaDock({
     </section>
   );
 
+  // The phone sheet covers the whole screen, so it is portalled to <body>: a host whose desktop
+  // column is hidden on a phone (the Agenda) still shows it. Docked, it stays in its row.
+  if (sheet) return createPortal(card, document.body);
   return (
     <div
       data-ficha-dock-slot={inset}

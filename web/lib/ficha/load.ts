@@ -278,7 +278,15 @@ export async function loadAppointmentRaw(
   clientId: string,
   a: AppointmentListItem,
   viewer: FichaViewer,
-  ctx: { modules: FichaModules; staff: Map<string, StaffRow>; timezone: string; viewerUserId: string },
+  ctx: {
+    modules: FichaModules;
+    staff: Map<string, StaffRow>;
+    timezone: string;
+    viewerUserId: string;
+    /** The Agenda's own per-appointment answer (gateAppointment with agenda.book); the review page
+     *  approximates it. */
+    canModify?: boolean;
+  },
 ): Promise<AppointmentRaw> {
   const wantPayment = viewer.perms.has("payments.view");
   const [recorded, methods, person] = await Promise.all([
@@ -286,7 +294,9 @@ export async function loadAppointmentRaw(
     wantPayment && a.status === "completed" ? listPaymentMethods(tenantId, clientId) : Promise.resolve([]),
     a.contact_id
       ? loadPersonRaw(tenantId, clientId, a.contact_id, viewer, {
-          ...ctx,
+          modules: ctx.modules,
+          staff: ctx.staff,
+          timezone: ctx.timezone,
           // The appointment's own conversation (an agent booking) wins; otherwise the person's latest.
           ...(a.source_conversation_id ? { conversationId: a.source_conversation_id } : {}),
         })
@@ -304,7 +314,7 @@ export async function loadAppointmentRaw(
       guestName: a.guest_name,
       // The agenda computes this per appointment with the server's own gate; an agency viewer
       // passes it (canAccessSchedulingSite/Staff are true for non-professional logins).
-      canModify: !viewer.isProfessional,
+      canModify: ctx.canModify ?? !viewer.isProfessional,
       // Known only to a viewer who may see payments — the Agenda's lock reads payment_state, which
       // is likewise only loaded with payments.view (the server refuses the change regardless).
       paymentLocked: !!recorded,

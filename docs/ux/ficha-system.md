@@ -145,15 +145,21 @@ The order is set in `PERSON_SECTION_ORDER`:
 
 ## The appointment ficha
 
+The Agenda hosts it (ux-4 B: `components/scheduling/agenda/AgendaAppointmentFicha.tsx`), built on the server for the login (`loadAppointmentFichaAction`) and docked beside the agenda in the shared `FichaDock`; the agenda shrinks to make room. The charge step and a deep-linked «Reagendar» open inside the same dock.
+
 - **Header:** the service, a read-only state chip, and who the appointment is for.
-- **The state control** is the first thing in the body: «Sin confirmar», «Confirmada», «Completada». «Completada» waits for the start time.
-- **The «time has passed» notice** is short:
-  - «Ya pasó la hora y sigue sin confirmar. Marca qué pasó.»
-  - «Ya pasó la hora. Marca si asistió.»
-- **Cita rows:** Fecha y hora · Servicio (list price) · Profesional (photo) · Origen (the person's origin chip) · Agendada por (Reserva en línea, Agente de reservas, Mostrador, Atención sin cita). Each row is editable in place, as in the Agenda today. A recorded payment locks Servicio and Profesional; the reason is said once.
-- **Cobro:** compact, one state line plus total and detail.
-- **The person:** the shared identity header and quick actions, so the WhatsApp conversation is one click away.
-- **Footer:** one primary: «Confirmar cita», «Marcar completada», «Registrar cobro» or «Reservar de nuevo». «Cancelar cita» and «Marcar inasistencia» are in «Más acciones» and always confirm first.
+- **The state control** is the first thing in the body: «Sin confirmar», «Confirmada», «Completada». «Completada» waits for the start time and says so in words under the control («Completada se habilita cuando empiece la cita.»).
+- **The «time has passed» notice** is one short line with the two outcomes inline:
+  - «Ya pasó la hora y sigue sin confirmar. Marca qué pasó.» Completada · Inasistencia
+  - «Ya pasó la hora. Marca si asistió.» Completada · Inasistencia
+  Inasistencia asks first, like the overflow item.
+- **Cita rows:** Fecha y hora · Servicio (list price) · Profesional (photo) · Origen (the person's origin chip) · Agendada por (Reserva en línea, Agente de reservas, Mostrador, Atención sin cita). Each row opens the Agenda's own editor under it, with the Agenda's rules: a future time reschedules with availability, a past or completed one is a correction; a recorded payment locks Servicio and Profesional (said once) — the owner gets «Anular cobro y cambiar» (void → change → re-charge), anyone else is told to ask; a professional login never edits money-related fields.
+- **Cobro:** compact, one state line plus total and detail; «Anular cobro» (payments.void) asks for the reason; voided records stay listed.
+- **Reseña** (a completed appointment) and **Actividad** stay, as sections.
+- **The person:** the shared identity header and quick actions, so the WhatsApp conversation is one click away for every booking — manual, booking page or agent (an agent booking's own conversation wins, otherwise the person's latest). Then Visitas, Venta (it opens the sale in the Pipeline ficha), Notas.
+- **Footer:** one primary: «Confirmar cita», «Marcar completada» (it opens the charge step for `payments.record`), «Registrar cobro» or «Reservar de nuevo». «Cancelar cita» and «Marcar inasistencia» are in «Más acciones» and always confirm first, saying what happens:
+  - Cancelar: the time is freed, it stays in the history as cancelled, and nobody is told unless a business automation does it; optional reasons (Cliente canceló, Reprogramará, Profesional no disponible, Otro).
+  - Inasistencia: the person is marked as not attending; an open sale on the appointment is marked lost with the reason «No asistió».
 
 ## «Nueva cita»
 

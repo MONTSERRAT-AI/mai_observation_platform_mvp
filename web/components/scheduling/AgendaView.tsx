@@ -45,7 +45,9 @@ import {
 } from "@/lib/schedulingActions";
 import { ChargePanel } from "./agenda/ChargePanel";
 import { PendingChargesPanel } from "./agenda/PendingChargesPanel";
-import { AppointmentPanel } from "./agenda/AppointmentPanel";
+import { AgendaAppointmentFicha } from "./agenda/AgendaAppointmentFicha";
+import { RescheduleInline } from "./agenda/RescheduleInline";
+import { FichaDock } from "@/components/ficha/FichaDock";
 import { useNavigationGuard } from "@/components/ui/module/useEditorGuard";
 import type { ContactMatch } from "@/lib/walkInContact";
 import { RescheduleFlow } from "./agenda/RescheduleFlow";
@@ -211,20 +213,6 @@ const WEEK_HOUR_PX = 80;
  */
 const GRID_FROM_HOUR = 9;
 const GRID_TO_HOUR = 20;
-
-/**
- * Where a booking came from, in Spanish. `appointments.origin` is a CHECK-constrained
- * enum ('public' | 'n8n' | 'internal' | 'walk_in') and the record was printing the raw
- * value — staff read "internal" in an otherwise fully translated screen. An unknown
- * value falls through to itself rather than to a guess, so a new origin added to the
- * constraint shows up visibly instead of silently mislabelled.
- */
-const ORIGIN_LABEL: Record<string, string> = {
-  public: "Reserva en línea",
-  n8n: "Agente de reservas",
-  internal: "Mostrador",
-  walk_in: "Atención sin cita",
-};
 
 /** Spanish names for the four storable service families — the agenda's colour key. */
 const SERVICE_FAMILY_LABEL: Partial<Record<ApptCategory, string>> = {
@@ -654,7 +642,6 @@ export function AgendaView(props: {
     router.push(`${props.basePath}?${params.toString()}`);
   };
 
-  const fromQS = props.from ? `?from=${encodeURIComponent(props.from)}` : "";
   /** Professionals + states currently filtered — the counter on the Filtros icon. */
   const activeFilters = (staffSel.length > 0 ? 1 : 0) + (statesOn.length < ALL_STATES.length ? 1 : 0);
   /** The site whose day is on screen — the scope line in the title band. */
@@ -925,7 +912,6 @@ export function AgendaView(props: {
   }, [isWeek, props.rangeStartIso, tz]);
   const shownDayKeys = isWeek ? weekDays : [zonedParts(props.dayStartIso, tz).dayKey];
   const nowVisible = shownDayKeys.includes(nowParts.dayKey) && nowParts.h >= fromHour && nowParts.h < toHour;
-  const teamColors = staffColors(props.staff.map((s) => s.id));
   const weekCountsFromRange: Record<string, number> = {};
   for (const a of props.appointments) {
     if (a.status === "cancelled" || (props.lockStaffId && a.staff_id !== props.lockStaffId)) continue;
@@ -1235,7 +1221,10 @@ export function AgendaView(props: {
              its right: Día | Semana, ‹ Hoy ›, «Más opciones de agenda» (filtros, bloqueos,
              ausencias, horarios, equipo) and + Nueva cita. Below, the grid by professional
              (day) or the week board by professional (week). */}
-      <div className="u-ag -m-[var(--content-pad)] flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] max-md:hidden">
+      <div className="u-ag -m-[var(--content-pad)] flex min-h-0 flex-1 overflow-hidden bg-[var(--surface)] max-md:hidden" data-agenda-row>
+        {/* ux-4 B: the agenda column and the appointment's ficha share ONE row — the ficha is docked
+            beside the agenda (FichaDock), never over it; the agenda shrinks to make room. */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className={`${AG_HEAD_CAL} relative z-30`}>
           <DateTitle
             label={agendaTitle(isWeek ? "week" : "day", props.date, weekDays[0])}
@@ -1642,138 +1631,6 @@ export function AgendaView(props: {
             )}
           </section>
 
-        {(selected || deskReschedule) && !formReschedule ? (() => {
-          const appt = (deskReschedule ?? selected) as Appt;
-          if (charge && charge.apptId === appt.id && !deskReschedule) {
-            return (
-              <ChargePanel
-                key={`charge:${appt.id}:${charge.mode}`}
-                clientId={props.clientId}
-                appt={appt}
-                timezone={tz}
-                mode={charge.mode}
-                toneClass={appointmentToneClass(appt)}
-                onClose={() => setCharge(null)}
-                onDone={(m) => {
-                  setCharge(null);
-                  setNotice(m);
-                  // Highlight the card once the server-confirmed state is drawn.
-                  try {
-                    window.sessionStorage.setItem(FLASH_KEY, appt.id);
-                  } catch {
-                    /* nicety */
-                  }
-                  router.refresh();
-                }}
-                onCompleteWithout={
-                  charge.mode === "complete"
-                    ? () => {
-                        setCharge(null);
-                        run(() => completeAppointmentAction(props.clientId, appt.id), "Cita completada · cobro pendiente");
-                      }
-                    : undefined
-                }
-              />
-            );
-          }
-          return (
-          <AppointmentPanel
-            key={`${appt.id}:${deskReschedule ? "r" : "d"}`}
-            appt={appt}
-            clientId={props.clientId}
-            timezone={tz}
-            toneClass={appointmentToneClass(appt)}
-            siteName={currentSite?.name ?? "Sede actual"}
-            originLabel={ORIGIN_LABEL[appt.origin] ?? (appt.origin || "—")}
-            canOperate={props.canOperate}
-            canModify={appt.can_modify}
-            covered={false}
-            pending={pending}
-            error={error}
-            review={appt.review}
-            startInReschedule={Boolean(deskReschedule)}
-            reschedule={rescheduleConfig()}
-            services={props.services}
-            staff={rescheduleConfig().staff}
-            others={props.appointments}
-            isStaffLogin={props.lockStaffId != null}
-            onTimeRescheduled={({ dayKey, appointmentId }) => afterReschedule(dayKey, appointmentId, "Fecha y hora cambiadas")}
-            onEdited={(verb) => {
-              setNotice(verb);
-              // Highlight the card once the server-confirmed change is drawn.
-              try {
-                window.sessionStorage.setItem(FLASH_KEY, appt.id);
-              } catch {
-                /* nicety */
-              }
-              router.refresh();
-            }}
-            onContactSaved={(m) => {
-              setNotice(m);
-              router.refresh();
-            }}
-            contactHref={appt.contact_id && props.contactsBase ? `${props.contactsBase}/${appt.contact_id}${fromQS}` : null}
-            conversationHref={
-              appt.source_conversation_id && props.inboxBase
-                ? `${props.inboxBase}?c=${encodeURIComponent(appt.source_conversation_id)}`
-                : null
-            }
-            // "Volver a reservar": the existing book-for-contact deep link (the page only
-            // honours it with CRM on and the contact in this client).
-            bookAgainHref={
-              props.canOperate && appt.contact_id && props.contactsBase
-                ? `${props.basePath}?site=${encodeURIComponent(props.currentSiteId)}&book=${encodeURIComponent(appt.contact_id)}`
-                : null
-            }
-            onClose={() => {
-              setSelectedId(null);
-              if (deskReschedule) setModal(null);
-              // Focus goes back to the card that opened it (the panel's own opener may be gone,
-              // e.g. after «Reagendar» replaced the detail).
-              window.requestAnimationFrame(() => {
-                const card = [...document.querySelectorAll<HTMLElement>(`[data-appt-card][data-appt-id="${CSS.escape(appt.id)}"]`)].find((n) => n.getClientRects().length > 0);
-                card?.focus({ preventScroll: true });
-              });
-            }}
-            onLocate={() => locateAppointment(appt.id)}
-            payment={
-              props.canViewPayments
-                ? {
-                    clientId: props.clientId,
-                    canRecord: Boolean(props.canRecordPayments) && appt.can_modify,
-                    canVoid: Boolean(props.canVoidPayments),
-                    onRecord: () => setCharge({ apptId: appt.id, mode: "record" }),
-                    onChanged: (m) => {
-                      setNotice(m);
-                      router.refresh();
-                    },
-                  }
-                : null
-            }
-            onStatus={(target, reason) =>
-              // «Completar cita» opens the charge step for whoever may record money; anyone else
-              // completes as before (the appointment then reads «Cobro pendiente»).
-              target === "completed" && props.canRecordPayments
-                ? setCharge({ apptId: appt.id, mode: "complete" })
-                : run(
-                () =>
-                  target === "confirmed"
-                    ? confirmAppointmentAction(props.clientId, appt.id)
-                    : target === "completed"
-                      ? completeAppointmentAction(props.clientId, appt.id)
-                      : target === "no_show"
-                        ? noShowAppointmentAction(props.clientId, appt.id)
-                        : cancelAppointmentAction(props.clientId, appt.id, reason),
-                target === "confirmed" ? "Cita confirmada" : target === "completed" ? "Cita completada" : target === "no_show" ? "Inasistencia registrada" : "Cita cancelada",
-              )
-            }
-            staffColor={teamColors.get(appt.staff_id)}
-            staffTint={tintOf(appt.staff_id)}
-            loadActivity={() => listAppointmentActivityAction(props.clientId, appt.id)}
-            loadReviewLink={() => getReviewLinkAction(props.clientId, appt.id)}
-          />
-          );
-        })() : null}
         {preview && !selected && !modal ? (
           <AppointmentPreview
             id="appt-preview"
@@ -1792,10 +1649,159 @@ export function AgendaView(props: {
         <div className="sr-only">
           <AutoRefresh intervalSeconds={20} />
         </div>
+        </div>
+
+        {/* THE APPOINTMENT'S FICHA — one dock while an appointment is open (phones: the dock is a
+            full-screen sheet, portalled out of this hidden column). Inside it: the charge step, the
+            deep-linked «Reagendar», or the ficha itself; swapping between them, or opening another
+            appointment, never moves the panel. */}
+        {(selected || deskReschedule) && !formReschedule ? (() => {
+          const appt = (deskReschedule ?? selected) as Appt;
+          const closeFicha = () => {
+            setSelectedId(null);
+            setCharge(null);
+            if (deskReschedule) setModal(null);
+          };
+          const charging = charge && charge.apptId === appt.id && !deskReschedule ? charge : null;
+          return (
+            <FichaDock
+              label={`Cita de ${apptClientLabel(appt)}`}
+              // The charge step and «Reagendar» own Escape / closing (their unsaved-changes guard).
+              onClose={charging || deskReschedule ? undefined : closeFicha}
+              inset="surface"
+            >
+              {charging ? (
+                <ChargePanel
+                  key={`charge:${appt.id}:${charging.mode}`}
+                  clientId={props.clientId}
+                  appt={appt}
+                  timezone={tz}
+                  mode={charging.mode}
+                  toneClass={appointmentToneClass(appt)}
+                  onClose={() => setCharge(null)}
+                  onDone={(m) => {
+                    setCharge(null);
+                    setNotice(m);
+                    // Highlight the card once the server-confirmed state is drawn.
+                    try {
+                      window.sessionStorage.setItem(FLASH_KEY, appt.id);
+                    } catch {
+                      /* nicety */
+                    }
+                    router.refresh();
+                  }}
+                  onCompleteWithout={
+                    charging.mode === "complete"
+                      ? () => {
+                          setCharge(null);
+                          run(() => completeAppointmentAction(props.clientId, appt.id), "Cita completada · cobro pendiente");
+                        }
+                      : undefined
+                  }
+                />
+              ) : deskReschedule ? (
+                <RescheduleInline
+                  clientId={props.clientId}
+                  siteId={props.currentSiteId}
+                  timezone={tz}
+                  appt={appt}
+                  staff={rescheduleConfig().staff}
+                  lockStaffId={props.lockStaffId}
+                  openWeekdays={openWeekdays}
+                  onDirty={() => {}}
+                  onCancel={closeFicha}
+                  onDone={({ dayKey, appointmentId }) => afterReschedule(dayKey, appointmentId)}
+                  frame={(body, footer) => (
+                    <SidePanel name="reschedule" variant="card" title={apptClientLabel(appt)} subtitle="Cambiar fecha y hora · la misma cita" bodyClassName="pt-4 pb-5" onClose={closeFicha} footer={footer}>
+                      {body}
+                    </SidePanel>
+                  )}
+                />
+              ) : (
+                <AgendaAppointmentFicha
+                  appt={appt}
+                  clientId={props.clientId}
+                  timezone={tz}
+                  siteName={currentSite?.name ?? "Sede actual"}
+                  canOperate={props.canOperate}
+                  pending={pending}
+                  error={error}
+                  review={appt.review}
+                  services={props.services}
+                  staff={rescheduleConfig().staff}
+                  others={props.appointments}
+                  reschedule={props.canOperate ? { siteId: props.currentSiteId, openWeekdays, lockStaffId: props.lockStaffId } : null}
+                  isStaffLogin={props.lockStaffId != null}
+                  bookAgainHref={
+                    props.canOperate && appt.contact_id && props.contactsBase
+                      ? `${props.basePath}?site=${encodeURIComponent(props.currentSiteId)}&book=${encodeURIComponent(appt.contact_id)}`
+                      : null
+                  }
+                  onBookAgain={(href) => router.push(href)}
+                  onClose={() => {
+                    closeFicha();
+                    // Focus goes back to the card that opened it.
+                    window.requestAnimationFrame(() => {
+                      const card = [...document.querySelectorAll<HTMLElement>(`[data-appt-card][data-appt-id="${CSS.escape(appt.id)}"]`)].find((n) => n.getClientRects().length > 0);
+                      card?.focus({ preventScroll: true });
+                    });
+                  }}
+                  onTimeRescheduled={({ dayKey, appointmentId }) => afterReschedule(dayKey, appointmentId, "Fecha y hora cambiadas")}
+                  onEdited={(verb) => {
+                    setNotice(verb);
+                    try {
+                      window.sessionStorage.setItem(FLASH_KEY, appt.id);
+                    } catch {
+                      /* nicety */
+                    }
+                    router.refresh();
+                  }}
+                  onContactSaved={(m) => {
+                    setNotice(m);
+                    router.refresh();
+                  }}
+                  payment={
+                    props.canViewPayments
+                      ? {
+                          clientId: props.clientId,
+                          canRecord: Boolean(props.canRecordPayments) && appt.can_modify,
+                          canVoid: Boolean(props.canVoidPayments),
+                          onRecord: () => setCharge({ apptId: appt.id, mode: "record" }),
+                          onChanged: (m) => {
+                            setNotice(m);
+                            router.refresh();
+                          },
+                        }
+                      : null
+                  }
+                  onStatus={(target, reason) =>
+                    // «Marcar completada» opens the charge step for whoever may record money; anyone
+                    // else completes as before (the appointment then reads «Cobro pendiente»).
+                    target === "completed" && props.canRecordPayments
+                      ? setCharge({ apptId: appt.id, mode: "complete" })
+                      : run(
+                          () =>
+                            target === "confirmed"
+                              ? confirmAppointmentAction(props.clientId, appt.id)
+                              : target === "completed"
+                                ? completeAppointmentAction(props.clientId, appt.id)
+                                : target === "no_show"
+                                  ? noShowAppointmentAction(props.clientId, appt.id)
+                                  : cancelAppointmentAction(props.clientId, appt.id, reason),
+                          target === "confirmed" ? "Cita confirmada" : target === "completed" ? "Cita completada" : target === "no_show" ? "Inasistencia registrada" : "Cita cancelada",
+                        )
+                  }
+                  loadActivity={() => listAppointmentActivityAction(props.clientId, appt.id)}
+                  loadReviewLink={() => getReviewLinkAction(props.clientId, appt.id)}
+                />
+              )}
+            </FichaDock>
+          );
+        })() : null}
       </div>
 
       {/* PHONE «Cambiar fecha y hora» — the full-screen two-step flow. From md up the same
-          move happens INSIDE the appointment's panel (AppointmentPanel → RescheduleInline). */}
+          move happens INSIDE the appointment's ficha dock (RescheduleInline). */}
       {modal && modal.mode === "reschedule" && props.canOperate && isPhoneWidth ? (
         <RescheduleFlow
           clientId={props.clientId}
