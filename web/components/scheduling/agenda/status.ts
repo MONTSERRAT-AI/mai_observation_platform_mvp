@@ -31,6 +31,9 @@ export const NEXT_STATUSES: Record<string, AppointmentStatus[]> = {
   no_show: [],
 };
 
+/** «Cancelar cita»: the optional reasons offered in its confirmation (stored with the event). */
+export const CANCEL_REASONS = ["Cliente canceló", "Reprogramará", "Profesional no disponible", "Otro"] as const;
+
 /** Transitions that can't be undone from the agenda — they ask for confirmation first. */
 export const DESTRUCTIVE: ReadonlySet<string> = new Set(["cancelled", "no_show"]);
 

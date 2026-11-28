@@ -348,14 +348,31 @@ function OverflowMenu({ items, onPick }: { items: OverflowItem[]; onPick: (item:
   );
 }
 
-/** The in-ficha confirmation (cancel, no-show): a sheet over the footer, «Volver» focused first. */
-export function FichaConfirm({ copy, onCancel, onConfirm }: { copy: ConfirmCopy; onCancel: () => void; onConfirm: () => void }) {
+/**
+ * The in-ficha confirmation (cancel, no-show): a sheet over the footer, «Volver» focused first. It
+ * says what will happen. With `copy.reasons` it offers them as optional chips; «Otro» opens a short
+ * text, and the chosen reason goes to `onConfirm`.
+ */
+export function FichaConfirm({
+  copy,
+  onCancel,
+  onConfirm,
+  pending = false,
+}: {
+  copy: ConfirmCopy;
+  onCancel: () => void;
+  onConfirm: (reason?: string) => void;
+  pending?: boolean;
+}) {
   const back = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const bodyId = useId();
+  const [reason, setReason] = useState<string | null>(null);
+  const [other, setOther] = useState("");
   useEffect(() => {
     back.current?.focus();
   }, []);
+  const chosen = reason === "Otro" ? other.trim() || "Otro" : (reason ?? undefined);
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-end bg-black/30" data-ficha-confirm>
       <div
@@ -377,12 +394,49 @@ export function FichaConfirm({ copy, onCancel, onConfirm }: { copy: ConfirmCopy;
         <p id={bodyId} className="mt-1 text-[0.8125rem] leading-5 text-muted">
           {copy.body}
         </p>
+        {copy.reasons && copy.reasons.length > 0 ? (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="text-[0.75rem] font-medium text-muted">Motivo (opcional)</p>
+            <div role="radiogroup" aria-label="Motivo" className="flex flex-wrap gap-1.5">
+              {copy.reasons.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  role="radio"
+                  aria-checked={reason === r}
+                  onClick={() => setReason(reason === r ? null : r)}
+                  className={`u-focus inline-flex h-8 items-center rounded-full border px-3 text-[0.8125rem] transition-colors motion-reduce:transition-none ${
+                    reason === r ? "border-ink bg-ink text-ink-fg" : "border-line-strong bg-surface text-foreground hover:bg-subtle"
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            {reason === "Otro" ? (
+              <textarea
+                value={other}
+                onChange={(e) => setOther(e.target.value)}
+                maxLength={500}
+                rows={2}
+                aria-label="Describe el motivo"
+                placeholder="Describe el motivo"
+                className="u-focus resize-none rounded-lg border border-line-strong bg-surface px-3 py-2 text-[0.875rem] text-foreground placeholder:text-faint"
+              />
+            ) : null}
+          </div>
+        ) : null}
         <div className="mt-4 flex justify-end gap-2">
-          <button ref={back} type="button" className={FICHA_SECONDARY_CLS} onClick={onCancel}>
+          <button ref={back} type="button" className={FICHA_SECONDARY_CLS} onClick={onCancel} disabled={pending}>
             Volver
           </button>
-          <button type="button" className={`${BTN} bg-sch-destructive font-semibold text-white hover:bg-sch-destructive-hover`} onClick={onConfirm}>
-            {copy.confirmLabel}
+          <button
+            type="button"
+            aria-busy={pending || undefined}
+            className={`${BTN} bg-sch-destructive font-semibold text-white hover:bg-sch-destructive-hover`}
+            onClick={() => !pending && onConfirm(chosen)}
+          >
+            {pending ? "Guardando…" : copy.confirmLabel}
           </button>
         </div>
       </div>

@@ -8,7 +8,7 @@ import { priceLabelCOP } from "@/lib/money";
 import { originColumnAdName, originColumnChip, originColumnDetail, originGroupOf, originKindLabel } from "@/lib/originDisplay";
 import { LOST_REASON_LABEL, STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
 import { siteDayKey } from "@/lib/siteCalendar";
-import { STATUS_NAME, type AppointmentStatus } from "@/components/scheduling/agenda/status";
+import { CANCEL_REASONS, STATUS_NAME, type AppointmentStatus } from "@/components/scheduling/agenda/status";
 import { fichaAgo, fichaDate, fichaDay, fichaDuration, fichaTimeRange } from "./format";
 import type {
   ApptBrief,
@@ -397,7 +397,7 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
           key,
           label: STATUS_NAME[key],
           disabled: key !== a.status && !plan.transitions.includes(key as Exclude<AppointmentStatus, "scheduled">),
-          hint: key === "completed" && !started ? "Disponible cuando empiece la cita" : null,
+          hint: key === "completed" && !started ? "Completada se habilita cuando empiece la cita." : null,
         }))
       : null;
 
@@ -444,13 +444,22 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
     overflow.push({
       key: "cancel",
       label: "Cancelar cita",
-      confirm: { title: "¿Cancelar esta cita?", body: `Se libera el horario de ${range}. Queda en el historial como cancelada.`, confirmLabel: "Cancelar cita" },
+      confirm: {
+        title: "¿Cancelar esta cita?",
+        body: `Se libera el horario de ${range} y queda en el historial como cancelada. No se le avisa a nadie, salvo que una automatización del negocio lo haga.`,
+        confirmLabel: "Cancelar cita",
+        reasons: CANCEL_REASONS,
+      },
     });
   if (plan.transitions.includes("no_show"))
     overflow.push({
       key: "no_show",
       label: "Marcar inasistencia",
-      confirm: { title: "¿Marcar inasistencia?", body: `${who} quedará como que no asistió a la cita de ${range}.`, confirmLabel: "Marcar inasistencia" },
+      confirm: {
+        title: "¿Marcar inasistencia?",
+        body: `${who} queda como que no asistió a la cita de ${range}. Si la cita tiene una venta abierta, la venta se marca perdida con el motivo «No asistió».`,
+        confirmLabel: "Marcar inasistencia",
+      },
     });
 
   return {
@@ -462,7 +471,13 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
     status: a.status,
     statusLabel: STATUS_NAME[a.status] ?? a.status,
     stateOptions,
-    notice: live && ended ? (a.status === "scheduled" ? "Ya pasó la hora y sigue sin confirmar. Marca qué pasó." : "Ya pasó la hora. Marca si asistió.") : null,
+    notice:
+      live && ended
+        ? {
+            text: a.status === "scheduled" ? "Ya pasó la hora y sigue sin confirmar. Marca qué pasó." : "Ya pasó la hora. Marca si asistió.",
+            actions: (["completed", "no_show"] as const).filter((t) => plan.transitions.includes(t)),
+          }
+        : null,
     rows: {
       when: { value: `${fichaDay(a.startAt, tz, now)} · ${range} · ${fichaDuration(a.durationMin)}`, editable: plan.reschedule || plan.correctTime },
       service: {

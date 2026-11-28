@@ -255,7 +255,12 @@ export interface ConfirmCopy {
   title: string;
   body: string;
   confirmLabel: string;
+  /** Optional reasons to pick from («Cancelar cita»); «Otro» opens a short text. */
+  reasons?: readonly string[];
 }
+
+/** What the «time has passed» notice offers inline: the two outcomes the viewer may record. */
+export type ApptNoticeAction = "completed" | "no_show";
 
 export interface AppointmentFichaView {
   id: string;
@@ -269,8 +274,9 @@ export interface AppointmentFichaView {
   statusLabel: string;
   /** The state control (first thing in the body); null when this viewer may not act. */
   stateOptions: StateOption[] | null;
-  /** The short "time has passed and it is still unconfirmed" notice. */
-  notice: string | null;
+  /** The short "time has passed" notice, one line, with the outcomes the viewer may record inline
+   *  (Completada · Inasistencia). */
+  notice: { text: string; actions: ApptNoticeAction[] } | null;
   rows: {
     when: { value: string; editable: boolean };
     service: { name: string; price: string | null; editable: boolean };

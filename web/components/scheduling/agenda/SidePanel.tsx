@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ConfirmLayer } from "@/components/ui/module/ConfirmLayer";
 import { useNavigationGuard } from "@/components/ui/module/useEditorGuard";
+import { useFichaDock } from "@/components/ficha/FichaDock";
 import { useIsOverlayWidth } from "@/components/ui/Overlay";
 
 /**
@@ -71,6 +72,9 @@ export function SidePanel(props: {
   /** card: the line(s) under the title row inside the header (date · time · duration). */
   meta?: ReactNode;
 }) {
+  // Inside a FichaDock (ux-4 B: the Agenda's charge step and deep-linked «Reagendar» open in the
+  // appointment's dock) the panel FILLS the dock: no fixed layer, no outside-click close.
+  const docked = useFichaDock() !== null;
   const autoId = useId();
   const titleId = props.labelledById ?? `${autoId}-title`;
   const phone = useIsOverlayWidth(767.98);
@@ -132,7 +136,7 @@ export function SidePanel(props: {
 
   // Outside pointer-down (desktop only: on the phone the panel IS the screen).
   useEffect(() => {
-    if (phone || props.closeOnOutside === false) return;
+    if (phone || docked || props.closeOnOutside === false) return;
     const onDown = (e: PointerEvent) => {
       if (latest.current.covered || asking) return;
       const t = e.target as Element | null;
@@ -146,7 +150,7 @@ export function SidePanel(props: {
     };
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [phone, props.closeOnOutside, asking, requestClose]);
+  }, [phone, docked, props.closeOnOutside, asking, requestClose]);
 
   const discard = asking ? (
     <ConfirmLayer
@@ -180,18 +184,20 @@ export function SidePanel(props: {
       <>
         <aside
           ref={panelRef as RefObject<HTMLElement>}
-          role="dialog"
+          role={docked ? undefined : "dialog"}
           aria-labelledby={titleId}
           tabIndex={-1}
           data-side-panel={props.name ?? ""}
           data-card=""
           className={
-            phone
+            docked
+              ? "u-ag u-c5 flex h-full min-h-0 flex-col bg-[var(--c5-bg)] outline-none"
+              : phone
               ? "u-c5 u-side-panel-in fixed inset-0 z-50 flex flex-col bg-[var(--c5-bg)] outline-none"
               : "u-c5 c5-panel u-side-panel-in fixed bottom-3 right-3 top-3 z-50 flex w-[min(520px,calc(100vw-24px))] flex-col overflow-hidden outline-none"
           }
         >
-          <header className={`c5-head shrink-0 ${phone ? "pt-[max(0.75rem,env(safe-area-inset-top))]" : ""}`}>
+          <header className={`c5-head shrink-0 ${phone && !docked ? "pt-[max(0.75rem,env(safe-area-inset-top))]" : ""}`}>
             <div className="flex items-center gap-3">
               {phone && props.onBack ? (
                 <button type="button" aria-label={props.backLabel ?? "Volver"} title={props.backLabel ?? "Volver"} onClick={props.onBack} className="u-focus c5-x -ml-2">
