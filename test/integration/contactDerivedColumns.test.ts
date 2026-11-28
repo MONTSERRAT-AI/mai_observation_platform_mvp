@@ -127,6 +127,11 @@ test('§4 Barbero habitual = most completed visits; a tie breaks to the MOST REC
   await appt(s, c1, { staffId: s.staffB, agoDays: 4 });
   await appt(s, c1, { staffId: s.staffB, agoDays: 2 });
   assert.equal((await itemOf(s, c1)).usual_staff_name, 'Beto', 'tie → the staff seen most recently');
+  // ux-4 D: the same professional's id and approved photo, for the shared StaffLabel.
+  await query(`UPDATE staff SET public_photo_url = 'https://cdn.example.com/beto.jpg' WHERE id = $1`, [s.staffB]);
+  const withPhoto = await itemOf(s, c1);
+  assert.equal(withPhoto.usual_staff_id, s.staffB);
+  assert.equal(withPhoto.usual_staff_photo_url, 'https://cdn.example.com/beto.jpg');
 
   // The reverse recency wins the SAME 2–2 tie → Ana, proving it is recency, not staff id.
   const c2 = await contact(s);
@@ -148,4 +153,5 @@ test('§4 Barbero habitual = most completed visits; a tie breaks to the MOST REC
   const c4 = await contact(s);
   await appt(s, c4, { staffId: s.staffA, agoDays: 1, status: 'no_show' });
   assert.equal((await itemOf(s, c4)).usual_staff_name, null, 'a no-show is not a visit → no usual barber');
+  assert.equal((await itemOf(s, c4)).usual_staff_id, null);
 });
