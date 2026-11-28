@@ -327,6 +327,9 @@ export interface ContactListItem extends ContactRow {
   /** §4 "Barbero habitual": the staff with the MOST COMPLETED appointments, ties broken by the
    *  MOST RECENT visit. null when the contact has no completed visit (shown as "—"). */
   usual_staff_name: string | null;
+  /** ux-4 D: that professional's id and approved public photo (the shared StaffLabel). */
+  usual_staff_id: string | null;
+  usual_staff_photo_url: string | null;
   /**
    * Appointments this contact did not show up for. Distinct from `cancelled`: a
    * cancellation is a message, a no-show is a cost, and the redesign's client panel
@@ -572,6 +575,8 @@ export async function listContacts(
             COALESCE(a.appointment_count, 0)::int AS appointment_count,
             a.last_visit_at,
             us.name AS usual_staff_name,
+            us.id AS usual_staff_id,
+            us.public_photo_url AS usual_staff_photo_url,
             a.next_appointment_at,
             COALESCE(a.no_show_count, 0)::int AS no_show_count,
             -- The channel we'd REACH them on: the kind of their most recent identity. (§3 retired the

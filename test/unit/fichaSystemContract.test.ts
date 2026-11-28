@@ -100,8 +100,10 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     'components/ClientInboxWorkspace.tsx', // ux-4 A: the Inbox ficha opens in the shared dock
     'components/contacts/ContactFicha.tsx',
     'components/contacts/ContactRecordPage.tsx',
+    'components/contacts/ContactsTable.tsx', // ux-4 D: the list uses the shared avatar, chips and professional label
     'components/contacts/OriginAssignForm.tsx',
     'components/contacts/form/ContactFormDrawer.tsx', // ux-4 A: «Nuevo contacto» shares the dock's breakpoint
+    'components/contacts/form/ContactSections.tsx', // ux-4 D: the editor's client-type chip is the shared one
     'components/contacts/usePersonFichaActions.ts',
     'components/inbox/InboxFicha.tsx',
     'components/pipeline/PipelineFicha.tsx',

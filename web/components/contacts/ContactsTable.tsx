@@ -2,8 +2,12 @@ import Link from "next/link";
 import { OriginChip } from "@/components/ui/OriginChip";
 import type { CSSProperties } from "react";
 import type { ContactListItem, PreferredChannel } from "@worker/db/repositories/contacts.js";
-import { ContactAvatar } from "@/components/contacts/ContactAvatar";
-import { Chip, CustomerTypeChip, ENTITY_ROW_CLS, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
+import { PersonAvatar, StaffLabel } from "@/components/ficha/Avatars";
+import { ClientTypeChip } from "@/components/ficha/Chips";
+import { clientTypeView, staffView } from "@/lib/ficha/build";
+import { identityLine, personInitials, personTitle } from "@/lib/ficha/rules";
+import { formatInternational } from "@/lib/phone";
+import { Chip, ENTITY_ROW_CLS, StackedCell, StageChip, TABLE_HEADER_CLS } from "@/components/ui/primitives";
 import { bookingChannelLabel, channelLabel, dataAuthorizationLabel, sourceLabel } from "@/lib/contactLabels";
 import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
 import { STAGE_LABEL } from "@/lib/pipelineBoard";
@@ -52,7 +56,7 @@ const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   pipeline: "Pipeline",
   nextAppt: "Próxima cita",
   visits: "Visitas totales",
-  barbero: "Barbero habitual",
+  barbero: "Profesional habitual", // ux-4 D: the ficha's wording
   autorizacion: "Autorización de datos", // §4 (B-02)
   lastInteraction: "Última interacción",
   consent: "Consentimiento",
@@ -132,13 +136,18 @@ export function ContactsTable({
     <ul aria-label="Contactos" className="md:hidden">
       {contacts.map((c) => {
         const selected = c.id === selectedId;
-        const lines = mobileRowLines(c);
+        const base = mobileRowLines(c);
+        // ux-4 D: the shared identity rule — the name (or «@usuario»), then ONE line: the phone
+        // formatted for reading, else «@usuario», else the email; never a raw channel id.
+        const title = displayContactName({ name: c.name, whatsappUsername: c.whatsapp_username, phoneE164: c.phone_e164, channelUserId: c.channel_user_id });
+        const identity = identityLine({ phoneDisplay: c.phone_e164 ? formatInternational(c.phone_e164) || null : null, whatsappUsername: c.whatsapp_username, email: c.email, title });
+        const lines = { ...base, title, identity: identity ?? base.identity, identityKind: identity ? (c.phone_e164 ? "phone" : "other") : "none" };
         return (
           <li
             key={c.id}
             className={`relative flex min-h-[72px] items-center gap-3 border-b border-line-soft py-2.5 pl-4 pr-1 last:border-b-0 ${selected ? "bg-chip" : ""}`}
           >
-            <ContactAvatar name={lines.titleIsId ? null : c.name} fallback={c.channel_user_id} size={38} />
+            <PersonAvatar initials={avatarInitials(c)} seed={c.id} size="md" />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex min-w-0 items-center gap-1.5">
                 <Link
@@ -157,7 +166,7 @@ export function ContactsTable({
                   </Chip>
                 ) : null}
               </span>
-              <span className={`truncate text-[13px] ${lines.identityKind === "phone" ? "u-mono text-muted" : lines.identityKind === "email" ? "text-muted" : "text-faint"}`}>
+              <span className={`truncate text-[13px] ${lines.identityKind === "none" ? "text-faint" : "tabular-nums text-muted"}`}>
                 {lines.identity}
               </span>
               <span className="truncate text-xs text-faint">
@@ -237,7 +246,7 @@ export function ContactsTable({
           >
             {/* ── Nombre: sphere + name over email ── */}
             <span role="cell" className="flex min-w-0 items-center gap-2.5">
-              <ContactAvatar name={named ? c.name : null} fallback={c.channel_user_id} />
+              <PersonAvatar initials={avatarInitials(c)} seed={c.id} size="sm" />
               <span className="flex min-w-0 flex-col gap-px">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Link
@@ -278,14 +287,13 @@ export function ContactsTable({
 
             {/* ── Teléfono (+ JP-3 WhatsApp username as a secondary line) ── */}
             <span role="cell" className="flex min-w-0 flex-col gap-px">
+              {/* ux-4 D: the shared formatter — the phone formatted for reading (on the server),
+                  else «@usuario» on its own; never a raw channel id. */}
               {c.phone_e164 ? (
-                <span className="u-mono block truncate text-[0.8125rem] text-muted">
-                  {c.phone_e164}
+                <span className="block truncate text-[0.8125rem] tabular-nums text-muted" title={c.phone_e164}>
+                  {formatInternational(c.phone_e164) || c.phone_e164}
                 </span>
-              ) : c.whatsapp_username ? (
-                // No phone, but a visible WhatsApp handle — show it and say the number is hidden.
-                <span className="text-[0.75rem] text-faint">Sin número visible</span>
-              ) : !canEdit ? (
+              ) : c.whatsapp_username ? null : !canEdit ? (
                 <span className="text-[0.75rem] text-faint">—</span>
               ) : (
                 <Link
@@ -297,7 +305,7 @@ export function ContactsTable({
                 </Link>
               )}
               {c.whatsapp_username ? (
-                <span className="truncate text-[0.75rem] text-faint" title={`Usuario de WhatsApp · @${c.whatsapp_username}`}>
+                <span className={`truncate ${c.phone_e164 ? "text-[0.75rem] text-faint" : "text-[0.8125rem] text-muted"}`} title={`Usuario de WhatsApp · @${c.whatsapp_username}`}>
                   @{c.whatsapp_username}
                 </span>
               ) : null}
@@ -313,12 +321,17 @@ export function ContactsTable({
                    count over the date of the last visit — no meter: a visit count is a magnitude a
                    shop reads as a number, and the bar only ever said "busy relative to this page". ── */}
             <span role="cell" className="min-w-0 max-lg:hidden">
+              {/* ux-4 D: the ficha's «Asistencia» wording — «Aún sin visitas», «3 veces», the
+                  no-shows in warn, then the last visit. */}
               <StackedCell
-                mono
-                primary={c.visit_count}
+                primary={<span className="tabular-nums">{c.visit_count === 0 ? "Aún sin visitas" : `${c.visit_count} ${c.visit_count === 1 ? "vez" : "veces"}`}</span>}
                 secondary={
-                  c.last_visit_at ? (
-                    <span title={formatStampFull(c.last_visit_at)}>última {formatDayMonthEs(c.last_visit_at)}</span>
+                  c.last_visit_at || c.no_show_count > 0 ? (
+                    <>
+                      {c.last_visit_at ? <span title={formatStampFull(c.last_visit_at)}>Última visita {formatDayMonthEs(c.last_visit_at)}</span> : null}
+                      {c.last_visit_at && c.no_show_count > 0 ? " · " : null}
+                      {c.no_show_count > 0 ? <span className="text-warn">{c.no_show_count} {c.no_show_count === 1 ? "inasistencia" : "inasistencias"}</span> : null}
+                    </>
                   ) : undefined
                 }
               />
@@ -375,7 +388,7 @@ function OptionalCell({
       return <>{sourceLabel(c.channel)}</>;
     case "stage":
       // §7 (G-01): the derived "Tipo de cliente"; archived (an action, not a type) keeps its own badge.
-      return c.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={c.customer_type} />;
+      return c.stage === "archived" ? <StageChip stage="archived" /> : <ClientTypeChip clientType={clientTypeView(c.customer_type)} />;
     case "preferredChannel":
       // §3: the DERIVED booking channel (most-booked over the last 10, ties → most recent); when the
       // contact has no bookings it falls back to the first-contact channel, flagged "(primer contacto)".
@@ -421,7 +434,8 @@ function OptionalCell({
       return <span className="u-mono">{c.appointment_count}</span>;
     case "barbero":
       // §4: the usual barber — most completed visits, ties → most recent; "—" when no visits.
-      return c.usual_staff_name ? <>{c.usual_staff_name}</> : <span className="text-faint">—</span>;
+      // ux-4 D: the shared professional label (photo, else initials), as in the ficha.
+      return c.usual_staff_name ? <StaffLabel staff={staffView(c.usual_staff_name, c.usual_staff_photo_url, c.usual_staff_id)!} /> : <span className="text-faint">—</span>;
     case "consent":
       return <>{c.messaging_consent.replace("_", " ")}</>;
     case "created":
@@ -429,4 +443,11 @@ function OptionalCell({
         <span title={formatStampFull(c.created_at)}>{relativeAgeShort(c.created_at, now)}</span>
       );
   }
+}
+
+/** The shared avatar's letters: from the shared title rule (real name, else «@usuario»); «#» for
+ *  someone known only by a number, «?» for nobody at all — the same as every ficha. */
+function avatarInitials(c: ContactListItem): string {
+  const t = personTitle({ name: c.name, whatsappUsername: c.whatsapp_username });
+  return personInitials(t.name, t.placeholder, Boolean(c.phone_e164));
 }

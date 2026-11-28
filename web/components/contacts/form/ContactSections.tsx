@@ -5,7 +5,10 @@ import type { PreferredBookingChannel } from "@worker/db/repositories/contacts.j
 import type { TagView } from "@/lib/contactShared";
 import { COPY, type ContactFormValues } from "@/lib/contactForm";
 import { EMPTY, bookingChannelLabel, consentLabel, customFieldLabel, dataAuthorizationLabel } from "@/lib/contactLabels";
-import { CustomerTypeChip, StageChip } from "@/components/ui/primitives";
+import { StageChip } from "@/components/ui/primitives";
+import { ClientTypeChip } from "@/components/ficha/Chips";
+import { clientTypeView } from "@/lib/ficha/build";
+import type { CustomerType } from "@worker/db/repositories/contacts.js";
 import { tagChipClass } from "@/lib/tagColors";
 import type { FieldDefView } from "../ContactProperties";
 import { ClientFieldsSection } from "./ClientFieldsSection";
@@ -265,7 +268,7 @@ export function ContactSections(props: Props) {
             {/* §7 (G-01): the SAME derived "Tipo de cliente" chip the record header and list use;
                 archived (an action, not a type) keeps its own badge. */}
             <ReadField label="Tipo de cliente">
-              {props.read.stage === "archived" ? <StageChip stage="archived" /> : <CustomerTypeChip type={props.read.customerType} />}
+              {props.read.stage === "archived" ? <StageChip stage="archived" /> : <ClientTypeChip clientType={clientTypeView(props.read.customerType as CustomerType)} />}
             </ReadField>
           </ReadGrid>
         ) : (
