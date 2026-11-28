@@ -225,6 +225,28 @@ export function dayReasonLabel(summary: string | null | undefined): string | nul
   }
 }
 
+/**
+ * ux-4 C — «Nueva cita»: why a day offers no time, from the engine's per-day summaries
+ * (internal availability `explain=1`, one per professional asked). Says the ONE reason when every
+ * professional shares it — the site is closed, the minimum notice, beyond the booking horizon —
+ * and otherwise that no professional is free. With one professional chosen, names that person.
+ * Null when there is nothing to explain (an unexplained day keeps the generic sentence).
+ */
+export function newAppointmentEmptyReason(summaries: string[], staffFirstNameOrNull: string | null): string | null {
+  if (summaries.length === 0) return null;
+  const all = (codes: string[]) => summaries.every((x) => codes.includes(x));
+  if (all(["site_closed_day", "outside_site_hours", "site_closure"])) return "La sede está cerrada este día.";
+  if (all(["min_notice", "in_the_past"])) return "Ya no se puede reservar este día: falta la anticipación mínima de la sede.";
+  if (all(["beyond_booking_horizon"])) return "Esa fecha está fuera del periodo en que se puede reservar.";
+  const who = staffFirstNameOrNull;
+  if (who) {
+    if (all(["absence"])) return `${who} está ausente este día.`;
+    if (all(["off_shift"])) return `${who} no trabaja este día.`;
+    return `${who} no tiene horas libres este día.`;
+  }
+  return "Ningún profesional tiene horas libres este día.";
+}
+
 /** After "ese horario acaba de ocuparse": the free times closest to the one wanted. */
 export function nearestAlternatives(times: RescheduleSlot[], wanted: string | null, n = 3): RescheduleSlot[] {
   if (!wanted) return times.slice(0, n);

@@ -17,21 +17,21 @@ import { fileURLToPath } from 'node:url';
  */
 const view = readFileSync(fileURLToPath(new URL('../../web/components/scheduling/AgendaView.tsx', import.meta.url)), 'utf8');
 
-/** The desktop "Cliente" step — from its PanelSection to the services step. */
+/** ux-4 C: the desktop «Cliente» step is the shared ficha's: the chosen person and the inline form. */
 const desktopClient = (() => {
-  const start = view.indexOf('id="nv-client"');
-  assert.ok(start > 0, 'the desktop Cliente PanelSection exists');
-  const end = view.indexOf('id="nv-service"', start);
+  const start = view.indexOf('const selectedClient: NewApptClient | null = bookingContact');
+  assert.ok(start > 0, 'the desktop Cliente step exists');
+  const end = view.indexOf('const matches =', start);
   return view.slice(start, end > 0 ? end : start + 4000);
 })();
 
-test('desktop: the locked chip is guarded by customerMode !== "new" — a typed name never pre-empts the form', () => {
-  // THE fix (would fail on the pre-JP-1 source, which gated the chip on `customer.label` alone).
-  assert.match(view, /customerMode !== "new" && customer\.label \? \(/);
-  // And within the desktop Cliente step there is no bare `{customer.label ? (` chip gate.
-  assert.ok(!/\{customer\.label \? \(/.test(desktopClient), 'desktop chip gate is the guarded one, not the bare label check');
-  // "new" mode renders the editable inline form branch.
-  assert.match(desktopClient, /\) : customerMode === "new" \? \(/);
+test('desktop: the chosen person is ONLY a committed selection — a typed name never pre-empts the form', () => {
+  // THE JP-1 rule: the selected row comes from a deep link, a picked contact or «Atención sin
+  // cita» — never from the half-typed name of «Nuevo cliente».
+  const selected = desktopClient.slice(0, desktopClient.indexOf('const visibleServices'));
+  assert.ok(!/name\.trim\(\)|customer\.label/.test(selected), 'the selection never reads the typed name');
+  // "new" mode renders the editable inline form.
+  assert.match(desktopClient, /customerMode === "new" && !bookingContact \? \(/);
 });
 
 test('desktop: the new-client form lets the person type freely (name, phone, email), nothing committed', () => {
@@ -39,7 +39,7 @@ test('desktop: the new-client form lets the person type freely (name, phone, ema
   assert.match(desktopClient, /value=\{phone\} onChange=\{\(e\) => setPhone\(e\.target\.value\)\}/);
   assert.match(desktopClient, /value=\{email\} onChange=\{\(e\) => setEmail\(e\.target\.value\)\}/);
   // "Cambiar" (on the committed chip) is the explicit way back — it clears the typed fields.
-  assert.match(desktopClient, /setCustomerMode\("search"\);\s*setName\(""\);\s*setPhone\(""\);\s*setEmail\(""\);/);
+  assert.match(view, /setCustomerMode\("search"\);\s*setName\(""\);\s*setPhone\(""\);\s*setEmail\(""\);/);
 });
 
 test('search is debounced, gated to search mode, and reads only the search box (never the name, never steals focus)', () => {
@@ -72,6 +72,7 @@ test('mobile: new-client entry is a dedicated sheet that commits only on "Usar e
 });
 
 test('selecting a recent / search hit still picks that existing contact', () => {
-  assert.match(view, /setPickedContact\(h\)/); // desktop recents + hits
+  // ux-4 C: the desktop ficha reports the picked row id; the host picks that hit (recents or results).
+  assert.match(view, /const hit = \(searching \? contactHits : recents \?\? \[\]\)\.find\(\(h\) => h\.id === id\);\s*if \(!hit\) return;\s*setPickedContact\(hit\);/);
   assert.match(view, /setPickedContact\(hit\)/); // mobile hits
 });

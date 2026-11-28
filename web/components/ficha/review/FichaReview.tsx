@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReviewCase, ReviewData } from "@/lib/ficha/review";
 import { AppointmentFicha } from "../AppointmentFicha";
-import { NewAppointmentFicha } from "../NewAppointmentFicha";
+import { NewAppointmentDemo } from "./NewAppointmentDemo";
 import { PersonFicha, PersonFichaLoading, UnlinkedPersonFicha } from "../PersonFicha";
 import { PersonRecord } from "../PersonRecord";
 import type { FichaIntent } from "../sections";
@@ -196,5 +196,5 @@ function CaseFicha({ c, onIntent, onClose }: { c: ReviewCase; onIntent: (i: Fich
   if (c.kind === "loading") return <PersonFichaLoading presentation="embedded" error={c.view.error} onRetry={() => onIntent({ type: "retry" })} onClose={onClose} />;
   if (c.kind === "unlinked") return <UnlinkedPersonFicha presentation="embedded" {...c.view} onLink={() => onIntent({ type: "link_contact" })} onClose={onClose} />;
   if (c.kind === "appointment") return <AppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
-  return <NewAppointmentFicha view={c.view} presentation="embedded" onIntent={onIntent} onClose={onClose} />;
+  return <NewAppointmentDemo view={c.view} onIntent={onIntent} onClose={onClose} />;
 }

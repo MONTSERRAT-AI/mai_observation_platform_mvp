@@ -163,13 +163,16 @@ The Agenda hosts it (ux-4 B: `components/scheduling/agenda/AgendaAppointmentFich
 
 ## «Nueva cita»
 
-The same shell and the same three steps, with a thin three-part progress and «Paso N de 3»:
+The Agenda opens it in the same `FichaDock` beside the agenda (ux-4 C; the phone keeps its full-screen three-step flow). `NewAppointmentFicha` is **controlled**: the Agenda owns the state, the searches, the availability and the booking; the review page drives it with fixtures (`review/NewAppointmentDemo`). The same three steps, with a thin three-part progress and «Paso N de 3»:
 
 1. **Cliente y servicio.**
-   - Recent clients are 44 px rows with the shared identity line.
-   - Services are a searchable list with name, duration and price on one line; a service with no price shows «A consultar».
-2. **Profesional y hora.** Professionals appear as pills with `StaffAvatar`, and free times as a grid.
-3. **Confirmar.** The summary rows, and «Nada se guarda hasta que confirmes».
+   - Recent clients and search results are 44 px rows with the shared identity line — avatar, name (or «@usuario»), the phone formatted on the server, else «@usuario» — never a raw channel id (`ContactSearchHit.title / identityLine / initials`).
+   - «Nuevo cliente» and «¿Llegó sin cita? Registrar ahora» are quiet links.
+   - Services are a compact searchable list, one line each: colour dot, name, duration, price (agenda.view); a service with no price shows «A consultar».
+2. **Profesional y hora.** Professionals appear as pills with `StaffAvatar` (photo). The times are only the valid ones from the real availability engine (the internal availability route — the engine the bot and the booking page use). A day with none says why, from the engine's own codes (`explain=1`, `newAppointmentEmptyReason`): the site is closed, the minimum notice, beyond the booking horizon, the professional is absent / does not work, or no professional is free; plus the next day with free times.
+3. **Confirmar.** The summary in the appointment ficha's row style, and «Nada se guarda hasta que confirmes»; the primary is «Agendar». Booking is the existing chokepoint (`createManualAppointmentAction`): events, outbound triggers and reminders are unchanged.
+
+Closing with choices made asks «¿Descartar la cita?» (in-ficha confirmation); links elsewhere ask too.
 
 ## Permissions (unchanged; applied in `build.ts`)
 

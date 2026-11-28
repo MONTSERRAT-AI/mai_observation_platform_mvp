@@ -13,7 +13,7 @@ import { NOW, appointmentRaw, personRaw } from './support/fichaFixtures.js';
 const d = await dom();
 const { PersonFicha } = await import('../../web/components/ficha/PersonFicha.js');
 const { AppointmentFicha } = await import('../../web/components/ficha/AppointmentFicha.js');
-const { NewAppointmentFicha } = await import('../../web/components/ficha/NewAppointmentFicha.js');
+const { NewAppointmentDemo } = await import('../../web/components/ficha/review/NewAppointmentDemo.js');
 const { StaffAvatar } = await import('../../web/components/ficha/Avatars.js');
 const { FichaFooter } = await import('../../web/components/ficha/FichaShell.js');
 after(() => d.cleanup());
@@ -134,7 +134,8 @@ test('nueva cita: compact searchable services; «Continuar» waits for a client 
     slots: ['09:00', '09:45'],
     timezoneLabel: 'Hora de Bogotá (GMT-5)',
   };
-  await d.render(d.h(NewAppointmentFicha, { view, presentation: 'embedded' }));
+  // ux-4 C: the ficha is controlled; the review page's demo drives it with this view.
+  await d.render(d.h(NewAppointmentDemo, { view }));
   const cont = d.getButton('Continuar');
   assert.equal(cont.disabled, true);
   const services = d.all('[aria-label="Servicio"] [role="radio"]');

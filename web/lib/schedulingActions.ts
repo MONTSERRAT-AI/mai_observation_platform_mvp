@@ -27,6 +27,8 @@ import { siteDayKey } from "./siteCalendar";
 import { buildAppointmentFicha } from "./ficha/build";
 import { loadAppointmentRaw, loadClientTimezone, loadModules, loadStaffPhotos } from "./ficha/load";
 import { fichaViewerFor } from "./ficha/viewer";
+import { identityLine, personInitials, personTitle } from "./ficha/rules";
+import { formatInternational } from "./phone";
 import type { AppointmentFichaView } from "./ficha/model";
 import type { PastConflict, PastProblemView } from "./pastAttendance";
 
@@ -128,6 +130,13 @@ export interface ContactSearchHit {
   lastVisitAt: string | null;
   /** Their next appointment, if any — powers the "possible duplicate" warning. */
   nextAppointmentAt: string | null;
+  /** ux-4 C — the shared identity rule (lib/ficha/rules), built HERE on the server: the name (or
+   *  «@usuario», never a phone or a raw channel id), its avatar initials, and ONE identity line —
+   *  the phone formatted for reading, else «@usuario», else the email (null for a login that may
+   *  not see contact points). */
+  title: string;
+  initials: string;
+  identityLine: string | null;
 }
 
 /**
@@ -191,7 +200,21 @@ async function contactHits(
       appointmentCount: c.appointment_count,
       lastVisitAt: c.last_visit_at ? c.last_visit_at.toISOString() : null,
       nextAppointmentAt: c.next_appointment_at ? c.next_appointment_at.toISOString() : null,
+      ...hitIdentity(c, hideIdentity),
     })),
+  };
+}
+
+function hitIdentity(
+  c: { name: string | null; whatsapp_username: string | null; phone_e164: string | null; email: string | null },
+  hideIdentity: boolean,
+): { title: string; initials: string; identityLine: string | null } {
+  const t = personTitle({ name: c.name, whatsappUsername: c.whatsapp_username });
+  const phone = !hideIdentity && c.phone_e164 ? formatInternational(c.phone_e164) || null : null;
+  return {
+    title: t.name,
+    initials: personInitials(t.name, t.placeholder, Boolean(phone)),
+    identityLine: hideIdentity ? null : identityLine({ phoneDisplay: phone, whatsappUsername: c.whatsapp_username, email: c.email, title: t.name }),
   };
 }
 
