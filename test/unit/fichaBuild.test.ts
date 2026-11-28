@@ -125,7 +125,7 @@ test('appointment: a professional login acts on its appointment but never sees t
   assert.equal(walkIn.rows.bookedVia, 'Atención sin cita');
 });
 
-test('appointment footer: the operator's decision, one primary per state', () => {
+test('appointment footer: the decided mapping, one primary per state', () => {
   const owner: FichaViewer = { perms: AGENCY_PERMISSIONS, isAgency: true, isProfessional: false };
   const noCharge = viewer([...AGENCY_PERMISSIONS].filter((k) => k !== 'payments.record'));
   const past = { startAt: hoursFromNow(-3), endAt: hoursFromNow(-2) };
