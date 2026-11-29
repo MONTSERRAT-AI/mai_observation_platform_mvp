@@ -1,5 +1,6 @@
 import "server-only";
 import { query } from "@worker/db/client.js";
+import { ownerJoin, ownedBy } from "@worker/conversations/owner.js";
 import { listAppointments, type AppointmentListItem } from "@worker/db/repositories/scheduling/appointments.js";
 import { paymentStatesForAppointments } from "@worker/db/repositories/scheduling/payments.js";
 import { listSites } from "@worker/db/repositories/scheduling/sites.js";
@@ -125,9 +126,8 @@ export async function loadFichaReview(tenantId: string, clientId: string, client
     );
     // Inbox: a conversation nobody linked to a contact yet (ux-3 B).
     const loose = await query<{ id: string; conversation_ref: string }>(
-      `SELECT v.id, v.conversation_ref FROM conversations v
-         JOIN workflows w ON w.tenant_id = v.tenant_id AND w.n8n_workflow_id = v.n8n_workflow_id
-        WHERE v.tenant_id = $1 AND w.client_id = $2 AND v.contact_id IS NULL
+      `SELECT v.id, v.conversation_ref FROM conversations v ${ownerJoin("v")}
+        WHERE v.tenant_id = $1 AND ${ownedBy("own", "$2")} AND v.contact_id IS NULL
         ORDER BY v.last_message_at DESC NULLS LAST LIMIT 1`,
       [tenantId, clientId],
     );

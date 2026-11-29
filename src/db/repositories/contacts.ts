@@ -4,6 +4,7 @@ import { normalizeE164 } from '../../scheduling/phone.js';
 import { recordCrmActivity, type ActorKind } from './crmActivityEvents.js';
 import { isSentinelIdentifier } from '../../identity/sentinel.js';
 import { logger } from '../../logger.js';
+import { ownerJoin, ownedBy } from '../../conversations/owner.js';
 
 /** Who drove a contact write — the attribution recorded on stage_changed / owner_changed. */
 export interface ContactWriteActor {
@@ -633,17 +634,12 @@ export async function listContacts(
           ORDER BY contact_id, client_id, created_at DESC, id DESC
        ) ident ON ident.contact_id = c.id AND ident.client_id = c.client_id
        LEFT JOIN (
-         SELECT co.contact_id, cw.client_id,
+         SELECT co.contact_id, own.client_id,
                 MAX(COALESCE(co.last_message_at, co.updated_at)) AS last_conversation_at
            FROM conversations co
-           JOIN LATERAL (
-             SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-               FROM workflows w
-              WHERE w.tenant_id = co.tenant_id AND w.n8n_workflow_id = co.n8n_workflow_id
-              ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-           ) cw ON true
-          WHERE co.tenant_id = $1 AND co.contact_id IS NOT NULL
-          GROUP BY co.contact_id, cw.client_id
+           ${ownerJoin('co')}
+          WHERE co.tenant_id = $1 AND co.contact_id IS NOT NULL AND own.client_id IS NOT NULL
+          GROUP BY co.contact_id, own.client_id
        ) conv ON conv.contact_id = c.id AND conv.client_id = c.client_id
        -- AT: the contact's origin ad + campaign, via its FIRST (origin) touch. 1:1 joins on an
        -- indexed PK/FK chain (first_touch_id → touch PK → ad PK → campaign PK): no row
@@ -762,9 +758,8 @@ export async function summarizeContacts(
 
 /**
  * Conversations belonging to a contact (for the contact detail view), READ-SIDE
- * DEFENDED by client: only conversations whose CANONICAL workflow (same criterion
- * as the inbox's getConversationForClient — tenant + n8n_workflow_id, most
- * recently synced row wins) belongs to `clientId` are returned. The DB does not
+ * DEFENDED by client: only conversations the owner resolver (src/conversations/owner.ts,
+ * the same gate as the inbox's getConversationForClient) assigns to `clientId` are returned. The DB does not
  * guarantee conversations.contact_id stays within one client, so a mislinked
  * cross-client conversation must never surface on another client's contact.
  */
@@ -773,19 +768,14 @@ export async function listContactConversations(
   contactId: string,
   clientId: string,
 ): Promise<Array<{ id: string; n8n_workflow_id: string; conversation_ref: string; mode: string; last_message_at: Date | null }>> {
-  // Fail closed on a runtime-missing clientId (the join's cw.client_id = $3
-  // would match nothing on NULL anyway; this makes the contract explicit).
+  // Fail closed on a runtime-missing clientId (own.client_id = $3 would match
+  // nothing on NULL anyway; this makes the contract explicit).
   if (!clientId || typeof clientId !== 'string') return [];
   const r = await query(
     `SELECT c.id, c.n8n_workflow_id, c.conversation_ref, c.mode, c.last_message_at
        FROM conversations c
-       JOIN LATERAL (
-         SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-           FROM workflows w
-          WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-          ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-       ) cw ON cw.client_id = $3
-      WHERE c.tenant_id = $1 AND c.contact_id = $2
+       ${ownerJoin('c')}
+      WHERE c.tenant_id = $1 AND c.contact_id = $2 AND ${ownedBy('own', '$3')}
       ORDER BY COALESCE(c.last_message_at, c.updated_at) DESC`,
     [tenantId, contactId, clientId],
   );

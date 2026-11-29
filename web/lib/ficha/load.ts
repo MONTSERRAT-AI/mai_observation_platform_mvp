@@ -9,6 +9,7 @@ import { listSites } from "@worker/db/repositories/scheduling/sites.js";
 import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
 import { getLatestOpportunityForContact, getOpportunityById, getOpportunityPaymentSummary, getPipelineSettings } from "@worker/db/repositories/pipeline.js";
 import { listMessages } from "@worker/db/repositories/handoff.js";
+import { isConversationOwnedBy } from "@worker/conversations/owner.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
 import { listStaff, type StaffRow } from "@worker/db/repositories/scheduling/staff.js";
 import { getRecordedPaymentForAppointment } from "@worker/db/repositories/scheduling/payments.js";
@@ -138,7 +139,11 @@ export async function loadPersonRaw(
     wantDuplicates ? listCandidatesForContact(tenantId, clientId, contactId) : Promise.resolve([]),
   ]);
   const profile = wantAgenda && ctx.withProfile ? await getContactValueProfile(tenantId, clientId, contactId) : null;
-  const conversationId = wantInbox ? (ctx.conversationId !== undefined ? ctx.conversationId : (conversations[0]?.id ?? opp?.conversation_id ?? null)) : null;
+  const candidateConversationId = wantInbox ? (ctx.conversationId !== undefined ? ctx.conversationId : (conversations[0]?.id ?? opp?.conversation_id ?? null)) : null;
+  // The owner resolver is the gate: a conversation id from the caller or from an opportunity is
+  // shown (messages + link) only if it resolves to THIS client; anything else reads as no thread.
+  const conversationId =
+    candidateConversationId && (await isConversationOwnedBy(tenantId, clientId, candidateConversationId)) ? candidateConversationId : null;
   const [messages, payment, settings] = await Promise.all([
     conversationId ? listMessages(tenantId, conversationId, { limit: 2 }) : Promise.resolve([]),
     opp && p.has("payments.view") ? getOpportunityPaymentSummary(tenantId, opp.id) : Promise.resolve(null),

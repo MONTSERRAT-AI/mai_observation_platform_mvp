@@ -1,0 +1,132 @@
+# MAI SaaS: plan maestro del motor del agente
+
+Documento vivo. Se guarda en `docs/saas/saas-plan-maestro.md` y se actualiza al cerrar cada fase.
+
+## Objetivo
+
+Pasar el bot de n8n a código dentro de MAI (Railway), como un solo motor que atiende a todos los clientes. Cada cliente se diferencia solo por su configuración. Al terminar, n8n se apaga.
+
+## Estado final de este refactor
+
+MAI **todavía no es Tech Provider** cuando esto termine. El resultado debe funcionar así:
+
+- Hoy: la agencia conecta el WhatsApp de un cliente pegando sus datos de Meta una sola vez, en MAI.
+- Cuando MAI sea Tech Provider: ese paso se reemplaza por un botón «Conectar WhatsApp». Nada más cambia en el motor.
+
+Por eso la conexión de WhatsApp de cada cliente se guarda como una pieza aparte, con su origen (manual o conexión automática), y el motor nunca sabe de dónde salió.
+
+## Coexistencia: requisito de diseño desde ya
+
+Cuando MAI sea Tech Provider, debe poder conectar números que hoy usan la app de WhatsApp Business, sin que el negocio pierda la app ni sus chats. No se construye en este refactor, pero el motor se diseña para recibirlo sin rehacer nada:
+
+- **Mensajes enviados desde el celular del negocio.** Llegan a MAI como un evento distinto. Se guardan en el Inbox como mensajes del equipo y pausan al bot en esa conversación.
+- **Historial importado** (hasta 6 meses, una sola vez, si el negocio acepta). Entra al Inbox y al CRM marcado como importado. Nunca dispara al bot, recordatorios ni seguimientos.
+- **Contactos importados** desde la app.
+- **Desconexión.** Si Meta desconecta el número, MAI deja de enviar y avisa al negocio.
+- **Tipo de conexión por cliente:** solo API o coexistencia, guardado en la pieza de conexión.
+
+## Principios
+
+1. **Gallery no se pausa ni nota el trabajo.** Ni el bot ni las pantallas cambian para ellos hasta el día del cambio.
+2. **Se construye al lado, no encima.** Módulos y tablas nuevas. Nada actual se borra hasta la fase 7.
+3. **Un interruptor por cliente:** n8n o MAI. Volver atrás toma minutos.
+4. **Lo comprobado es el comportamiento.** El motor nuevo debe demostrar que hace lo mismo que el bot actual antes de atender a un cliente real.
+5. **El cliente no edita el prompt.** Configura personalidad y conversación; MAI arma el prompt.
+6. **Calidad primero:** aislamiento entre clientes, secretos cifrados, pruebas, staging y RELEASE.md en todo.
+
+## Las cuatro capas de la configuración
+
+| Capa | Qué contiene | Quién la cambia |
+|---|---|---|
+| Núcleo | Reglas de turnos, herramientas, paso a humano | MAI (desarrollo) |
+| Paquete de vertical | Vocabulario y valores por defecto: barbería primero; estética y peluquería después | MAI |
+| Datos del negocio | Servicios, precios, horarios, profesionales | Ya viven en MAI |
+| Personalidad y conversación | Nombre, tono, preguntas y su orden, políticas | El cliente |
+
+## Las seis piezas del motor
+
+1. **Entrada:** valida la firma de Meta, descarta duplicados, identifica al cliente por el número y encola.
+2. **Conversación:** un turno a la vez por chat, agrupa mensajes seguidos, carga el historial.
+3. **Agente:** ciclo de modelo y herramientas, con proveedor de IA intercambiable.
+4. **Herramientas:** llaman directo al motor de citas y al CRM.
+5. **Configuración:** las cuatro capas, con borrador y versión publicada.
+6. **Registro:** cada turno con herramientas, tokens, costo y errores. Alimenta la página de ejecuciones y el cobro.
+
+## Fases
+
+Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saas/saas-1-diseno.md`, sección 16.
+
+| # | Fase | Se cierra cuando |
+|---|---|---|
+| 0 | Mapa de impacto y disección del bot | **Cerrada el 2026-11-28** |
+| 1 | Diseño (`docs/saas/saas-1-diseno.md`) | **Cerrada el 2026-11-28.** D1 a D12 aprobadas |
+| 2 | Cimientos. Primero el dueño único de cada conversación; después conexión manual de WhatsApp, entrada única, interruptor por cliente con puente, registro de turnos, alertas y vigía | Desplegado y apagado; Gallery sin cambios |
+| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y repetición | Pasa la repetición con los umbrales del diseño |
+| S | **Modo sombra con Gallery.** Empieza al cerrar la fase 3 y corre en paralelo con 4A y 5 | Dos semanas sin diferencias graves |
+| 4A | Lo que hoy vive en n8n y bloquea el cambio: envío, respuestas humanas y recordatorios desde MAI | Funciona en la barbería de prueba |
+| 5 | Pantallas de agencia: turnos del asistente, comparación de sombra, configuración del asistente | La agencia opera la barbería de prueba sin tocar código |
+| 6 | Barbería de prueba en vivo, en staging y en producción | El equipo la usa a diario sin incidentes |
+| 7 | Cambio de Gallery, dos semanas estables y retiro de n8n | n8n cancelado |
+| 4B | Imágenes y audios. No bloquea el cambio; se enciende para Gallery después de dos semanas estables | Encendido en Gallery |
+| 8 | Versión 2 de la configuración (sedes, productos, medios de pago, contradicciones del prompt), asistente de cinco pasos para el cliente y segundo paquete de vertical | Una barbería nueva queda lista en menos de un día |
+
+**Camino crítico hasta el cambio de Gallery:** fases 2, 3, sombra y 4A.
+
+## Cómo se prueba, en orden
+
+1. Pruebas automáticas.
+2. Repetición: conversaciones pasadas de Gallery por el motor nuevo, sin enviar nada.
+3. Barbería de prueba con número propio, en staging y luego en producción.
+4. Sombra: el motor nuevo recibe copia de los mensajes de Gallery, redacta y no envía.
+5. Cambio, con n8n intacto para volver atrás.
+
+## Fuera de alcance
+
+Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech Provider (va en otra sesión, lo ejecuta Santiago).
+
+## Hallazgos de la fase 0 que cambian el plan
+
+- **MAI no puede enviar por WhatsApp hoy.** Los tokens de envío viven en n8n. La conexión manual (token de usuario del sistema, cuenta de WhatsApp y número) es lo primero de la fase 2.
+- **Ya existen piezas apagadas en MAI:** entrada directa de Meta, envío, coexistencia y un prototipo de motor. Se evolucionan para que quede un solo camino.
+- **Las 724 conversaciones de Gallery se identifican por el id del workflow de n8n.** El motor nuevo continúa esos mismos hilos; no se parten.
+- **La conexión de n8n se desactiva, nunca se borra:** borrarla elimina tokens y deja las conversaciones sin dueño.
+- **El modo sombra se dispara desde el registro de mensajes que n8n ya hace en MAI,** sin tocar Meta ni n8n.
+- **Faltan alertas:** un envío fallido hoy no deja rastro. Se resuelve antes del cambio de Gallery.
+- **La tabla de ejecuciones de MAI es el material de prueba** (2.151 turnos). No se borra.
+
+## Decisiones tomadas
+
+| Tema | Decisión |
+|---|---|
+| Dueño de la cuenta de WhatsApp | El cliente (en Gallery, Mike). MAI opera con acceso compartido. Ese es el modelo para todos. |
+| Segundo cliente antes de ser Tech Provider | Igual que Gallery: el cliente comparte su cuenta y la agencia carga la conexión a mano en MAI. |
+| Número de la barbería de prueba | El segundo número, que es de MAI. |
+| Base de conocimiento | Se elimina (Supabase y vectores). La reemplaza una sección «Sobre el negocio y políticas» en la configuración, que se inyecta en el prompt. |
+| Sedes | El motor estándar es multisede. Con una sola sede activa, se usa sin preguntar. Con varias, «¿en qué sede?» es un paso de la conversación, temprano por defecto, y servicios, profesionales, horarios y citas se consultan para la sede elegida. |
+| Orden de las preguntas | El cliente puede reordenar y encender o apagar pasos, dentro de reglas lógicas fijas: sede antes de servicio, servicio antes de horarios, nombre antes de reservar. |
+| Dónde vive cada dato | Si MAI ya lo guarda como dato (medios de pago, productos, reglas de cancelación, abono), el bot lo lee de MAI. Solo lo que MAI no tiene dónde guardar se escribe como texto corto en «Sobre el negocio». Nada se escribe dos veces. |
+| Servicio a domicilio | Sin lógica propia por ahora: el bot escala a una persona. |
+| Imágenes | Se guardan, se ven en el Inbox y el bot escala a una persona con un aviso breve al cliente. |
+| Audios | Se transcriben y el bot responde. El Inbox los muestra como en WhatsApp, con reproductor y el transcript debajo, si se logra sin proveedor adicional; si no, solo el transcript. El archivo se guarda en ambos casos. |
+| Otros tipos (video, documento, sticker, reacción, ubicación) | Quedan registrados en el Inbox con su tipo. El bot no responde. |
+| Botones del recordatorio | Pospuestos. La entrada no los descarta: quedan en el Inbox. |
+| Motivos de escalamiento | Lista cerrada más detalle libre. |
+| Imágenes y audios frente al cambio de Gallery | Se construyen con interruptor propio. Gallery cambia primero con paridad en texto; se encienden después. |
+| Carril de publicación | Todo este refactor pasa por staging. |
+| D1 a D12 del diseño | Aprobadas tal como las recomienda el diseño. D2 se revisa en la versión 2. |
+| Pasos en el panel de Meta que no son del trámite de Tech Provider | Los hace Juan Pablo, con la guía que se entrega en la pieza que los necesite. Los secretos se cargan directamente en Railway o en MAI, nunca en un chat. |
+| «Sobre el negocio» en Gallery v1 | Solo con lo que hoy sabe el bot (concepto, lema, Instagram, sede única). Los temas sin respuesta quedan vacíos: el bot dice que el equipo lo confirma y escala, como hoy. Las respuestas de Mike no bloquean nada. |
+| Costo de IA | Incluido en el precio de MAI, con tope de uso. |
+| Costo de Meta | Lo paga el cliente directamente a Meta, con su propio medio de pago. Desde el 2026-10-01 Meta cobra los mensajes de servicio después de 1.000 gratis por número al mes, y sin medio de pago deja de entregarlos. MAI muestra al cliente su consumo del mes y el motor responde en un solo mensaje cuando puede. Tener medio de pago en Meta es requisito de alta. |
+| Regla operativa desde hoy | Nadie activa, desactiva ni edita un workflow de n8n con disparador de WhatsApp hasta la fase 7: al desactivarse, n8n borra la suscripción de la app en Meta y corta la entrada de todos los números. |
+
+## Decisiones abiertas
+
+- Cuánto historial de ejecuciones de n8n se conserva después del retiro.
+- Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.
+- Los 6 medios de pago de Gallery en MAI: se confirman antes de la versión 2.
+- A quién le llegan las alertas: se decide en la pieza 2.7.
+
+## Registro
+
+- 2026-11-28: fase 0 cerrada; fase 1 cerrada con D1 a D12 aprobadas; Gallery confirma medio de pago en Meta.

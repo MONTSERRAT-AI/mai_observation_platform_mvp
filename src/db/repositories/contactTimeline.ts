@@ -1,4 +1,5 @@
 import { query } from '../client.js';
+import { ownerJoin, ownedBy } from '../../conversations/owner.js';
 
 /**
  * READ-ONLY unified contact timeline (C-3). Unions FOUR sources — NONE copied into a
@@ -86,16 +87,11 @@ const SUBQUERY: Record<TimelineSource, string> = {
            jsonb_build_object('conversationId', c.id, 'conversationRef', c.conversation_ref, 'workflowRef', c.n8n_workflow_id) AS ref,
            jsonb_build_object('mode', c.mode, 'messageCount', (SELECT count(*) FROM handoff_messages hm WHERE hm.conversation_id = c.id)) AS meta
       FROM conversations c
-      JOIN LATERAL (
-        SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-          FROM workflows w
-         WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-         ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-      ) cw ON cw.client_id = $2
+      ${ownerJoin('c')}
       LEFT JOIN LATERAL (
         SELECT hm.text FROM handoff_messages hm WHERE hm.conversation_id = c.id ORDER BY hm.occurred_at DESC LIMIT 1
       ) lm ON true
-     WHERE c.tenant_id = $1 AND c.contact_id = $3
+     WHERE c.tenant_id = $1 AND c.contact_id = $3 AND ${ownedBy('own', '$2')}
        AND ${keyset('COALESCE(c.last_message_at, c.updated_at, c.created_at)', 'c.id')}
      ORDER BY occurred_at DESC, c.id DESC
      LIMIT $6`,
