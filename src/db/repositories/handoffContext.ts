@@ -1,4 +1,5 @@
 import { query } from '../client.js';
+import { ownerJoin } from '../../conversations/owner.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import {
   CONTEXT_MESSAGE_CHARS, CONTEXT_MESSAGE_LIMIT,
@@ -30,10 +31,10 @@ export async function readConversationContext(scope: ContextReadScope) {
     `WITH scoped AS (
        SELECT c.id, c.tenant_id, c.mode, a.id AS anchor_id, a.created_at AS anchor_at
          FROM conversations c
-         JOIN workflows w ON w.tenant_id = c.tenant_id
-          AND w.n8n_workflow_id = c.n8n_workflow_id
-          AND w.n8n_connection_id = $2 AND w.client_id = $3
-         JOIN clients cl ON cl.id = w.client_id AND cl.tenant_id = c.tenant_id AND NOT cl.is_default
+         -- Ownership = THE resolver (src/conversations/owner.ts). Fail closed unless EVERY
+         -- workflow row of this id is this token's connection ($2) AND this client ($3).
+         ${ownerJoin('c')}
+         JOIN clients cl ON cl.id = own.client_id AND cl.tenant_id = c.tenant_id AND NOT cl.is_default
          JOIN handoff_messages a ON a.tenant_id = c.tenant_id AND a.conversation_id = c.id
           AND a.id = $6 AND a.sender = 'user' AND a.status = 'received'
           AND a.content_type = 'text'
@@ -41,10 +42,9 @@ export async function readConversationContext(scope: ContextReadScope) {
           AND EXISTS (SELECT 1 FROM client_modules cm
                        WHERE cm.tenant_id = c.tenant_id AND cm.client_id = $3
                          AND cm.module_key = 'inbox' AND cm.enabled)
-          AND NOT EXISTS (SELECT 1 FROM workflows other
-                           WHERE other.tenant_id = c.tenant_id
-                             AND other.n8n_workflow_id = c.n8n_workflow_id
-                             AND (other.n8n_connection_id <> $2 OR other.client_id <> $3))
+          AND own.via = 'workflow'
+          AND own.workflow_client_ids = ARRAY[$3::uuid]
+          AND own.workflow_connection_ids = ARRAY[$2::uuid]
         LIMIT 1
      )
      SELECT s.id AS conversation_id, s.mode, s.anchor_id AS through_message_id,

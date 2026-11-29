@@ -1,4 +1,5 @@
 import { query, withTransaction } from '../db/client.js';
+import { ownerJoin } from '../conversations/owner.js';
 import { classifyContactOrigin, setContactOrigin, type OriginKind } from '../db/repositories/attribution.js';
 import { parseReferral, registerAdAndTouch, type ReferralInput } from './ingest.js';
 
@@ -70,14 +71,14 @@ async function loadReferralMessages(tenantId?: string): Promise<MsgRow[]> {
   const params: unknown[] = [];
   const filter = tenantFilter(tenantId, 'm.tenant_id', params);
   const r = await query<MsgRow>(
-    `SELECT m.id AS message_id, m.tenant_id, w.client_id, c.contact_id,
+    `SELECT m.id AS message_id, m.tenant_id, own.client_id, c.contact_id,
             c.id AS conversation_id, m.occurred_at, m.metadata,
             (t.id IS NOT NULL) AS has_touch
        FROM handoff_messages m
        JOIN conversations c ON c.id = m.conversation_id
-       JOIN workflows w ON w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
+       ${ownerJoin('c')}
        LEFT JOIN attribution_touches t ON t.message_id = m.id
-      WHERE m.sender = 'user' AND m.metadata ? 'referral_source_id'${filter}
+      WHERE m.sender = 'user' AND m.metadata ? 'referral_source_id' AND own.client_id IS NOT NULL${filter}
       ORDER BY m.occurred_at ASC, m.id ASC`,
     params,
   );

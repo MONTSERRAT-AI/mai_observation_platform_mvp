@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { pool, query, withTransaction } from '../db/client.js';
 import { localWallClockToUtc } from '../scheduling/timezone.js';
 import { encrypt } from '../crypto.js';
+import { ownerClientIdOf } from '../conversations/owner.js';
 import {
   countEnabledTriggersForDestination,
   countLiveDestinations,
@@ -567,14 +568,13 @@ async function latestSnapshot(ctx: OutboundCtx, eventType: string): Promise<Snap
     if (!r.rows[0]) return null;
     return (await buildPaymentSnapshot(pool, ctx.tenantId, ctx.clientId, r.rows[0].id))?.snapshot ?? null;
   }
-  // conversation: the most recent escalation of a conversation of this client's workflows.
+  // conversation: the most recent escalation of a conversation this client owns (owner resolver).
   const r = await query<{ conversation_id: string; created_at: Date; reason_code: string | null; detail: string | null }>(
     `SELECT t.conversation_id, t.created_at, t.reason_code, t.detail
        FROM conversation_mode_transitions t
        JOIN conversations c ON c.id = t.conversation_id AND c.tenant_id = t.tenant_id
       WHERE t.tenant_id = $1 AND t.from_mode = 'bot' AND t.to_mode = 'pending'
-        AND (SELECT w.client_id FROM workflows w WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-              ORDER BY w.last_synced_at DESC NULLS LAST LIMIT 1) = $2
+        AND ${ownerClientIdOf('c')} = $2
       ORDER BY t.created_at DESC LIMIT 1`,
     [ctx.tenantId, ctx.clientId],
   );
