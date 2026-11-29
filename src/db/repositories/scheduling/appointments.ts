@@ -1,6 +1,7 @@
 import type { PoolClient, QueryResultRow } from 'pg';
 import { query, firstRowOrThrow } from '../../client.js';
 import { utcToZonedParts } from '../../../scheduling/timezone.js';
+import { ownerClientIdOf } from '../../../conversations/owner.js';
 
 /**
  * Appointments repository — low-level, client-aware primitives (they accept an
@@ -470,14 +471,7 @@ export async function listAppointments(
        LEFT JOIN conversations sc
          ON sc.id = a.source_conversation_id
         AND sc.tenant_id = a.tenant_id
-        AND EXISTS (
-              SELECT 1
-                FROM (SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-                        FROM workflows w
-                       WHERE w.tenant_id = sc.tenant_id AND w.n8n_workflow_id = sc.n8n_workflow_id
-                       ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST) cw
-               WHERE cw.client_id = a.client_id
-            )
+        AND ${ownerClientIdOf('sc')} = a.client_id
       WHERE ${where.join(' AND ')}
       ORDER BY a.start_at ASC
       LIMIT $${params.length}`,

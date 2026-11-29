@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { query, withTransaction } from '../client.js';
 import type { ClientModuleKey } from '../../modules/registry.js';
+import { ownerJoin, ownedBy } from '../../conversations/owner.js';
 
 /**
  * client_modules repository — which modules a CLIENT has enabled (Phase 1 of the
@@ -158,13 +159,8 @@ export async function disableInboxIfIdle(tenantId: string, clientId: string): Pr
     const cnt = await client.query<{ n: number }>(
       `SELECT count(*)::int AS n
          FROM conversations c
-         JOIN LATERAL (
-           SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-             FROM workflows w
-            WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-            ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-         ) cw ON cw.client_id = $2
-        WHERE c.tenant_id = $1 AND c.mode IN ('pending', 'human')`,
+         ${ownerJoin('c')}
+        WHERE c.tenant_id = $1 AND c.mode IN ('pending', 'human') AND ${ownedBy('own', '$2')}`,
       [tenantId, clientId],
     );
     const n = cnt.rows[0]?.n ?? 0;

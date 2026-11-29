@@ -4,6 +4,7 @@ import { isBsuid, normalizeE164 } from '../../scheduling/phone.js';
 import { isSentinelIdentifier } from '../../identity/sentinel.js';
 import { recordCrmActivity } from './crmActivityEvents.js';
 import { logger } from '../../logger.js';
+import { ownerClientIdOf } from '../../conversations/owner.js';
 import type { ContactRow, MessagingConsent } from './contacts.js';
 import { CUSTOMER_TYPE_CASE, preferredChannelSelect } from './contacts.js';
 import type { AdSourceType, OriginKind } from './attribution.js';
@@ -289,14 +290,7 @@ export async function linkNullConversationsByPhone(
                WHERE ci.tenant_id = $1 AND ci.client_id = $2 AND ci.contact_id = $3 AND ci.kind = 'external'
             ))
         )
-        AND EXISTS (
-          SELECT 1 FROM (
-            SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-              FROM workflows w
-             WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-             ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-          ) cw WHERE cw.client_id = $2
-        )`,
+        AND ${ownerClientIdOf('c')} = $2`,
     [tenantId, clientId, contactId],
   );
   return r.rowCount ?? 0;
@@ -379,12 +373,7 @@ const BACKFILL_CTE = `
            (c.conversation_ref ~ ${BSUID_SQL_RE}) AS is_bsuid,
            btrim(c.conversation_ref) AS ref,
            ('+' || regexp_replace(c.conversation_ref, '[^0-9]', '', 'g')) AS e164,
-           (SELECT cw.client_id FROM (
-               SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-                 FROM workflows w
-                WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-                ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-             ) cw LIMIT 1) AS client_id
+           ${ownerClientIdOf('c')} AS client_id
       FROM conversations c
      WHERE c.contact_id IS NULL
   ),
