@@ -26,7 +26,7 @@ test('payment data reaches the page only with payments.view, and only for appoin
 
 test('the charge step: unknown price is empty (not $0), the server computes the total, voiding says it gives no money back', () => {
   const panel = r('web/components/scheduling/agenda/ChargePanel.tsx');
-  assert.ok(panel.includes('amount: amountInput(appt.price)') && r('web/lib/chargeDraft.ts').includes('if (price == null) return "";'), 'unknown → empty field');
+  assert.ok(panel.includes('amount: amountGrouped(appt.price)') && r('web/lib/chargeDraft.ts').includes('if (price == null) return "";'), 'unknown → empty field');
   assert.ok(panel.includes('no procesa tarjetas ni mueve dinero.'));
   assert.ok(panel.includes('el total lo confirma el servidor.'));
   assert.ok(panel.includes('if (sending.current || pending || !valid || already) return;'), 'no double submit, no second payment');
