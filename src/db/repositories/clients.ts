@@ -1,4 +1,5 @@
-import { pool, query } from '../client.js';
+import { pool, query, withTransaction } from '../client.js';
+import { restampConversationOwnersForNamespace } from '../../conversations/owner.js';
 
 /**
  * `clients` are platform-managed logical groups of workflows within a tenant
@@ -131,15 +132,21 @@ export async function assignWorkflowToClient(params: {
   workflowId: string;
   clientId: string;
 }): Promise<boolean> {
-  const r = await query(
-    `UPDATE workflows w
-        SET client_id = $3, updated_at = now()
-      WHERE w.id = $2
-        AND w.tenant_id = $1
-        AND EXISTS (SELECT 1 FROM clients c WHERE c.id = $3 AND c.tenant_id = $1)`,
-    [params.tenantId, params.workflowId, params.clientId],
-  );
-  return (r.rowCount ?? 0) > 0;
+  return withTransaction(async (db) => {
+    const r = await db.query<{ n8n_workflow_id: string }>(
+      `UPDATE workflows w
+          SET client_id = $3, updated_at = now()
+        WHERE w.id = $2
+          AND w.tenant_id = $1
+          AND EXISTS (SELECT 1 FROM clients c WHERE c.id = $3 AND c.tenant_id = $1)
+      RETURNING w.n8n_workflow_id`,
+      [params.tenantId, params.workflowId, params.clientId],
+    );
+    // saas-2.2: the resolver's answer for this workflow's conversations just changed — re-derive
+    // their owner columns (fail-safe: a failure never undoes the reassignment).
+    if (r.rows[0]) await restampConversationOwnersForNamespace(params.tenantId, r.rows[0].n8n_workflow_id, db);
+    return (r.rowCount ?? 0) > 0;
+  });
 }
 
 /** How many tenant members are scoped to this client (RBAC member assignments). */
@@ -201,10 +208,16 @@ export async function deleteClient(params: {
       await client.query('ROLLBACK');
       throw new Error('tenant has no default client');
     }
-    await client.query(
-      `UPDATE workflows SET client_id = $1, updated_at = now() WHERE client_id = $2 AND tenant_id = $3`,
+    const moved = await client.query<{ n8n_workflow_id: string }>(
+      `UPDATE workflows SET client_id = $1, updated_at = now() WHERE client_id = $2 AND tenant_id = $3
+       RETURNING n8n_workflow_id`,
       [defaultId, params.clientId, params.tenantId],
     );
+    // saas-2.2: those workflows' conversations now resolve to the default client — re-derive their
+    // owner columns (fail-safe). Anything still pointing at this client is emptied by the FK below.
+    for (const id of new Set(moved.rows.map((r) => r.n8n_workflow_id))) {
+      await restampConversationOwnersForNamespace(params.tenantId, id, client);
+    }
     await client.query(`DELETE FROM clients WHERE id = $1 AND tenant_id = $2`, [
       params.clientId,
       params.tenantId,
