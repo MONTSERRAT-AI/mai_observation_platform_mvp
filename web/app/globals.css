@@ -2630,7 +2630,7 @@ body {
 .c5-x:hover { background: var(--c5-hover); }
 .c5-body { display: flex; flex-direction: column; padding: 8px 24px; background: var(--c5-bg); scrollbar-width: thin; }
 .c5-sec { display: flex; flex-direction: column; gap: 6px; padding: 16px 0; border-bottom: 1px solid var(--c5-bd); }
-.c5-cap { font-size: 11px; line-height: 16px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c5-sec); }
+.c5-cap { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--c5-sec); }
 .c5-row { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; }
 .c5-row[data-tall] { min-height: 44px; }
 .c5-k { width: 112px; flex: none; color: var(--c5-sec); }
@@ -2680,6 +2680,17 @@ textarea.c5-field { height: auto; padding: 10px 12px; line-height: 1.4; font-var
 .c5-stepper button:disabled { opacity: 0.4; }
 .c5-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--c5-dot); }
 .c5-foot { display: flex; flex-direction: column; gap: 10px; padding: 12px 24px 14px; background: var(--c5-foot); border-top: 1px solid var(--c5-bd); }
+/* The footer's two actions: two equal columns that never clip a label (a track is at least its
+   label's width); below 380px of footer they stack full width, the primary on top, and a label
+   may wrap rather than be cut. */
+.c5-actions { container-type: inline-size; }
+.c5-actions-row { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: 8px; }
+.c5-actions-row > .c5-btn { width: 100%; }
+@container (max-width: 379.98px) {
+  .c5-actions-row { grid-template-columns: minmax(0, 1fr); }
+  .c5-actions-row > [data-kind="primary"] { order: -1; }
+  .c5-actions-row > .c5-btn { height: auto; min-height: 44px; padding-block: 10px; white-space: normal; text-align: center; }
+}
 .c5-total { font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 767.98px) {
   .c5-head { padding: 12px 16px 14px; gap: 10px; }

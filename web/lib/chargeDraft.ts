@@ -133,3 +133,53 @@ export function amountInput(price: string | null): string {
   if (!Number.isFinite(n)) return "";
   return Number.isInteger(n) ? String(n) : String(n).replace(".", ",");
 }
+
+const significant = (ch: string) => (ch >= "0" && ch <= "9") || ch === ",";
+
+/**
+ * The amount as the person types it, es-CO: thousands grouped with «.» while typing
+ * («150000» → «150.000»), «,» for decimals (at most two). `parseAmount` reads the result back
+ * as the plain number, so what is saved never carries a separator.
+ *
+ * `caret` is where the cursor is in `raw`; the result says where it belongs in the grouped
+ * text (after the same digits). A dot typed by hand is dropped: in es-CO a dot is a thousands
+ * separator and those are inserted here. Deleting just a separator (`prev` is the text before
+ * the edit) deletes the digit before it, so backspace never seems stuck.
+ */
+export function groupAmountTyping(raw: string, caret: number = raw.length, prev?: string): { value: string; caret: number } {
+  let text = raw;
+  let at = Math.max(0, Math.min(caret, raw.length));
+  const strip = (s: string) => s.replace(/[^\d,]/g, "");
+  if (prev !== undefined && prev.length === raw.length + 1 && strip(prev) === strip(raw) && prev[at] === ".") {
+    // Backspace on «.»: drop the digit before it instead.
+    let i = at - 1;
+    while (i >= 0 && !(raw[i] >= "0" && raw[i] <= "9")) i--;
+    if (i >= 0) {
+      text = raw.slice(0, i) + raw.slice(i + 1);
+      at = i;
+    }
+  }
+  const before = [...text.slice(0, at)].filter(significant).length;
+  const clean = strip(text);
+  const comma = clean.indexOf(",");
+  let int = comma === -1 ? clean : clean.slice(0, comma);
+  const dec = comma === -1 ? null : clean.slice(comma + 1).replace(/,/g, "").slice(0, 2);
+  // Leading zeros go, but a lone «0» (a free service, or «0,5») stays.
+  const trimmed = int.replace(/^0+(?=\d)/, "");
+  const lostZeros = int.length - trimmed.length;
+  int = trimmed;
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const value = dec === null ? grouped : `${grouped === "" ? "0" : grouped},${dec}`;
+  // Walk the grouped text until as many digits/commas as before the caret have passed.
+  // A «,» typed first becomes «0,»: count the «0» that was added in front of it.
+  let want = Math.max(0, before - lostZeros) + (grouped === "" && dec !== null && before > 0 ? 1 : 0);
+  let pos = 0;
+  while (pos < value.length && want > 0) {
+    if (significant(value[pos])) want--;
+    pos++;
+  }
+  return { value, caret: pos };
+}
+
+/** The stored price as the grouped text the amount field starts with («45000.00» → «45.000»). */
+export const amountGrouped = (price: string | null): string => groupAmountTyping(amountInput(price)).value;

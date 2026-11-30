@@ -14,7 +14,8 @@ test('the card tokens are the approved sheet’s, Claro and Grafito (palette 3a)
   for (const v of ['--c5-bg: #ffffff', '--c5-bd: #ededef', '--c5-sec: #6e6e73', '--c5-foot: #fafafb', '--c5-pri: #111111', '--c5-amber-bg: #fdf4e3', '--c5-ok-bg: #eef7f1', '--c5-red-fg: #b42318']) assert.ok(claro.includes(v), `Claro ${v}`);
   for (const v of ['--c5-bg: #16171a', '--c5-bd: #2a2c31', '--c5-field: #1f2125', '--c5-foot: #131417', '--c5-pri: #ececee', '--c5-seg-sel: #34363c']) assert.ok(grafito.includes(v), `Grafito ${v}`);
   // Sizes in their own classes so Agenda's compact desktop density does not shrink the card.
-  assert.ok(css.includes('.c5-cap { font-size: 11px; line-height: 16px; letter-spacing: 0.06em; text-transform: uppercase;'));
+  // Section titles are sentence case (ux-4 charge-panel fix): no ALL-CAPS.
+  assert.ok(css.includes('.c5-cap { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--c5-sec); }'));
   assert.ok(css.includes('.c5-k { width: 112px;') && css.includes('.c5-row { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; }'));
 });
 

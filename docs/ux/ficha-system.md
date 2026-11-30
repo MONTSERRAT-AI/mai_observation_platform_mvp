@@ -167,6 +167,16 @@ The Agenda hosts it (ux-4 B: `components/scheduling/agenda/AgendaAppointmentFich
   - Cancelar: the time is freed, it stays in the history as cancelled, and nobody is told unless a business automation does it; optional reasons (Cliente canceló, Reprogramará, Profesional no disponible, Otro).
   - Inasistencia: the person is marked as not attending; an open sale on the appointment is marked lost with the reason «No asistió».
 
+### The charge step («Completar cita» / «Registrar cobro»)
+
+`components/scheduling/agenda/ChargePanel.tsx`, inside the same dock.
+
+- **One name per action:** its primary is «Completar y cobrar» in complete mode, the same name as the ficha's footer, and «Guardar cobro» in record mode.
+- **The footer's two buttons** share two equal columns, and a label is never clipped or overflowing: each column is at least its label's width. When the footer is under 380 px (the 24rem dock, a 390 px phone), they stack full width with the primary on top, and a label may wrap rather than be cut (`.c5-actions`).
+- **Section titles** are sentence case («Productos · opcional», «Método de pago», «Resumen»), never ALL-CAPS (`.c5-cap`).
+- **The service amount** groups thousands as it is typed, es-CO («150.000», «,» for at most two decimals), and keeps the cursor after the same digit (`groupAmountTyping`). The saved value is the plain number (`parseAmount`).
+- **Under the total**, one short line: «Completar sin cobro» deja el cobro pendiente.
+
 ## «Nueva cita»
 
 The Agenda opens it in the same `FichaDock` beside the agenda (ux-4 C; the phone keeps its full-screen three-step flow). `NewAppointmentFicha` is **controlled**: the Agenda owns the state, the searches, the availability and the booking; the review page drives it with fixtures (`review/NewAppointmentDemo`). The same three steps, with a thin three-part progress and «Paso N de 3»:

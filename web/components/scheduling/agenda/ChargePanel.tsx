@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { apptClientLabel } from "@/lib/apptClientLabel";
-import { ADJUSTMENT_LABEL, amountInput, checkCharge, parseAmount, toDraftInput, type AdjustmentReason, type ChargeForm, type ProductLine } from "@/lib/chargeDraft";
+import { ADJUSTMENT_LABEL, amountGrouped, amountInput, checkCharge, groupAmountTyping, parseAmount, toDraftInput, type AdjustmentReason, type ChargeForm, type ProductLine } from "@/lib/chargeDraft";
 import { completeWithPaymentAction, listCheckoutOptionsAction, recordPendingPaymentAction, type CheckoutOptions } from "@/lib/paymentActions";
 import { priceLabelCOP } from "@/lib/money";
 import { fmtTime } from "@/lib/siteCalendar";
@@ -52,7 +52,7 @@ export function ChargePanel(props: {
   const { appt } = props;
   const handle = useRef<SidePanelHandle | null>(null);
   const [options, setOptions] = useState<{ state: "loading" } | { state: "error"; error: string } | { state: "ready"; value: CheckoutOptions }>({ state: "loading" });
-  const initial = useMemo<ChargeForm>(() => ({ methodKey: "", service: { listPrice: appt.price, amount: amountInput(appt.price), reason: "", note: "" }, products: [], note: "" }), [appt.price]);
+  const initial = useMemo<ChargeForm>(() => ({ methodKey: "", service: { listPrice: appt.price, amount: amountGrouped(appt.price), reason: "", note: "" }, products: [], note: "" }), [appt.price]);
   const [form, setF] = useState<ChargeForm>(initial);
   const [already, setAlready] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -86,6 +86,21 @@ export function ChargePanel(props: {
 
   const set = (patch: Partial<ChargeForm>) => setF((x) => ({ ...x, ...patch }));
   const setSvc = (patch: Partial<ChargeForm["service"]>) => setF((x) => ({ ...x, service: { ...x.service, ...patch } }));
+  // The service amount groups thousands as it is typed («150.000», es-CO); parseAmount reads it
+  // back as the plain number, so the saved amount carries no separator. The caret stays after
+  // the same digit when a «.» appears or goes.
+  const amountRef = useRef<HTMLInputElement | null>(null);
+  const amountCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = amountRef.current;
+    if (el && amountCaret.current !== null && document.activeElement === el) el.setSelectionRange(amountCaret.current, amountCaret.current);
+    amountCaret.current = null;
+  }, [f.service.amount]);
+  const typeAmount = (raw: string, caret: number | null) => {
+    const next = groupAmountTyping(raw, caret ?? raw.length, f.service.amount);
+    amountCaret.current = next.caret;
+    setSvc({ amount: next.value });
+  };
   const setLine = (i: number, patch: Partial<ProductLine>) => setF((x) => ({ ...x, products: x.products.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
   // From the latest state: quick taps on «+» each count.
   const bump = (i: number, by: number) => setF((x) => ({ ...x, products: x.products.map((p, j) => (j === i ? { ...p, quantity: Math.max(1, p.quantity + by) } : p)) }));
@@ -133,7 +148,7 @@ export function ChargePanel(props: {
   const methodLabel = methods.find((m) => m.key === f.methodKey)?.label ?? null;
   const svcUnder = check.serviceCents != null && appt.price != null && check.serviceCents < Math.round(Number(appt.price) * 100);
   const blocked = already || options.state !== "ready";
-  const primaryLabel = pending ? "Guardando…" : already ? "Ya hay un cobro" : props.mode === "complete" ? "Completar y registrar cobro" : "Guardar cobro";
+  const primaryLabel = pending ? "Guardando…" : already ? "Ya hay un cobro" : props.mode === "complete" ? "Completar y cobrar" : "Guardar cobro";
 
   const footer = (
     <>
@@ -144,9 +159,12 @@ export function ChargePanel(props: {
         </span>
       </div>
       {props.mode === "complete" && props.onCompleteWithout ? (
-        <span className="c5-note">«Completar sin cobro» deja la cita completada con «Cobro pendiente»: completada no significa cobrada.</span>
+        <span className="c5-note">«Completar sin cobro» deja el cobro pendiente.</span>
       ) : null}
-      <div className="flex gap-2">
+      {/* Two equal columns; when they don't fit (the 24rem dock, a phone) they stack full width with
+          the primary on top. A label is never clipped: see .c5-actions in globals.css. */}
+      <div className="c5-actions">
+      <div className="c5-actions-row">
         {props.mode === "complete" && props.onCompleteWithout ? (
           <button type="button" className="u-focus c5-btn" onClick={props.onCompleteWithout} disabled={pending || already}>
             Completar sin cobro
@@ -170,6 +188,7 @@ export function ChargePanel(props: {
         >
           {primaryLabel}
         </button>
+      </div>
       </div>
     </>
   );
@@ -217,9 +236,10 @@ export function ChargePanel(props: {
             <span aria-hidden className="text-[var(--c5-sec)]">$</span>
             <input
               id="ch-amount"
+              ref={amountRef}
               inputMode="decimal"
               value={f.service.amount}
-              onChange={(e) => setSvc({ amount: e.target.value })}
+              onChange={(e) => typeAmount(e.target.value, e.target.selectionStart)}
               placeholder={appt.price == null ? "Escribe el importe" : undefined}
               aria-invalid={Boolean(err("amount")) || undefined}
               aria-describedby={err("amount") ? "ch-amount-err" : undefined}
