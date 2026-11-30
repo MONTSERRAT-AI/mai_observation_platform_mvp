@@ -53,6 +53,8 @@ test('app echo takes human control before async import; replay cannot take contr
   assert.equal(await ingestMetaCoexistenceEvent(echo),'processed');
   const c=(await query(`SELECT * FROM conversations WHERE tenant_id=$1 AND n8n_workflow_id=$2`,[s.tenantId,`inbox-channel:${s.accountId}`])).rows[0];
   assert.equal(c.mode,'human');assert.equal(c.last_user_message_at,null);assert.equal(c.conversation_ref,address);
+  // saas-2.2: the coexistence ingress stamps the owner columns at creation.
+  assert.equal(c.client_id,s.clientId);assert.equal(c.channel_account_id,s.accountId);assert.equal(c.site_id,null);
   await processPendingCoexistenceEvents(100);
   const messages=(await query(`SELECT * FROM handoff_messages WHERE conversation_id=$1`,[c.id])).rows;
   assert.equal(messages.length,1);assert.equal(messages[0].sender,'human_agent');assert.equal(messages[0].metadata.source,'app_echo');
