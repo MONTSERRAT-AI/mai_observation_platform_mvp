@@ -31,11 +31,12 @@ import type { MigrationBuilder } from 'node-pg-migrate';
  * Index (tenant_id, client_id, last_message_at DESC): the per-client conversation list the engine
  * and the readers will use once they read the column.
  *
- * No index on channel_account_id / site_id yet: deleting a connection or a site (a rare agency action)
- * scans conversations once, which is cheap at today's size. The engine pieces add one if they need it.
+ * Indexes on channel_account_id and site_id: deleting a connection or a site looks up the referencing
+ * conversations through them instead of scanning the table (SET NULL on every FK). Postgres is 18.6
+ * in staging and production, so `ON DELETE SET NULL (column)` (Postgres 15+) is available.
  *
  * Cost: ADD COLUMN without a default is metadata-only; the FKs validate against all-NULL columns;
- * the index builds over ~750 rows. lock_timeout makes the migration give up (and the deploy fail,
+ * the indexes build over ~800 rows. lock_timeout makes the migration give up (and the deploy fail,
  * keeping the previous version running) instead of queueing behind a long transaction.
  */
 export async function up(pgm: MigrationBuilder): Promise<void> {
@@ -66,11 +67,15 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
 
     CREATE INDEX conversations_client_activity_idx
       ON conversations (tenant_id, client_id, last_message_at DESC);
+    CREATE INDEX conversations_channel_account_idx ON conversations (channel_account_id);
+    CREATE INDEX conversations_site_idx ON conversations (site_id);
   `);
 }
 
 export async function down(pgm: MigrationBuilder): Promise<void> {
   pgm.sql(`
+    DROP INDEX IF EXISTS conversations_site_idx;
+    DROP INDEX IF EXISTS conversations_channel_account_idx;
     DROP INDEX IF EXISTS conversations_client_activity_idx;
     ALTER TABLE conversations
       DROP CONSTRAINT IF EXISTS conversations_site_scope_fk,
