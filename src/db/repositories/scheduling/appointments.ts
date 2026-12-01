@@ -473,7 +473,7 @@ export async function listAppointments(
         AND sc.tenant_id = a.tenant_id
         AND ${ownerClientIdOf('sc')} = a.client_id
       WHERE ${where.join(' AND ')}
-      ORDER BY a.start_at ASC
+      ORDER BY a.start_at ASC, a.id ASC
       LIMIT $${params.length}`,
     params,
   );
