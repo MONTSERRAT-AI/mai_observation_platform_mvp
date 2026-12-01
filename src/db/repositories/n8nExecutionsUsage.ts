@@ -1,4 +1,5 @@
 import { query } from '../client.js';
+import { ownerClientIdOf } from '../../conversations/owner.js';
 
 /**
  * COSTOS DE IA → Ejecuciones — how many n8n executions the bots consume, from the executions the
@@ -160,9 +161,7 @@ export async function getInboxSends(p: ExecPeriod): Promise<InboxSendsRow> {
          FROM handoff_messages hm
          JOIN conversations c ON c.id = hm.conversation_id AND c.tenant_id = hm.tenant_id
         WHERE hm.tenant_id = $1 AND hm.sender = 'human_agent' AND hm.occurred_at >= $2 AND hm.occurred_at < $3
-          AND ($4::uuid IS NULL OR EXISTS (
-                SELECT 1 FROM workflows w
-                 WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id AND w.client_id = $4))
+          AND ($4::uuid IS NULL OR ${ownerClientIdOf('c')} = $4)
      )
      SELECT count(*)::int AS total,
             count(*) FILTER (WHERE status = 'sent')::int AS accepted,

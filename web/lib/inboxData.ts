@@ -214,9 +214,10 @@ export interface WorkflowInboxPayload {
  */
 export async function loadWorkflowInboxList(
   tenantId: string,
+  clientId: string,
   n8nWorkflowId: string,
 ): Promise<WorkflowInboxPayload> {
-  const rows = await listConversationsForWorkflow(tenantId, n8nWorkflowId);
+  const rows = await listConversationsForWorkflow(tenantId, clientId, n8nWorkflowId);
   const pendingIds = rows.filter((r) => r.mode === "pending").map((r) => r.id);
   const reasons = await getLatestEscalationReasons(tenantId, pendingIds);
   return {
@@ -261,7 +262,7 @@ export async function loadScopedClientInbox(
   clientId: string,
   scope: "all" | string,
 ): Promise<WorkflowInboxPayload> {
-  const payload = await (scope === "all" ? loadClientInboxList(tenantId, clientId) : loadWorkflowInboxList(tenantId, scope));
+  const payload = await (scope === "all" ? loadClientInboxList(tenantId, clientId) : loadWorkflowInboxList(tenantId, clientId, scope));
   const channels = await listConversationChannels(tenantId,clientId,payload.conversations.map(v=>v.id));
   return { ...payload, conversations:payload.conversations.map(v=>({...v,channelAccount:channels.get(v.id)??null})) };
 }

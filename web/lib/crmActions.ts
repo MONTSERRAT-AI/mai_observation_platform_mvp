@@ -17,6 +17,8 @@ import { createNote, getNoteById, updateNote, softDeleteNote } from "@worker/db/
 import { createTag, renameTag, attachTag, detachTag } from "@worker/db/repositories/contactTags.js";
 import { getContactTimeline, type TimelineSource, type TimelinePage } from "@worker/db/repositories/contactTimeline.js";
 import { isUuid } from "./crmValidation";
+import { loadModules, narrowTimelineSources, timelineSourcesFor } from "./ficha/load";
+import { fichaViewerFor } from "./ficha/viewer";
 
 /**
  * Operational-CRM write actions (C-3): notes, tasks, tags on a contact. Every action
@@ -37,9 +39,14 @@ export async function loadContactTimelineAction(
   kinds: TimelineSource[],
 ): Promise<{ ok: true; page: TimelinePage } | { ok: false }> {
   if (!isUuid(contactId)) return { ok: false };
-  const g = await gate(clientId, "contacts.view");
-  if (!g.ok) return { ok: false };
-  const page = await getContactTimeline(g.tenantId, g.clientId, contactId, { cursor: cursor ?? undefined, kinds, limit: 15 });
+  const resolved = await resolveClientModuleContext(clientId, "crm", "contacts.view");
+  if (!resolved.ok) return { ok: false };
+  const { scope, client } = resolved.context;
+  // ux-3 D: the same sources the page showed (messages need inbox.view, appointments agenda.view).
+  const allowed = timelineSourcesFor(await loadModules(scope.tenantId, client.id), fichaViewerFor(scope, client.id));
+  const narrowed = narrowTimelineSources(kinds, allowed);
+  if (narrowed.length === 0) return { ok: true, page: { items: [], nextCursor: null } };
+  const page = await getContactTimeline(scope.tenantId, client.id, contactId, { cursor: cursor ?? undefined, kinds: narrowed, limit: 15 });
   return { ok: true, page };
 }
 const GENERIC = "Not found.";

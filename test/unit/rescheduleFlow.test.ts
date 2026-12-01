@@ -147,17 +147,18 @@ test('the flow asks FOR THIS appointment and the professional on screen, and sen
 });
 
 test('JP-5 the detail edits the date/time ON its row, with ONE name, and never says "can\'t reschedule"', () => {
-  const panel = read('web/components/scheduling/agenda/AppointmentPanel.tsx');
-  const card = read('web/components/scheduling/agenda/AppointmentCard.tsx');
+  const host = read('web/components/scheduling/agenda/AgendaAppointmentFicha.tsx');
+  const view = read('web/components/scheduling/AgendaView.tsx');
   // ONE action for time — the person never chooses reschedule vs correction; the helper does.
-  assert.ok(card.includes('Cambiar fecha y hora'), 'the time control has one plain name');
-  assert.doesNotMatch(card, />\s*Reprogramar\s*</, 'no "Reprogramar"');
-  assert.doesNotMatch(card, /Corregir hora o profesional/, 'the old split wording is gone');
-  assert.doesNotMatch(card, /ya no se puede reagendar/, 'the contradiction is removed everywhere');
-  assert.ok(card.includes('isReschedule('), 'future reschedules, past/completed corrects — decided for you');
-  // The future case still reuses the real availability move; the deep-linked panel keeps it too.
-  assert.ok(card.includes('<RescheduleInline') && panel.includes('<RescheduleInline'), 'the availability picker backs a future change');
+  assert.ok(host.includes('Cambiar fecha y hora'), 'the time control has one plain name');
+  assert.doesNotMatch(host, />\s*Reprogramar\s*</, 'no "Reprogramar"');
+  assert.doesNotMatch(host, /Corregir hora o profesional/, 'the old split wording is gone');
+  assert.doesNotMatch(host, /ya no se puede reagendar/, 'the contradiction is removed everywhere');
+  assert.ok(host.includes('isReschedule('), 'future reschedules, past/completed corrects — decided for you');
+  // The future case reuses the real availability move; the deep-linked dock keeps it too.
+  assert.ok(host.includes('<RescheduleInline') && view.includes('<RescheduleInline'), 'the availability picker backs a future change');
   assert.ok(read('web/components/scheduling/agenda/RescheduleInline.tsx').includes('rescheduleAppointmentAction('), 'the real move action');
-  assert.match(panel, /rescheduleBlockedReason\(/, 'says why when editing is not offered');
-  assert.doesNotMatch(read('web/components/scheduling/mobile/MobileAppointmentSheet.tsx'), /Más acciones/, 'no "Más acciones" detour on the phone');
+  assert.match(host, /rescheduleBlockedReason\(/, 'says why when editing is not offered');
+  // The time edit is on its row at every width (the ficha is the phone's sheet too).
+  assert.ok(host.includes('when: canEditTime && editing?.kind !== "time"'), 'the row control, not a «Más acciones» detour');
 });

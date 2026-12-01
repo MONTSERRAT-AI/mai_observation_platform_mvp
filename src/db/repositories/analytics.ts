@@ -1,4 +1,5 @@
 import { query } from '../client.js';
+import { ownerClientIdOf } from '../../conversations/owner.js';
 
 /**
  * Inbox send outcomes over the last N local days (America/Bogota), optionally narrowed to one
@@ -35,9 +36,7 @@ export async function getHandoffSendSummary(s: AnalyticsScope): Promise<HandoffS
   const SCOPE = `hm.tenant_id = $1 AND hm.sender = 'human_agent'
         AND hm.occurred_at >= ${WINDOW_START}
         AND ($4::text IS NULL OR c.n8n_workflow_id = $4)
-        AND ($5::uuid IS NULL OR EXISTS (
-              SELECT 1 FROM workflows w
-               WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id AND w.client_id = $5))`;
+        AND ($5::uuid IS NULL OR ${ownerClientIdOf('c')} = $5)`;
   const totals = await query<{ total: number; accepted: number; failed: number; pending: number }>(
     `SELECT count(*)::int AS total,
             count(*) FILTER (WHERE hm.status = 'sent')::int AS accepted,

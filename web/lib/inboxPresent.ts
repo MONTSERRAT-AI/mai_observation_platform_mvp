@@ -180,10 +180,16 @@ export type InboxTab = "all" | "pending" | "human" | "bot";
 /** The inbox opens on what needs a person; "Todas" is the last tab. */
 export const DEFAULT_INBOX_TAB: InboxTab = "pending";
 
+/**
+ * ux-1 B: one segmented control with words, never bare icons. ux-1b: the visible `label` is the
+ * SHORT word so the four segments always fit on one line in the narrowest list column (≈296 px
+ * of track) with their counts; `name` is the full name, used as the accessible name (it contains
+ * the label).
+ */
 export const INBOX_TABS: ReadonlyArray<{ key: InboxTab; label: string; name: string }> = [
-  { key: "pending", label: "Escalado", name: "Pendientes" },
-  { key: "human", label: "", name: "En atención" },
-  { key: "bot", label: "", name: "Asistente" },
+  { key: "pending", label: "Escaladas", name: "Escaladas" },
+  { key: "human", label: "Persona", name: "Con persona" },
+  { key: "bot", label: "Bot", name: "Con bot" },
   { key: "all", label: "Todas", name: "Todas" },
 ];
 

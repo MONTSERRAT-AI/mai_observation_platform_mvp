@@ -1,6 +1,7 @@
 import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { transitionMode } from '../db/repositories/handoff.js';
+import { ownerJoin } from '../conversations/owner.js';
 import { recordPipelineFailure } from '../pipeline/failures.js';
 
 /**
@@ -35,8 +36,8 @@ export interface AutoReturnResult {
 
 /**
  * The staleness predicate, shared by the candidate scan and the per-row re-verify so they can never
- * drift. `$1` = the conversation alias is `c`; resolves the client via the canonical workflow row
- * (most recently synced, like getWorkflowByN8nId) to read inbox_settings, COALESCEing the default.
+ * drift. The conversation alias is `c`; its client comes from the owner resolver (joined as `own`
+ * by CANONICAL_CLIENT) to read inbox_settings, COALESCEing the default.
  */
 const STALE_WHERE = `
   c.mode IN ('pending', 'human')
@@ -62,14 +63,11 @@ const STALE_WHERE = `
      ) <= now() - make_interval(mins => COALESCE(s.auto_return_minutes, ${DEFAULT_MINUTES})))
   )`;
 
+// The conversation's client comes from THE owner resolver (src/conversations/owner.ts); an
+// unresolved conversation reads no inbox_settings row and so uses the default threshold.
 const CANONICAL_CLIENT = `
-  LEFT JOIN LATERAL (
-    SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id
-      FROM workflows w
-     WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-     ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST
-  ) cw ON true
-  LEFT JOIN inbox_settings s ON s.tenant_id = c.tenant_id AND s.client_id = cw.client_id`;
+  ${ownerJoin('c')}
+  LEFT JOIN inbox_settings s ON s.tenant_id = c.tenant_id AND s.client_id = own.client_id`;
 
 /** The resolved threshold (minutes) for one conversation — for the audit detail + Inbox label. */
 async function minutesFor(tenantId: string, conversationId: string): Promise<number> {

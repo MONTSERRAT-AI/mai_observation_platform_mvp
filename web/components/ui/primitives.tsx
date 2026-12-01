@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { stageLabel, customerTypeLabel, CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
+import { stageLabel } from "@/lib/contactLabels";
 
 /**
  * SHARED visual primitives for the operative surfaces (Contacts list, Contact
@@ -125,29 +125,6 @@ export function StageChip({ stage }: { stage: string }) {
       className={`u-mono inline-flex items-center rounded-full border px-2 py-[0.1rem] text-[0.625rem] font-medium uppercase leading-4 tracking-wider ${cls}`}
     >
       {stageLabel(stage)}
-    </span>
-  );
-}
-
-/**
- * §7 (G-01): the DERIVED "Tipo de cliente" chip. Computed from completed visits, never hand-edited —
- * so "Sin visitas" can never sit next to a contact that has visited (the old manual-stage bug). One
- * chip everywhere the type appears. `recurrente` gets the solid accent (the loyal rows pop); the
- * rest stay neutral, and `inactivo` is muted.
- */
-export function CustomerTypeChip({ type }: { type: string }) {
-  const cls =
-    type === "recurrente"
-      ? "border-transparent bg-foreground text-background"
-      : type === "inactivo"
-        ? "border-line bg-transparent text-faint"
-        : "border-line-strong bg-chip text-muted";
-  return (
-    <span
-      className={`u-mono inline-flex items-center rounded-full border px-2 py-[0.1rem] text-[0.625rem] font-medium uppercase leading-4 tracking-wider ${cls}`}
-      title={CUSTOMER_TYPE_HELP}
-    >
-      {customerTypeLabel(type)}
     </span>
   );
 }

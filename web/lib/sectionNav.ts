@@ -34,8 +34,6 @@
 export type SectionId = "inbox" | "contacts" | "agenda" | "catalog" | "presence" | "results" | "tools" | "settings" | "agency";
 export type PageId =
   | "inbox"
-  | "inbox-channels"
-  | "inbox-templates"
   | "contacts"
   | "pipeline"
   | "calendar"
@@ -182,8 +180,6 @@ export function buildSections(ctx: NavContext): NavSection[] {
     // module (when it has one) + the permission that page checks.
     inbox: [
       p("inbox.view") && has("inbox") && { id: "inbox", label: "Conversaciones", href: c("/inbox") },
-      p("inbox.view") && has("inbox") && { id: "inbox-channels", label: "Canales", href: c("/inbox/canales") },
-      p("inbox.view") && has("inbox") && { id: "inbox-templates", label: "Plantillas", href: c("/inbox/plantillas") },
     ],
     contacts: [
       p("contacts.view") && has("crm") && { id: "contacts", label: "Contactos", href: c("/contacts") },
@@ -264,8 +260,6 @@ export function buildSections(ctx: NavContext): NavSection[] {
  * mark the page even when the person arrived through a direct link. First match wins.
  */
 const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
-  { re: /^\/inbox\/canales(?:\/|$)/, section: "inbox", page: "inbox-channels" },
-  { re: /^\/inbox\/plantillas(?:\/|$)/, section: "inbox", page: "inbox-templates" },
   { re: /^\/inbox(?:\/|$)/, section: "inbox", page: "inbox" },
   { re: /^\/contacts\/fields(?:\/|$)/, section: "settings", page: "fields" },
   { re: /^\/pipeline(?:\/|$)/, section: "contacts", page: "pipeline" },

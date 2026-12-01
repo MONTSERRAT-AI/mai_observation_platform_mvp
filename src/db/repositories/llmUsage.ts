@@ -1,4 +1,5 @@
 import { query, withTransaction } from '../client.js';
+import { ownerJoin } from '../../conversations/owner.js';
 import type { LlmUsageExtraction } from '../../analytics/llmUsage.js';
 import { NATIVE_EXECUTION_ALREADY_ATTRIBUTED, listNativeAssistantAiUsageRows, listNativeAssistantAiCoverage } from './nativeAssistantUsage.js';
 
@@ -189,14 +190,14 @@ export interface AiClientActivityRow {
 export async function listAiClientActivity(p: AiCostPeriod): Promise<AiClientActivityRow[]> {
   const r = await query<AiClientActivityRow>(
     `WITH conv AS (
-       SELECT w.client_id, count(DISTINCT m.conversation_id)::int AS n
+       SELECT own.client_id, count(DISTINCT m.conversation_id)::int AS n
          FROM handoff_messages m
          JOIN conversations cv ON cv.id = m.conversation_id
-         JOIN workflows w ON w.tenant_id = cv.tenant_id AND w.n8n_workflow_id = cv.n8n_workflow_id
+         ${ownerJoin('cv')}
         WHERE m.tenant_id = $1 AND m.sender = 'user' AND m.created_at >= $2 AND m.created_at < $3
-          AND w.client_id IS NOT NULL
-          AND ($4::uuid IS NULL OR w.client_id = $4)
-        GROUP BY w.client_id
+          AND own.client_id IS NOT NULL
+          AND ($4::uuid IS NULL OR own.client_id = $4)
+        GROUP BY own.client_id
      ), appt AS (
        SELECT client_id, count(*)::int AS n
          FROM appointments

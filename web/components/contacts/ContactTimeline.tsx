@@ -39,15 +39,15 @@ function actorLabel(item: TimelineItemView): string {
   if (name) return name;
   switch (item.actor) {
     case "customer":
-      return "Customer";
+      return "Cliente";
     case "bot":
       return "Bot";
     case "user":
-      return "Agent";
+      return "Agente";
     case "automation":
-      return "Automation";
+      return "Automatización";
     default:
-      return "System";
+      return "Sistema";
   }
 }
 
@@ -56,10 +56,10 @@ function ConversationExtra({ clientId, item }: { clientId: string; item: Timelin
   const count = num(item.meta.messageCount);
   return (
     <div className="mt-0.5 flex items-center gap-2 text-xs text-faint">
-      {count !== null ? <span>{count} messages</span> : null}
+      {count !== null ? <span>{count === 1 ? "1 mensaje" : `${count} mensajes`}</span> : null}
       {convId ? (
         <Link href={`/clients/${clientId}/inbox?c=${encodeURIComponent(convId)}`} className="text-muted hover:text-foreground">
-          Open conversation →
+          Abrir conversación
         </Link>
       ) : null}
     </div>
@@ -69,13 +69,18 @@ function ConversationExtra({ clientId, item }: { clientId: string; item: Timelin
 function AppointmentExtra({ clientId, item, timezone }: { clientId: string; item: TimelineItemView; timezone?: string }) {
   const startAt = str(item.meta.startAt);
   const staff = str(item.meta.staffName);
+  const apptId = str(item.ref.appointmentId);
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-faint">
       {startAt ? <span>{formatLocalDateTime(startAt, timezone)}</span> : null}
       {staff ? <span>· {staff}</span> : null}
       {startAt ? (
-        <Link href={`/clients/${clientId}/scheduling/agenda?date=${agendaDateKey(startAt, timezone)}`} className="inline-flex items-center text-muted hover:text-foreground max-sm:min-h-[44px]">
-          Ver en la agenda →
+        <Link
+          // ux-3: open THAT appointment (the Agenda resolves its own site and day from `appt`).
+          href={`/clients/${clientId}/scheduling/agenda?date=${agendaDateKey(startAt, timezone)}${apptId ? `&appt=${encodeURIComponent(apptId)}` : ""}`}
+          className="inline-flex items-center text-muted hover:text-foreground max-sm:min-h-[44px]"
+        >
+          Abrir cita
         </Link>
       ) : null}
     </div>
@@ -126,6 +131,7 @@ export function ContactTimeline({
   initialItems,
   initialCursor,
   appointmentTimezones = {},
+  bare = false,
 }: {
   clientId: string;
   contactId: string;
@@ -133,6 +139,9 @@ export function ContactTimeline({
   initialCursor: string | null;
   /** Per appointment id, from site-scoped data already loaded by the server. */
   appointmentTimezones?: Record<string, string>;
+  /** ux-3 D: inside the ficha's «Actividad» section — no card of its own (no cards in cards) and
+   *  no composer (the «Notas» section already has «Agregar nota»). */
+  bare?: boolean;
 }) {
   const [items, setItems] = useState<TimelineItemView[]>(initialItems);
   const [cursor, setCursor] = useState<string | null>(initialCursor);
@@ -193,11 +202,11 @@ export function ContactTimeline({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={bare ? "-mx-5 flex flex-col" : "flex flex-col gap-3"}>
       {/* Inline composers */}
       {/* THE COMPOSER — its own white card (artboard 23a). It was `bg-card`, a 2%-black
           tint, which on a grey canvas read as neither the canvas nor a card. */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3.5 shadow-[var(--shadow-card)]">
+      {bare ? null : <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3.5 shadow-[var(--shadow-card)]">
         <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Agregar nota…" rows={2} className={INPUT} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={addNote} disabled={pending || !note.trim()} className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-ink-fg transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-50">
@@ -205,7 +214,7 @@ export function ContactTimeline({
           </button>
           {composerErr ? <span className="text-xs text-danger">{composerErr}</span> : null}
         </div>
-      </div>
+      </div>}
 
       {/*
         THE FILTER ROW, as a TAB STRIP (artboard 23a) rather than the pills it used to be.
@@ -227,7 +236,7 @@ export function ContactTimeline({
         `overflow-hidden` clips the tab row's bottom rule and the rows' dividers to the
         rounded corners; without it they square off the card's top and bottom edges.
       */}
-      <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[var(--shadow-card)]">
+      <div className={bare ? "flex min-w-0 flex-col" : "flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[var(--shadow-card)]"}>
       <div className="flex items-center gap-4 border-b border-line-soft px-4" role="tablist">
         {TIMELINE_FILTERS.map((f, idx) => (
           <button

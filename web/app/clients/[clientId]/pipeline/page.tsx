@@ -16,10 +16,11 @@ import {
 import { listAdsWithStats, listCampaignsWithStats } from "@worker/db/repositories/attribution.js";
 import { isOriginGroupKey, kindsForGroup } from "@/lib/originDisplay";
 import { isUuid } from "@/lib/clientModuleValidation";
-import { can } from "@/lib/access";
+import { can, hasFullAccess } from "@/lib/access";
 import { cohortFunnelSteps, cohortTopLoss, toBoardCard } from "@/lib/pipelineBoard";
 import { periodMonthOptions, resolvePeriod } from "@/lib/pipelinePeriod";
 import { PipelinePanel } from "@/components/pipeline/PipelinePanel";
+import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 
 const STATUSES = new Set<OpportunityStatus>(["open", "won", "lost"]);
 
@@ -93,6 +94,12 @@ export default async function PipelinePage({
 
   const cards = result.rows.map(r => toBoardCard(r, canViewPayments, now.getTime()));
   const initialCard = detail ? toBoardCard(detail, canViewPayments, now.getTime()) : null;
+  // pipeline-board-2 §1: the board's columns load on their own under exactly this resolved scope.
+  const boardScope: PipelineColumnScope = {
+    origin: originGroup ?? "", campaign: campaignId ?? "", ad: adId ?? "",
+    openedFrom: openedFrom ?? "", openedTo: openedTo ?? "", status: statusFilter ?? "", q: search ?? "",
+    stage: stage ?? "", tab, loss: lossReason ?? "", test: includeTest,
+  };
 
   return (
     <PipelinePanel
@@ -100,11 +107,19 @@ export default async function PipelinePage({
       cards={cards}
       initialCard={initialCard}
       summary={result.summary}
+      boardScope={boardScope}
+      columnTotals={result.columns}
       pagination={{ page: result.page, pageSize: result.pageSize, total: result.total }}
       period={period}
       periodMonths={periodMonths}
       cohort={cohort}
       reopenWindowDays={reopenWindowDays}
+      canEdit={can(scope, "pipeline.edit", client.id)}
+      lostRules={{
+        // §4: explained from the CURRENT settings; only the agency (who can edit them) gets the link.
+        autoLostAfterHours: pipelineSettings?.auto_lost_after_hours ?? 72,
+        settingsHref: hasFullAccess(scope) ? `/clients/${client.id}/campaigns/settings` : null,
+      }}
       campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
       ads={ads.map((a) => ({ id: a.id, label: a.name || a.headline || a.external_id, campaignId: a.campaign_id }))}
       filters={{

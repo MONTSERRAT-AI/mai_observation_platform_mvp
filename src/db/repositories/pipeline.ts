@@ -171,6 +171,8 @@ export interface BoardOpportunityRow {
   contact_name: string | null;
   contact_channel_user_id: string | null;
   contact_phone_e164: string | null;
+  /** The visible WhatsApp username (a display label, never a match key). */
+  contact_whatsapp_username: string | null;
   origin_kind: OriginKind | null;
   ad_name: string | null;
   ad_headline: string | null;
@@ -205,6 +207,9 @@ export interface BoardOpportunityRow {
   /** §5 follow-up: the attended appointment falls in the client's payment-tracking era. When false
    *  (a pre-tracking visit, e.g. a backfilled sale), the board must NOT prompt to collect. */
   appt_payment_tracked: boolean | null;
+  /** pipeline-board-2 §4: for a LOST sale, the stage it was in when it was lost (the to_stage of
+   *  its latest "→ lost" stage event); null while open/won or when no such event exists. */
+  lost_stage: OpportunityStage | null;
 }
 
 export interface BoardFilters {
@@ -276,7 +281,8 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
             -- §5 follow-up: is the attended appointment in the client's payment-TRACKING era? A visit
             -- before payments_tracking_started_at (e.g. a pre-tracking backfilled sale) is NOT "pending
             -- collection" — there was no payment system then. Mirrors the agenda (payments.ts).
-            (appt.start_at IS NOT NULL AND appt.start_at >= COALESCE(ps.payments_tracking_started_at, cl.created_at)) AS appt_payment_tracked
+            (appt.start_at IS NOT NULL AND appt.start_at >= COALESCE(ps.payments_tracking_started_at, cl.created_at)) AS appt_payment_tracked,
+            ls.lost_stage
        FROM opportunities o
        JOIN contacts ct ON ct.id = o.contact_id AND ct.tenant_id = o.tenant_id
        JOIN clients cl ON cl.id = o.client_id AND cl.tenant_id = o.tenant_id
@@ -311,6 +317,14 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
            LEFT JOIN payment_methods pm ON pm.tenant_id = p.tenant_id AND pm.client_id = p.client_id AND pm.key = p.method_key
           WHERE ap.tenant_id = o.tenant_id AND ap.opportunity_id = o.id
        ) pay ON true
+       LEFT JOIN LATERAL (
+         -- pipeline-board-2 §4: where a lost sale was WHEN it was lost — the stage on its latest
+         -- "→ lost" event (every loss path writes one: auto-lost, no-show, manual). Only looked up
+         -- for lost rows (index opportunity_stage_events_opportunity_idx).
+         SELECT e.to_stage AS lost_stage FROM opportunity_stage_events e
+          WHERE o.status = 'lost' AND e.tenant_id = o.tenant_id AND e.opportunity_id = o.id AND e.to_status = 'lost'
+          ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+       ) ls ON true
 `;
 
 /** Board opportunities (default: everything NOT lost — the Pipeline columns; pass status='lost' for
@@ -516,10 +530,17 @@ export interface PipelineSnapshot {
 
 const REPLY_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender = 'user'`;
 const WAITING_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender IN ('bot','human_agent') AND g.last_message_at <= now() - interval '24 hours'`;
+const BOARD_STAGE_KEYS: OpportunityStage[] = ['lead', 'qualified', 'booked', 'attended', 'paid'];
 
-/** Complete global aggregates and a deterministic server page. No loaded-row limit contributes
- * to totals. Only global facets change the snapshot; local search/stage/tab/status narrow rows. */
-export async function readPipelinePage(tenantId: string, clientId: string, filters: PipelinePageFilters = {}, showRevenue = false) {
+/** The board column a row of `g` belongs to. pipeline-board-2 §4: a LOST sale sits in the stage it
+ *  was in when it was lost (not its current stage field, if that ever drifted); a no-show is always
+ *  Reservó (it missed a booked appointment). Open and won sales: their current stage. */
+const BOARD_STAGE = `(CASE WHEN g.status = 'lost' THEN (CASE WHEN g.lost_reason = 'no_asistio' THEN 'booked' ELSE COALESCE(g.lost_stage, g.stage) END) ELSE g.stage END)`;
+
+/** The shared scope of the page, the snapshot and every board column: the global facets build `g`,
+ *  the tab/status/stage/reason/search narrow it. One builder, so a column can never count or list a
+ *  different set than the header and the list view. */
+function pipelineScope(tenantId: string, clientId: string, filters: PipelinePageFilters) {
   const params: unknown[] = [tenantId, clientId];
   const globalWhere = ['o.tenant_id = $1', 'o.client_id = $2', ...queueFacetWhere({ ...filters, search: undefined }, params)];
   const cte = `WITH g AS (${PIPELINE_BOARD_SELECT} WHERE ${globalWhere.join(' AND ')})`;
@@ -527,33 +548,111 @@ export async function readPipelinePage(tenantId: string, clientId: string, filte
   const local = [tab === 'lost' ? `g.status = 'lost'` : tab === 'reply' ? REPLY_PREDICATE : tab === 'waiting' ? WAITING_PREDICATE : `g.status <> 'lost'`];
   const bind = (v: unknown) => { params.push(v); return `$${params.length}`; };
   if (filters.status) local.push(`g.status = ${bind(filters.status)}`);
-  if (filters.stage) local.push(`g.stage = ${bind(filters.stage)}`);
+  if (filters.stage) local.push(`${BOARD_STAGE} = ${bind(filters.stage)}`);
   if (filters.lossReason) local.push(`g.lost_reason = ${bind(filters.lossReason)}`);
   if (filters.search?.trim()) {
     const key = bind(`%${filters.search.trim()}%`);
     local.push(`(g.contact_name ILIKE ${key} OR g.contact_phone_e164 ILIKE ${key} OR g.contact_channel_user_id ILIKE ${key} OR g.contact_whatsapp_username ILIKE ${key})`);
   }
-  const narrowed = local.join(' AND ');
+  return { params, cte, tab, bind, narrowed: local.join(' AND ') };
+}
+
+/** Complete global aggregates and a deterministic server page. No loaded-row limit contributes
+ * to totals. Only global facets change the snapshot; local search/stage/tab/status narrow rows. */
+export async function readPipelinePage(tenantId: string, clientId: string, filters: PipelinePageFilters = {}, showRevenue = false) {
+  const { params, cte, tab, bind, narrowed } = pipelineScope(tenantId, clientId, filters);
   const money = showRevenue ? `jsonb_build_object(
     'booked',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'booked'),0),
     'attended',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'attended' AND appt_payment_tracked AND paid_total IS NULL),0),
     'paid',COALESCE(sum(paid_total::numeric) FILTER (WHERE status <> 'lost' AND stage = 'paid'),0))` : 'NULL';
   const count = (predicate: string) => `count(*) FILTER (WHERE ${predicate})::int`;
-  const byStage = ['lead','qualified','booked','attended','paid'].map(k => `'${k}',${count(`status <> 'lost' AND stage = '${k}'`)}`).join(',');
+  const byStage = BOARD_STAGE_KEYS.map(k => `'${k}',${count(`status <> 'lost' AND stage = '${k}'`)}`).join(',');
+  const columnCounts = BOARD_STAGE_KEYS.map(k => `'${k}',${count(`(${narrowed}) AND ${BOARD_STAGE} = '${k}'`)}`).join(',');
   const losses = ['precio','horario','no_respondio','no_asistio','otro'].map(k => `'${k}',${count(`status = 'lost' AND lost_reason = '${k}'`)}`).join(',');
-  const snapshot = await query<PipelineSnapshot & { local_total: number }>(`${cte} SELECT
+  const snapshot = await query<PipelineSnapshot & { local_total: number; columns: Record<OpportunityStage, number> }>(`${cte} SELECT
     count(*)::int AS total, ${count("status = 'open'")} AS open, ${count("status = 'won'")} AS won,
     ${count("status = 'lost'")} AS lost, jsonb_build_object(${byStage}) AS current,
     jsonb_build_object('all',${count("status <> 'lost'")},'reply',${count(REPLY_PREDICATE)},'waiting',${count(WAITING_PREDICATE)},'lost',${count("status = 'lost'")}) AS tabs,
-    jsonb_build_object(${losses}) AS losses, ${money} AS money,
+    jsonb_build_object(${losses}) AS losses, ${money} AS money, jsonb_build_object(${columnCounts}) AS columns,
     ${count(narrowed)} AS local_total FROM g`, params);
-  const { local_total: total, ...summary } = snapshot.rows[0];
+  // `columns` (pipeline-board-2 §1) = each board column's TOTAL under the period, facets, tab, search
+  // and stage/status/reason — the header count. Kept OUT of `summary`: local filters never change it.
+  const { local_total: total, columns, ...summary } = snapshot.rows[0];
   const pageSize = Math.min(100, Math.max(1, Math.trunc(filters.pageSize ?? 10)));
   const page = Math.max(1, Math.min(Math.max(1, Math.trunc(filters.page ?? 1)), Math.ceil(total / pageSize) || 1));
   const limit = bind(pageSize), offset = bind((page - 1) * pageSize);
   const order = tab === 'reply' || tab === 'waiting' ? 'g.last_message_at ASC, g.id ASC' : "CASE WHEN g.status = 'open' AND g.last_sender = 'user' AND g.stage IN ('lead','qualified') THEN 0 ELSE 1 END, COALESCE(g.lead_at,g.created_at) DESC, g.id DESC";
   const rows = await query<BoardOpportunityRow>(`${cte} SELECT g.* FROM g WHERE ${narrowed} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params);
-  return { summary, rows: rows.rows, total, page, pageSize };
+  return { summary, columns, rows: rows.rows, total, page, pageSize };
+}
+
+/** pipeline-board-2 §1: a board column loads 20 sales at a time. */
+export const PIPELINE_COLUMN_PAGE_SIZE = 20;
+
+/** The keyset position after the last row a column has shown. `ts` is Postgres' own text form of
+ *  the sort timestamp (microseconds intact — a JS Date would truncate them and skip/duplicate rows
+ *  that share a millisecond). */
+export interface PipelineColumnCursor { prio: number; ts: string; id: string }
+
+const CURSOR_TS = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)?$/;
+const CURSOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function encodePipelineColumnCursor(c: PipelineColumnCursor): string {
+  return Buffer.from(JSON.stringify([c.prio, c.ts, c.id]), 'utf8').toString('base64url');
+}
+
+/** Opaque cursor → position; anything malformed is null (the caller treats it as "first page"). */
+export function decodePipelineColumnCursor(raw: string | null | undefined): PipelineColumnCursor | null {
+  if (!raw || raw.length > 200) return null;
+  try {
+    const v = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!Array.isArray(v) || v.length !== 3) return null;
+    const [prio, ts, id] = v;
+    if ((prio !== 0 && prio !== 1) || typeof ts !== 'string' || !CURSOR_TS.test(ts) || typeof id !== 'string' || !CURSOR_ID.test(id)) return null;
+    return { prio, ts, id };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * pipeline-board-2 §1: ONE board column, keyset-paginated on the column's existing order — the
+ * same order the list uses (customer-waiting first, then newest initiated; the attention tabs:
+ * longest wait first), with `id` as the tiebreaker so equal timestamps never skip or repeat a row.
+ * Same scope as `readPipelinePage`, so the rows add up to `summary.columns[stage]`.
+ */
+export async function listPipelineColumn(
+  tenantId: string,
+  clientId: string,
+  filters: PipelinePageFilters,
+  stage: OpportunityStage,
+  cursor: PipelineColumnCursor | null = null,
+  limit = PIPELINE_COLUMN_PAGE_SIZE,
+): Promise<{ rows: BoardOpportunityRow[]; nextCursor: string | null }> {
+  const { cte, tab, bind, narrowed, params } = pipelineScope(tenantId, clientId, filters);
+  const queue = tab === 'reply' || tab === 'waiting';
+  const prio = queue ? '0' : `CASE WHEN g.status = 'open' AND g.last_sender = 'user' AND g.stage IN ('lead','qualified') THEN 0 ELSE 1 END`;
+  const ts = queue ? 'g.last_message_at' : 'COALESCE(g.lead_at, g.created_at)';
+  const cmp = queue ? '>' : '<';
+  const dir = queue ? 'ASC' : 'DESC';
+  const where = [`${narrowed}`, `${BOARD_STAGE} = ${bind(stage)}`];
+  const outer: string[] = [];
+  if (cursor) {
+    const p = bind(cursor.prio), t = bind(cursor.ts), i = bind(cursor.id);
+    outer.push(`(c.sort_prio > ${p}::int OR (c.sort_prio = ${p}::int AND (c.sort_ts, c.id) ${cmp} (${t}::timestamptz, ${i}::uuid)))`);
+  }
+  const size = Math.min(100, Math.max(1, Math.trunc(limit)));
+  const r = await query<BoardOpportunityRow & { sort_prio: number; sort_ts: Date; sort_ts_text: string }>(
+    `${cte}, c AS (SELECT g.*, ${prio} AS sort_prio, ${ts} AS sort_ts FROM g WHERE ${where.join(' AND ')})
+     SELECT c.*, c.sort_ts::text AS sort_ts_text FROM c ${outer.length ? `WHERE ${outer.join(' AND ')}` : ''}
+      ORDER BY c.sort_prio ASC, c.sort_ts ${dir}, c.id ${dir} LIMIT ${bind(size + 1)}`,
+    params,
+  );
+  const more = r.rows.length > size;
+  const page = more ? r.rows.slice(0, size) : r.rows;
+  const last = page.at(-1);
+  const nextCursor = more && last ? encodePipelineColumnCursor({ prio: last.sort_prio, ts: last.sort_ts_text, id: last.id }) : null;
+  return { rows: page.map(({ sort_prio: _prio, sort_ts: _ts, sort_ts_text: _text, ...row }) => row), nextCursor };
 }
 
 /** A deep-linked sale need not be on the visible page or inside its global filters. Tenant and

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { loadQuickReplies } from "@/lib/quickReplyActions";
 import { beginReply, insertQuickReply, draftKey, finishReply, readReplyDraft, recoverReply, serverDraft, subscribeDraft, updateReplyDraft, type ReplyOutcome } from "@/lib/inboxDrafts";
 import type { InboxMode } from "@/lib/inboxView";
@@ -28,7 +28,16 @@ export function Composer({
   onOpenTemplate,
   channel = null,
   windowNotice = null,
+  handoff = null,
+  handoffBar = null,
 }: {
+  /** While a person has the conversation: the status bar fused to the top of the field
+   *  (HandoffBar — who attends + «Devolver al bot»). */
+  handoffBar?: ReactNode;
+  /** ux-1 C: the conversation's handoff actions (take / return to the bot / return without
+   *  taking), rendered in the composer bar — the header no longer carries them. When given,
+   *  it replaces the lone «Tomar conversación» button. */
+  handoff?: ReactNode;
   /** The conversation's channel: its mark leads the bar and names the placeholder. */
   channel?: ChannelKind | null;
   /** WhatsApp only: the 24 h window is closed (or a template awaits the reply). */
@@ -100,11 +109,11 @@ export function Composer({
           <span className="min-w-0 flex-1 text-sm leading-snug text-muted">
             {mode === "bot" ? "El bot está respondiendo. Toma la conversación para escribir." : "Nadie está respondiendo todavía. Tómala para escribir."}
           </span>
-          {onTake ? (
+          {handoff ?? (onTake ? (
             <button type="button" onClick={onTake} disabled={Boolean(takeDisabledReason)} title={takeDisabledReason ?? undefined} data-ib-pill="" className={BTN_PRIMARY}>
               Tomar conversación
             </button>
-          ) : null}
+          ) : null)}
           {takeDisabledReason ? <span className="w-full text-xs text-faint">{takeDisabledReason}</span> : null}
         </div>
       );
@@ -133,8 +142,8 @@ export function Composer({
 
     const label = channel ? CHANNEL_LABEL[channel] : null;
     const placeholder = windowNotice || blockedReason ? "Escribe un borrador; se guarda" : label ? `Responder por ${label}` : "Escribe un mensaje";
-    return (
-      <div data-ib-field="" className="u-focus @container flex items-end gap-1 rounded-2xl border border-line bg-surface py-1.5 pl-3 pr-1.5 shadow-[0_4px_14px_rgba(18,21,27,0.06)]">
+    const field = (
+      <div data-ib-field="" className={`u-focus @container flex items-end gap-1 border border-line bg-surface py-1.5 pl-3 pr-1.5 ${handoffBar ? "rounded-b-2xl" : "rounded-2xl shadow-[0_4px_14px_rgba(18,21,27,0.06)]"}`}>
         {channel && label ? (
           <span title={`${label}: la respuesta sale por la cuenta de esta conversación.`} className="mb-3 mr-1 inline-flex shrink-0 md:mb-2">
             <ChannelMark kind={channel} size={20} />
@@ -179,6 +188,13 @@ export function Composer({
         </button>
       </div>
     );
+    // One card: the bar and the field share the border and the shadow.
+    return handoffBar ? (
+      <div data-ib-composer-card="" className="rounded-2xl shadow-[0_4px_14px_rgba(18,21,27,0.06)]">
+        {handoffBar}
+        {field}
+      </div>
+    ) : field;
   };
   // The template icon lives in the bar only while the window is open; closed, the pill offers it.
   const templateIcon = windowNotice ? undefined : onOpenTemplate;
@@ -223,7 +239,7 @@ export function Composer({
         {editor()}
         {quickOpen?<div className="absolute bottom-full right-0 z-30 mb-2 max-h-72 w-[min(340px,calc(100vw-2rem))] overflow-auto rounded-xl border border-line bg-popover p-2 shadow-[0_10px_28px_rgba(18,21,27,0.14)]" aria-label="Respuestas rápidas">
           <div className="flex items-center justify-between px-2 py-1"><span className="text-xs font-semibold">Respuestas rápidas del equipo · no son plantillas de WhatsApp</span><button type="button" className="u-focus min-h-11 px-2 text-xs md:min-h-9" onClick={()=>setQuickOpen(false)}>Cerrar</button></div>
-          {quickError?<p role="status" className="p-2 text-xs text-danger">{quickError}</p>:quick===null?<p className="p-2 text-sm text-muted">Cargando…</p>:!quick.length?<p className="p-2 text-sm text-muted">Aún no hay respuestas guardadas. Puedes gestionarlas en Plantillas.</p>:quick.map(r=><div key={r.id} className="border-t border-line p-2"><p className="text-sm font-medium">{r.title}</p><p className="my-1 line-clamp-2 text-xs text-muted">{r.body}</p><div className="flex gap-3"><button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 font-medium underline" onClick={()=>insert(r.body)}>Insertar</button>{text?<button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 underline" onClick={()=>(setReplaceError(""),setReplace({body:r.body,title:r.title,baseline:text}))}>Reemplazar borrador</button>:null}</div></div>)}
+          {quickError?<p role="status" className="p-2 text-xs text-danger">{quickError}</p>:quick===null?<p className="p-2 text-sm text-muted">Cargando…</p>:!quick.length?<p className="p-2 text-sm text-muted">Aún no hay respuestas guardadas.</p>:quick.map(r=><div key={r.id} className="border-t border-line p-2"><p className="text-sm font-medium">{r.title}</p><p className="my-1 line-clamp-2 text-xs text-muted">{r.body}</p><div className="flex gap-3"><button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 font-medium underline" onClick={()=>insert(r.body)}>Insertar</button>{text?<button type="button" disabled={!canReply} className="u-focus min-h-11 text-xs md:min-h-9 underline" onClick={()=>(setReplaceError(""),setReplace({body:r.body,title:r.title,baseline:text}))}>Reemplazar borrador</button>:null}</div></div>)}
         </div>:null}
       </div>
       <p role="status" className={insertNotice?"text-xs text-muted":"sr-only"}>{insertNotice}</p>

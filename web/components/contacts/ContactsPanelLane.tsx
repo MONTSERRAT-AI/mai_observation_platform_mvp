@@ -27,8 +27,8 @@ import type { FieldDefView } from "@/components/contacts/ContactProperties";
  * of through the URL — one provider, one consumer, no prop threaded through the toolbar.
  *
  * The lane renders NO box of its own. Each occupant brings the geometry, from the same
- * two constants: ContactSidePanel and ContactFormDrawer's "lane" placement are the same
- * wrapper — an in-flow column from xl up, a fixed sheet below it.
+ * two constants: the ficha lane (FichaShell, via ContactFicha) and ContactFormDrawer's "lane" placement are the same
+ * wrapper — an in-flow column from md up, a full-screen sheet on a phone.
  */
 
 export interface NewContactProps {

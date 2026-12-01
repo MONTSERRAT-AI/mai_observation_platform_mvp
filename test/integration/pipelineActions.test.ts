@@ -24,7 +24,7 @@ mock.module(urlOf('next/headers'), { namedExports: { headers: async () => new He
 mock.module(urlOf('next/cache'), { namedExports: { revalidatePath: () => {}, revalidateTag: () => {} } });
 const asUser = (id: string) => { CURRENT = { id, email: `${id.slice(0, 8)}@test.local` }; };
 
-const { qualifyOpportunityAction, unqualifyOpportunityAction, markOpportunityLostAction, reopenOpportunityAction, setPipelineSettingsAction, loadOpportunityDrawerAction } = await import('../../web/lib/pipelineActions.js');
+const { qualifyOpportunityAction, unqualifyOpportunityAction, markOpportunityLostAction, reopenOpportunityAction, setPipelineSettingsAction, loadPipelineFichaAction } = await import('../../web/lib/pipelineActions.js');
 after(closeDb);
 
 const one = async <T>(sql: string, params: unknown[]): Promise<T> => (await query<T>(sql, params)).rows[0];
@@ -148,11 +148,10 @@ test('PL-2: isolation — a setter cannot act on another client\'s opportunity',
   } finally { await cleanupTenant(s.tenantId); }
 });
 
-test('JP-7 §4: the drawer loader returns the full sale and gates on pipeline.view', async () => {
+test('ux-3 C: the sale drawer (the «Desde Pipeline» ficha) returns THIS sale, gated on pipeline.view; money on payments.view', async () => {
   const s = await seedScenario({ enableCrm: true });
   try {
     const owner = await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'owner' });
-    const ownerLabel = `U ${owner.slice(0, 6)}`;
     const staff = await seedStaffMember(s);
 
     // A qualified sale, qualified BY the owner, with an appointment and a recorded payment.
@@ -183,43 +182,39 @@ test('JP-7 §4: the drawer loader returns the full sale and gates on pipeline.vi
 
     // Staff is refused (same gate as the board).
     asUser(staff);
-    assert.equal((await loadOpportunityDrawerAction(s.clientId, opp)).ok, false, 'staff refused');
+    assert.equal((await loadPipelineFichaAction(s.clientId, opp)).ok, false, 'staff refused');
 
-    // The owner gets the full picture.
+    // The owner gets the sale: stage progress, qualification, the recorded payment.
     asUser(owner);
-    const r = await loadOpportunityDrawerAction(s.clientId, opp);
+    const r = await loadPipelineFichaAction(s.clientId, opp);
     assert.equal(r.ok, true);
     if (!r.ok) return;
-    const d = r.data;
-    assert.equal(d.stage, 'qualified');
-    assert.ok(d.stages.lead && d.stages.qualified, 'the stage timeline carries lead + qualified timestamps');
-    assert.equal(d.stages.booked, null, 'a stage not reached stays null');
-    assert.equal(d.qualification?.service, 'Corte + barba');
-    assert.equal(d.qualification?.timeframe, 'esta semana');
-    assert.equal(d.qualification?.byLabel, ownerLabel, 'the qualifier resolves to a member label');
-    assert.equal(d.appointments.length, 1);
-    assert.equal(d.appointments[0].service, 'Corte + barba');
-    assert.equal(d.appointments[0].status, 'confirmed');
-    assert.equal(Number(d.payment?.total), 90000, 'owner has payments.view → sees the recorded payment');
-    assert.equal(d.payment?.method, 'Efectivo', 'the method label is joined');
-    assert.equal(d.messages.length, 0, 'no conversation → no messages');
-    const qualifiedEvent = d.history.find((e) => e.reason === 'qualified');
-    assert.ok(qualifiedEvent, 'the qualified transition is in the history');
-    assert.equal(qualifiedEvent!.actorLabel, ownerLabel, 'the transition actor resolves to a member label');
+    const v = r.view;
+    assert.equal(v.context, 'pipeline');
+    assert.equal(v.sale?.id, opp, 'the ficha is about THIS sale');
+    assert.equal(v.sale?.stage, 'qualified');
+    assert.deepEqual(v.sale?.steps.map((x) => x.state), ['done', 'current', 'todo', 'todo', 'todo'], 'lead reached, qualified current');
+    assert.equal(v.sale?.qualification?.service, 'Corte + barba');
+    assert.equal(v.sale?.qualification?.timeframe, 'esta semana');
+    assert.match(v.sale?.payment?.amount ?? '', /90\.000/, 'owner has payments.view → sees the recorded payment');
+    assert.equal(v.sale?.payment?.method, 'Efectivo', 'the method label is joined');
+    assert.equal(v.sale?.href, null, 'no «Abrir venta» inside the sale itself');
+    assert.equal(v.messages, null, 'no inbox module → no messages section');
+    assert.deepEqual(v.sale?.actions, { qualify: false, unqualify: true, lose: true, reopen: false }, 'owner (pipeline.edit) on a qualified sale');
+    assert.ok(!/commission|comisi/i.test(JSON.stringify(v)), 'never any commission');
 
     // RESTORE GUARD (pipeline-restore, 2026-11): a Setter holds payments.view but NOT analytics.view
-    // and must still see the recorded payment in the drawer (JP-6/JP-7 decision). The archived
-    // redesign (archive/pipeline-redesign-2026-11) also required analytics.view and hid it.
+    // and must still see the recorded payment (JP-6/JP-7 decision).
     const setter = await seedMember(s.tenantId, { role: 'member', clientId: s.clientId, clientRole: 'setter' });
     asUser(setter);
-    const asSetter = await loadOpportunityDrawerAction(s.clientId, opp);
+    const asSetter = await loadPipelineFichaAction(s.clientId, opp);
     assert.equal(asSetter.ok, true, 'the setter can open the drawer');
     if (asSetter.ok) {
-      assert.equal(Number(asSetter.data.payment?.total), 90000, 'setter (payments.view, no analytics.view) sees the recorded payment');
-      assert.equal(asSetter.data.payment?.method, 'Efectivo');
+      assert.match(asSetter.view.sale?.payment?.amount ?? '', /90\.000/, 'setter (payments.view, no analytics.view) sees the recorded payment');
+      assert.equal(asSetter.view.sale?.payment?.method, 'Efectivo');
     }
 
     // An unknown id under a real gate is NOT_FOUND, not a crash.
-    assert.equal((await loadOpportunityDrawerAction(s.clientId, randomUUID())).ok, false, 'unknown opp → not found');
+    assert.equal((await loadPipelineFichaAction(s.clientId, randomUUID())).ok, false, 'unknown opp → not found');
   } finally { await cleanupTenant(s.tenantId); }
 });

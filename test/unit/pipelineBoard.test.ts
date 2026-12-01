@@ -33,7 +33,7 @@ import { SYSTEM_ROLE_PERMISSIONS } from '../../web/lib/permissions/catalog.js';
 const POPOVER = readFileSync(new URL('../../web/components/ui/Popover.tsx', import.meta.url), 'utf8');
 const MENU = readFileSync(new URL('../../web/components/scheduling/ui/Menu.tsx', import.meta.url), 'utf8');
 const PAGE = readFileSync(new URL('../../web/app/clients/[clientId]/pipeline/page.tsx', import.meta.url), 'utf8');
-const DRAWER = readFileSync(new URL('../../web/components/pipeline/OpportunityDrawer.tsx', import.meta.url), 'utf8');
+const DRAWER = readFileSync(new URL('../../web/components/pipeline/PipelineFicha.tsx', import.meta.url), 'utf8');
 const ACTIONS = readFileSync(new URL('../../web/lib/pipelineActions.ts', import.meta.url), 'utf8');
 
 const mkCard = (over: Partial<BoardCard> = {}): BoardCard => ({
@@ -104,6 +104,13 @@ test('toBoardCard falls back to a masked phone when the stored name is junk', ()
   };
   const junk = toBoardCard({ ...base, contact_name: '.', contact_channel_user_id: 'wa:x', contact_phone_e164: '+573120000220' } as BoardOpportunityRow);
   assert.equal(junk.name, '+57 312 ••• 0220', 'junk name "." → masked phone');
+  // ux-3 C: the board passes the WhatsApp username through — «@usuario» before any phone, and a
+  // BSUID is never masked into a fake number.
+  const handle = toBoardCard({ ...base, contact_name: null, contact_whatsapp_username: 'laura.g', contact_channel_user_id: 'CO.STGC1A2B3C4D9876543', contact_phone_e164: null } as BoardOpportunityRow);
+  assert.equal(handle.name, '@laura.g');
+  assert.equal(handle.avatar, 'L');
+  const bsuid = toBoardCard({ ...base, contact_name: null, contact_whatsapp_username: null, contact_channel_user_id: 'CO.STGC1A2B3C4D9876543', contact_phone_e164: null } as BoardOpportunityRow);
+  assert.equal(bsuid.name, 'Sin nombre', 'a BSUID is never a masked phone');
 });
 
 test('toBoardCard flags a test-ad origin', () => {
@@ -275,8 +282,12 @@ test('RESTORE GUARD: per-card and drawer amounts follow payments.view alone, so 
   assert.ok(!SYSTEM_ROLE_PERMISSIONS.setter.has('analytics.view'), 'Setter has no analytics.view');
   assert.ok(PAGE.includes('const canViewPayments = can(scope, "payments.view", client.id);'), 'per-card amounts gate on payments.view');
   assert.doesNotMatch(PAGE, /canViewPayments\s*=[^;]*analytics\.view/, 'per-card amounts never require analytics.view');
-  assert.ok(ACTIONS.includes('const canSeeMoney = can(scope, "payments.view", clientId);'), 'the drawer payment gates on payments.view');
-  assert.doesNotMatch(ACTIONS, /canSeeMoney\s*=[^;]*analytics\.view/, 'the drawer payment never requires analytics.view');
+  // ux-3 C: the drawer is the shared ficha; its amount is applied in lib/ficha (load + build).
+  const fichaBuild = readFileSync(new URL('../../web/lib/ficha/build.ts', import.meta.url), 'utf8');
+  const fichaLoad = readFileSync(new URL('../../web/lib/ficha/load.ts', import.meta.url), 'utf8');
+  assert.ok(fichaBuild.includes('payment: has(viewer, "payments.view") && sale.payment'), 'the drawer payment gates on payments.view');
+  assert.ok(fichaLoad.includes('opp && p.has("payments.view") ? getOpportunityPaymentSummary'), 'and is only read with payments.view');
+  for (const src of [fichaBuild, fichaLoad]) assert.doesNotMatch(src, /analytics\.view/, 'the drawer payment never requires analytics.view');
 });
 
 test('JP-7 revenue totals are a Client-Owner/agency view — the Setter never gets them', () => {
@@ -348,30 +359,24 @@ test('JP-9 reminderText (Recordar): a ready reminder, never auto-sent', () => {
   // The panel writes it to the composer draft key, then opens the conversation (no send).
 });
 
-test('JP-7 part 3: the drawer shows the sale in full and reuses the engine actions', () => {
-  // Every section the brief asks for.
-  for (const section of ['Progreso', 'Calificación', 'Pago', 'Últimos mensajes', 'Historial']) {
-    assert.ok(DRAWER.includes(`title="${section}"`), `drawer section: ${section}`);
-  }
-  assert.ok(/title=\{data\.appointments\.length > 1 \? "Citas" : "Cita"\}/.test(DRAWER), 'the linked appointment(s)');
-  assert.ok(DRAWER.includes('Abrir conversación') && DRAWER.includes('/inbox?c='), 'a link into the Inbox');
-  assert.ok(DRAWER.includes('Ver ficha') && DRAWER.includes('/contacts/'), '"Ver ficha" → the contact record');
+test('ux-3 C: the sale drawer is the shared «Desde Pipeline» ficha and reuses the engine actions', () => {
+  // The design is the ficha system's (docs/ux/ficha-system.md): Venta, Últimos mensajes, Próxima cita.
+  assert.ok(DRAWER.includes('<PersonFicha') && DRAWER.includes('<FichaDock') && DRAWER.includes('inset="surface"'), 'the shared person ficha, docked beside the board');
+  assert.equal(DRAWER.includes('presentation="drawer"'), false, 'never as an overlay drawer');
+  assert.equal(/<(FichaSection|FichaRow|SaleProgress|ApptRow)\b/.test(DRAWER), false, 'no local section');
   // The actions are the SAME ones as the card — delegated to the parent (which calls the engine).
-  for (const action of ['onQualify', 'onUnqualify', 'onLose', 'onReopen']) {
-    assert.ok(DRAWER.includes(action), `drawer action: ${action}`);
-  }
+  for (const action of ['onQualify', 'onUnqualify', 'onLose', 'onReopen']) assert.ok(DRAWER.includes(action), `drawer action: ${action}`);
   // The reads load via the server action in an async effect (state only set in `.then` — lint-safe).
-  assert.ok(DRAWER.includes('loadOpportunityDrawerAction(clientId, card.id).then('), 'the drawer loads via the action, async');
-  // Motion answers the user's action and honours reduced motion (existing u-drawer-in utility, no new keyframes).
-  assert.ok(DRAWER.includes('u-drawer-in'), 'the drawer uses the reduced-motion-safe slide-in');
+  assert.ok(DRAWER.includes('loadPipelineFichaAction(clientId, opportunityId).then('), 'the drawer loads via the action, async');
+  // The board's modals own the keyboard while open.
+  assert.ok(DRAWER.includes('trapPaused={modalOpen}'), 'the focus trap pauses under a modal');
 });
 
-test('JP-7 part 3: the drawer loader gates on pipeline.view, gates money on payments.view, and never reads commission', () => {
-  assert.ok(ACTIONS.includes('export async function loadOpportunityDrawerAction'), 'the loader exists');
+test('ux-3 C: the drawer loader gates on pipeline.view, builds for the viewer, and never reads commission', () => {
+  assert.ok(ACTIONS.includes('export async function loadPipelineFichaAction'), 'the loader exists');
   assert.ok(/resolveClientModuleContext\(clientId, "crm", "pipeline\.view"\)/.test(ACTIONS), 'gated by pipeline.view under CRM');
-  assert.ok(ACTIONS.includes('can(scope, "payments.view", clientId)'), 'the payment summary is gated by payments.view');
-  // Actor tokens resolve to a human label (bot / system / a member name).
-  assert.ok(ACTIONS.includes('"Sistema"') && ACTIONS.includes('"Bot"'), 'actor tokens resolve to plain words');
-  // Money shown is amount + method only — the drawer read must never touch commission.
+  assert.ok(ACTIONS.includes('fichaViewerFor(scope, client.id), "pipeline"'), 'the view is built for this viewer (money → payments.view, actions → pipeline.edit)');
+  // Every write still refuses without pipeline.edit, whatever the UI shows.
+  assert.ok(/requirePipelineActor[\s\S]*?resolveClientModuleContext\(clientId, "crm", "pipeline\.edit"\)/.test(ACTIONS), 'the actions need pipeline.edit');
   assert.ok(!/commission/i.test(ACTIONS) && !/comisi[oó]n/i.test(ACTIONS), 'the drawer never reads commission');
 });

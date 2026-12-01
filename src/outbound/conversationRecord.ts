@@ -6,6 +6,7 @@ import { isQuarantinedRef, isSentinelIdentifier } from '../identity/sentinel.js'
 import { logger } from '../logger.js';
 import { publicId } from './constants.js';
 import { renderTemplateText } from './whatsapp.js';
+import { ownerJoin, ownerClientIdOf } from '../conversations/owner.js';
 
 /**
  * rem-2 — A SENT WHATSAPP TEMPLATE BECOMES PART OF THE CONVERSATION.
@@ -133,8 +134,8 @@ async function record(d: SentDelivery, externalId: string | null): Promise<Recor
   const existing = await query<{ id: string; contact_id: string | null }>(
     `SELECT c.id, c.contact_id
        FROM conversations c
-       JOIN workflows w ON w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id AND w.client_id = $2
       WHERE c.tenant_id = $1 AND (c.conversation_ref = $3 OR c.contact_id = $4)
+        AND ${ownerClientIdOf('c')} = $2
       ORDER BY (c.conversation_ref = $3 AND (c.contact_id IS NULL OR c.contact_id = $4)) DESC,
                (c.contact_id = $4) DESC, c.last_message_at DESC NULLS LAST, c.created_at DESC
       LIMIT 1`,
@@ -143,11 +144,11 @@ async function record(d: SentDelivery, externalId: string | null): Promise<Recor
   let conversationId = existing.rows[0]?.id ?? null;
   if (!conversationId) {
     const wf = await query<{ n8n_workflow_id: string }>(
-      `SELECT w.n8n_workflow_id
-         FROM workflows w
-         JOIN conversations c ON c.tenant_id = w.tenant_id AND c.n8n_workflow_id = w.n8n_workflow_id
-        WHERE w.tenant_id = $1 AND w.client_id = $2
-        GROUP BY w.n8n_workflow_id
+      `SELECT c.n8n_workflow_id
+         FROM conversations c
+         ${ownerJoin('c')}
+        WHERE c.tenant_id = $1 AND own.via = 'workflow' AND own.client_id = $2
+        GROUP BY c.n8n_workflow_id
         ORDER BY max(c.last_message_at) DESC NULLS LAST, count(*) DESC
         LIMIT 1`,
       [d.tenant_id, d.client_id],

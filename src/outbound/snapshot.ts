@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { DEFAULT_CURRENCY } from './constants.js';
 import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
 import type { BookingChannel } from './registry.js';
+import { ownerClientIdOf } from '../conversations/owner.js';
 
 /**
  * SNAPSHOT BUILDERS — the full field catalog of one event, read at the moment it happens.
@@ -220,11 +221,9 @@ export async function buildPaymentSnapshot(c: Runner, tenantId: string, clientId
 
 // ── Conversations ─────────────────────────────────────────────────────────────
 
-/** The canonical client of a conversation (its workflow's most recently synced row — the same rule
- *  as getWorkflowByN8nId / the inbox). null = the workflow is unassigned → no client → no event. */
-const CANONICAL_CLIENT_SQL = `(SELECT w.client_id FROM workflows w
-    WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-    ORDER BY w.last_synced_at DESC NULLS LAST LIMIT 1)`;
+/** The conversation's owning client, from THE owner resolver (src/conversations/owner.ts) — the same
+ *  gate as the inbox. null = unresolved → no client → no event. */
+const CANONICAL_CLIENT_SQL = ownerClientIdOf('c');
 
 /** Where the conversation opens in MAI. The web's public origin (BETTER_AUTH_URL is that origin in
  *  every environment); null when unknown rather than a wrong link. */

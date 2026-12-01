@@ -113,7 +113,7 @@ test('sidebar: NO full workflow list — no workflows prop, no workflow query', 
 test('sidebar: Inbox uses the unified client-level route + aggregated pending badge', () => {
   const model = read('lib/sectionNav.ts');
   const inbox = slice(model, 'inbox: [', 'contacts: [');
-  for (const [id, label, route] of [['inbox', 'Conversaciones', '/inbox'], ['inbox-channels', 'Canales', '/inbox/canales'], ['inbox-templates', 'Plantillas', '/inbox/plantillas']]) {
+  for (const [id, label, route] of [['inbox', 'Conversaciones', '/inbox']]) {
     assert.ok(inbox.includes(`p("inbox.view") && has("inbox") && { id: "${id}", label: "${label}", href: c("${route}") }`), `${label} stays inside the same client Inbox and read permission`);
   }
   const src = read('components/AppSidebar.tsx');

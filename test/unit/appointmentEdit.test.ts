@@ -82,27 +82,28 @@ test('durationText + apptWho read in plain words', () => {
   assert.equal(apptWho(appt({ id: 'a', start_at: T(10), service_end_at: T(11) })), 'otra cita');
 });
 
-test('the card drives the inline editors from the shared helpers and the role/paid rules', () => {
-  const card = read('web/components/scheduling/agenda/AppointmentCard.tsx');
+test('the ficha drives the inline editors from the shared helpers and the role/paid rules', () => {
+  const host = read('web/components/scheduling/agenda/AgendaAppointmentFicha.tsx');
   // reschedule vs correction is decided by the helper, never asked.
-  assert.ok(card.includes('isReschedule('), 'the time editor picks its mode from isReschedule');
+  assert.ok(host.includes('isReschedule('), 'the time editor picks its mode from isReschedule');
   // Each row edits in place — the editor opens under the row (editing state keyed by field).
-  assert.ok(card.includes('setEditing({ kind: "time" })') && card.includes('setEditing({ kind: "service" })') && card.includes('setEditing({ kind: "staff" })'), 'each row opens its own editor');
-  // Paid locks service + professional with the per-role copy; Staff gets no control.
-  assert.ok(card.includes('Para cambiar el servicio, primero anula el cobro'), 'the paid lock states the rule');
-  assert.ok(card.includes('Anular cobro y cambiar'), 'Owner gets the guided void → change');
-  assert.ok(card.includes('Pídele al dueño que lo anule'), 'the Setter is told who can unlock it');
-  assert.ok(card.includes('props.isStaffLogin') && card.includes('"none"'), 'a staff login gets no money-field control');
+  assert.ok(host.includes('setEditing({ kind: "time" })') && host.includes('setEditing({ kind: "service" })') && host.includes('setEditing({ kind: "staff" })'), 'each row opens its own editor');
+  // Paid locks service + professional, said once, with the per-role copy; Staff gets no control.
+  const build = read('web/lib/ficha/build.ts');
+  assert.ok(build.includes('tiene un cobro registrado; anúlalo para cambiarlos'), 'the paid lock states the rule');
+  assert.ok(host.includes('Anular cobro y cambiar'), 'Owner gets the guided void → change');
+  assert.ok(build.includes('Pídele al dueño que lo anule'), 'the Setter is told who can unlock it');
+  assert.ok(host.includes('props.isStaffLogin') && host.includes('"none"'), 'a staff login gets no money-field control');
   // The guided flow ends by reopening the (prefilled) charge step.
-  assert.ok(card.includes('props.payment?.onRecord()') && card.includes('"recharge"'), 'the guided flow ends at the charge step');
+  assert.ok(host.includes('props.payment?.onRecord()') && host.includes('"recharge"'), 'the guided flow ends at the charge step');
 });
 
 test('"Anular cobro" is a destructive secondary control that requires a reason', () => {
-  const pay = read('web/components/scheduling/agenda/PaymentSection.tsx');
-  assert.ok(pay.includes('Anular cobro') && !pay.includes('>Anular registro<'), 'renamed to the plain-money verb');
-  assert.ok(pay.includes('quedará anulado y la cita volverá a cobro pendiente'), 'the consequence states the amount + outcome');
-  // The confirm cannot be submitted without a reason.
-  assert.ok(pay.includes('disabled={!voiding.reason.trim()'), 'the reason is required');
+  const host = read('web/components/scheduling/agenda/AgendaAppointmentFicha.tsx');
+  assert.ok(host.includes('Anular cobro') && !host.includes('>Anular registro<'), 'the plain-money verb');
+  assert.ok(host.includes('quedará anulado y la cita volverá a cobro pendiente'), 'the consequence states the amount + outcome');
+  assert.ok(host.includes('if (!reason.trim()) return setError("Escribe el motivo para anular el registro.");'), 'the reason is required');
+  assert.ok(host.includes('border-sch-destructive text-sch-destructive'), 'destructive, secondary');
   const edit = read('web/components/scheduling/agenda/editPanels.tsx');
   assert.ok(edit.includes('disabled={!reason.trim() || pending}'), 'the guided void requires a reason too');
 });

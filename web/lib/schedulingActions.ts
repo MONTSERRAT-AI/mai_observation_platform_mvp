@@ -24,6 +24,12 @@ import {
   type BookingError,
 } from "@worker/scheduling/booking.js";
 import { siteDayKey } from "./siteCalendar";
+import { buildAppointmentFicha } from "./ficha/build";
+import { loadAppointmentRaw, loadClientTimezone, loadModules, loadStaffPhotos } from "./ficha/load";
+import { fichaViewerFor } from "./ficha/viewer";
+import { identityLine, personInitials, personTitle } from "./ficha/rules";
+import { formatInternational } from "./phone";
+import type { AppointmentFichaView } from "./ficha/model";
 import type { PastConflict, PastProblemView } from "./pastAttendance";
 
 /**
@@ -124,6 +130,13 @@ export interface ContactSearchHit {
   lastVisitAt: string | null;
   /** Their next appointment, if any — powers the "possible duplicate" warning. */
   nextAppointmentAt: string | null;
+  /** ux-4 C — the shared identity rule (lib/ficha/rules), built HERE on the server: the name (or
+   *  «@usuario», never a phone or a raw channel id), its avatar initials, and ONE identity line —
+   *  the phone formatted for reading, else «@usuario», else the email (null for a login that may
+   *  not see contact points). */
+  title: string;
+  initials: string;
+  identityLine: string | null;
 }
 
 /**
@@ -187,7 +200,21 @@ async function contactHits(
       appointmentCount: c.appointment_count,
       lastVisitAt: c.last_visit_at ? c.last_visit_at.toISOString() : null,
       nextAppointmentAt: c.next_appointment_at ? c.next_appointment_at.toISOString() : null,
+      ...hitIdentity(c, hideIdentity),
     })),
+  };
+}
+
+function hitIdentity(
+  c: { name: string | null; whatsapp_username: string | null; phone_e164: string | null; email: string | null },
+  hideIdentity: boolean,
+): { title: string; initials: string; identityLine: string | null } {
+  const t = personTitle({ name: c.name, whatsappUsername: c.whatsapp_username });
+  const phone = !hideIdentity && c.phone_e164 ? formatInternational(c.phone_e164) || null : null;
+  return {
+    title: t.name,
+    initials: personInitials(t.name, t.placeholder, Boolean(phone)),
+    identityLine: hideIdentity ? null : identityLine({ phoneDisplay: phone, whatsappUsername: c.whatsapp_username, email: c.email, title: t.name }),
   };
 }
 
@@ -711,6 +738,47 @@ function isoOrNull(v: unknown): string | null {
   if (typeof v !== "string" && !(v instanceof Date)) return null;
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+
+/**
+ * ux-4 B — the Agenda's appointment ficha, BUILT ON THE SERVER for this login (lib/ficha/build):
+ * the person (identity, quick actions, Visitas, Venta, Notas), the origin chip (campaigns.view),
+ * the sale (pipeline.view; it opens in the Pipeline ficha), the person's latest conversation for
+ * EVERY booking — manual, booking page or agent (an agent booking's own conversation wins) — and
+ * Cobro only with payments.view. Gate = reading the agenda with this appointment's site and
+ * professional in reach (gateAppointment), exactly like the agenda itself; `canModify` is the same
+ * gate with agenda.book. A field the viewer may not see is null before it leaves the server.
+ */
+export async function loadAppointmentFichaAction(
+  clientId: string,
+  appointmentId: string,
+): Promise<{ ok: true; view: AppointmentFichaView } | { ok: false; error: string }> {
+  if (!isUuid(appointmentId)) return { ok: false, error: GENERIC_GATE };
+  const gated = await gateAppointment(clientId, appointmentId, "agenda.view");
+  if (!gated.ok) return { ok: false, error: gated.error };
+  const { scope, client } = gated.ctx;
+  const row = gated.appointment;
+  // The list read (existing): the appointment with its staff name, site timezone and snapshots.
+  const listed = await listAppointments(scope.tenantId, {
+    clientId: client.id,
+    siteId: row.site_id,
+    staffId: row.staff_id,
+    from: row.start_at,
+    to: new Date(row.start_at.getTime() + 1),
+  });
+  const a = listed.find((x) => x.id === row.id);
+  if (!a) return { ok: false, error: GENERIC_GATE };
+  const [modules, staff, timezone] = await Promise.all([loadModules(scope.tenantId, client.id), loadStaffPhotos(scope.tenantId, client.id), loadClientTimezone(scope.tenantId, client.id)]);
+  const viewer = fichaViewerFor(scope, client.id);
+  const raw = await loadAppointmentRaw(scope.tenantId, client.id, a, viewer, {
+    modules,
+    staff,
+    timezone,
+    viewerUserId: scope.userId,
+    canModify: can(scope, "agenda.book", client.id),
+  });
+  return { ok: true, view: buildAppointmentFicha(raw, viewer, new Date()) };
 }
 
 /**

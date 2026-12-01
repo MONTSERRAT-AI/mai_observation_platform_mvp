@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition, type RefObject } from "react";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { AttentionChip, Avatar, Button, INPUT, buttonClass } from "./ui/system";
+import { AttentionChip, Avatar, buttonClass } from "./ui/system";
 import { MobileAgenda } from "./mobile/MobileAgenda";
 import {
   Icon,
@@ -45,7 +45,16 @@ import {
 } from "@/lib/schedulingActions";
 import { ChargePanel } from "./agenda/ChargePanel";
 import { PendingChargesPanel } from "./agenda/PendingChargesPanel";
-import { AppointmentPanel } from "./agenda/AppointmentPanel";
+import { AgendaAppointmentFicha } from "./agenda/AgendaAppointmentFicha";
+import { RescheduleInline } from "./agenda/RescheduleInline";
+import { FichaDock } from "@/components/ficha/FichaDock";
+import { NewAppointmentFicha } from "@/components/ficha/NewAppointmentFicha";
+import { FichaConfirm } from "@/components/ficha/FichaShell";
+import { StaffLabel } from "@/components/ficha/Avatars";
+import { staffView } from "@/lib/ficha/build";
+import { fichaDuration } from "@/lib/ficha/format";
+import { newAppointmentEmptyReason } from "@/lib/rescheduleFlow";
+import type { NewApptClient } from "@/lib/ficha/model";
 import { useNavigationGuard } from "@/components/ui/module/useEditorGuard";
 import type { ContactMatch } from "@/lib/walkInContact";
 import { RescheduleFlow } from "./agenda/RescheduleFlow";
@@ -57,7 +66,7 @@ import { AffectedReschedulePanel } from "./agenda/AffectedReschedulePanel";
 import type { AffectedItem } from "./agenda/ScheduleFormParts";
 import { adoptLegacyBreakAction } from "@/lib/scheduleSeriesActions";
 import { AppointmentPreview } from "./agenda/AppointmentPreview";
-import { SidePanel, PanelSection, type SidePanelHandle } from "./agenda/SidePanel";
+import { SidePanel } from "./agenda/SidePanel";
 import { AG_HEAD_CAL, AgAvatar, agTintAt, ALL_STATES, DateTitle, FiltersPopover, GearMenu, STATE_GLYPH, STATE_WORD, StateChip, TB_ICON, TB_PRIMARY, agendaTitle } from "./agenda/AgendaChrome";
 
 /** Serializable shapes passed from the server page. */
@@ -211,20 +220,6 @@ const WEEK_HOUR_PX = 80;
  */
 const GRID_FROM_HOUR = 9;
 const GRID_TO_HOUR = 20;
-
-/**
- * Where a booking came from, in Spanish. `appointments.origin` is a CHECK-constrained
- * enum ('public' | 'n8n' | 'internal' | 'walk_in') and the record was printing the raw
- * value — staff read "internal" in an otherwise fully translated screen. An unknown
- * value falls through to itself rather than to a guess, so a new origin added to the
- * constraint shows up visibly instead of silently mislabelled.
- */
-const ORIGIN_LABEL: Record<string, string> = {
-  public: "Reserva en línea",
-  n8n: "Agente de reservas",
-  internal: "Mostrador",
-  walk_in: "Atención sin cita",
-};
 
 /** Spanish names for the four storable service families — the agenda's colour key. */
 const SERVICE_FAMILY_LABEL: Partial<Record<ApptCategory, string>> = {
@@ -654,7 +649,6 @@ export function AgendaView(props: {
     router.push(`${props.basePath}?${params.toString()}`);
   };
 
-  const fromQS = props.from ? `?from=${encodeURIComponent(props.from)}` : "";
   /** Professionals + states currently filtered — the counter on the Filtros icon. */
   const activeFilters = (staffSel.length > 0 ? 1 : 0) + (statesOn.length < ALL_STATES.length ? 1 : 0);
   /** The site whose day is on screen — the scope line in the title band. */
@@ -925,7 +919,6 @@ export function AgendaView(props: {
   }, [isWeek, props.rangeStartIso, tz]);
   const shownDayKeys = isWeek ? weekDays : [zonedParts(props.dayStartIso, tz).dayKey];
   const nowVisible = shownDayKeys.includes(nowParts.dayKey) && nowParts.h >= fromHour && nowParts.h < toHour;
-  const teamColors = staffColors(props.staff.map((s) => s.id));
   const weekCountsFromRange: Record<string, number> = {};
   for (const a of props.appointments) {
     if (a.status === "cancelled" || (props.lockStaffId && a.staff_id !== props.lockStaffId)) continue;
@@ -1235,7 +1228,10 @@ export function AgendaView(props: {
              its right: Día | Semana, ‹ Hoy ›, «Más opciones de agenda» (filtros, bloqueos,
              ausencias, horarios, equipo) and + Nueva cita. Below, the grid by professional
              (day) or the week board by professional (week). */}
-      <div className="u-ag -m-[var(--content-pad)] flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] max-md:hidden">
+      <div className="u-ag -m-[var(--content-pad)] flex min-h-0 flex-1 overflow-hidden bg-[var(--surface)] max-md:hidden" data-agenda-row>
+        {/* ux-4 B: the agenda column and the appointment's ficha share ONE row — the ficha is docked
+            beside the agenda (FichaDock), never over it; the agenda shrinks to make room. */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className={`${AG_HEAD_CAL} relative z-30`}>
           <DateTitle
             label={agendaTitle(isWeek ? "week" : "day", props.date, weekDays[0])}
@@ -1635,145 +1631,11 @@ export function AgendaView(props: {
                       </div>
                     );
                   })}
-                  {/* Room for the booking panel: the draft's lane can slide into view beside it. */}
-                  {bookingGhost && modal?.mode === "new" ? <div aria-hidden className="w-[532px] shrink-0" /> : null}
                 </div>
               </div>
             )}
           </section>
 
-        {(selected || deskReschedule) && !formReschedule ? (() => {
-          const appt = (deskReschedule ?? selected) as Appt;
-          if (charge && charge.apptId === appt.id && !deskReschedule) {
-            return (
-              <ChargePanel
-                key={`charge:${appt.id}:${charge.mode}`}
-                clientId={props.clientId}
-                appt={appt}
-                timezone={tz}
-                mode={charge.mode}
-                toneClass={appointmentToneClass(appt)}
-                onClose={() => setCharge(null)}
-                onDone={(m) => {
-                  setCharge(null);
-                  setNotice(m);
-                  // Highlight the card once the server-confirmed state is drawn.
-                  try {
-                    window.sessionStorage.setItem(FLASH_KEY, appt.id);
-                  } catch {
-                    /* nicety */
-                  }
-                  router.refresh();
-                }}
-                onCompleteWithout={
-                  charge.mode === "complete"
-                    ? () => {
-                        setCharge(null);
-                        run(() => completeAppointmentAction(props.clientId, appt.id), "Cita completada · cobro pendiente");
-                      }
-                    : undefined
-                }
-              />
-            );
-          }
-          return (
-          <AppointmentPanel
-            key={`${appt.id}:${deskReschedule ? "r" : "d"}`}
-            appt={appt}
-            clientId={props.clientId}
-            timezone={tz}
-            toneClass={appointmentToneClass(appt)}
-            siteName={currentSite?.name ?? "Sede actual"}
-            originLabel={ORIGIN_LABEL[appt.origin] ?? (appt.origin || "—")}
-            canOperate={props.canOperate}
-            canModify={appt.can_modify}
-            covered={false}
-            pending={pending}
-            error={error}
-            review={appt.review}
-            startInReschedule={Boolean(deskReschedule)}
-            reschedule={rescheduleConfig()}
-            services={props.services}
-            staff={rescheduleConfig().staff}
-            others={props.appointments}
-            isStaffLogin={props.lockStaffId != null}
-            onTimeRescheduled={({ dayKey, appointmentId }) => afterReschedule(dayKey, appointmentId, "Fecha y hora cambiadas")}
-            onEdited={(verb) => {
-              setNotice(verb);
-              // Highlight the card once the server-confirmed change is drawn.
-              try {
-                window.sessionStorage.setItem(FLASH_KEY, appt.id);
-              } catch {
-                /* nicety */
-              }
-              router.refresh();
-            }}
-            onContactSaved={(m) => {
-              setNotice(m);
-              router.refresh();
-            }}
-            contactHref={appt.contact_id && props.contactsBase ? `${props.contactsBase}/${appt.contact_id}${fromQS}` : null}
-            conversationHref={
-              appt.source_conversation_id && props.inboxBase
-                ? `${props.inboxBase}?c=${encodeURIComponent(appt.source_conversation_id)}`
-                : null
-            }
-            // "Volver a reservar": the existing book-for-contact deep link (the page only
-            // honours it with CRM on and the contact in this client).
-            bookAgainHref={
-              props.canOperate && appt.contact_id && props.contactsBase
-                ? `${props.basePath}?site=${encodeURIComponent(props.currentSiteId)}&book=${encodeURIComponent(appt.contact_id)}`
-                : null
-            }
-            onClose={() => {
-              setSelectedId(null);
-              if (deskReschedule) setModal(null);
-              // Focus goes back to the card that opened it (the panel's own opener may be gone,
-              // e.g. after «Reagendar» replaced the detail).
-              window.requestAnimationFrame(() => {
-                const card = [...document.querySelectorAll<HTMLElement>(`[data-appt-card][data-appt-id="${CSS.escape(appt.id)}"]`)].find((n) => n.getClientRects().length > 0);
-                card?.focus({ preventScroll: true });
-              });
-            }}
-            onLocate={() => locateAppointment(appt.id)}
-            payment={
-              props.canViewPayments
-                ? {
-                    clientId: props.clientId,
-                    canRecord: Boolean(props.canRecordPayments) && appt.can_modify,
-                    canVoid: Boolean(props.canVoidPayments),
-                    onRecord: () => setCharge({ apptId: appt.id, mode: "record" }),
-                    onChanged: (m) => {
-                      setNotice(m);
-                      router.refresh();
-                    },
-                  }
-                : null
-            }
-            onStatus={(target, reason) =>
-              // «Completar cita» opens the charge step for whoever may record money; anyone else
-              // completes as before (the appointment then reads «Cobro pendiente»).
-              target === "completed" && props.canRecordPayments
-                ? setCharge({ apptId: appt.id, mode: "complete" })
-                : run(
-                () =>
-                  target === "confirmed"
-                    ? confirmAppointmentAction(props.clientId, appt.id)
-                    : target === "completed"
-                      ? completeAppointmentAction(props.clientId, appt.id)
-                      : target === "no_show"
-                        ? noShowAppointmentAction(props.clientId, appt.id)
-                        : cancelAppointmentAction(props.clientId, appt.id, reason),
-                target === "confirmed" ? "Cita confirmada" : target === "completed" ? "Cita completada" : target === "no_show" ? "Inasistencia registrada" : "Cita cancelada",
-              )
-            }
-            staffColor={teamColors.get(appt.staff_id)}
-            staffTint={tintOf(appt.staff_id)}
-            loadActivity={() => listAppointmentActivityAction(props.clientId, appt.id)}
-            loadReviewLink={() => getReviewLinkAction(props.clientId, appt.id)}
-          />
-          );
-        })() : null}
         {preview && !selected && !modal ? (
           <AppointmentPreview
             id="appt-preview"
@@ -1792,10 +1654,187 @@ export function AgendaView(props: {
         <div className="sr-only">
           <AutoRefresh intervalSeconds={20} />
         </div>
+        </div>
+
+        {/* THE APPOINTMENT'S FICHA — one dock while an appointment is open (phones: the dock is a
+            full-screen sheet, portalled out of this hidden column). Inside it: the charge step, the
+            deep-linked «Reagendar», or the ficha itself; swapping between them, or opening another
+            appointment, never moves the panel. */}
+        {/* «NUEVA CITA» (md+) — the shared ficha in the same dock (ux-4 C). The phone keeps its
+            full-screen three-step flow, rendered below. */}
+        {modal && modal.mode === "new" && props.canOperate && !isPhoneWidth ? (
+          <FichaDock label="Nueva cita" inset="surface">
+            <AppointmentModal
+              {...props}
+              modal={modal}
+              onClose={() => setModal(null)}
+              onError={setError}
+              error={error}
+              onNotice={setNotice}
+              onWalkIn={(context) => setModal({ mode: "walkin", ...context })}
+              onDraft={setBookingGhost}
+              onDone={(dayKey, createdId) => {
+                setModal(null);
+                if (createdId) {
+                  try {
+                    window.sessionStorage.setItem(FLASH_KEY, createdId);
+                  } catch {
+                    /* private mode: the highlight is a nicety */
+                  }
+                }
+                if (dayKey && dayKey !== props.date && !props.returnContactId) return navigate({ date: dayKey });
+                if (props.returnContactId) router.push(`/clients/${props.clientId}/contacts/${props.returnContactId}`);
+                else router.refresh();
+              }}
+            />
+          </FichaDock>
+        ) : (selected || deskReschedule) && !formReschedule ? (() => {
+          const appt = (deskReschedule ?? selected) as Appt;
+          const closeFicha = () => {
+            setSelectedId(null);
+            setCharge(null);
+            if (deskReschedule) setModal(null);
+          };
+          const charging = charge && charge.apptId === appt.id && !deskReschedule ? charge : null;
+          return (
+            <FichaDock
+              label={`Cita de ${apptClientLabel(appt)}`}
+              // The charge step and «Reagendar» own Escape / closing (their unsaved-changes guard).
+              onClose={charging || deskReschedule ? undefined : closeFicha}
+              inset="surface"
+            >
+              {charging ? (
+                <ChargePanel
+                  key={`charge:${appt.id}:${charging.mode}`}
+                  clientId={props.clientId}
+                  appt={appt}
+                  timezone={tz}
+                  mode={charging.mode}
+                  toneClass={appointmentToneClass(appt)}
+                  onClose={() => setCharge(null)}
+                  onDone={(m) => {
+                    setCharge(null);
+                    setNotice(m);
+                    // Highlight the card once the server-confirmed state is drawn.
+                    try {
+                      window.sessionStorage.setItem(FLASH_KEY, appt.id);
+                    } catch {
+                      /* nicety */
+                    }
+                    router.refresh();
+                  }}
+                  onCompleteWithout={
+                    charging.mode === "complete"
+                      ? () => {
+                          setCharge(null);
+                          run(() => completeAppointmentAction(props.clientId, appt.id), "Cita completada · cobro pendiente");
+                        }
+                      : undefined
+                  }
+                />
+              ) : deskReschedule ? (
+                <RescheduleInline
+                  clientId={props.clientId}
+                  siteId={props.currentSiteId}
+                  timezone={tz}
+                  appt={appt}
+                  staff={rescheduleConfig().staff}
+                  lockStaffId={props.lockStaffId}
+                  openWeekdays={openWeekdays}
+                  onDirty={() => {}}
+                  onCancel={closeFicha}
+                  onDone={({ dayKey, appointmentId }) => afterReschedule(dayKey, appointmentId)}
+                  frame={(body, footer) => (
+                    <SidePanel name="reschedule" variant="card" title={apptClientLabel(appt)} subtitle="Cambiar fecha y hora · la misma cita" bodyClassName="pt-4 pb-5" onClose={closeFicha} footer={footer}>
+                      {body}
+                    </SidePanel>
+                  )}
+                />
+              ) : (
+                <AgendaAppointmentFicha
+                  appt={appt}
+                  clientId={props.clientId}
+                  timezone={tz}
+                  siteName={currentSite?.name ?? "Sede actual"}
+                  canOperate={props.canOperate}
+                  pending={pending}
+                  error={error}
+                  review={appt.review}
+                  services={props.services}
+                  staff={rescheduleConfig().staff}
+                  others={props.appointments}
+                  reschedule={props.canOperate ? { siteId: props.currentSiteId, openWeekdays, lockStaffId: props.lockStaffId } : null}
+                  isStaffLogin={props.lockStaffId != null}
+                  bookAgainHref={
+                    props.canOperate && appt.contact_id && props.contactsBase
+                      ? `${props.basePath}?site=${encodeURIComponent(props.currentSiteId)}&book=${encodeURIComponent(appt.contact_id)}`
+                      : null
+                  }
+                  onBookAgain={(href) => router.push(href)}
+                  onClose={() => {
+                    closeFicha();
+                    // Focus goes back to the card that opened it.
+                    window.requestAnimationFrame(() => {
+                      const card = [...document.querySelectorAll<HTMLElement>(`[data-appt-card][data-appt-id="${CSS.escape(appt.id)}"]`)].find((n) => n.getClientRects().length > 0);
+                      card?.focus({ preventScroll: true });
+                    });
+                  }}
+                  onTimeRescheduled={({ dayKey, appointmentId }) => afterReschedule(dayKey, appointmentId, "Fecha y hora cambiadas")}
+                  onEdited={(verb) => {
+                    setNotice(verb);
+                    try {
+                      window.sessionStorage.setItem(FLASH_KEY, appt.id);
+                    } catch {
+                      /* nicety */
+                    }
+                    router.refresh();
+                  }}
+                  onContactSaved={(m) => {
+                    setNotice(m);
+                    router.refresh();
+                  }}
+                  payment={
+                    props.canViewPayments
+                      ? {
+                          clientId: props.clientId,
+                          canRecord: Boolean(props.canRecordPayments) && appt.can_modify,
+                          canVoid: Boolean(props.canVoidPayments),
+                          onRecord: () => setCharge({ apptId: appt.id, mode: "record" }),
+                          onChanged: (m) => {
+                            setNotice(m);
+                            router.refresh();
+                          },
+                        }
+                      : null
+                  }
+                  onStatus={(target, reason) =>
+                    // «Completar y cobrar» opens the charge step for whoever may record money; anyone
+                    // else («Marcar completada») completes as before (it then reads «Cobro pendiente»).
+                    target === "completed" && props.canRecordPayments
+                      ? setCharge({ apptId: appt.id, mode: "complete" })
+                      : run(
+                          () =>
+                            target === "confirmed"
+                              ? confirmAppointmentAction(props.clientId, appt.id)
+                              : target === "completed"
+                                ? completeAppointmentAction(props.clientId, appt.id)
+                                : target === "no_show"
+                                  ? noShowAppointmentAction(props.clientId, appt.id)
+                                  : cancelAppointmentAction(props.clientId, appt.id, reason),
+                          target === "confirmed" ? "Cita confirmada" : target === "completed" ? "Cita completada" : target === "no_show" ? "Inasistencia registrada" : "Cita cancelada",
+                        )
+                  }
+                  loadActivity={() => listAppointmentActivityAction(props.clientId, appt.id)}
+                  loadReviewLink={() => getReviewLinkAction(props.clientId, appt.id)}
+                />
+              )}
+            </FichaDock>
+          );
+        })() : null}
       </div>
 
       {/* PHONE «Cambiar fecha y hora» — the full-screen two-step flow. From md up the same
-          move happens INSIDE the appointment's panel (AppointmentPanel → RescheduleInline). */}
+          move happens INSIDE the appointment's ficha dock (RescheduleInline). */}
       {modal && modal.mode === "reschedule" && props.canOperate && isPhoneWidth ? (
         <RescheduleFlow
           clientId={props.clientId}
@@ -1811,7 +1850,7 @@ export function AgendaView(props: {
         />
       ) : null}
 
-      {modal && modal.mode === "new" && props.canOperate ? (
+      {modal && modal.mode === "new" && props.canOperate && isPhoneWidth ? (
         <AppointmentModal
           {...props}
           modal={modal}
@@ -2655,8 +2694,6 @@ function AppointmentModal(props: {
   const [serviceQuery, setServiceQuery] = useState("");
   /** «Recientes» (reference E4): the client's latest contacts, asked once on open. */
   const [recents, setRecents] = useState<ContactSearchHit[] | null>(null);
-  const deskPanel = useRef<SidePanelHandle | null>(null);
-  const rosterTint = (id: string) => agTintAt([...props.staff].sort((a, b) => a.name.localeCompare(b.name, "es")).findIndex((x) => x.id === id));
   const [serviceFamily, setServiceFamily] = useState<"all" | ApptCategory>("all");
   /** Step 2's professional picker is a popover, so the month keeps the full column. */
   const [pending, startTransition] = useTransition();
@@ -3078,7 +3115,48 @@ function AppointmentModal(props: {
   const phoneHasChoices = Boolean(customer.label || serviceId || slotStart) && !isReschedule;
   // A link elsewhere in the app (the sidebar stays usable beside the panel) asks first.
   // Phone only: from md up the SidePanel guards its own links / X / Escape (one dialog).
-  const leaveNav = useNavigationGuard({ dirty: phoneHasChoices && isPhone, onAsk: () => setPhoneSheet("discard") });
+  const [askDiscard, setAskDiscard] = useState(false);
+  const leaveNav = useNavigationGuard({ dirty: phoneHasChoices, onAsk: () => (isPhone ? setPhoneSheet("discard") : setAskDiscard(true)) });
+  const requestDeskClose = () => (phoneHasChoices ? setAskDiscard(true) : props.onClose());
+  // ux-4 C — WHY a day offers no time, in the engine's own words (internal availability
+  // `explain=1`, one professional per call): closed, absent, off shift, fully booked, or the
+  // site's minimum notice. «Cualquiera» asks for each professional who could take it.
+  const [emptyReason, setEmptyReason] = useState<string | null>(null);
+  const reasonKey = step === 2 && !loadingSlots && slots.length > 0 && !isPhone ? `${serviceId}|${staffId}|${selectedDate}` : null;
+  const dayIsEmpty = reasonKey !== null && !slots.some((sl) => siteDayKey(sl.start_at, props.timezone) === selectedDate && (!staffId || sl.available_staff_ids.includes(staffId)));
+  useEffect(() => {
+    if (!reasonKey || !dayIsEmpty || !serviceId) return;
+    let alive = true;
+    const ids = staffId ? [staffId] : props.staff.filter((s2) => s2.active && (!props.lockStaffId || s2.id === props.lockStaffId)).map((s2) => s2.id).slice(0, 12);
+    const day = selectedDate;
+    Promise.all(
+      ids.map(async (id) => {
+        const q = new URLSearchParams({
+          client_id: props.clientId,
+          site_id: props.currentSiteId,
+          service_id: serviceId,
+          staff_id: id,
+          from: siteMidnightIso(day, props.timezone),
+          to: siteMidnightIso(addDays(day, 1), props.timezone),
+          explain: "1",
+        });
+        const res = await fetch(`/api/scheduling/internal/availability?${q.toString()}`);
+        if (!res.ok) return null;
+        const data = (await res.json()) as { days?: Array<{ date: string; summary: string }> };
+        return data.days?.find((d) => d.date === day)?.summary ?? null;
+      }),
+    )
+      .then((summaries) => {
+        if (!alive) return;
+        const who = staffId ? props.staff.find((s2) => s2.id === staffId)?.name.split(" ")[0] ?? null : null;
+        setEmptyReason(newAppointmentEmptyReason(summaries.filter((x): x is string => !!x), who));
+      })
+      .catch(() => alive && setEmptyReason(null));
+    return () => {
+      alive = false;
+      setEmptyReason(null);
+    };
+  }, [reasonKey, dayIsEmpty, serviceId, staffId, selectedDate, props.clientId, props.currentSiteId, props.timezone, props.staff, props.lockStaffId]);
   const wantRecents = !isPhone && !bookingContact && !isReschedule;
   useEffect(() => {
     if (!wantRecents) return;
@@ -3184,384 +3262,254 @@ function AppointmentModal(props: {
     const newContactValid = name.trim().length > 0 && (phone.trim() === "" || newPhoneDigits >= 7);
 
     if (!isPhone) {
-      // ── DESKTOP (reference E4): the same three steps inside the agenda's side panel —
-      // never the phone screen framed. Steps 2 and 3 keep V2's content, in this panel's
-      // language. Same state, same actions, same guard.
-      const stepsRow = (
-        <ol aria-label="Pasos" className="flex flex-wrap items-center gap-2 text-[13px]">
-          {(["Cliente y servicio", "Profesional y hora", "Confirmar"] as const).map((label, i) => {
-            const n = (i + 1) as 1 | 2 | 3;
-            const on = n === step;
-            return (
-              <li key={label} className="flex items-center gap-2" aria-current={on ? "step" : undefined}>
-                {i > 0 ? <span aria-hidden className="text-muted">—</span> : null}
-                <span className={`inline-flex size-[20px] items-center justify-center rounded-full text-[11.5px] tabular-nums ${on ? "bg-[var(--ink)] font-medium text-[var(--ink-fg)]" : n < step ? "bg-[var(--chip)] text-foreground" : "text-muted"}`}>
-                  {n < step ? "✓" : n}
-                </span>
-                <span className={on ? "text-foreground" : "text-[var(--ag-ink2)]"}>{label}</span>
-              </li>
-            );
-          })}
-        </ol>
-      );
-      const SEARCH = "flex h-[38px] items-center gap-2 rounded-[10px] bg-[var(--chip)] px-3 text-muted";
-      const SMALL = "u-focus inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-[13px] text-foreground hover:bg-[var(--subtle)]";
-      const personRow = (hit: ContactSearchHit, onPick: () => void, sub?: string) => (
-        <button key={hit.id} type="button" onClick={onPick} className="u-focus flex min-h-[48px] w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-[var(--subtle)] max-md:min-h-[56px]">
-          <span aria-hidden className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--chip)] text-[12px] font-medium text-[var(--ag-ink2)]">{initialsOf(hit.name)}</span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[14px] text-foreground">{hit.name ?? "Contacto sin nombre"}</span>
-            {hit.phone ? <span className="truncate text-[12.5px] tabular-nums text-muted">{hit.phone}</span> : null}
-            {hit.email ? <span className="truncate text-[12.5px] text-muted">{hit.email}</span> : null}
-            {!hit.phone && !hit.email && hit.identity ? <span className="truncate text-[12.5px] text-muted">{hit.identity}</span> : null}
-            {sub ? <span className="truncate text-[12.5px] text-muted">{sub}</span> : null}
-          </span>
-        </button>
-      );
+      // ── DESKTOP / TABLET (ux-4 C): the shared «Nueva cita» ficha, docked beside the agenda by
+      // the host's FichaDock. Same state, same searches, same availability (the engine the bot and
+      // the booking page use), same booking chokepoint — only the frame and the rows are the ficha's.
+      const toClient = (h: ContactSearchHit, withHint: boolean): NewApptClient => ({
+        id: h.id,
+        name: h.title,
+        identityLine: h.identityLine,
+        initials: h.initials,
+        avatarSeed: h.id,
+        hint: withHint ? hitHint(h) : null,
+      });
+      const selectedClient: NewApptClient | null = bookingContact
+        ? { id: bookingContact.contactId, name: bookingContact.contactName ?? "Sin nombre", identityLine: null, initials: initialsOf(bookingContact.contactName), avatarSeed: bookingContact.contactId, hint: null }
+        : pickedContact
+          ? toClient(pickedContact, false)
+          : customerMode === "anonymous"
+            ? { id: "walk-in", name: "Atención sin cita", identityLine: null, initials: "?", avatarSeed: "walk-in", hint: null }
+            : null;
       const visibleServices = filteredServices
         .filter((sv) => !serviceQuery.trim() || sv.name.toLocaleLowerCase("es").includes(serviceQuery.trim().toLocaleLowerCase("es")))
         // A range dragged on the grid: what fits in it first (stable otherwise).
         .map((sv, i) => ({ sv, i, fits: spanMin === null || sv.duration_min <= spanMin }))
         .sort((x, y) => (x.fits === y.fits ? x.i - y.i : x.fits ? -1 : 1))
         .map((x) => x.sv);
-      const footer = (
-        <div className="flex items-center gap-2">
-          <div aria-live="polite" className="flex min-w-0 flex-1 flex-col">
-            <span className="text-[12.5px] text-muted">Paso {step} de 3</span>
-            <span className="truncate text-[14px] font-medium text-foreground">{step === 1 && !step1Ready && !customer.label && !serviceId ? "Aún no has elegido nada" : summary}</span>
-          </div>
-          {step > 1 && !(isReschedule && step === 2) ? (
-            <Button onClick={goBack}>Volver</Button>
-          ) : (
-            <Button onClick={() => deskPanel.current?.requestClose()}>Cancelar</Button>
-          )}
-          {step === 3 ? (
-            <Button variant="primary" disabled={!slotStart} loading={pending} loadingLabel={isReschedule ? "Guardando…" : "Creando…"} onClick={submit}>
-              {isReschedule ? "Confirmar cambio" : "Crear cita"}
-            </Button>
-          ) : (
-            <Button variant="primary" disabled={(step === 1 && !step1Ready) || (step === 2 && !slotStart)} onClick={advance}>
-              Continuar
-            </Button>
-          )}
-        </div>
-      );
-      return (
-        <SidePanel
-          name="booking"
-          title={isReschedule ? "Reprogramar cita" : "Nueva cita"}
-          subtitle={`${selectedSite?.name ?? ""} · ${shortDateLabel}`}
-          headerRule={false}
-          headerBelow={stepsRow}
-          dirty={hasChoices}
-          onClose={props.onClose}
-          handleRef={deskPanel}
-          footer={footer}
-        >
-          {props.error ? (
-            <p role="alert" className="mb-3 rounded-[10px] bg-[var(--ag-danger-soft)] px-3 py-2.5 text-[13px] text-[var(--ag-danger-ink)]">
-              {props.error}
-            </p>
-          ) : null}
-          {step === 1 ? (
-            <>
-              {paintedLabel ? (
-                <div className="mb-1 flex flex-col gap-2 rounded-[10px] bg-[var(--chip)] px-3 py-2 text-[12.5px] leading-[1.45] text-[var(--ag-ink2)]">
-                  <span>
-                    <span className="font-medium text-foreground">Marcaste {paintedLabel}.</span>{" "}
-                    {presetPast
-                      ? "Esa hora ya pasó: no se puede reservar. Si la atención ya se hizo, regístrala como realizada."
-                      : `${spanMin !== null ? "La cita dura lo que dure el servicio con ese profesional; primero van los que caben. " : ""}Al continuar se usa esa hora si sigue libre.`}
-                  </span>
-                  {presetPast && props.onWalkIn ? (
-                    <button type="button" className={`${SMALL} self-start`} onClick={() => props.onWalkIn?.(walkContext(true))}>
-                      Registrar atención realizada
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-              <PanelSection title="Cliente" id="nv-client" size="lg">
-                {/* JP-1: in "new" mode the person types freely in the inline form below — a half-typed
-                    name is NOT a committed selection, so it must not flip to the locked chip (which
-                    unmounts the input and steals focus on the first keystroke). The chip is only for a
-                    real selection: a deep-link contact, a picked existing contact, or reschedule. */}
-                {customerMode !== "new" && customer.label ? (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center gap-3 rounded-[12px] px-3 py-2.5 shadow-[inset_0_0_0_1.5px_var(--foreground)]">
-                      <span aria-hidden className="inline-flex size-[36px] shrink-0 items-center justify-center rounded-full bg-[var(--chip)] text-[12px] font-medium text-[var(--ag-ink2)]">{initialsOf(customer.label)}</span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-[14px] font-medium">{customer.label}</span>
-                        <span className="truncate text-[12.5px] tabular-nums text-muted">
-                          {/* The chip is only a COMMITTED selection now (never "new" mode — that renders the
-                              inline form), so this is just the picked/linked contact's identity. */}
-                          {customer.identity ?? ""}
-                        </span>
-                      </span>
-                      {!bookingContact ? (
-                        <button
-                          type="button"
-                          className={SMALL}
-                          onClick={() => {
-                            setPickedContact(null);
-                            setCustomerMode("search");
-                            setName("");
-                            setPhone("");
-                            setEmail("");
-                          }}
-                        >
-                          Cambiar
-                        </button>
-                      ) : null}
-                    </div>
-                    {pickedContact?.nextAppointmentAt ? (
-                      <p role="status" className="flex gap-2 rounded-[10px] bg-[var(--warn-soft)] px-3 py-2.5 text-[13px] leading-[1.45] text-[var(--warn)]">
-                        <span aria-hidden>!</span>Ya tiene cita el {contactDateLabel(pickedContact.nextAppointmentAt, true)}. Revisa que no sea un duplicado.
-                      </p>
-                    ) : null}
-                  </div>
-                ) : customerMode === "new" ? (
-                  <div className="flex flex-col gap-2.5">
-                    <label className="flex flex-col gap-1.5">
-                      <span className="text-[13px] font-medium">Nombre</span>
-                      <input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" maxLength={120} />
-                    </label>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <label className="flex min-w-0 flex-col gap-1.5">
-                        <span className="text-[13px] font-medium">Teléfono</span>
-                        <input className={INPUT} type="tel" inputMode="tel" placeholder="+57 300 000 0000" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" />
-                      </label>
-                      <label className="flex min-w-0 flex-col gap-1.5">
-                        <span className="text-[13px] font-medium">Correo</span>
-                        <input className={INPUT} type="email" inputMode="email" placeholder="nombre@correo.com" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
-                      </label>
-                    </div>
-                    <p className="text-[12.5px] text-muted">Para guardar el contacto basta un teléfono o un correo; con solo el nombre queda en esta cita, sin contacto.</p>
-                    <button type="button" className="u-focus self-start text-[13px] text-[var(--ag-ink2)] underline underline-offset-2" onClick={() => setCustomerMode("search")}>
-                      Buscar un contacto existente
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    <label className={SEARCH}>
-                      <svg aria-hidden viewBox="0 0 16 16" className="size-[14px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="7" cy="7" r="4.6" /><path d="M10.4 10.4L14 14" /></svg>
-                      <input type="search" aria-label="Buscar cliente" placeholder="Nombre o teléfono" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted" />
-                    </label>
-                    {contactQuery.trim().length < 2 ? (
-                      <>
-                        {recents && recents.length > 0 ? <span className="pt-1 text-[12.5px] text-muted">Recientes</span> : null}
-                        {recents === null ? <div aria-busy="true" aria-label="Cargando recientes" className="h-[48px] rounded-[10px] bg-[var(--chip)]" /> : null}
-                        <div className="flex flex-col">{(recents ?? []).map((h) => personRow(h, () => setPickedContact(h)))}</div>
-                      </>
-                    ) : (
-                      <div className="flex flex-col">
-                        <span className="text-[12.5px] text-muted">{resultsLabel}</span>
-                        {contactHits.map((h) => personRow(h, () => { setPickedContact(h); setContactQuery(""); }, hitHint(h)))}
-                        {contactSearched && contactHits.length === 0 ? <p className="px-2.5 py-2 text-[13px] text-muted">Sin resultados para «{contactQuery.trim()}».</p> : null}
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 pt-1 text-[13px]">
-                      <button
-                        type="button"
-                        className="u-focus text-[var(--ag-ink2)] underline underline-offset-2"
-                        onClick={() => {
-                          if (/^[+\d\s()-]{7,}$/.test(contactQuery.trim())) setPhone(contactQuery.trim());
-                          else if (contactQuery.trim()) setName(contactQuery.trim());
-                          setCustomerMode("new");
-                        }}
-                      >
-                        {contactQuery.trim().length >= 2 ? `Nuevo cliente «${contactQuery.trim()}»` : "Nuevo cliente"}
-                      </button>
-                      {props.onWalkIn ? (
-                        <button type="button" className="u-focus text-[var(--ag-ink2)] underline underline-offset-2" onClick={() => props.onWalkIn?.(walkContext())}>
-                          ¿Llegó sin cita? Registrar ahora
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                )}
-                {contactMatches.length > 0 ? (
-                  <div role="alert" className="flex flex-col gap-2 rounded-[10px] bg-[var(--warn-soft)] px-3 py-2.5 text-[13px] text-[var(--warn)]">
-                    <span>Ya existe un contacto con ese teléfono o correo. Vincúlalo en lugar de crear otro.</span>
-                    {contactMatches.map((m) => (
-                      <button
-                        key={m.contactId}
-                        type="button"
-                        className={`${SMALL} self-start`}
-                        onClick={() => {
-                          setPickedContact({ id: m.contactId, name: m.name, identity: m.matchedValue, phone: null, email: null, isCustomer: false, appointmentCount: 0, lastVisitAt: null, nextAppointmentAt: null });
-                          setCustomerMode("search");
-                          setContactMatches([]);
-                          props.onError(null);
-                        }}
-                      >
-                        Vincular a {m.name ?? m.matchedValue}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </PanelSection>
-              <PanelSection title="Servicio" id="nv-service" size="lg">
-                <label className={SEARCH}>
-                  <svg aria-hidden viewBox="0 0 16 16" className="size-[14px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="7" cy="7" r="4.6" /><path d="M10.4 10.4L14 14" /></svg>
-                  <input type="search" aria-label="Buscar servicio" placeholder="Buscar servicio" value={serviceQuery} onChange={(e) => setServiceQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted" />
-                </label>
-                <div role="radiogroup" aria-labelledby="nv-service" className="grid grid-cols-2 gap-2">
-                  {visibleServices.map((service) => {
-                    const sel = service.id === serviceId;
-                    const family = serviceCategory(service.name, service.category);
-                    return (
-                      <button
-                        key={service.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={sel}
-                        onClick={() => {
-                          setServiceId(service.id);
-                          resetSlots();
-                        }}
-                        className={`u-focus flex min-h-[56px] items-start gap-2.5 rounded-[10px] px-3 py-2.5 text-left transition-shadow ${sel ? "shadow-[inset_0_0_0_1.5px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--subtle)]"}`}
-                      >
-                        <span aria-hidden className={`u-appt-service ${apptCategoryClass(family)} mt-[6px] size-2 shrink-0 rounded-full bg-[var(--appt-rule)]`} />
-                        <span className="min-w-0">
-                          <span className="block truncate text-[14px]">{service.name}</span>
-                          <span className="block text-[12.5px] tabular-nums text-muted">
-                            {service.duration_min} min{priceLabelCOP(service.price) ? ` · ${priceLabelCOP(service.price)}` : ""}
-                          </span>
-                          {spanMin !== null ? (
-                            <span className={`mt-1 inline-flex h-[20px] items-center rounded-[6px] px-1.5 text-[11.5px] ${service.duration_min <= spanMin ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"}`}>
-                              {service.duration_min <= spanMin ? "Cabe" : `Dura ${service.duration_min} min`}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {visibleServices.length === 0 ? <p className="col-span-2 text-[13px] text-muted">Ningún servicio coincide con «{serviceQuery.trim()}».</p> : null}
-                </div>
-              </PanelSection>
-            </>
-          ) : null}
-          {step === 2 ? (
-            <>
-              <PanelSection title="Profesional" id="nv-staff">
-                <div role="radiogroup" aria-labelledby="nv-staff" className="flex flex-wrap gap-1.5">
-                  {[...(props.lockStaffId ? [] : [{ id: "", name: "Cualquiera" }]), ...staffChoices].map((st) => {
-                    const sel = staffId === st.id;
-                    return (
-                      <button
-                        key={st.id || "any"}
-                        type="button"
-                        role="radio"
-                        aria-checked={sel}
-                        onClick={() => changeStaff(st.id)}
-                        className={`u-focus inline-flex h-[36px] items-center gap-2 rounded-full pl-1.5 pr-3.5 text-[13.5px] ${sel ? "font-medium shadow-[inset_0_0_0_1.5px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--subtle)]"}`}
-                      >
-                        {st.id ? <AgAvatar name={st.name} id={st.id} size={24} tint={rosterTint(st.id)} /> : <span aria-hidden className="inline-flex size-[24px] items-center justify-center rounded-full bg-[var(--chip)] text-[11px]">∗</span>}
-                        {st.id ? st.name.split(" ")[0] : "Cualquiera"}
-                      </button>
-                    );
-                  })}
-                </div>
-              </PanelSection>
-              <PanelSection
-                title="Día"
-                id="nv-day"
-                action={
-                  <span className="flex items-center gap-1">
-                    <span className="mr-1 text-[12.5px] capitalize text-muted">{monthTitle(calendarMonth)}</span>
-                    <button type="button" aria-label="Semana anterior" onClick={() => changeDate(addDays(selectedDate, -7) < todayKey ? todayKey : addDays(selectedDate, -7))} className="u-focus inline-flex size-[32px] items-center justify-center rounded-[9px] text-[var(--ag-ink2)] hover:bg-[var(--subtle)]">‹</button>
-                    <button type="button" aria-label="Semana siguiente" onClick={() => changeDate(addDays(selectedDate, 7))} className="u-focus inline-flex size-[32px] items-center justify-center rounded-[9px] text-[var(--ag-ink2)] hover:bg-[var(--subtle)]">›</button>
-                  </span>
-                }
-              >
-                <div role="group" aria-labelledby="nv-day" className="grid grid-cols-7 gap-1">
-                  {strip.map((d) => {
-                    const sel = d === selectedDate;
-                    const av = dayState(d);
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        aria-pressed={sel}
-                        aria-label={`${wdShort(d)} ${Number(d.slice(8))} · ${({ ok: "con horas libres", full: "sin horas libres", closed: "cerrado", past: "pasado", unknown: "sin datos" } as const)[av]}`}
-                        disabled={av === "past"}
-                        onClick={() => changeDate(d)}
-                        className={`u-focus flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-[10px] ${sel ? "bg-[var(--ink)] text-[var(--ink-fg)]" : av === "ok" || av === "unknown" ? "bg-[var(--chip)] text-foreground hover:bg-[var(--subtle)]" : "text-muted"} disabled:opacity-50`}
-                      >
-                        <span className="text-[11.5px] opacity-80">{wdShort(d)}</span>
-                        <span className={`text-[15px] font-medium ${av === "closed" ? "line-through" : ""}`}>{Number(d.slice(8))}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </PanelSection>
-              <PanelSection title={<>Hora libre <span className="font-normal text-muted">· {selectedService ? `${selectedService.duration_min} min` : ""}</span></>} id="nv-time">
-                {presetMiss && presetStartAt && !loadingSlots ? (
-                  <p role="status" className="rounded-[10px] bg-[var(--warn-soft)] px-3 py-2 text-[12.5px] leading-[1.45] text-[var(--warn)]">
-                    Las {fmtTime(presetStartAt, props.timezone)} que marcaste{presetStaffFirst ? ` con ${presetStaffFirst}` : ""} no están libres para {selectedService?.name ?? "este servicio"}: se cruza con otra cita, una pausa o un bloqueo, o no cabe en su horario. Elige otra hora.
-                  </p>
-                ) : null}
-                {loadingSlots ? (
-                  <div role="status" aria-live="polite" className="flex flex-col gap-2">
-                    <p className="flex items-center gap-2 text-[13px] text-muted">
-                      <span aria-hidden className="u-ag-busy-dot size-[7px] rounded-full bg-[var(--ag-ink2)]" />
-                      Buscando horas libres…
-                    </p>
-                    <div aria-hidden className="grid grid-cols-6 gap-1.5">
-                      {Array.from({ length: 12 }, (_, i) => <span key={i} className="h-[36px] animate-pulse rounded-[10px] bg-[var(--chip)]" />)}
-                    </div>
-                  </div>
-                ) : visibleSlots.length === 0 ? (
-                  <div className="flex flex-col gap-2 rounded-[10px] bg-[var(--chip)] px-3 py-2.5 text-[13px] text-[var(--ag-ink2)]">
-                    <span>
-                      {selState === "closed" ? `${selectedSite?.name ?? "La sede"} no abre este día.` : selState === "past" ? "Esa fecha ya pasó." : staffId && selectedStaff ? `No quedan horas libres con ${selectedStaff.name.split(" ")[0]} este día.` : "No quedan horas libres este día."}
-                    </span>
-                    {nextOk ? (
-                      <button type="button" className={`${SMALL} self-start`} onClick={() => changeDate(nextOk)}>
-                        Próximo con horas libres: {wdShort(nextOk).toLowerCase()} {Number(nextOk.slice(8))}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div role="radiogroup" aria-labelledby="nv-time" className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-1.5">
-                    {visibleSlots.map((slot) => {
-                      const sel = slot.start_at === slotStart;
-                      return (
-                        <button
-                          key={slot.start_at}
-                          type="button"
-                          role="radio"
-                          aria-checked={sel}
-                          onClick={() => {
-                            setSlotStart(slot.start_at);
-                            setPresetActive(false);
-                            if (!staffId) setStaffId(slot.staff_id);
-                          }}
-                          className={`u-focus h-[36px] rounded-[10px] text-[14px] tabular-nums ${sel ? "bg-[var(--ink)] font-medium text-[var(--ink-fg)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--subtle)]"}`}
-                        >
-                          {fmtTime(slot.start_at, props.timezone)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                <p className="text-[12.5px] text-muted">{tzLabel}</p>
-              </PanelSection>
-            </>
-          ) : null}
-          {step === 3 ? (
-            <div className="flex flex-col">
-              {[...confirmRows.slice(0, 3), ["Fecha", dayHeadline(selectedDate)] as [string, string], ["Hora", timeRangeLabel ?? "—"] as [string, string], ...confirmRows.slice(3)].map(([k, v], i, all) => (
-                <div key={k} className={`grid grid-cols-[170px_minmax(0,1fr)] gap-3 py-[11px] text-[13.5px] ${i < all.length - 1 ? "shadow-[inset_0_-1px_0_var(--line-soft)]" : ""}`}>
-                  <span className="text-muted">{k}</span>
-                  <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{v}</span>
-                </div>
-              ))}
-              {spanNote ? <p className="mt-3 rounded-[10px] bg-[var(--chip)] px-3 py-2.5 text-[13px] leading-[1.45] text-[var(--ag-ink2)]">{spanNote}</p> : null}
-              <p className="mt-3 rounded-[10px] bg-[var(--chip)] px-3 py-2.5 text-[13px] text-[var(--ag-ink2)]">Nada se guarda hasta que confirmes. No se avisa al cliente automáticamente.</p>
+      const QUIET = "u-focus rounded text-[0.8125rem] text-muted underline-offset-2 hover:text-foreground hover:underline";
+      const FIELD = "u-focus h-[36px] w-full rounded-lg border border-line-strong bg-surface px-3 text-[0.875rem] text-foreground placeholder:text-faint";
+      const newClientForm =
+        customerMode === "new" && !bookingContact ? (
+          <div className="flex flex-col gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[0.75rem] font-medium text-muted">Nombre</span>
+              <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" maxLength={120} />
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className="text-[0.75rem] font-medium text-muted">Teléfono</span>
+                <input className={FIELD} type="tel" inputMode="tel" placeholder="+57 300 000 0000" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className="text-[0.75rem] font-medium text-muted">Correo</span>
+                <input className={FIELD} type="email" inputMode="email" placeholder="nombre@correo.com" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+              </label>
             </div>
-          ) : null}
-        </SidePanel>
+            <p className="text-[0.75rem] leading-4 text-faint">Para guardar el contacto basta un teléfono o un correo; con solo el nombre queda en esta cita, sin contacto.</p>
+            <button type="button" className={`${QUIET} self-start`} onClick={() => setCustomerMode("search")}>
+              Buscar un contacto existente
+            </button>
+          </div>
+        ) : null;
+      const matches =
+        contactMatches.length > 0 ? (
+          <div role="alert" className="mt-2 flex flex-col items-start gap-1.5 rounded-lg bg-warn-soft px-3 py-2 text-[0.8125rem] leading-5 text-warn">
+            <span>Ya existe un contacto con ese teléfono o correo. Vincúlalo en lugar de crear otro.</span>
+            {contactMatches.map((m) => (
+              <button
+                key={m.contactId}
+                type="button"
+                className="u-focus rounded font-semibold underline-offset-2 hover:underline"
+                onClick={() => {
+                  setPickedContact({ id: m.contactId, name: m.name, identity: m.matchedValue, phone: null, email: null, isCustomer: false, appointmentCount: 0, lastVisitAt: null, nextAppointmentAt: null, title: m.name ?? "Sin nombre", initials: initialsOf(m.name), identityLine: null });
+                  setCustomerMode("search");
+                  setContactMatches([]);
+                  props.onError(null);
+                }}
+              >
+                Vincular a {m.name ?? m.matchedValue}
+              </button>
+            ))}
+          </div>
+        ) : null;
+      const searching = contactQuery.trim().length >= 2;
+      const clientList = searching ? contactHits.map((h) => toClient(h, true)) : (recents ?? []).map((h) => toClient(h, false));
+      const staffFirst = (n: string) => n.split(" ").filter((w) => !/^\[/.test(w))[0] ?? n;
+      const emptyText =
+        selState === "closed"
+          ? `${selectedSite?.name ?? "La sede"} no abre este día.`
+          : selState === "past"
+            ? "Esa fecha ya pasó."
+            : (emptyReason ?? (staffId && selectedStaff ? `${staffFirst(selectedStaff.name)} no tiene horas libres este día.` : "Ningún profesional tiene horas libres este día."));
+      return (
+        <NewAppointmentFicha
+          onClose={requestDeskClose}
+          title={isReschedule ? "Reprogramar cita" : props.modal.mode === "walkin" ? "Registrar atención sin cita" : "Nueva cita"}
+          subtitle={`${selectedSite?.name ?? ""} · ${shortDateLabel}`}
+          step={step}
+          error={props.error}
+          intro={
+            paintedLabel ? (
+              <div className="flex flex-col items-start gap-1.5 rounded-lg bg-subtle px-3 py-2 text-[0.8125rem] leading-5 text-muted">
+                <span>
+                  <span className="font-medium text-foreground">Marcaste {paintedLabel}.</span>{" "}
+                  {presetPast
+                    ? "Esa hora ya pasó: no se puede reservar. Si la atención ya se hizo, regístrala como realizada."
+                    : `${spanMin !== null ? "La cita dura lo que dure el servicio con ese profesional; primero van los que caben. " : ""}Al continuar se usa esa hora si sigue libre.`}
+                </span>
+                {presetPast && props.onWalkIn ? (
+                  <button type="button" className={QUIET} onClick={() => props.onWalkIn?.(walkContext(true))}>
+                    Registrar atención realizada
+                  </button>
+                ) : null}
+              </div>
+            ) : null
+          }
+          client={{
+            selected: selectedClient,
+            onChange: bookingContact
+              ? null
+              : () => {
+                  setPickedContact(null);
+                  setCustomerMode("search");
+                  setName("");
+                  setPhone("");
+                  setEmail("");
+                },
+            warning: pickedContact?.nextAppointmentAt ? `Ya tiene cita el ${contactDateLabel(pickedContact.nextAppointmentAt, true)}. Revisa que no sea un duplicado.` : null,
+            form: newClientForm,
+            query: contactQuery,
+            onQuery: setContactQuery,
+            listLabel: searching ? resultsLabel : recents && recents.length > 0 ? "Recientes" : null,
+            list: clientList,
+            loading: !searching && recents === null && wantRecents,
+            empty: searching && contactSearched && contactHits.length === 0 ? `Sin resultados para «${contactQuery.trim()}».` : null,
+            onPick: (id) => {
+              const hit = (searching ? contactHits : recents ?? []).find((h) => h.id === id);
+              if (!hit) return;
+              setPickedContact(hit);
+              setContactQuery("");
+            },
+            links: [
+              {
+                label: searching ? `Nuevo cliente «${contactQuery.trim()}»` : "Nuevo cliente",
+                onClick: () => {
+                  if (/^[+\d\s()-]{7,}$/.test(contactQuery.trim())) setPhone(contactQuery.trim());
+                  else if (contactQuery.trim()) setName(contactQuery.trim());
+                  setCustomerMode("new");
+                },
+              },
+              ...(props.onWalkIn ? [{ label: "¿Llegó sin cita? Registrar ahora", onClick: () => props.onWalkIn?.(walkContext()) }] : []),
+            ],
+            matches,
+          }}
+          services={{
+            query: serviceQuery,
+            onQuery: setServiceQuery,
+            selectedId: serviceId || null,
+            onPick: (id) => {
+              setServiceId(id);
+              resetSlots();
+            },
+            list: visibleServices.map((sv) => ({
+              id: sv.id,
+              name: sv.name,
+              durationLabel: fichaDuration(sv.duration_min),
+              price: priceLabelCOP(sv.price),
+              dotClass: `u-appt-service ${apptCategoryClass(serviceCategory(sv.name, sv.category))} bg-[var(--appt-rule)]`,
+              tag: spanMin !== null ? (sv.duration_min <= spanMin ? { text: "Cabe", tone: "ok" as const } : { text: `Dura ${fichaDuration(sv.duration_min)}`, tone: "warn" as const }) : null,
+            })),
+          }}
+          staff={{
+            options: [
+              ...(props.lockStaffId ? [] : [{ id: "", label: "Cualquiera", staff: null }]),
+              ...staffChoices.map((st) => ({ id: st.id, label: staffFirst(st.name), staff: staffView(st.name, st.photoUrl ?? null, st.id) })),
+            ],
+            selectedId: staffId,
+            onPick: changeStaff,
+          }}
+          days={{
+            label: monthTitle(calendarMonth),
+            list: strip.map((d) => {
+              const st = dayState(d);
+              return {
+                key: d,
+                weekday: wdShort(d),
+                day: Number(d.slice(8)),
+                state: st,
+                ariaLabel: `${wdShort(d)} ${Number(d.slice(8))} · ${({ ok: "con horas libres", full: "sin horas libres", closed: "cerrado", past: "pasado", unknown: "sin datos" } as const)[st]}`,
+              };
+            }),
+            selected: selectedDate,
+            onPick: changeDate,
+            onPrev: () => changeDate(addDays(selectedDate, -7) < todayKey ? todayKey : addDays(selectedDate, -7)),
+            onNext: () => changeDate(addDays(selectedDate, 7)),
+            prevDisabled: selectedDate <= todayKey,
+          }}
+          times={{
+            heading: selectedService ? `Hora libre · ${fichaDuration(selectedService.duration_min)}` : "Hora libre",
+            loading: loadingSlots,
+            list: visibleSlots.map((slot) => ({ key: slot.start_at, label: fmtTime(slot.start_at, props.timezone) })),
+            selected: slotStart || null,
+            onPick: (key) => {
+              const slot = visibleSlots.find((x) => x.start_at === key);
+              setSlotStart(key);
+              setPresetActive(false);
+              if (!staffId && slot) setStaffId(slot.staff_id);
+            },
+            empty: {
+              text: emptyText,
+              next: nextOk ? { label: `Próximo día con horas libres: ${wdShort(nextOk).toLowerCase()} ${Number(nextOk.slice(8))}`, onClick: () => changeDate(nextOk) } : null,
+            },
+            warning:
+              presetMiss && presetStartAt && !loadingSlots
+                ? `Las ${fmtTime(presetStartAt, props.timezone)} que marcaste${presetStaffFirst ? ` con ${presetStaffFirst}` : ""} no están libres para ${selectedService?.name ?? "este servicio"}: se cruza con otra cita, una pausa o un bloqueo, o no cabe en su horario. Elige otra hora.`
+                : null,
+            timezoneLabel: tzLabel,
+          }}
+          summary={[
+            { label: "Cliente", value: <span className="truncate">{customer.label ?? "—"}</span> },
+            ...(selectedClient?.identityLine || (customerMode === "new" && (phone.trim() || email.trim()))
+              ? [{ label: "Contacto", value: <span className="truncate tabular-nums">{selectedClient?.identityLine ?? (phone.trim() || email.trim())}</span> }]
+              : []),
+            {
+              label: "Servicio",
+              value: (
+                <span className="truncate">
+                  {selectedService?.name ?? "—"}
+                  <span className="text-muted tabular-nums"> · {priceLabelCOP(selectedService?.price ?? null) ?? "A consultar"}</span>
+                </span>
+              ),
+            },
+            { label: "Fecha y hora", value: <span className="tabular-nums">{`${dayHeadline(selectedDate)} · ${timeRangeLabel ?? "—"}`}</span> },
+            { label: "Profesional", value: selectedStaff ? <StaffLabel staff={staffView(selectedStaff.name, selectedStaff.photoUrl ?? null, selectedStaff.id)!} /> : "Cualquiera" },
+            { label: "Sede", value: selectedSite?.name ?? "—" },
+          ]}
+          summaryNotes={[...(spanNote ? [spanNote] : []), "Nada se guarda hasta que confirmes. No se avisa al cliente automáticamente."]}
+          footer={{
+            secondary: step > 1 && !(isReschedule && step === 2) ? { label: "Volver", onClick: goBack } : { label: "Cancelar", onClick: requestDeskClose },
+            primary:
+              step === 3
+                ? { label: pending ? (isReschedule ? "Guardando…" : "Agendando…") : isReschedule ? "Confirmar cambio" : "Agendar", onClick: submit, disabled: !slotStart || pending }
+                : { label: "Continuar", onClick: advance, disabled: (step === 1 && !step1Ready) || (step === 2 && !slotStart) },
+          }}
+          overlay={
+            askDiscard ? (
+              <FichaConfirm
+                copy={{ title: "¿Descartar la cita?", body: "Lo que elegiste no se ha guardado. Si cierras ahora, se pierde.", confirmLabel: "Descartar" }}
+                onCancel={() => {
+                  setAskDiscard(false);
+                  leaveNav.forget();
+                }}
+                onConfirm={() => {
+                  setAskDiscard(false);
+                  props.onClose();
+                  if (leaveNav.hasPending()) leaveNav.follow();
+                }}
+              />
+            ) : null
+          }
+        />
       );
     }
 
@@ -3950,7 +3898,7 @@ function AppointmentModal(props: {
                       </span>
                       <MButton
                         onClick={() => {
-                          setPickedContact({ id: m.contactId, name: m.name, identity: m.matchedValue, phone: null, email: null, isCustomer: false, appointmentCount: 0, lastVisitAt: null, nextAppointmentAt: null });
+                          setPickedContact({ id: m.contactId, name: m.name, identity: m.matchedValue, phone: null, email: null, isCustomer: false, appointmentCount: 0, lastVisitAt: null, nextAppointmentAt: null, title: m.name ?? "Sin nombre", initials: initialsOf(m.name), identityLine: null });
                           setCustomerMode("search");
                           setContactMatches([]);
                           props.onError(null);

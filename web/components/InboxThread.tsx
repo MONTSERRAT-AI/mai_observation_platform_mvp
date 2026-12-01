@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { TemplateSelector } from "./inbox/TemplateSelector";
 import { ChannelBadge,CHANNEL_LABEL,CHANNEL_TEXT } from "./inbox/ChannelBadge";
 import { channelSendPolicy } from "@worker/inboxChannels/policy.js";
 import { ThreadActions } from "./ThreadActions";
+import { HandoffBar, ReturnToast } from "./inbox/HandoffBar";
 import { Composer } from "./Composer";
 import { MessageTranscript } from "./MessageTranscript";
-import { InboxAvatar, InboxConfirm, StateChip, IconAlert, IconArrowDown, IconBack, IconBot, IconPerson } from "./inbox/InboxUi";
+import { InboxAvatar, InboxConfirm, StateChip, IconArrowDown, IconBack, IconPerson } from "./inbox/InboxUi";
+import { ResponderIndicator, responderIndicatorState } from "./inbox/ResponderIndicator";
+import { OriginChip } from "@/components/ui/OriginChip";
 import {
   formatConversationRef,
   type ThreadEventView,
@@ -21,8 +23,8 @@ import {
   avatarText,
   confirmCopy,
   conversationTitle,
+  firstName,
   isPhoneRef,
-  responder,
   threadActionPlan,
   windowChip,
   windowState,
@@ -123,6 +125,22 @@ export function InboxThread({
   const [announce, setAnnounce] = useState("");
   const [confirm, setConfirm] = useState<ThreadActionKind | null>(null);
   const [busy, startTransition] = useTransition();
+  // «El bot volvió a atender · Deshacer», after a return. `focus`: the bar's button had focus
+  // and is gone, so focus moves into the toast (or to the composer when there is no undo).
+  const [returned, setReturned] = useState<{ text: string; undo: boolean; focus: boolean } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The editor when there is one (yours again), else the composer's first action (Tomar).
+  const focusComposer = () => requestAnimationFrame(() => {
+    const band = rootRef.current?.querySelector("[data-ib-composer-band]");
+    (band?.querySelector<HTMLElement>("textarea:not([readonly])") ?? band?.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
+  });
+  // Set inside an action: the composer's buttons are disabled until the transition settles.
+  const composerFocusAfterAction = useRef(false);
+  useEffect(() => {
+    if (busy || !composerFocusAfterAction.current) return;
+    composerFocusAfterAction.current = false;
+    focusComposer();
+  }, [busy]);
   const [showJump, setShowJump] = useState(false);
   const history = initial.history ?? [];
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -245,7 +263,10 @@ export function InboxThread({
     void load();
   };
 
-  const runAction = (kind: ThreadActionKind) =>
+  const viewerIsAssigned = header.assignedAgentUserId !== null && header.assignedAgentUserId === viewerUserId;
+  const runAction = (kind: ThreadActionKind) => {
+    const fromBar = kind === "return" && Boolean(document.activeElement?.closest("[data-ib-handoff-bar], [role='alertdialog']"));
+    const ownReturn = kind === "return" && viewerIsAssigned;
     startTransition(async () => {
       const r =
         kind === "take"
@@ -254,8 +275,28 @@ export function InboxThread({
             ? await dismissConversationAction(clientId, header.id)
             : await returnConversationToBotAction(clientId, header.id);
       setConfirm(null);
-      onActionResult(r, kind === "take" ? "Tomaste la conversación. Ahora respondes tú." : header.channelAccount?.transport==='meta'?"La conversación volvió al asistente. Responderá al próximo mensaje.":"La conversación volvió al bot.");
+      onActionResult(r, kind === "take" ? "Tomaste la conversación. Ahora respondes tú." : header.channelAccount?.transport==='meta'?"El asistente volvió a atender. Responderá al próximo mensaje.":"El bot volvió a atender.");
+      if (r.ok && kind === "return") {
+        setReturned({ text: header.channelAccount?.transport === "meta" ? "El asistente volvió a atender" : "El bot volvió a atender", undo: ownReturn, focus: fromBar && ownReturn });
+        if (fromBar && !ownReturn) composerFocusAfterAction.current = true;
+      }
     });
+  };
+
+  /** «Deshacer»: take it straight back (no confirmation: it undoes the viewer's own return). */
+  const undoReturn = () =>
+    startTransition(async () => {
+      const r = await takeConversationAction(clientId, header.id);
+      setReturned(null);
+      onActionResult(r, "Volviste a tomar la conversación. Ahora respondes tú.");
+      composerFocusAfterAction.current = true;
+    });
+
+  const closeToast = () => {
+    const hadFocus = Boolean(document.activeElement?.closest("[data-ib-return-toast]"));
+    setReturned(null);
+    if (hadFocus) focusComposer();
+  };
 
   const win = windowState(header.lastUserMessageAt, now);
   const whatsapp = header.channelAccount?.kind === "whatsapp";
@@ -266,8 +307,14 @@ export function InboxThread({
   if (chip && awaitingReply && !chip.open) chip.label = "Plantilla enviada · esperando respuesta";
   const blockLine = awaitingReply && !sendPolicy.allowed && sendPolicy.code==="window_closed" ? "Plantilla enviada · esperando respuesta. El texto libre se habilita cuando el cliente responda." : sendPolicy.reason;
   const nativeAssistant=header.channelAccount?.transport==='meta'&&header.channelAccount.assistantAvailable===true;
-  const baseWho = responder(header.mode, header.assignedAgentUserId, header.assignedAgentName, viewerUserId);
-  const who=header.channelAccount?.transport==='meta'&&header.mode==='bot'?{...baseWho,label:nativeAssistant?'Asistente responde':'Asistente no disponible'}:baseWho;
+  // ux-1 C: who has the conversation — the header's right-hand indicator (same in both themes).
+  const indicator = responderIndicatorState({
+    mode: header.mode,
+    assignedName: header.assignedAgentName,
+    assignedIsViewer: header.assignedAgentUserId !== null && header.assignedAgentUserId === viewerUserId,
+    viewerName,
+    nativeAssistant: header.channelAccount?.transport === "meta" ? (nativeAssistant ? "available" : "unavailable") : null,
+  });
   const basePlan = threadActionPlan({
     mode: header.mode,
     assignedUserId: header.assignedAgentUserId,
@@ -278,6 +325,10 @@ export function InboxThread({
     botAvailable:header.channelAccount?.transport!=="meta"||header.channelAccount.assistantAvailable===true,
   });
   const plan=nativeAssistant?{...basePlan,primary:basePlan.primary?{...basePlan.primary,label:basePlan.primary.kind==='return'?'Devolver al asistente':basePlan.primary.label,disabledReason:basePlan.primary.disabledReason?.replace(/al bot/g,'al asistente')??null}:null,secondary:basePlan.secondary?{...basePlan.secondary,label:'Devolver al asistente'}:null}:basePlan;
+  // A person has it and the bot (or assistant) can take it back: the composer's status bar.
+  const returnAction = header.mode === "human" && plan.primary?.kind === "return" ? plan.primary : null;
+  // The toast only while the bot has it (taking it back by any route ends it).
+  const toast = returned && header.mode !== "human" ? returned : null;
   const title = conversationTitle(header.contactName, header.conversationRef);
   // The channel's name leads the subtitle in its colour (the seal on the avatar repeats it).
   const sub = [
@@ -350,33 +401,24 @@ export function InboxThread({
   };
 
   const pipeline = initial.pipeline;
-  const chips = (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span data-ib-who-text="" className="contents">
-        <StateChip kind={who.kind}>{who.label}</StateChip>
-      </span>
+  // Header chips: the WhatsApp window, origin (the platform's OriginChip) and stage. Who answers
+  // is the indicator on the right; the ficha opens from «Ficha» (no second «Ver ficha» link).
+  const hasChips = Boolean(chip || pipeline?.origin || pipeline?.oppStage);
+  const chips = hasChips ? (
+    <div data-ib-chips="" className="flex min-w-0 flex-wrap items-center gap-1.5">
       {chip ? <StateChip kind={chip.open ? "open" : "closed"}>{chip.label}</StateChip> : null}
-      {pipeline?.origin ? (
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${pipeline.origin.tone}`} title="De dónde vino este contacto">
-          {pipeline.origin.label}
-          {pipeline.origin.detail ? <span className="font-normal opacity-80">· {pipeline.origin.detail}</span> : null}
-        </span>
-      ) : null}
+      {pipeline?.origin ? <OriginChip chip={pipeline.origin} detail={pipeline.origin.detail} /> : null}
       {pipeline?.oppStage ? (
         <span className="inline-flex items-center rounded-full bg-chip px-2 py-0.5 text-[0.6875rem] font-medium text-muted" title="Etapa de la oportunidad">
           {pipeline.oppStage}
         </span>
       ) : null}
-      {pipeline?.contactId ? (
-        <Link href={`/clients/${clientId}/contacts/${pipeline.contactId}`} className="u-focus text-[0.6875rem] text-accent hover:underline">
-          Ver ficha ↗
-        </Link>
-      ) : null}
     </div>
-  );
+  ) : null;
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    // The whole panel (header, messages, composer) is the mascot's alert zone (MaiMascot).
+    <div ref={rootRef} data-mai-hover-zone="" className="relative flex h-full min-h-0 flex-col">
       {/* Permanent live region: take / return / send outcomes are announced here. */}
       <p aria-live="polite" className="sr-only">
         {announce}
@@ -404,13 +446,7 @@ export function InboxThread({
               {sub ? ` · ${sub}` : ""}
             </span>
           </div>
-          {/* Grafito: who answers as a round icon chip (the text chip steps aside there). */}
-          <span data-ib-who-icon="" data-kind={who.kind} role="img" aria-label={who.label} title={who.label}>
-            {who.kind === "bot" ? <IconBot /> : who.kind === "pending" ? <IconAlert /> : <IconPerson />}
-          </span>
-          <div className="hidden lg:flex">
-            <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} />
-          </div>
+          <ResponderIndicator state={indicator} />
           {onOpenDetails ? (
             <button
               type="button"
@@ -428,15 +464,7 @@ export function InboxThread({
             </button>
           ) : null}
         </div>
-        {/* Phone: the chips get their own row and the action the next, right-aligned (3a);
-            tablet: side by side; desktop: the action lives in the first row. */}
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          {chips}
-          <div className="self-end lg:hidden">
-            <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} compact />
-          </div>
-        </div>
-        {plan.primary?.disabledReason ? <p className="text-xs text-faint">{plan.primary.disabledReason}</p> : null}
+        {chips}
       </header>
 
       {stale || inboxStale ? (
@@ -454,8 +482,7 @@ export function InboxThread({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        {/* pb-16: the newest message can scroll clear of the floating MAI button above the composer. */}
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-16 pt-4 md:px-5 md:pt-3">
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto bg-[var(--thread-bg)] px-3 pb-4 pt-4 md:px-5 md:pt-3">
           {history.length > 0 ? <HistoryInline turns={history} /> : null}
           <MessageTranscript
             messages={visible}
@@ -471,11 +498,14 @@ export function InboxThread({
           <button
             type="button"
             onClick={jumpToLatest}
-            className="absolute bottom-3 left-1/2 inline-flex min-h-[40px] -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-xs font-medium text-foreground shadow-[var(--shadow-float)]"
+            className={`absolute left-1/2 inline-flex min-h-[40px] -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-xs font-medium text-foreground shadow-[var(--shadow-float)] ${toast ? "bottom-16" : "bottom-3"}`}
           >
             <IconArrowDown />
             Ir al último mensaje
           </button>
+        ) : null}
+        {toast ? (
+          <ReturnToast text={toast.text} onUndo={toast.undo ? undoReturn : undefined} onDone={closeToast} busy={busy} focusUndo={toast.focus} />
         ) : null}
       </div>
 
@@ -491,7 +521,18 @@ export function InboxThread({
           onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}
           channel={header.channelAccount?.kind ?? null}
           windowNotice={whatsapp && !sendPolicy.allowed && sendPolicy.code === "window_closed" ? { kind: awaitingReply ? "awaiting" : "closed", contact: title.kind === "unknown" ? "el cliente" : title.text } : null}
-          onTake={canReply && plan.primary?.kind === "take" ? () => setConfirm("take") : undefined}
+          handoff={plan.primary && header.mode !== "human" ? <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} /> : null}
+          handoffBar={returnAction ? (
+            <HandoffBar
+              who={viewerIsAssigned ? "Estás atendiendo esta conversación" : `Atiende ${firstName(header.assignedAgentName) ?? "otra persona del equipo"}`}
+              label={returnAction.label}
+              disabledReason={returnAction.disabledReason}
+              busy={busy}
+              // Your own return needs no confirmation: «Deshacer» takes it back. Returning a
+              // colleague's conversation (an admin) still asks — there is nothing to undo to.
+              onReturn={() => (viewerIsAssigned ? runAction("return") : setConfirm("return"))}
+            />
+          ) : null}
         />
       </div>
 

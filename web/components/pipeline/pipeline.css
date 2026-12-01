@@ -239,7 +239,7 @@
 .pc-sales {
   display:flex;
   flex-direction:column;
-  flex:1;
+  flex:1 0 auto;
   min-width:0
 }
 .pc-toolbar {
@@ -471,22 +471,131 @@
   color:var(--danger);
   font-size:12px
 }
+/* pipeline-board-2 §2: the board takes the rest of the viewport under the summary and tabs (at
+   least 480 px); every column scrolls inside itself with its header pinned at the top. */
+/* ux-4 A: with the sale ficha docked beside it the board is narrower than the window, so its
+   columns keep a readable minimum and the board scrolls horizontally inside its own area. */
 .pc-board {
   display:grid;
-  grid-template-columns:repeat(5,minmax(0,1fr));
+  grid-template-columns:repeat(var(--pc-cols,5),minmax(184px,1fr));
+  grid-template-rows:minmax(0,1fr);
   gap:12px;
-  padding:14px
+  padding:14px;
+  flex:1 1 0;
+  min-height:480px;
+  overflow-x:auto;
+  overscroll-behavior-x:contain
 }
 .pc-board>section {
+  display:flex;
+  flex-direction:column;
   min-width:0;
+  min-height:0;
   background:var(--subtle);
   border-radius:9px;
-  padding:9px
+  padding:9px 3px 0 9px
 }
 .pc-board h2 {
+  flex-shrink:0;
   font-size:12px;
   font-weight:600;
-  padding:3px 3px 10px
+  padding:3px 9px 10px 3px
+}
+.pc-column-body {
+  flex:1 1 0;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:0 6px 9px 0
+}
+/* The scrollbar is part of the design: 6 px, no track, a low-contrast thumb from the border tokens
+   that firms up while the pointer is over the column. Touch devices keep their native scrolling. */
+@media (hover:hover) and (pointer:fine) {
+  .pc-column-body::-webkit-scrollbar {
+    width:6px
+  }
+  .pc-column-body::-webkit-scrollbar-track {
+    background:transparent
+  }
+  .pc-column-body::-webkit-scrollbar-button {
+    display:none;
+    width:0;
+    height:0
+  }
+  .pc-column-body::-webkit-scrollbar-thumb {
+    background:color-mix(in srgb,var(--line-strong) 70%,transparent);
+    border-radius:6px
+  }
+  .pc-column:hover .pc-column-body::-webkit-scrollbar-thumb {
+    background:color-mix(in srgb,var(--muted) 45%,transparent)
+  }
+  /* Firefox has no ::-webkit-scrollbar: the standard properties carry the same colours there.
+     (Chromium ignores the pseudo-elements once these are set, hence the guard.) */
+  @supports not selector(::-webkit-scrollbar) {
+    .pc-column-body {
+      scrollbar-width:thin;
+      scrollbar-color:color-mix(in srgb,var(--line-strong) 70%,transparent) transparent
+    }
+    .pc-column:hover .pc-column-body {
+      scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent
+    }
+  }
+}
+.pc-skeleton {
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:9px;
+  padding:10px;
+  margin-bottom:9px
+}
+.pc-skeleton>i {
+  display:block;
+  height:8px;
+  border-radius:4px;
+  background:var(--chip);
+  animation:pc-pulse 1.4s ease-in-out infinite
+}
+.pc-skeleton>i:nth-child(1) {
+  width:62%
+}
+.pc-skeleton>i:nth-child(2) {
+  width:88%
+}
+.pc-skeleton>i:nth-child(3) {
+  width:40%
+}
+@keyframes pc-pulse {
+  50% {
+    opacity:.45
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .pc-skeleton>i {
+    animation:none
+  }
+}
+.pc-sentinel {
+  height:1px
+}
+.pipeline-compact .pc-load-more {
+  display:block;
+  width:100%;
+  padding:7px 0 4px;
+  font-size:11px;
+  color:var(--muted);
+  text-align:center;
+  background:none;
+  border:0
+}
+.pipeline-compact .pc-load-more:hover {
+  color:var(--foreground)
+}
+/* The board has no global page; below 1000 px the list stands in for it and keeps its paginator. */
+.pc-pagination-list-only {
+  display:none
 }
 .pc-board h2>span {
   display:block;
@@ -495,22 +604,131 @@
   font-weight:400;
   margin-top:2px
 }
-.pc-sale-card {
+/* pipeline-board-2 §3 — the compact board card: three tight lines, same information.
+   1 · avatar, name, origin chip · 2 · context (+ amount when there is one) · 3 · status, action. */
+.pc-card {
   display:flex;
   flex-direction:column;
-  align-items:stretch;
-  gap:8px;
+  gap:5px;
   background:var(--surface);
   border:1px solid var(--line);
   border-radius:9px;
-  padding:10px;
-  margin-bottom:9px
+  padding:8px 9px;
+  margin-bottom:6px;
+  cursor:pointer;
+  transition:border-color .12s ease
 }
-.pc-sale-card .pc-sale-stage {
-  display:none
+.pc-card:hover {
+  border-color:var(--line-strong)
 }
-.pc-sale-card .pc-action {
-  align-self:flex-end
+/* The sale open in the docked ficha stays marked on the board and in the list. */
+.pc-card.pc-selected {
+  border-color:var(--foreground);
+  box-shadow:0 0 0 1px var(--foreground)
+}
+.pc-sale.pc-selected {
+  background:var(--subtle)
+}
+.pc-card>div {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-width:0
+}
+.pc-card .pc-avatar {
+  height:28px;
+  width:28px;
+  font-size:10px
+}
+.pc-card .pc-name {
+  flex:0 1 auto;
+  min-width:0;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow-wrap:normal;
+  font-size:12px
+}
+/* The chip shrinks well before the name does (shrink weight 6) and keeps to the right. */
+.pc-origin {
+  flex:0 6 auto;
+  min-width:4.5em;
+  max-width:62%;
+  margin-left:auto;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  border-radius:999px;
+  padding:1px 7px;
+  font-size:10px;
+  line-height:16px
+}
+.pc-card-context p {
+  flex:1 1 auto;
+  min-width:0;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  font-size:12px;
+  color:var(--foreground)
+}
+.pc-card-context strong {
+  flex-shrink:0;
+  font-size:12px;
+  font-weight:500;
+  font-variant-numeric:tabular-nums
+}
+.pc-card-context strong.pc-collected {
+  color:var(--success)
+}
+.pc-card-foot {
+  justify-content:space-between
+}
+.pc-card-foot>span {
+  display:flex;
+  flex:1 1 auto;
+  min-width:0;
+  white-space:nowrap;
+  font-size:11px;
+  color:var(--muted)
+}
+.pc-card-foot>span>span:first-child {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis
+}
+.pc-card-foot>span>span+span {
+  flex-shrink:0
+}
+.pc-card-foot>span.pc-attention {
+  color:var(--warn)
+}
+.pipeline-compact .pc-card-foot .pc-button {
+  flex-shrink:0;
+  min-height:24px;
+  padding:2px 8px;
+  font-size:11px;
+  border-radius:6px
+}
+.pc-lost-bar {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 12px
+}
+.pc-lost-bar .pc-lost-help {
+  margin:0 14px 0 auto
+}
+.pc-lost-rules {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  font-size:13px;
+  line-height:1.5;
+  color:var(--foreground)
+}
+.pc-lost-rules strong {
+  font-weight:600
 }
 .pc-board-empty {
   font-size:11px;
@@ -551,7 +769,7 @@
     padding:10px
   }
   .pc-board>section {
-    padding:5px
+    padding:5px 2px 0 5px
   }
 }
 @media(max-width:1000px) {
@@ -585,6 +803,18 @@
   .pc-action {
     grid-column:2;
     grid-row:3
+  }
+  /* pipeline-board-2 §3: below 1000 px the list rows are cards — no empty «—» line; without an
+     amount the action sits beside the status instead of on a row of its own. */
+  .pc-sale.pc-no-amount .pc-money {
+    display:none
+  }
+  .pc-sale.pc-no-amount .pc-context {
+    grid-column:1
+  }
+  .pc-sale.pc-no-amount .pc-action {
+    grid-row:2;
+    align-self:end
   }
 }
 @media(max-width:767px) {
@@ -729,6 +959,9 @@
   .pc-list-on-mobile {
     display:block
   }
+  .pc-pagination.pc-pagination-list-only {
+    display:flex
+  }
   .pc-pagination>div {
     width:100%;
     justify-content:space-between
@@ -744,10 +977,23 @@
   .pc-list-on-mobile {
     display:block
   }
+  .pc-pagination.pc-pagination-list-only {
+    display:flex
+  }
 }
 .pipeline-compact .pc-select {
   min-width:0
 }
 .pipeline-compact .pc-input {
   max-width:100%
+}
+/* ux-4 A: beside the docked sale ficha the list keeps its columns and scrolls horizontally inside
+   itself rather than squeezing a row below its tracks' minimums. */
+@media(min-width:1001px) {
+  .pc-list {
+    overflow-x:auto
+  }
+  .pc-list>.pc-list-heading,.pc-list>.pc-sale {
+    min-width:min-content
+  }
 }

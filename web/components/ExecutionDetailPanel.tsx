@@ -125,6 +125,7 @@ export async function ExecutionDetailPanel({
     // A live handoff conversation for this ref → unified bubbles + the inbox pane link.
     const handoffId = await getHandoffConversationIdByRef(
       tenantId,
+      clientId,
       turn.n8n_workflow_id,
       turn.conversation_id,
     );

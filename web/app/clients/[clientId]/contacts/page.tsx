@@ -18,10 +18,12 @@ import { ContactsEmptyState } from "@/components/contacts/ContactsEmptyState";
 import { PAGE_SIZE } from "@/lib/contactColumns";
 import { PageShell } from "@/components/ui/PageShell";
 import { ModuleHeader } from "@/components/ui/ModuleHeader";
-import { loadContactEditPayload, loadContactPanel } from "@/lib/contactPanel";
-import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
+import { loadContactEditPayload } from "@/lib/contactPanel";
 import { isUuid } from "@/lib/clientModuleValidation";
-import { ContactSidePanel } from "@/components/contacts/ContactSidePanel";
+import { loadPersonFicha } from "@/lib/ficha/load";
+import { fichaViewerFor } from "@/lib/ficha/viewer";
+import { personTitle } from "@/lib/ficha/rules";
+import { ContactFicha } from "@/components/contacts/ContactFicha";
 import { ContactsPanelLane } from "@/components/contacts/ContactsPanelLane";
 import { listFieldDefinitions } from "@worker/db/repositories/clientFieldDefinitions.js";
 import { NewContactButton } from "@/components/contacts/form/NewContactButton";
@@ -143,10 +145,14 @@ export default async function ClientContactsPage({
   // page of the unified timeline on every selection. That tab is gone (three tabs now,
   // matching the artboard), and with it the query — the timeline is the record's centre
   // column, one click away, and paying for it here on every row click bought nothing.
-  const [panel, schedulingEnabled, panelEdit] = panelId
+  //
+  // ux-3: the panel is the shared «Desde Contactos» ficha, BUILT here for this viewer
+  // (lib/ficha/build applies every permission rule): the sale only with pipeline.view, its
+  // amount only with payments.view, the origin only with campaigns.view — a field the viewer
+  // may not see is null before it leaves the server.
+  const [panel, panelEdit] = panelId
     ? await Promise.all([
-        loadContactPanel(scope.tenantId, client.id, panelId),
-        isClientModuleEnabled(scope.tenantId, client.id, "scheduling"),
+        loadPersonFicha(scope.tenantId, client.id, panelId, fichaViewerFor(scope, client.id), "contactos"),
         // The whole-contact edit payload, from the SAME loader the record header uses,
         // so the two doors into editing cannot disagree. Client-scoped: a `?c=` from
         // another client resolves to null and no Edit button is offered.
@@ -160,7 +166,7 @@ export default async function ClientContactsPage({
             })
           : Promise.resolve(null),
       ])
-    : ([null, false, null] as const);
+    : ([null, null] as const);
 
   // `matched` is the count for THESE filters; summary.total is the client's whole book.
   // The footer and the pager both read `matched`, so "Mostrando 1–15 de 312" and the
@@ -177,7 +183,6 @@ export default async function ClientContactsPage({
   // sentinel when the user clears every optional column, so an emptied list stays empty (not re-defaulted).
   const visibleColumns = cols == null ? parseColumns("stage,preferredChannel,barbero,autorizacion,pipeline") : parseColumns(cols);
   const base = `/clients/${client.id}/contacts`;
-  const fromQS = from ? `?from=${encodeURIComponent(from)}` : "";
   const filtered = Boolean(search || stageFilter || originGroup || campaignFilter);
 
   /** Any page link keeps the whole facet set (and `from`) intact. */
@@ -232,18 +237,13 @@ export default async function ClientContactsPage({
                flex-col (not block) inside: as a block child it sized to its own content,
                which is why every tab left the panel a different height and the page
                jumped on each switch. */
-            <ContactSidePanel
+            <ContactFicha
               key={panelId}
-              clientId={client.id}
-              contactId={panelId}
-              data={panel}
-              viewerUserId={scope.userId}
-              viewerIsFullAccess={manageOthers}
-              schedulingEnabled={schedulingEnabled}
+              view={panel}
+              edit={panelEdit}
               openEdit={edit === "1"}
               closeHref={hrefWith({ c: undefined, edit: undefined })}
-              recordHref={`${base}/${panelId}${fromQS}`}
-              edit={panelEdit}
+              selectHref={hrefWith({ c: "__CONTACT__", edit: undefined })}
             />
           ) : null
         }
@@ -251,7 +251,18 @@ export default async function ClientContactsPage({
       {/* THE LIST COLUMN: everything that describes the whole book — the duplicate
           callout, the header card, the table card — stacked with the page's own rhythm. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--content-pad)]">
-      {canDeleteContacts ? <DuplicateCandidates clientId={client.id} candidates={candidates} /> : null}
+      {canDeleteContacts ? (
+        <DuplicateCandidates
+          clientId={client.id}
+          candidates={candidates.map((d) => ({
+            id: d.id,
+            contact_id_keep: d.contact_id_keep,
+            contact_id_duplicate: d.contact_id_duplicate,
+            keepLabel: personTitle({ name: d.keep_name, whatsappUsername: null }).name,
+            dupLabel: personTitle({ name: d.dup_name, whatsappUsername: null }).name,
+          }))}
+        />
+      ) : null}
 
       {/* HEADER CARD (design image 23, the Equipo layout): the title + count, a WIDE
           search, and the primary — its own card, SEPARATE from the table. It spans the

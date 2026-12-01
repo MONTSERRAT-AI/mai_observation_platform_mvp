@@ -89,20 +89,16 @@ test('canModify comes from the SERVER, with exactly the predicates of the appoin
 });
 
 test('both detail surfaces decide from the shared plan — no separate visual rule', () => {
-  const view = read('web/components/scheduling/AgendaView.tsx');
-  assert.ok(view.includes('canModify={appt.can_modify}'), 'the agenda hands the server flag to the detail');
-  const panel = read('web/components/scheduling/agenda/AppointmentPanel.tsx');
-  const card = read('web/components/scheduling/agenda/AppointmentCard.tsx');
-  const sheet = read('web/components/scheduling/mobile/MobileAppointmentSheet.tsx');
-  // ONE plan, computed once, and ONE card body framed by the desktop panel and the phone sheet.
-  assert.ok(panel.includes('appointmentActionPlan({ canOperate: props.canOperate, canModify: props.canModify, status: appt.status, startAt: appt.start_at, now })'), 'the panel computes the plan');
-  assert.ok(panel.includes('plan={plan}') && panel.includes('<MobileAppointmentSheet parts={parts}'), 'both frames get the same card from that plan');
-  for (const [name, src] of [['card', card], ['phone sheet', sheet]] as const) {
-    assert.ok(!src.includes('appointmentActionPlan('), `${name} does not decide on its own`);
-    assert.ok(!/props\.canOperate && live/.test(src), `${name} no longer decides from canOperate alone`);
-  }
-  assert.ok(card.includes('{plan.readActivity ? <ActivitySection'), 'no activity read the server would refuse');
-  // Visibility is unchanged: the page still loads the whole site for a staff login.
+  const host = read('web/components/scheduling/agenda/AgendaAppointmentFicha.tsx');
+  const ficha = read('web/components/ficha/AppointmentFicha.tsx');
+  // ux-4 B: ONE ficha for desktop and phone (the dock is the phone's sheet). The host computes the
+  // plan once from the server's per-appointment flag; the server build uses the same plan.
+  assert.ok(host.includes('appointmentActionPlan({ canOperate: props.canOperate, canModify: appt.can_modify, status: appt.status, startAt: appt.start_at, now })'), 'the host computes the plan from the server flag');
+  assert.equal(host.match(/appointmentActionPlan\(/g)?.length, 1, 'once');
+  assert.ok(read('web/lib/ficha/build.ts').includes('appointmentActionPlan({ canOperate: has(viewer, "agenda.book"), canModify: a.canModify'), 'the server build reads the same plan');
+  assert.ok(read('web/lib/schedulingActions.ts').includes('canModify: can(scope, "agenda.book", client.id),'), 'canModify = the same gate with agenda.book');
+  assert.ok(!ficha.includes('appointmentActionPlan('), 'the shared ficha does not decide on its own');
+  assert.ok(host.includes('plan.readActivity ? <ActivitySection'), 'no activity read the server would refuse');
   const page = read('web/app/clients/[clientId]/scheduling/agenda/page.tsx');
   assert.ok(page.includes('listAppointments(tenantId, { siteId: site.id, from: rangeStart, to: rangeEnd, clientId: client.id })'), 'the same site-wide read');
 });
@@ -115,8 +111,8 @@ test('the review link is offered ONLY for a completed appointment this login may
   for (const status of ['scheduled', 'confirmed', 'cancelled', 'no_show']) {
     assert.equal(appointmentActionPlan({ ...OWN, status }).reviewLink, false, `${status}: no review link`);
   }
-  const card = read('web/components/scheduling/agenda/AppointmentCard.tsx');
-  assert.ok(card.includes('{plan.reviewLink ? <ReviewSection'), 'desktop and phone show it from the plan (one card)');
+  const host = read('web/components/scheduling/agenda/AgendaAppointmentFicha.tsx');
+  assert.ok(host.includes('plan.reviewLink ? <ReviewSection'), 'desktop and phone show it from the plan (one ficha)');
   assert.ok(read('web/components/scheduling/AgendaView.tsx').includes('getReviewLinkAction(props.clientId, appt.id)'));
 });
 
@@ -145,13 +141,13 @@ test('JP-4 «Corregir hora o profesional» is offered for any status except canc
   assert.equal(appointmentActionPlan({ canOperate: false, canModify: true, status: 'confirmed', ...STARTED }).correctTime, false);
 });
 
-test('JP-5 the in-card edit affordances come from the shared plan, not a separate rule', () => {
-  const card = read('web/components/scheduling/agenda/AppointmentCard.tsx');
-  // The card decides each field's mode (edit / guided / ask / none) from the plan flags + role.
-  assert.ok(card.includes('plan.changeService') && card.includes('plan.correctTime'), 'the card reads both flags from the plan');
-  assert.ok(!card.includes('appointmentActionPlan('), 'the card does not compute the plan itself');
+test('JP-5 the in-ficha edit affordances come from the shared plan, not a separate rule', () => {
+  const host = read('web/components/scheduling/agenda/AgendaAppointmentFicha.tsx');
+  // The host decides each field's mode (edit / guided / ask / none) from the plan flags + role.
+  assert.ok(host.includes('plan.changeService') && host.includes('plan.correctTime'), 'both flags from the plan');
+  assert.ok(!read('web/components/ficha/AppointmentFicha.tsx').includes('appointmentActionPlan('), 'the shared ficha does not compute the plan');
   // Edit happens in place, on the row — one vocabulary from control to editor title.
-  assert.ok(card.includes('Cambiar fecha y hora') && card.includes('Cambiar') , 'the time control uses the plain verb');
+  assert.ok(host.includes('Cambiar fecha y hora') && host.includes('label: "Cambiar"'), 'the time control uses the plain verb');
 });
 
 test('Completar waits for the start — the same answer on desktop and phone (finding A)', () => {
@@ -177,5 +173,6 @@ test('Completar waits for the start — the same answer on desktop and phone (fi
   assert.match(action, /requireStartedToComplete: true/);
   const engine = read('src/scheduling/booking.ts');
   assert.match(engine, /target === 'completed' && input\.requireStartedToComplete && current\.start_at\.getTime\(\) > /);
-  assert.ok(read('web/components/scheduling/agenda/AppointmentCard.tsx').includes('{plan.completeWaitsForStart ? <span className="c5-note ml-auto">Completar se habilita al empezar la cita</span>'), 'desktop and phone say why');
+  assert.ok(read('web/lib/ficha/build.ts').includes('"Completada se habilita cuando empiece la cita."'), 'the waiting state says why');
+  assert.ok(read('web/components/ficha/AppointmentFicha.tsx').includes('{waiting ? <p'), 'in words under the state control, not only a tooltip');
 });

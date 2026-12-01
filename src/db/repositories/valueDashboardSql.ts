@@ -11,6 +11,14 @@
  * Parameters are psql-style :'name' placeholders; runTagged() in valueDashboard.ts turns
  * them into $n bind parameters (never string interpolation).
  */
+import { ownerJoin, ownedUnambiguouslyBy } from '../../conversations/owner.js';
+
+// saas-2.1: a conversation's client comes from THE owner resolver (src/conversations/owner.ts).
+// The dashboard keeps its own rule on top of it: only conversations owned through an
+// UNAMBIGUOUS workflow row count; a workflow id synced under 2+ clients is excluded, never guessed.
+const OWN = ownerJoin('c');
+const MINE = ownedUnambiguouslyBy('own', ":'client'");
+
 export const VALUE_DASHBOARD_SQL = `-- Dashboard de valor — consultas de referencia v3 (PostgreSQL, solo lectura).
 -- Parámetros (psql -v):
 --   :'tenant' :'client'      ids
@@ -28,13 +36,9 @@ export const VALUE_DASHBOARD_SQL = `-- Dashboard de valor — consultas de refer
 -- por (n8n_connection_id, n8n_workflow_id), no por tenant: un id que apunta a más de un
 -- cliente del tenant hace la conversación AMBIGUA — se excluye y se informa.
 -- Q0
-WITH wf AS (
-  SELECT n8n_workflow_id, count(DISTINCT client_id) AS clients, bool_or(client_id = :'client') AS mine
-    FROM workflows WHERE tenant_id = :'tenant' GROUP BY n8n_workflow_id
-)
-SELECT count(*) FILTER (WHERE wf.mine AND wf.clients = 1) AS conversaciones_del_cliente,
-       count(*) FILTER (WHERE wf.mine AND wf.clients > 1) AS conversaciones_ambiguas_excluidas
-  FROM conversations c JOIN wf ON wf.n8n_workflow_id = c.n8n_workflow_id
+SELECT count(*) FILTER (WHERE ${MINE}) AS conversaciones_del_cliente,
+       count(*) FILTER (WHERE own.ambiguous AND :'client' = ANY(own.workflow_client_ids)) AS conversaciones_ambiguas_excluidas
+  FROM conversations c ${OWN}
  WHERE c.tenant_id = :'tenant';
 
 -- ── Q1. Contraste de instrumentación (evidencia, NO cobertura completa) ─────────────
@@ -157,9 +161,9 @@ WITH wfc AS (
    GROUP BY n8n_workflow_id
 ), reported AS (
   SELECT c.n8n_workflow_id, count(m.id) AS mensajes
-    FROM conversations c JOIN wfc USING (n8n_workflow_id)
+    FROM conversations c ${OWN}
     JOIN handoff_messages m ON m.tenant_id = c.tenant_id AND m.conversation_id = c.id
-   WHERE c.tenant_id = :'tenant' AND m.occurred_at >= :'from' AND m.occurred_at < :'to'
+   WHERE c.tenant_id = :'tenant' AND ${MINE} AND m.occurred_at >= :'from' AND m.occurred_at < :'to'
    GROUP BY c.n8n_workflow_id
 ), base AS (
   -- Workflows del cliente (no ambiguos) con alguna señal en el periodo o configurada.
@@ -235,7 +239,7 @@ WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
    GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
 ), conv AS (
-  SELECT c.id FROM conversations c JOIN wfc USING (n8n_workflow_id) WHERE c.tenant_id = :'tenant'
+  SELECT c.id FROM conversations c ${OWN} WHERE c.tenant_id = :'tenant' AND ${MINE}
 ), msgs AS (
   SELECT m.id, m.conversation_id, m.sender, m.occurred_at,
          lag(m.sender) OVER (PARTITION BY m.conversation_id ORDER BY m.occurred_at, m.id) AS prev_sender
@@ -290,7 +294,7 @@ WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
    GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
 ), conv AS (
-  SELECT c.id FROM conversations c JOIN wfc USING (n8n_workflow_id) WHERE c.tenant_id = :'tenant'
+  SELECT c.id FROM conversations c ${OWN} WHERE c.tenant_id = :'tenant' AND ${MINE}
 ), msgs AS (
   SELECT m.id, m.conversation_id, m.sender, m.occurred_at,
          lag(m.sender) OVER (PARTITION BY m.conversation_id ORDER BY m.occurred_at, m.id) AS prev_sender
@@ -519,7 +523,7 @@ WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
    GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
 ), conv AS (
-  SELECT c.id FROM conversations c JOIN wfc USING (n8n_workflow_id) WHERE c.tenant_id = :'tenant'
+  SELECT c.id FROM conversations c ${OWN} WHERE c.tenant_id = :'tenant' AND ${MINE}
 ), msgs AS (
   SELECT m.id, m.conversation_id, m.sender, m.occurred_at,
          lag(m.sender) OVER (PARTITION BY m.conversation_id ORDER BY m.occurred_at, m.id) AS prev_sender

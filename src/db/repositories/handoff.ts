@@ -4,6 +4,7 @@ import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import { emitConversationEscalated } from '../../outbound/emit.js';
 import {lockNativeAssistantForReturn,NativeAssistantUnavailableError} from '../../nativeAssistant/handoff.js';
+import { ownerJoin, ownedBy } from '../../conversations/owner.js';
 
 /**
  * H-1a repository for the stateful handoff entities: conversations, their message
@@ -583,8 +584,8 @@ export async function transitionMode(
  *   - exceptClientId → conversations of every client EXCEPT that one (an admin demoted
  *                      to a member of one client loses access to all the others).
  *
- * A conversation belongs to a client iff its workflow's CANONICAL row (most recently
- * synced, mirroring getWorkflowByN8nId) is assigned to that client. Best-effort per
+ * A conversation belongs to a client as decided by THE owner resolver
+ * (src/conversations/owner.ts). Best-effort per
  * conversation: a concurrent change on one row is swallowed so the sweep still
  * releases the rest. Returns how many were actually re-queued.
  */
@@ -595,26 +596,18 @@ export async function releaseAgentConversations(
 ): Promise<number> {
   const params: unknown[] = [tenantId, agentUserId];
   let clientFilter = '';
-  // Resolve the conversation's canonical client the same way getWorkflowByN8nId does.
-  const CANONICAL = `
-    SELECT 1 FROM (
-      SELECT DISTINCT ON (n8n_workflow_id) client_id
-        FROM workflows w
-       WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-       ORDER BY n8n_workflow_id, last_synced_at DESC NULLS LAST
-    ) canonical
-    WHERE canonical.client_id = $3`;
+  // Ownership comes from THE resolver (src/conversations/owner.ts).
   if (opts.clientId) {
     params.push(opts.clientId);
-    clientFilter = `AND EXISTS (${CANONICAL})`;
+    clientFilter = `AND ${ownedBy('own', '$3')}`;
   } else if (opts.exceptClientId) {
     params.push(opts.exceptClientId);
-    // Release everywhere the canonical client is NOT the kept one (incl. no client).
-    clientFilter = `AND NOT EXISTS (${CANONICAL})`;
+    // Release everywhere the owner is NOT the kept client (incl. unresolved).
+    clientFilter = `AND own.client_id IS DISTINCT FROM $3`;
   }
 
   const targets = await query<{ id: string }>(
-    `SELECT c.id FROM conversations c
+    `SELECT c.id FROM conversations c ${ownerJoin('c')}
       WHERE c.tenant_id = $1 AND c.mode = 'human' AND c.assigned_agent_user_id = $2
       ${clientFilter}`,
     params,
@@ -640,10 +633,10 @@ export async function releaseAgentConversations(
 
 /*
  * ── H-2 inbox reads ─────────────────────────────────────────────────────────
- * The per-client Inbox. A conversation belongs to a client iff the CANONICAL row
- * (most recently synced, mirroring getWorkflowByN8nId) of its n8n_workflow_id is
- * assigned to that client — so a conversation of a client-UNASSIGNED workflow (or
- * one with no synced workflow) appears in NO inbox. Every read is tenant-scoped and
+ * The per-client Inbox. A conversation belongs to a client as THE owner resolver
+ * (src/conversations/owner.ts) decides: its canonical workflow row, else its native
+ * channel account — so an UNRESOLVED conversation (client-unassigned or never-synced
+ * workflow, no native link) appears in NO inbox. Every read is tenant-scoped and
  * takes the clientId as a data-layer scope (the web layer authorizes access first).
  */
 
@@ -722,25 +715,9 @@ const contactLateral = (client: string): string => `
      AND ct.tenant_id = c.tenant_id
      AND ct.client_id = ${client}`;
 
-// The canonical-workflow lateral, shared by the inbox reads: resolves one workflow
-// row per n8n id (most recently synced) and exposes its client_id + name.
-const CANONICAL_WORKFLOW_LATERAL = `
-  SELECT DISTINCT ON (w.n8n_workflow_id) w.client_id, w.name AS workflow_name
-    FROM workflows w
-   WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
-   ORDER BY w.n8n_workflow_id, w.last_synced_at DESC NULLS LAST`;
-
-/** Authenticated native channels have explicit ownership independent of n8n. Legacy
- * workflow ownership stays authoritative; a contact's channel/name never grants access. */
-const CLIENT_CONVERSATION_SCOPE_LATERAL = `
-  SELECT w.client_id,w.workflow_name FROM (${CANONICAL_WORKFLOW_LATERAL}) w WHERE w.client_id=$2
-  UNION ALL
-  SELECT cc.client_id,NULL::text AS workflow_name
-    FROM inbox_channel_conversations cc
-    JOIN inbox_channel_accounts a ON a.id=cc.account_id AND a.tenant_id=cc.tenant_id AND a.client_id=cc.client_id
-   WHERE cc.conversation_id=c.id AND cc.tenant_id=c.tenant_id AND cc.client_id=$2
-     AND c.n8n_workflow_id='inbox-channel:'||a.id::text
-     AND NOT EXISTS(SELECT 1 FROM workflows w WHERE w.tenant_id=c.tenant_id AND w.n8n_workflow_id=c.n8n_workflow_id)`;
+// Conversation ownership is decided ONLY by src/conversations/owner.ts (saas-2.1): the inbox
+// reads join `ownerJoin('c')` and filter `own.client_id = <client>`; `own.workflow_name` is the
+// canonical workflow's name (null for native threads).
 
 /** A single conversation with its workflow + assigned-agent names, for the thread. */
 export interface InboxConversationDetail extends ConversationRow {
@@ -769,13 +746,13 @@ export async function getConversationForClient(
   conversationId: string,
 ): Promise<InboxConversationDetail | null> {
   const r = await query<InboxConversationDetail>(
-    `SELECT c.*, cw.workflow_name, u.name AS assigned_agent_name,
+    `SELECT c.*, own.workflow_name, u.name AS assigned_agent_name,
             ct.contact_name, ct.contact_channel, ct.contact_whatsapp_username, ct.contact_visit_count
        FROM conversations c
-       JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
+       ${ownerJoin('c')}
        LEFT JOIN LATERAL (${contactLateral('$2')}) ct ON true
        LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
-      WHERE c.tenant_id = $1 AND c.id = $3`,
+      WHERE c.tenant_id = $1 AND c.id = $3 AND ${ownedBy('own', '$2')}`,
     [tenantId, clientId, conversationId],
   );
   return r.rows[0] ?? null;
@@ -813,27 +790,29 @@ export async function isWorkflowHandoffActive(
 /**
  * A workflow's conversations for the per-workflow inbox list, optionally filtered to
  * one mode. Same row shape + pending-first sort as the client list; scoped by
- * n8n_workflow_id (no client join needed — the web layer already authorized the
- * workflow under its client).
+ * n8n_workflow_id AND gated by the owner resolver on `clientId` (the web layer also
+ * authorizes the workflow under its client; the data layer no longer trusts that alone).
  */
 export async function listConversationsForWorkflow(
   tenantId: string,
+  clientId: string,
   n8nWorkflowId: string,
   opts: { mode?: ConversationMode } = {},
 ): Promise<InboxConversationRow[]> {
   // $3 = the activity window (hours); computed as a boolean in SQL so polling naturally
   // flips a card at the 24h boundary. null last_user_message_at ⇒ INACTIVE (COALESCE).
-  const params: unknown[] = [tenantId, n8nWorkflowId, ACTIVITY_WINDOW_HOURS];
+  // $4 = the client: the resolver gates every row (a workflow id is never trusted alone).
+  const params: unknown[] = [tenantId, n8nWorkflowId, ACTIVITY_WINDOW_HOURS, clientId];
   let modeFilter = '';
   if (opts.mode) {
     params.push(opts.mode);
-    modeFilter = `AND c.mode = $4`;
+    modeFilter = `AND c.mode = $5`;
   }
   const r = await query<InboxConversationRow>(
     `SELECT
        c.id, c.conversation_ref, c.n8n_workflow_id, c.mode,
        c.assigned_agent_user_id, c.last_message_at, c.last_user_message_at, c.created_at,
-       cw.workflow_name,
+       own.workflow_name,
        u.name AS assigned_agent_name,
        lm.text AS last_message_text,
        lm.sender AS last_message_sender,
@@ -842,8 +821,8 @@ export async function listConversationsForWorkflow(
        ct.contact_name, ct.contact_channel, ct.contact_visit_count,
        COALESCE(c.last_user_message_at >= now() - make_interval(hours => $3::int), false) AS active
      FROM conversations c
-     LEFT JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON true
-     LEFT JOIN LATERAL (${contactLateral('cw.client_id')}) ct ON true
+     ${ownerJoin('c')}
+     LEFT JOIN LATERAL (${contactLateral('own.client_id')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
        SELECT text, sender, content_type
@@ -859,7 +838,7 @@ export async function listConversationsForWorkflow(
         ORDER BY t.created_at DESC
         LIMIT 1
      ) ps ON true
-     WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 ${modeFilter}
+     WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND ${ownedBy('own', '$4')} ${modeFilter}
      ORDER BY (c.mode = 'pending') DESC, c.last_message_at DESC NULLS LAST, c.created_at DESC`,
     params,
   );
@@ -867,13 +846,12 @@ export async function listConversationsForWorkflow(
 }
 
 /**
- * A CLIENT's unified inbox list (Phase 4A): every conversation whose CANONICAL
- * workflow (most recently synced row per n8n id) is assigned to `clientId`, across
- * ALL that client's workflows. Same row shape + pending-first sort as the
- * per-workflow list, and each row carries its `workflow_name`. Uses the INNER
- * canonical lateral (`cw ON cw.client_id = $2`) — same criterion as
- * getConversationForClient/countPendingForClient — so a conversation whose workflow
- * belongs to ANOTHER client is excluded at the SQL layer. This is the LIVE/handoff
+ * A CLIENT's unified inbox list (Phase 4A): every conversation the owner resolver
+ * (src/conversations/owner.ts) assigns to `clientId` — via its canonical workflow or its
+ * native channel account. Same row shape + pending-first sort as the per-workflow list,
+ * and each row carries its `workflow_name`. Same gate (`own.client_id = $2`) as
+ * getConversationForClient/countPendingForClient — so another client's conversation, or an
+ * unresolved one, is excluded at the SQL layer. This is the LIVE/handoff
  * surface only (the conversations table); execution-derived turns are separate.
  */
 export async function listConversationsForClient(
@@ -884,7 +862,7 @@ export async function listConversationsForClient(
     `SELECT
        c.id, c.conversation_ref, c.n8n_workflow_id, c.mode,
        c.assigned_agent_user_id, c.last_message_at, c.last_user_message_at, c.created_at,
-       cw.workflow_name,
+       own.workflow_name,
        u.name AS assigned_agent_name,
        lm.text AS last_message_text,
        lm.sender AS last_message_sender,
@@ -893,7 +871,7 @@ export async function listConversationsForClient(
        ct.contact_name, ct.contact_channel, ct.contact_visit_count,
        COALESCE(c.last_user_message_at >= now() - make_interval(hours => $3::int), false) AS active
      FROM conversations c
-     JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
+     ${ownerJoin('c')}
      LEFT JOIN LATERAL (${contactLateral('$2')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
@@ -910,7 +888,7 @@ export async function listConversationsForClient(
         ORDER BY t.created_at DESC
         LIMIT 1
      ) ps ON true
-     WHERE c.tenant_id = $1
+     WHERE c.tenant_id = $1 AND ${ownedBy('own', '$2')}
      ORDER BY (c.mode = 'pending') DESC, c.last_message_at DESC NULLS LAST, c.created_at DESC`,
     [tenantId, clientId, ACTIVITY_WINDOW_HOURS],
   );
@@ -940,55 +918,24 @@ export async function getLatestEscalationReasons(
   return new Map(r.rows.map((row) => [row.conversation_id, row]));
 }
 
-/** Count of a workflow's pending conversations (per-workflow inbox Pending chip). */
-export async function countPendingForWorkflow(
-  tenantId: string,
-  n8nWorkflowId: string,
-): Promise<number> {
-  const r = await query<{ count: number }>(
-    `SELECT count(*)::int AS count FROM conversations
-      WHERE tenant_id = $1 AND n8n_workflow_id = $2 AND mode = 'pending'`,
-    [tenantId, n8nWorkflowId],
-  );
-  return r.rows[0]?.count ?? 0;
-}
-
-/**
- * Resolve a conversation for the per-workflow thread — ONLY if it belongs to this
- * workflow + tenant. Returns null otherwise (direct-URL probe → not-found). The
- * caller guards that conversationId is a UUID before calling.
- */
-export async function getConversationForWorkflow(
-  tenantId: string,
-  n8nWorkflowId: string,
-  conversationId: string,
-): Promise<InboxConversationDetail | null> {
-  const r = await query<InboxConversationDetail>(
-    `SELECT c.*, cw.workflow_name, u.name AS assigned_agent_name
-       FROM conversations c
-       LEFT JOIN LATERAL (${CANONICAL_WORKFLOW_LATERAL}) cw ON true
-       LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
-      WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND c.id = $3`,
-    [tenantId, n8nWorkflowId, conversationId],
-  );
-  return r.rows[0] ?? null;
-}
-
 /**
  * The live handoff conversation id for a (workflow, conversation_ref), or null if none
- * exists. Lets the execution-detail conversation link target the inbox drawer (?c=<id>)
- * when the conversation is a live handoff one, and fall back to the derived view otherwise.
+ * exists OR it is not owned by `clientId` (owner resolver). Lets the execution-detail
+ * conversation link target the inbox drawer (?c=<id>) when the conversation is a live handoff
+ * one, and fall back to the derived view otherwise.
  */
 export async function getHandoffConversationIdByRef(
   tenantId: string,
+  clientId: string,
   n8nWorkflowId: string,
   conversationRef: string,
 ): Promise<string | null> {
   const r = await query<{ id: string }>(
-    `SELECT id FROM conversations
-      WHERE tenant_id = $1 AND n8n_workflow_id = $2 AND conversation_ref = $3
+    `SELECT c.id FROM conversations c ${ownerJoin('c')}
+      WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND c.conversation_ref = $3
+        AND ${ownedBy('own', '$4')}
       LIMIT 1`,
-    [tenantId, n8nWorkflowId, conversationRef],
+    [tenantId, n8nWorkflowId, conversationRef, clientId],
   );
   return r.rows[0]?.id ?? null;
 }
@@ -1115,11 +1062,11 @@ export async function listClientEscalations(
               EXTRACT(EPOCH FROM (COALESCE(n.created_at, now()) - e.created_at))::bigint AS wait_seconds,
               n.agent_user_id AS handled_by_user_id, nu.name AS handled_by_name,
               ct.contact_name, ct.contact_whatsapp_username, ct.contact_channel,
-              cw.workflow_name, c.mode AS current_mode
+              own.workflow_name, c.mode AS current_mode
          FROM conversation_mode_transitions e
          JOIN conversations c ON c.id = e.conversation_id AND c.tenant_id = e.tenant_id
-         JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
-         LEFT JOIN LATERAL (${contactLateral('cw.client_id')}) ct ON true
+         ${ownerJoin('c')}
+         LEFT JOIN LATERAL (${contactLateral('own.client_id')}) ct ON true
          LEFT JOIN LATERAL (
            SELECT t.to_mode, t.source, t.reason_code, t.created_at, t.agent_user_id
              FROM conversation_mode_transitions t
@@ -1128,7 +1075,7 @@ export async function listClientEscalations(
             LIMIT 1
          ) n ON true
          LEFT JOIN "user" nu ON nu.id = n.agent_user_id
-        WHERE e.tenant_id = $1 AND e.to_mode = 'pending'
+        WHERE e.tenant_id = $1 AND e.to_mode = 'pending' AND ${ownedBy('own', '$2')}
           AND e.created_at >= $3::timestamptz AND e.created_at < $4::timestamptz
      ) x
       WHERE ($5::text IS NULL OR x.outcome = $5)
@@ -1150,9 +1097,9 @@ export async function listEscalationHandlers(
     `SELECT DISTINCT t.agent_user_id AS user_id, u.name
        FROM conversation_mode_transitions t
        JOIN conversations c ON c.id = t.conversation_id AND c.tenant_id = t.tenant_id
-       JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
+       ${ownerJoin('c')}
        LEFT JOIN "user" u ON u.id = t.agent_user_id
-      WHERE t.tenant_id = $1 AND t.agent_user_id IS NOT NULL
+      WHERE t.tenant_id = $1 AND t.agent_user_id IS NOT NULL AND ${ownedBy('own', '$2')}
       ORDER BY u.name NULLS LAST`,
     [tenantId, clientId],
   );
@@ -1165,8 +1112,8 @@ export async function countPendingForClient(tenantId: string, clientId: string):
   const r = await query<{ count: number }>(
     `SELECT count(*)::int AS count
        FROM conversations c
-       JOIN LATERAL (${CLIENT_CONVERSATION_SCOPE_LATERAL}) cw ON true
-      WHERE c.tenant_id = $1 AND c.mode = 'pending'`,
+       ${ownerJoin('c')}
+      WHERE c.tenant_id = $1 AND c.mode = 'pending' AND ${ownedBy('own', '$2')}`,
     [tenantId, clientId],
   );
   return r.rows[0]?.count ?? 0;

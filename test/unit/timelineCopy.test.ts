@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { timelineCopy, TIMELINE_FILTERS } from '../../web/lib/timelineCopy.js';
-import { contactDisplayName, agendaDateKey, type IdentityView } from '../../web/lib/contactShared.js';
+import { contactDisplayName, agendaDateKey } from '../../web/lib/contactShared.js';
 
 /**
  * The C-4 unified-timeline COPY module + shared pure helpers. These are the one place
@@ -23,7 +23,7 @@ test('timelineCopy maps every kind to its source bucket + a factual title', () =
   // English because it is storage; the words a human reads are not.
   assert.equal(timelineCopy('appointment_created').title, 'Cita agendada');
   assert.equal(timelineCopy('appointment_no_show').title, 'No asistió');
-  assert.equal(timelineCopy('stage_changed').title, 'Cambio de stage');
+  assert.equal(timelineCopy('stage_changed').title, 'Cambio de etapa', 'Spanish, no «stage»');
 });
 
 test('timelineCopy: every kind is really mapped — no raw key leaks to the screen', () => {
@@ -76,13 +76,12 @@ test('TIMELINE_FILTERS: All is null; each other chip pushes exactly one valid so
   assert.deepEqual([...covered].sort(), ['activity', 'appointment', 'conversation', 'note']);
 });
 
-test('contactDisplayName: name → primary phone identity → fallback', () => {
-  const phone: IdentityView = { kind: 'phone', value: '+573001112233', label: 'whatsapp' };
-  const email: IdentityView = { kind: 'email', value: 'a@b.co', label: 'form' };
-  assert.equal(contactDisplayName('Ana', [phone], 'ref'), 'Ana');
-  assert.equal(contactDisplayName(null, [email, phone], 'ref'), '+573001112233', 'prefers a phone identity');
-  assert.equal(contactDisplayName('  ', [email], 'ref'), 'a@b.co', 'blank name falls through to an identity');
-  assert.equal(contactDisplayName(null, [], 'channel-ref'), 'channel-ref', 'else the fallback');
+test('contactDisplayName: a real name, else @usuario, else «Sin nombre» — never a phone or a channel id', () => {
+  assert.equal(contactDisplayName({ name: 'Ana', whatsappUsername: 'ana.g' }), 'Ana');
+  assert.equal(contactDisplayName({ name: '  ', whatsappUsername: 'ana.g' }), '@ana.g', 'blank name → the handle');
+  assert.equal(contactDisplayName({ name: '+573001112233', whatsappUsername: null }), 'Sin nombre', 'a phone is never the title');
+  assert.equal(contactDisplayName({ name: 'CO.STGC1A2B3C4D', whatsappUsername: null }), 'Sin nombre', 'a BSUID stored as the name is never the title');
+  assert.equal(contactDisplayName({ name: null, whatsappUsername: null }), 'Sin nombre');
 });
 
 test('agendaDateKey returns the YYYY-MM-DD of an ISO instant', () => {

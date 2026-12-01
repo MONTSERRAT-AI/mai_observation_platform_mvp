@@ -54,7 +54,8 @@ test('retry uses an atomic failed-only claim after each transport guard', () => 
 
 test('the persisted Inbox workflow filter is visible in the list and clears like the header switcher', () => {
   const w = read('web/components/ClientInboxWorkspace.tsx');
-  assert.match(w, /\{scope !== "all" \? <ActiveWorkflowFilter /);
-  assert.match(w, /Mostrando solo el flujo/);
+  // ux-1 B: shown as a removable chip (lib/inboxFilters.ts), not a sentence.
+  assert.match(w, /\{filters\.length > 0 \? <ActiveFilters /);
+  assert.match(read('web/lib/inboxFilters.ts'), /if \(scope !== "all" && !singleFlow\)/);
   assert.match(w, /setScope\(clientId, "all"\);\s*const p = new URLSearchParams\(searchParams\.toString\(\)\);\s*p\.delete\("workflow"\);/);
 });

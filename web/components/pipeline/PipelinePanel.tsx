@@ -5,11 +5,13 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { PeriodControl } from "@/components/ui/PeriodControl";
-import { OpportunityDrawer } from "./OpportunityDrawer";
+import { PipelineFicha } from "./PipelineFicha";
+import { PipelineBoard } from "./PipelineBoard";
+import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 import { priceLabelCOP } from "@/lib/money";
 import { ORIGIN_GROUPS } from "@/lib/originDisplay";
 import { appendReplyDraft, draftKey } from "@/lib/inboxDrafts";
-import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
+import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, originTitleOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
 import { markOpportunityLostAction, qualifyOpportunityAction, reopenOpportunityAction, unqualifyOpportunityAction } from "@/lib/pipelineActions";
 import { confirmAppointmentAction } from "@/lib/schedulingActions";
 import type { Period, PeriodOption } from "@/lib/pipelinePeriod";
@@ -30,6 +32,10 @@ interface Props {
   cards: BoardCard[];
   initialCard: BoardCard | null;
   summary: PipelineSnapshot;
+  /** pipeline-board-2 §1: the resolved scope every board column loads under. */
+  boardScope: PipelineColumnScope;
+  /** Each board column's total under that scope (the header count). */
+  columnTotals: Record<BoardCard['stage'], number>;
   pagination: {
     page: number;
     pageSize: number;
@@ -43,6 +49,12 @@ interface Props {
     lost: number;
   };
   reopenWindowDays: number;
+  /** ux-3 C: the viewer holds pipeline.edit. Without it no card or drawer offers Calificar /
+   *  Marcar perdida / Reabrir (and the actions refuse server-side regardless). */
+  canEdit: boolean;
+  /** pipeline-board-2 §4: the CURRENT lost rules, for «¿Cuándo se pierde una venta?». The settings
+   *  link is only for a viewer who can change them (agency); everyone else is told who can. */
+  lostRules: { autoLostAfterHours: number; settingsHref: string | null };
   campaigns: Array<{
     id: string;
     name: string;
@@ -82,7 +94,7 @@ function makePref(key: string, fallback: string) {
 }
 const viewPref = makePref('mai.pipelineView', 'list');
 const periodPref = makePref('mai.pipelinePeriod', 'all');
-export function PipelinePanel({ clientId, cards, initialCard, summary, pagination, period, periodMonths, cohort, reopenWindowDays, campaigns, ads, filters }: Props) {
+export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, canEdit, lostRules, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -91,8 +103,10 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
     kind: 'qualify' | 'lost';
     card: BoardCard;
   } | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
+  const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [lostHelpOpen, setLostHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server);
+  // A completed action changes what the columns hold → they reload from their first 20.
+  const [boardReload, setBoardReload] = useState(0);
   const now = new Date();
   const go = (patch: Record<string, string | null>) => {
     if ('period' in patch)
@@ -132,6 +146,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
         else {
           setModal(null);
           setSelected(null);
+          setBoardReload(n => n + 1);
           router.refresh();
         }
       }
@@ -149,7 +164,9 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
         router.push(`/clients/${clientId}/inbox?c=${card.conversationId}`);
         break;
       case 'qualify':
-        setModal({ kind: 'qualify', card });
+        // Only a viewer with pipeline.edit qualifies; anyone else opens the sale.
+        if (canEdit) setModal({ kind: 'qualify', card });
+        else setSelected(card);
         break;
       case 'schedule':
         router.push(`/clients/${clientId}/scheduling/agenda?book=${card.contactId}`);
@@ -187,22 +204,46 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
     ...(filters.q ? [{ label: `Búsqueda: ${filters.q}`, patch: { q: null } }] : []),
     ...(filters.loss ? [{ label: `Motivo: ${LOST_REASON_LABEL[filters.loss as keyof typeof LOST_REASON_LABEL]}`, patch: { loss: null } }] : []),
   ];
+  // §4: in Perdidas a paid sale cannot be lost, so Pagó shows only when something is actually there.
+  const boardStages = filters.tab === 'lost' && !columnTotals.paid ? BOARD_STAGES.filter(s => s.key !== 'paid') : BOARD_STAGES;
   const rangeStart = pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0, rangeEnd = Math.min(pagination.page * pagination.pageSize, pagination.total);
   const stageOptions = [{ value: '', label: `Todas las etapas · ${summary.tabs[filters.tab]}` }, ...BOARD_STAGES.map(s => ({ value: s.key, label: `${s.label} · ${summary.current[s.key]} aquí ahora` }))];
   const renderSale = (card: BoardCard, board = false) => {
-    const kind = pipelineNextAction(card, now), label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
+    // Without pipeline.edit, «Calificar» is not this viewer's next action: the card opens the sale.
+    const next = pipelineNextAction(card, now);
+    const kind = next === 'qualify' && !canEdit ? 'detail' : next, label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
     const amount = card.stage === 'paid' ? card.paidAmount : card.stage === 'booked' || (card.stage === 'attended' && card.paymentTracked && !card.hasPayment) ? card.apptListAmount : null;
-    return <article key={card.id} className={`pc-sale ${board ? 'pc-sale-card' : ''}`}>
+    const context = card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada');
+    const attention = card.spokeLast === 'customer' && card.status === 'open' && ['lead', 'qualified'].includes(card.stage);
+    // The wait time is its own part so the compact card can keep it visible when the text shortens.
+    const waitTail = card.status !== 'lost' && (card.stage === 'lead' || card.stage === 'qualified') && card.lastMessageAt ? ` · ${agoShort(card.lastMessageAt, now)}` : '';
+    const statusHead = card.status === 'lost' ? `Perdida · ${card.lostReason ? LOST_REASON_LABEL[card.lostReason] : 'Sin motivo'}` : card.stage === 'lead' || card.stage === 'qualified' ? card.spokeLast === 'customer' ? 'Espera tu respuesta' : card.lastMessageAt ? 'Esperando al cliente' : 'Sin conversación reciente' : card.stage === 'booked' ? card.apptStatus === 'confirmed' ? 'Cita confirmada' : new Date(card.apptStartAt ?? 0) <= now ? 'Revisar el estado de la cita' : 'Sin confirmar' : card.stage === 'attended' ? !card.paymentTracked ? 'Histórica · fuera del seguimiento de cobros' : card.hasPayment ? 'Pago registrado' : 'Revisar registro de cobro' : card.paidMethod ?? 'Pago registrado';
+    const status = statusHead + waitTail;
+    if (board) {
+      // pipeline-board-2 §3 — the compact board card: same information in three tight lines.
+      // The whole card opens the drawer; the action button keeps its own action.
+      const amountLabel = labels[card.stage as keyof typeof labels];
+      return <article key={card.id} className={`pc-sale-card pc-card ${selected?.id === card.id ? 'pc-selected' : ''}`} aria-current={selected?.id === card.id || undefined} onClick={e => { if (!(e.target as HTMLElement).closest('button, a')) setSelected(card); }}>
+     <div className="pc-card-top"><span className="pc-avatar" aria-hidden>{card.avatar}</span><button type="button" className="pc-name" title={card.name} onClick={() => setSelected(card)}>{card.name}</button><span className={`pc-origin ${card.originChip.tone}`} title={originTitleOf(card)}>{originLineOf(card)}</span></div>
+     <div className="pc-card-context"><p title={context}>{context}</p>{amount !== null ? <strong className={card.stage === 'paid' ? 'pc-collected' : ''} title={amountLabel} aria-label={`${amountLabel}: ${priceLabelCOP(amount)}`}>{priceLabelCOP(amount)}</strong> : null}</div>
+     <div className="pc-card-foot"><span className={attention ? 'pc-attention' : ''} title={status}><span>{statusHead}</span>{waitTail ? <span>{waitTail}</span> : null}</span><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
+    </article>;
+    }
+    return <article key={card.id} className={`pc-sale ${amount === null ? 'pc-no-amount' : ''} ${selected?.id === card.id ? 'pc-selected' : ''}`} aria-current={selected?.id === card.id || undefined}>
    <div className="pc-contact"><span className="pc-avatar" aria-hidden>{card.avatar}</span><div><button type="button" className="pc-name" onClick={() => setSelected(card)}>{card.name}</button><p>{originLineOf(card)}</p></div></div>
    <span className="pc-sale-stage">{STAGE_LABEL[card.stage]}</span>
-   <div className="pc-context"><p>{card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada')}</p>
-    <span className={card.spokeLast === 'customer' && ['lead', 'qualified'].includes(card.stage) ? 'pc-attention' : ''}>{card.status === 'lost' ? `Perdida · ${card.lostReason ? LOST_REASON_LABEL[card.lostReason] : 'Sin motivo'}` : card.stage === 'lead' || card.stage === 'qualified' ? card.spokeLast === 'customer' ? `Espera tu respuesta${card.lastMessageAt ? ' · ' + agoShort(card.lastMessageAt, now) : ''}` : card.lastMessageAt ? `Esperando al cliente · ${agoShort(card.lastMessageAt, now)}` : 'Sin conversación reciente' : card.stage === 'booked' ? card.apptStatus === 'confirmed' ? 'Cita confirmada' : new Date(card.apptStartAt ?? 0) <= now ? 'Revisar el estado de la cita' : 'Sin confirmar' : card.stage === 'attended' ? !card.paymentTracked ? 'Histórica · fuera del seguimiento de cobros' : card.hasPayment ? 'Pago registrado' : 'Revisar registro de cobro' : card.paidMethod ?? 'Pago registrado'}</span>
+   <div className="pc-context"><p>{context}</p>
+    <span className={attention ? 'pc-attention' : ''}>{status}</span>
    </div>
    <div className={`pc-money ${card.stage === 'paid' ? 'pc-collected' : ''}`}>{amount !== null ? <><strong>{priceLabelCOP(amount)}</strong><span>{labels[card.stage as keyof typeof labels]}</span></> : <span aria-label="Importe no disponible">—</span>}</div>
    <div className="pc-action"><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
   </article>;
   };
+  // ux-4 A: the board and the sale ficha share ONE row. The ficha is docked beside the board
+  // (FichaDock, inset on the canvas), never over it: the board shrinks and scrolls horizontally
+  // inside its own area, and closing the ficha gives it the full width back.
   return <ModuleSurface label="Pipeline">
+  <div className="flex min-h-0 min-w-0 flex-1" data-pipeline-row>
   <div className="pipeline-compact min-h-0 min-w-0 flex flex-1 flex-col bg-surface">
   <div className="pc-surface">
    <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/>
@@ -227,20 +268,22 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, paginatio
      <div className="pc-view-toggle" role="group" aria-label="Presentación de ventas">{['list', 'board'].map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => viewPref.write(v)}>{v === 'list' ? 'Lista' : 'Tablero'}</button>)}</div></div>
     <p className="pc-scope">Etapa, estado, vista y búsqueda: solo las ventas de abajo. El resumen conserva el periodo y los filtros de origen.</p>
     {chips.length > 0 ? <div className="pc-chips" aria-label="Filtros activos">{chips.map(c => <button type="button" key={c.label} onClick={() => go(c.patch)} aria-label={`Quitar ${c.label}`}>{c.label} <span aria-hidden>×</span></button>)}</div> : null}
-    {filters.tab === 'lost' && summary.lost > 0 ? <div className="pc-chips" aria-label="Motivos de pérdida">{LOST_REASONS.map(reason => <button type="button" aria-pressed={filters.loss === reason} key={reason} onClick={() => go({ loss: filters.loss === reason ? null : reason })}>{LOST_REASON_LABEL[reason]} · {summary.losses[reason]}</button>)}</div> : null}
+    {filters.tab === 'lost' ? <div className="pc-lost-bar">{summary.lost > 0 ? <div className="pc-chips" aria-label="Motivos de pérdida">{LOST_REASONS.map(reason => <button type="button" aria-pressed={filters.loss === reason} key={reason} onClick={() => go({ loss: filters.loss === reason ? null : reason })}>{LOST_REASON_LABEL[reason]} · {summary.losses[reason]}</button>)}</div> : null}<button type="button" className="pc-help pc-lost-help" onClick={() => setLostHelpOpen(true)}>¿Cuándo se pierde una venta? ⓘ</button></div> : null}
     {error ? <p role="alert" className="pc-error">{error}</p> : null}
     {cards.length === 0 ? <div className="pc-empty"><h2>{summary.total === 0 ? 'No hay ventas iniciadas en este ámbito' : filters.q ? 'Sin coincidencias para esta búsqueda' : 'Sin ventas en esta vista'}</h2><p>{summary.total === 0 ? 'Prueba otro periodo u origen.' : `${summary.total} ventas en el resumen. Ajusta los filtros del listado para ver otras ventas.`}</p>{localFilters ? <button className="pc-button" onClick={() => go({ stage: null, q: null, status: null, tab: null, loss: null })}>Ver todas las ventas del periodo</button> : null}</div> : <>
      <div className={`pc-list ${view === 'board' ? 'pc-list-on-mobile' : ''}`}><div className="pc-list-heading"><span>Contacto · origen</span><span>Etapa</span><span>Qué está pasando</span><span>Importe · COP</span><span>Siguiente paso</span></div>{cards.map(c => renderSale(c))}</div>
-     {view === 'board' ? <div className="pc-board" aria-label="Tablero de las ventas de esta página">{BOARD_STAGES.map(stage => <section key={stage.key}><h2>{stage.label}<span>{summary.current[stage.key]} en el periodo</span></h2>{cards.filter(c => c.stage === stage.key).map(c => renderSale(c, true))}{!cards.some(c => c.stage === stage.key) ? <p className="pc-board-empty">Sin ventas en esta página</p> : null}</section>)}</div> : null}
+     {view === 'board' ? <PipelineBoard clientId={clientId} scope={boardScope} stages={boardStages} totals={columnTotals} reloadToken={boardReload} renderCard={c => renderSale(c, true)}/> : null}
     </>}
-    <footer className="pc-pagination"><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
+    <footer className={`pc-pagination ${view === 'board' ? 'pc-pagination-list-only' : ''}`}><span>{rangeStart}–{rangeEnd} de {pagination.total} ventas</span><div><button type="button" className="pc-button" disabled={pending || pagination.page <= 1} onClick={() => go({ page: String(pagination.page - 1) })}>Anterior</button><span>Página {pagination.page} de {Math.ceil(pagination.total / pagination.pageSize) || 1}</span><button type="button" className="pc-button" disabled={pending || rangeEnd >= pagination.total} onClick={() => go({ page: String(pagination.page + 1) })}>Siguiente</button></div></footer>
    </section>
   </div>
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
   {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta ventas iniciadas en el periodo que llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de la cita vinculada. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
-  {selected ? <OpportunityDrawer key={selected.id} clientId={clientId} card={selected} now={now} pending={pending} reopenWindowDays={reopenWindowDays} trapActive={!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
+  {lostHelpOpen ? <LostRulesModal rules={lostRules} reopenWindowDays={reopenWindowDays} onClose={() => setLostHelpOpen(false)}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
+  </div>
+  {selected ? <PipelineFicha clientId={clientId} opportunityId={selected.id} name={selected.name} pending={pending} modalOpen={!!modal} onClose={closeDetail} onQualify={() => setModal({ kind: 'qualify', card: selected })} onUnqualify={() => run(() => unqualifyOpportunityAction(clientId, selected.id))} onLose={() => setModal({ kind: 'lost', card: selected })} onReopen={() => run(() => reopenOpportunityAction(clientId, selected.id))}/> : null}
   </div>
  </ModuleSurface>;
 }
@@ -260,6 +303,29 @@ function ModalShell({ title, children, onClose }: {
     {children}
    </section>
   </div>);
+}
+/** "72 horas (3 días)" — the real configured value, never a hard-coded one. */
+export function hoursLabel(hours: number): string {
+  const h = `${hours} ${hours === 1 ? 'hora' : 'horas'}`;
+  return hours >= 24 && hours % 24 === 0 ? `${h} (${hours / 24} ${hours === 24 ? 'día' : 'días'})` : h;
+}
+/** pipeline-board-2 §4 — when a sale is lost, explained from the client's CURRENT settings. */
+function LostRulesModal({ rules, reopenWindowDays, onClose }: {
+  rules: { autoLostAfterHours: number; settingsHref: string | null };
+  reopenWindowDays: number;
+  onClose: () => void;
+}) {
+  return (<ModalShell title="¿Cuándo se pierde una venta?" onClose={onClose}>
+   <ul className="pc-lost-rules">
+    <li><strong>Sin respuesta del cliente.</strong> Una venta en Lead o Calificado se marca perdida con el motivo «{LOST_REASON_LABEL.no_respondio}» cuando el negocio escribió último y el cliente no contesta en <b>{hoursLabel(rules.autoLostAfterHours)}</b>. Si el cliente escribió último, nunca se pierde sola.</li>
+    <li><strong>Inasistencia.</strong> Al marcar una cita como inasistencia en la Agenda, su venta se marca perdida con el motivo «{LOST_REASON_LABEL.no_asistio}» y aparece aquí en Reservó.</li>
+    <li><strong>A mano.</strong> Desde la venta, «Marcar perdida» con un motivo: {LOST_REASONS.map(r => LOST_REASON_LABEL[r]).join(', ')}. «{LOST_REASON_LABEL.otro}» pide una nota.</li>
+    <li>Si el cliente vuelve a escribir o reserva en los <b>{reopenWindowDays} {reopenWindowDays === 1 ? 'día' : 'días'}</b> siguientes, la misma venta se reabre. Una venta con pago registrado no se pierde.</li>
+   </ul>
+   <p className="text-xs text-muted">Cada venta perdida aparece en la etapa en la que estaba al perderse.</p>
+   <p className="text-xs text-muted">{rules.settingsHref ? <>Las horas y los días se cambian en <a className="underline" href={rules.settingsHref}>Configuración de atribución → Pipeline de ventas</a>.</> : 'Las horas y los días los cambia la agencia en Configuración de atribución → Pipeline de ventas.'}</p>
+   <button type="button" className="pc-button pc-primary" onClick={onClose}>Entendido</button>
+  </ModalShell>);
 }
 function QualifyModal({ card, pending, onClose, onSubmit }: {
   card: BoardCard;
