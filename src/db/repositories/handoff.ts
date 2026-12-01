@@ -4,7 +4,7 @@ import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import { emitConversationEscalated } from '../../outbound/emit.js';
 import {lockNativeAssistantForReturn,NativeAssistantUnavailableError} from '../../nativeAssistant/handoff.js';
-import { ownerJoin, ownedBy } from '../../conversations/owner.js';
+import { ownerJoin, ownedBy, stampConversationOwner } from '../../conversations/owner.js';
 
 /**
  * H-1a repository for the stateful handoff entities: conversations, their message
@@ -31,6 +31,11 @@ export interface ConversationRow {
   last_message_at: Date | null;
   /** Most recent CUSTOMER ('user') message time — drives the ACTIVE/INACTIVE dimension. */
   last_user_message_at: Date | null;
+  /** saas-2.2 owner columns — written only by src/conversations/owner.ts (stampConversationOwner).
+   *  Readers still take the owner from the resolver, never from these. */
+  client_id: string | null;
+  channel_account_id: string | null;
+  site_id: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -157,7 +162,13 @@ export async function getOrCreateConversation(
      RETURNING *`,
     [tenantId, n8nWorkflowId, conversationRef],
   );
-  if (inserted.rows[0]) return inserted.rows[0];
+  if (inserted.rows[0]) {
+    // saas-2.2: the creator stamps the owner columns (fail-safe: never fails this call).
+    const stamped = await stampConversationOwner(tenantId, inserted.rows[0].id, client);
+    return stamped
+      ? { ...inserted.rows[0], client_id: stamped.client_id, channel_account_id: stamped.channel_account_id }
+      : inserted.rows[0];
+  }
 
   const existing = await run<ConversationRow>(
     `SELECT * FROM conversations

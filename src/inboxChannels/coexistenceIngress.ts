@@ -3,6 +3,7 @@ import { query, withTransaction } from '../db/client.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { associateChannelConversation, type ChannelAccountRow } from '../db/repositories/inboxChannels.js';
 import { resolveContactByIdentity } from '../db/repositories/contactIdentities.js';
+import { stampConversationOwner } from '../conversations/owner.js';
 import { isInboxEnabledForUpdate } from '../db/repositories/clientModules.js';
 import { isBsuid } from '../scheduling/phone.js';
 import { metaObject as obj, metaList as list, type MetaCoexistenceEvent } from './coexistenceWebhook.js';
@@ -17,11 +18,13 @@ const recipient=(m:Record<string,unknown>)=>identity(m.to)??identity(m.to_user_i
 async function conversation(db:PoolClient,account:ChannelAccountRow,address:string,human:boolean,name?:string):Promise<string>{
   const contact=await resolveContactByIdentity({tenantId:account.tenant_id,clientId:account.client_id,channel:'whatsapp',channelUserId:address,
     phone:/^\d+$/.test(address)?`+${address}`:null,name},db);
-  const c=(await db.query<{id:string;mode:string}>(`INSERT INTO conversations(tenant_id,n8n_workflow_id,conversation_ref,mode,contact_id)
+  const c=(await db.query<{id:string;mode:string;client_id:string|null}>(`INSERT INTO conversations(tenant_id,n8n_workflow_id,conversation_ref,mode,contact_id)
     VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,n8n_workflow_id,conversation_ref)
-    DO UPDATE SET contact_id=COALESCE(conversations.contact_id,EXCLUDED.contact_id) RETURNING id,mode`,
+    DO UPDATE SET contact_id=COALESCE(conversations.contact_id,EXCLUDED.contact_id) RETURNING id,mode,client_id`,
     [account.tenant_id,`inbox-channel:${account.id}`,address,human?'human':'pending',contact.contact.id])).rows[0];
   if(!await associateChannelConversation(db,{tenantId:account.tenant_id,clientId:account.client_id,accountId:account.id,conversationId:c.id,recipientAddress:address}))throw new Error('Sync scope mismatch');
+  // saas-2.2: the creator stamps the owner columns once the native link exists (fail-safe, SAVEPOINT).
+  if(c.client_id===null)await stampConversationOwner(account.tenant_id,c.id,db);
   if(human&&c.mode!=='human'){
     await db.query(`UPDATE conversations SET mode='human',assigned_agent_user_id=NULL,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[account.tenant_id,c.id]);
     await db.query(`INSERT INTO conversation_mode_transitions(tenant_id,conversation_id,from_mode,to_mode,source,reason_code,detail)

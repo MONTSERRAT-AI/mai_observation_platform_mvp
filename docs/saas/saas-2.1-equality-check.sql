@@ -34,7 +34,14 @@ WITH owner_eq AS (
            COALESCE(own_wfs.client_count > 1, false) AS ambiguous,
            own_wf.workflow_name,
            COALESCE(own_wfs.client_ids, ARRAY[]::uuid[]) AS workflow_client_ids,
-           COALESCE(own_wfs.connection_ids, ARRAY[]::uuid[]) AS workflow_connection_ids
+           COALESCE(own_wfs.connection_ids, ARRAY[]::uuid[]) AS workflow_connection_ids,
+           own_nat.account_id AS native_account_id,
+           c.client_id AS column_client_id,
+           CASE WHEN c.client_id IS NULL THEN 'empty'
+                WHEN c.client_id IS DISTINCT FROM COALESCE(own_wf.client_id, own_nat.client_id)
+                  OR (own_nat.account_id IS NOT NULL AND c.channel_account_id IS DISTINCT FROM own_nat.account_id)
+                  THEN 'disagrees'
+                ELSE 'agrees' END AS column_state
       FROM (SELECT 1) AS own_one
       LEFT JOIN LATERAL (
         SELECT own_w.client_id, own_w.name AS workflow_name
@@ -51,7 +58,7 @@ WITH owner_eq AS (
          WHERE own_w.tenant_id = c.tenant_id AND own_w.n8n_workflow_id = c.n8n_workflow_id
       ) own_wfs ON true
       LEFT JOIN LATERAL (
-        SELECT own_cc.client_id
+        SELECT own_cc.client_id, own_a.id AS account_id
           FROM inbox_channel_conversations own_cc
           JOIN inbox_channel_accounts own_a
             ON own_a.id = own_cc.account_id AND own_a.tenant_id = own_cc.tenant_id AND own_a.client_id = own_cc.client_id
@@ -115,7 +122,14 @@ WITH owner_eq AS (
            COALESCE(own_wfs.client_count > 1, false) AS ambiguous,
            own_wf.workflow_name,
            COALESCE(own_wfs.client_ids, ARRAY[]::uuid[]) AS workflow_client_ids,
-           COALESCE(own_wfs.connection_ids, ARRAY[]::uuid[]) AS workflow_connection_ids
+           COALESCE(own_wfs.connection_ids, ARRAY[]::uuid[]) AS workflow_connection_ids,
+           own_nat.account_id AS native_account_id,
+           c.client_id AS column_client_id,
+           CASE WHEN c.client_id IS NULL THEN 'empty'
+                WHEN c.client_id IS DISTINCT FROM COALESCE(own_wf.client_id, own_nat.client_id)
+                  OR (own_nat.account_id IS NOT NULL AND c.channel_account_id IS DISTINCT FROM own_nat.account_id)
+                  THEN 'disagrees'
+                ELSE 'agrees' END AS column_state
       FROM (SELECT 1) AS own_one
       LEFT JOIN LATERAL (
         SELECT own_w.client_id, own_w.name AS workflow_name
@@ -132,7 +146,7 @@ WITH owner_eq AS (
          WHERE own_w.tenant_id = c.tenant_id AND own_w.n8n_workflow_id = c.n8n_workflow_id
       ) own_wfs ON true
       LEFT JOIN LATERAL (
-        SELECT own_cc.client_id
+        SELECT own_cc.client_id, own_a.id AS account_id
           FROM inbox_channel_conversations own_cc
           JOIN inbox_channel_accounts own_a
             ON own_a.id = own_cc.account_id AND own_a.tenant_id = own_cc.tenant_id AND own_a.client_id = own_cc.client_id
@@ -176,7 +190,14 @@ WITH owner_eq AS (
            COALESCE(own_wfs.client_count > 1, false) AS ambiguous,
            own_wf.workflow_name,
            COALESCE(own_wfs.client_ids, ARRAY[]::uuid[]) AS workflow_client_ids,
-           COALESCE(own_wfs.connection_ids, ARRAY[]::uuid[]) AS workflow_connection_ids
+           COALESCE(own_wfs.connection_ids, ARRAY[]::uuid[]) AS workflow_connection_ids,
+           own_nat.account_id AS native_account_id,
+           c.client_id AS column_client_id,
+           CASE WHEN c.client_id IS NULL THEN 'empty'
+                WHEN c.client_id IS DISTINCT FROM COALESCE(own_wf.client_id, own_nat.client_id)
+                  OR (own_nat.account_id IS NOT NULL AND c.channel_account_id IS DISTINCT FROM own_nat.account_id)
+                  THEN 'disagrees'
+                ELSE 'agrees' END AS column_state
       FROM (SELECT 1) AS own_one
       LEFT JOIN LATERAL (
         SELECT own_w.client_id, own_w.name AS workflow_name
@@ -193,7 +214,7 @@ WITH owner_eq AS (
          WHERE own_w.tenant_id = c.tenant_id AND own_w.n8n_workflow_id = c.n8n_workflow_id
       ) own_wfs ON true
       LEFT JOIN LATERAL (
-        SELECT own_cc.client_id
+        SELECT own_cc.client_id, own_a.id AS account_id
           FROM inbox_channel_conversations own_cc
           JOIN inbox_channel_accounts own_a
             ON own_a.id = own_cc.account_id AND own_a.tenant_id = own_cc.tenant_id AND own_a.client_id = own_cc.client_id

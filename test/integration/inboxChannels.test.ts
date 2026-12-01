@@ -62,6 +62,9 @@ test('official ingress is atomic/idempotent, preserves account identity and keep
   assert.equal(await getConversationChannel(s.tenantId,s.otherClientId,link.conversation_id),null);
   assert.equal((await listConversationChannels(randomUUID(),s.clientId,[link.conversation_id])).size,0);
   assert.equal((await query(`SELECT id FROM handoff_messages WHERE conversation_id=$1`,[link.conversation_id])).rowCount,1);
+  // saas-2.2: the native ingress stamps the owner columns at creation (client + its channel account).
+  const owner=(await query<{client_id:string|null;channel_account_id:string|null;site_id:string|null}>(`SELECT client_id,channel_account_id,site_id FROM conversations WHERE id=$1`,[link.conversation_id])).rows[0];
+  assert.deepEqual(owner,{client_id:s.clientId,channel_account_id:account!.id,site_id:null});
   const latest=(await listChannelAccounts(s.tenantId,s.clientId))[0];
   assert.equal(latest.onboarding!.step,5);
   const snapshot=JSON.stringify(latest);

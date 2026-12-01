@@ -2,6 +2,7 @@ import { withTransaction } from '../db/client.js';
 import { isInboxEnabledForUpdate } from '../db/repositories/clientModules.js';
 import { associateChannelConversation,type ChannelAccountRow } from '../db/repositories/inboxChannels.js';
 import { resolveContactByIdentity } from '../db/repositories/contactIdentities.js';
+import { stampConversationOwner } from '../conversations/owner.js';
 import type { MetaDeliveryStatus,MetaInboundMessage } from './webhook.js';
 import {enqueueNativeAssistantMessage,nativeAssistantCanStart,markNativeConversationPending} from '../db/repositories/nativeAssistant.js';
 import {recordNativeAssistantDeliveryUsage} from '../db/repositories/nativeAssistantUsage.js';
@@ -28,11 +29,13 @@ export async function ingestMetaEvent(event:MetaInboundMessage|MetaDeliveryStatu
         phone:`+${event.senderAddress}`,name:event.senderName},db);
       const startBot=event.contentType==='text'&&event.occurredAt.getTime()>=Date.now()-15*60_000&&
         await nativeAssistantCanStart(db,account.id,event.senderAddress);
-      const conversation=(await db.query<{id:string;mode:string;last_user_message_at:Date|null}>(`INSERT INTO conversations(tenant_id,n8n_workflow_id,conversation_ref,mode)
-        VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,n8n_workflow_id,conversation_ref) DO UPDATE SET conversation_ref=EXCLUDED.conversation_ref RETURNING id,mode,last_user_message_at`,
+      const conversation=(await db.query<{id:string;mode:string;last_user_message_at:Date|null;client_id:string|null}>(`INSERT INTO conversations(tenant_id,n8n_workflow_id,conversation_ref,mode)
+        VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,n8n_workflow_id,conversation_ref) DO UPDATE SET conversation_ref=EXCLUDED.conversation_ref RETURNING id,mode,last_user_message_at,client_id`,
         [account.tenant_id,`inbox-channel:${account.id}`,event.senderAddress,startBot?'bot':'pending'])).rows[0];
       const associated=await associateChannelConversation(db,{tenantId:account.tenant_id,clientId:account.client_id,accountId:account.id,conversationId:conversation.id,recipientAddress:event.senderAddress});
       if(!associated)throw new Error('Channel conversation association refused');
+      // saas-2.2: the creator stamps the owner columns once the native link exists (fail-safe, SAVEPOINT).
+      if(conversation.client_id===null)await stampConversationOwner(account.tenant_id,conversation.id,db);
       if(conversation.mode==='bot'&&!startBot&&event.occurredAt.getTime()>=Date.now()-15*60_000&&
         (!conversation.last_user_message_at||event.occurredAt>=conversation.last_user_message_at))
         await markNativeConversationPending(db,account.tenant_id,conversation.id,'assistant_unavailable');
