@@ -466,6 +466,9 @@ const ESTADO: Record<EvidenceWorkflow["estado"], { label: string; tone: Tone }> 
 };
 
 const pctOrUnknown = (p: number | null) => (p === null ? "desconocida" : fmtPct(p));
+// One decimal, rounded DOWN: 1.344 of 1.345 must not read «100%» next to a 95% threshold.
+const pct1 = (p: number | null) =>
+  p === null ? "desconocida" : `${(Math.floor(p * 1000) / 10).toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 export function workflowEvidenceRow(w: EvidenceWorkflow, minimo: number, umbral: number) {
   const e = ESTADO[w.estado];
@@ -486,8 +489,15 @@ export function workflowEvidenceRow(w: EvidenceWorkflow, minimo: number, umbral:
     case "muestra_insuficiente":
       why = `${plural(w.turnos, "turno", "turnos")} en el periodo; se necesitan al menos ${minimo} para juzgar.`;
       break;
-    default:
-      why = `Conversación registrada ${pctOrUnknown(w.pConversacion)} · mensaje del cliente ${pctOrUnknown(w.pMensajeCliente)} · respuesta del bot ${pctOrUnknown(w.pRespuestaBot)} (mínimo ${fmtPct(umbral)}, ${plural(w.turnos, "turno", "turnos")}).`;
+    default: {
+      // v3.2: the bot-reply share counts only replies the executions SENT, matched by id.
+      const reply = !w.mapeoRespuesta
+        ? "respuesta del bot: sin dato (falta mapear el id de la respuesta enviada)"
+        : w.respuestasEnviadas
+          ? `respuestas enviadas registradas ${pct1(w.pRespuestaBot)} (${fmtN(w.respuestasRegistradas ?? 0)} de ${fmtN(w.respuestasEnviadas)})`
+          : "respuesta del bot: sin dato (ninguna respuesta enviada en el periodo)";
+      why = `Conversación registrada ${pctOrUnknown(w.pConversacion)} · mensaje del cliente ${pctOrUnknown(w.pMensajeCliente)} · ${reply} (mínimo ${fmtPct(umbral)}, ${plural(w.turnos, "turno", "turnos")}).`;
+    }
   }
   return { name: w.name ?? w.id, status: e.label, tone: e.tone, why };
 }

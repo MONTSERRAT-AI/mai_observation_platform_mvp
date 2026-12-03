@@ -5,7 +5,8 @@
  * the queries its 14 synthetic scenarios and 20 mutations validated. Do not edit them here
  * without re-running that suite — test/value-dashboard/run-spec.mjs runs it against THIS text.
  * data-2 changed only two things, suite re-run green: the ONE test-data rule (src/metrics/sql.ts)
- * in Q6/Q7, and Q4b's comment (money is cobrado now, BUG-1). The appointment figures of the screen
+ * in Q6/Q7, and Q4b's comment (money is cobrado now, BUG-1). data-3 (v3.2) replaced the bot-reply
+ * leg of Q1/Q9 (pairing by id, see BOT_REPLY_CTES), with new scenarios + mutations in that suite. The appointment figures of the screen
  * come from the metrics module; Q4a/Q4b remain as the reference the integration test compares with.
  * The second part holds the implementation's extensions; each refines one validated query
  * without changing its rule, and test/integration/valueDashboard.test.ts checks their totals
@@ -15,6 +16,7 @@
  * them into $n bind parameters (never string interpolation).
  */
 import { ownerJoin, ownedUnambiguouslyBy } from '../../conversations/owner.js';
+import { mappingValueExprFromColumns } from '../customFieldSql.js';
 import { appointmentNotTestWhere, contactNotTestWhere } from '../../metrics/sql.js';
 
 // saas-2.1: a conversation's client comes from THE owner resolver (src/conversations/owner.ts).
@@ -22,6 +24,88 @@ import { appointmentNotTestWhere, contactNotTestWhere } from '../../metrics/sql.
 // UNAMBIGUOUS workflow row count; a workflow id synced under 2+ clients is excluded, never guessed.
 const OWN = ownerJoin('c');
 const MINE = ownedUnambiguouslyBy('own', ":'client'");
+
+// data-3 (2026-12): the BOT-REPLY leg of the contrast (Q1, Q9). v3.1 paired an execution's AI
+// output with the nearest bot message in time; November showed that rule is wrong in three ways
+// (it counted replies the workflow chose not to send, one-round nearest pairing dropped turns in
+// message bursts, and contacts without the conversation_id field never formed a turn). v3.2:
+//   · universe = executions that SENT a reply: one of the optional reply-id roles
+//     (reply_record_id = the platform message id returned when the reply was reported;
+//     reply_channel_id = the channel's id for the delivered message) extracts a value;
+//   · a reply is REGISTERED when a bot message of the client carries that id — handoff_messages.id
+//     = reply_record_id, or external_message_id = reply_channel_id — in the SAME conversation:
+//     conversation_ref = the conversation_id mapping, or conversation_id_fallback when it is empty;
+//   · one to one: a message justifies at most one execution (the earliest);
+//   · no reply-id role configured, or no reply sent → the proportion is UNKNOWN (NULL), never 0.
+// The mappings are DATA (field_mappings rows); the extraction is THE seam's
+// (mappingValueExprFromColumns), so nothing here knows any workflow's node names.
+const RV = (role: 'rec' | 'ch' | 'ref' | 'alt') =>
+  `nullif(btrim(${mappingValueExprFromColumns('e.raw_data', `r.${role}_node`, `r.${role}_path`)}), '')`;
+const FM_DEFAULT = `SELECT n8n_workflow_id, role, node_name, json_path FROM field_mappings
+   WHERE tenant_id = :'tenant' AND mapping_kind = 'conversation'`;
+/** The bot-reply CTEs. `fmSource` = the conversation mappings to apply (default: the stored ones);
+ *  the evidence-mapping script previews proposed mappings through it without writing anything. */
+const botReplyCtes = (fmSource: string = FM_DEFAULT) => `fm AS (
+  ${fmSource}
+), rmap AS (
+  -- Mapeos de la respuesta ENVIADA (roles opcionales). Sin ningún id no hay con qué emparejar.
+  SELECT n8n_workflow_id,
+         max(node_name) FILTER (WHERE role = 'reply_record_id') AS rec_node,
+         max(json_path) FILTER (WHERE role = 'reply_record_id') AS rec_path,
+         max(node_name) FILTER (WHERE role = 'reply_channel_id') AS ch_node,
+         max(json_path) FILTER (WHERE role = 'reply_channel_id') AS ch_path,
+         max(node_name) FILTER (WHERE role = 'conversation_id') AS ref_node,
+         max(json_path) FILTER (WHERE role = 'conversation_id') AS ref_path,
+         max(node_name) FILTER (WHERE role = 'conversation_id_fallback') AS alt_node,
+         max(json_path) FILTER (WHERE role = 'conversation_id_fallback') AS alt_path
+    FROM fm
+   GROUP BY n8n_workflow_id
+  HAVING bool_or(role IN ('reply_record_id', 'reply_channel_id'))
+), sent AS (
+  -- Respuestas que la ejecución ENVIÓ de verdad (tiene alguno de los dos ids).
+  SELECT e.id, e.n8n_workflow_id, e.started_at, x.rec_id, x.ch_id, coalesce(x.ref, x.alt) AS ref
+    FROM executions e
+    JOIN wfc USING (n8n_workflow_id)
+    JOIN rmap r USING (n8n_workflow_id)
+    CROSS JOIN LATERAL (SELECT ${RV('rec')} AS rec_id, ${RV('ch')} AS ch_id, ${RV('ref')} AS ref, ${RV('alt')} AS alt) x
+   WHERE e.tenant_id = :'tenant' AND e.started_at >= :'from' AND e.started_at < :'to'
+     AND EXISTS (SELECT 1 FROM workflows w WHERE w.tenant_id = e.tenant_id AND w.n8n_connection_id = e.n8n_connection_id
+                    AND w.n8n_workflow_id = e.n8n_workflow_id AND w.client_id = :'client')
+     AND (x.rec_id IS NOT NULL OR x.ch_id IS NOT NULL)
+), bot AS (
+  -- Mensajes del bot en conversaciones del cliente (dueño sin ambigüedad), registrados desde el periodo.
+  SELECT m.id, m.external_message_id, c.n8n_workflow_id, c.conversation_ref
+    FROM conversations c ${OWN}
+    JOIN handoff_messages m ON m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.sender = 'bot'
+   WHERE c.tenant_id = :'tenant' AND ${MINE} AND m.created_at >= :'from'::timestamptz - interval '1 day'
+), hit AS (
+  SELECT s.id AS exec_id, s.started_at, b.id AS msg_id FROM sent s
+    JOIN bot b ON b.id::text = s.rec_id AND b.n8n_workflow_id = s.n8n_workflow_id AND b.conversation_ref = s.ref
+  UNION
+  SELECT s.id, s.started_at, b.id FROM sent s
+    JOIN bot b ON b.external_message_id = s.ch_id AND b.n8n_workflow_id = s.n8n_workflow_id AND b.conversation_ref = s.ref
+), reg AS (
+  -- Uno a uno: un mensaje justifica a lo sumo una respuesta enviada (la ejecución más antigua).
+  SELECT DISTINCT ON (msg_id) exec_id FROM hit ORDER BY msg_id, started_at, exec_id
+), botc AS (
+  SELECT s.n8n_workflow_id, count(*) AS respuestas_enviadas,
+         count(*) FILTER (WHERE s.id IN (SELECT exec_id FROM reg)) AS respuestas_registradas
+    FROM sent s GROUP BY s.n8n_workflow_id
+)`;
+const BOT_REPLY_CTES = botReplyCtes();
+const WFC = `wfc AS (
+  SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
+   GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
+)`;
+
+/** Standalone bot-reply coverage per workflow (the same CTEs as Q1/Q9), with an optional
+ *  mappings source. Params :'tenant' :'client' :'from' :'to' (+ whatever fmSource binds). */
+export function botReplyCoverageSql(fmSource?: string): string {
+  return `WITH ${WFC}, ${botReplyCtes(fmSource)}
+SELECT n8n_workflow_id, respuestas_enviadas, respuestas_registradas,
+       round(respuestas_registradas::numeric / nullif(respuestas_enviadas, 0), 4) AS p_respuesta_bot
+  FROM botc ORDER BY n8n_workflow_id`;
+}
 
 // data-2 / BUG-2: the ONE test-data rule (src/metrics/sql.ts) in every query the dashboard runs.
 const APPT_REAL = appointmentNotTestWhere('a');
@@ -52,12 +136,13 @@ SELECT count(*) FILTER (WHERE ${MINE}) AS conversaciones_del_cliente,
 -- ── Q1. Contraste de instrumentación (evidencia, NO cobertura completa) ─────────────
 -- Dos fuentes independientes: los turnos reconstruidos de las EJECUCIONES de n8n
 -- (conversation_turns; su hora es executions.started_at, el reloj de n8n) y los
--- MENSAJES reportados a la plataforma (handoff_messages). Emparejamiento UNO A UNO:
--- un turno se empareja con a lo sumo un mensaje y un mensaje con a lo sumo un turno
--- (mejor pareja mutua por cercanía en el tiempo). Esto EVITA DUPLICAR EVIDENCIA (un
--- mensaje no justifica dos turnos), pero NO garantiza que cada pareja sea la correcta:
--- dos mensajes cercanos pueden pertenecer a turnos distintos y emparejarse cruzados.
--- Es un contraste temporal APROXIMADO, que puede errar en ambos sentidos.
+-- MENSAJES reportados a la plataforma (handoff_messages).
+-- Mensaje del cliente: emparejamiento UNO A UNO por cercanía en el tiempo (mejor pareja
+-- mutua): un mensaje no justifica dos turnos; es un contraste APROXIMADO.
+-- Respuesta del bot (v3.2): por IDS, no por tiempo. Solo cuentan las respuestas que la
+-- ejecución ENVIÓ (traen el id del mensaje registrado o el id del canal); cada una debe
+-- aparecer como mensaje del bot con ese id en SU conversación (conversation_id, o
+-- conversation_id_fallback si viene vacío). Sin esos mapeos: desconocido (NULL).
 -- Q1
 WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
@@ -79,29 +164,24 @@ WITH wfc AS (
                     row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg
       FROM cand_user) x
    WHERE by_turn = 1 AND by_msg = 1
-), cand_bot AS (
-  SELECT t.id AS turn_id, m.id AS msg_id, abs(extract(epoch FROM m.occurred_at - t.turn_timestamp)) AS d
-    FROM t JOIN handoff_messages m
-      ON m.tenant_id = :'tenant' AND m.conversation_id = t.conv_id AND m.sender = 'bot'
-     AND m.occurred_at BETWEEN t.turn_timestamp - :'tolerancia'::interval AND t.turn_timestamp + :'ventana'::interval
-   WHERE t.ai_response IS NOT NULL
-), pair_bot AS (
-  SELECT turn_id FROM (
-    SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
-                    row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg
-      FROM cand_bot) x
-   WHERE by_turn = 1 AND by_msg = 1
+), ${BOT_REPLY_CTES}, tc AS (
+  SELECT t.n8n_workflow_id,
+         count(*)                                          AS turnos_en_ejecuciones,
+         count(t.conv_id)                                  AS con_conversacion_registrada,
+         count(pu.turn_id)                                 AS con_mensaje_cliente_registrado,
+         count(*) FILTER (WHERE t.ai_response IS NOT NULL) AS con_respuesta_en_ejecucion
+    FROM t
+    LEFT JOIN pair_user pu ON pu.turn_id = t.id
+   GROUP BY t.n8n_workflow_id
 )
-SELECT t.n8n_workflow_id,
-       count(*)                                          AS turnos_en_ejecuciones,
-       count(t.conv_id)                                  AS con_conversacion_registrada,
-       count(pu.turn_id)                                 AS con_mensaje_cliente_registrado,
-       count(*) FILTER (WHERE t.ai_response IS NOT NULL) AS con_respuesta_en_ejecucion,
-       count(pb.turn_id)                                 AS con_respuesta_bot_registrada
-  FROM t
-  LEFT JOIN pair_user pu ON pu.turn_id = t.id
-  LEFT JOIN pair_bot  pb ON pb.turn_id = t.id
- GROUP BY t.n8n_workflow_id;
+SELECT n8n_workflow_id,
+       coalesce(tc.turnos_en_ejecuciones, 0)          AS turnos_en_ejecuciones,
+       coalesce(tc.con_conversacion_registrada, 0)    AS con_conversacion_registrada,
+       coalesce(tc.con_mensaje_cliente_registrado, 0) AS con_mensaje_cliente_registrado,
+       coalesce(tc.con_respuesta_en_ejecucion, 0)     AS con_respuesta_en_ejecucion,
+       botc.respuestas_enviadas,
+       botc.respuestas_registradas
+  FROM tc FULL JOIN botc USING (n8n_workflow_id);
 
 -- ── Q1b. Workflows con ejecuciones que Q1 no puede contrastar ───────────────────────
 -- Dos casos distintos (mapeos de conversación en field_mappings, mapping_kind =
@@ -148,7 +228,9 @@ SELECT ex.n8n_workflow_id, ex.name, ex.ejecuciones, coalesce(maps.roles, '{}') A
 --   muestra_insuficiente              menos de :'minimo' turnos
 --   por_debajo_del_umbral             alguna proporción < :'umbral' o desconocida
 --   contraste_suficiente              las tres proporciones ≥ :'umbral'
--- Proporciones NULL cuando no hay turnos que contrastar (desconocido, no 0 %).
+-- Proporciones NULL cuando no hay turnos que contrastar (desconocido, no 0 %). La de la
+-- respuesta del bot (v3.2, ver Q1) es respuestas ENVIADAS registradas por id / enviadas,
+-- NULL sin mapeo de id de respuesta o sin respuestas enviadas.
 -- \`habilitable\` = hay al menos un workflow conversacional y TODOS están en
 -- contraste_suficiente. NO basta para mostrar: además hace falta la revisión manual
 -- aprobada, que también confirma la lista de workflows conversacionales (§7).
@@ -193,28 +275,22 @@ WITH wfc AS (
   SELECT turn_id FROM (SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
                                        row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg FROM cand_user) x
    WHERE by_turn = 1 AND by_msg = 1
-), cand_bot AS (
-  SELECT t.id AS turn_id, m.id AS msg_id, abs(extract(epoch FROM m.occurred_at - t.turn_timestamp)) AS d
-    FROM t JOIN handoff_messages m
-      ON m.tenant_id = :'tenant' AND m.conversation_id = t.conv_id AND m.sender = 'bot'
-     AND m.occurred_at BETWEEN t.turn_timestamp - :'tolerancia'::interval AND t.turn_timestamp + :'ventana'::interval
-   WHERE t.ai_response IS NOT NULL
-), pair_bot AS (
-  SELECT turn_id FROM (SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
-                                       row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg FROM cand_bot) x
-   WHERE by_turn = 1 AND by_msg = 1
-), contrast AS (
+), ${BOT_REPLY_CTES}, contrast AS (
   SELECT t.n8n_workflow_id,
          count(*) AS turnos,
          count(t.conv_id)::numeric / nullif(count(*), 0) AS p_conversacion,
-         count(pu.turn_id)::numeric / nullif(count(*), 0) AS p_mensaje_cliente,
-         count(pb.turn_id)::numeric / nullif(count(*) FILTER (WHERE t.ai_response IS NOT NULL), 0) AS p_respuesta_bot
-    FROM t LEFT JOIN pair_user pu ON pu.turn_id = t.id LEFT JOIN pair_bot pb ON pb.turn_id = t.id
+         count(pu.turn_id)::numeric / nullif(count(*), 0) AS p_mensaje_cliente
+    FROM t LEFT JOIN pair_user pu ON pu.turn_id = t.id
    GROUP BY t.n8n_workflow_id
+), rep AS (
+  SELECT n8n_workflow_id, respuestas_enviadas, respuestas_registradas,
+         respuestas_registradas::numeric / nullif(respuestas_enviadas, 0) AS p_respuesta_bot
+    FROM botc
 ), per_wf AS (
   SELECT base.n8n_workflow_id, coalesce(ex.ejecuciones, 0) AS ejecuciones, coalesce(reported.mensajes, 0) AS mensajes_reportados,
          coalesce(contrast.turnos, 0) AS turnos,
-         contrast.p_conversacion, contrast.p_mensaje_cliente, contrast.p_respuesta_bot,
+         contrast.p_conversacion, contrast.p_mensaje_cliente, rep.p_respuesta_bot,
+         rep.respuestas_enviadas, rep.respuestas_registradas, (rmap.n8n_workflow_id IS NOT NULL) AS mapeo_respuesta,
          (maps.n8n_workflow_id IS NOT NULL OR reported.n8n_workflow_id IS NOT NULL) AS conversacional,
          CASE
            WHEN maps.n8n_workflow_id IS NULL AND reported.n8n_workflow_id IS NULL THEN 'no_conversacional'
@@ -222,15 +298,17 @@ WITH wfc AS (
            WHEN NOT coalesce(maps.mapeos_completos, false) THEN 'sin_mapeos_configurados'
            WHEN coalesce(contrast.turnos, 0) = 0 THEN 'mapeos_sin_turnos'
            WHEN contrast.turnos < :'minimo'::int THEN 'muestra_insuficiente'
-           WHEN contrast.p_conversacion IS NULL OR contrast.p_mensaje_cliente IS NULL OR contrast.p_respuesta_bot IS NULL
-             OR least(contrast.p_conversacion, contrast.p_mensaje_cliente, contrast.p_respuesta_bot) < :'umbral'::numeric
+           WHEN contrast.p_conversacion IS NULL OR contrast.p_mensaje_cliente IS NULL OR rep.p_respuesta_bot IS NULL
+             OR least(contrast.p_conversacion, contrast.p_mensaje_cliente, rep.p_respuesta_bot) < :'umbral'::numeric
              THEN 'por_debajo_del_umbral'
            ELSE 'contraste_suficiente' END AS estado
     FROM base
     LEFT JOIN ex USING (n8n_workflow_id) LEFT JOIN maps USING (n8n_workflow_id)
     LEFT JOIN reported USING (n8n_workflow_id) LEFT JOIN contrast USING (n8n_workflow_id)
+    LEFT JOIN rep USING (n8n_workflow_id) LEFT JOIN rmap USING (n8n_workflow_id)
 )
-SELECT n8n_workflow_id, ejecuciones, mensajes_reportados, turnos, p_conversacion, p_mensaje_cliente, p_respuesta_bot, conversacional, estado,
+SELECT n8n_workflow_id, ejecuciones, mensajes_reportados, turnos, p_conversacion, p_mensaje_cliente, p_respuesta_bot,
+       respuestas_enviadas, respuestas_registradas, mapeo_respuesta, conversacional, estado,
        (count(*) FILTER (WHERE conversacional) OVER () > 0
         AND coalesce(bool_and(estado = 'contraste_suficiente') FILTER (WHERE conversacional) OVER (), false)) AS habilitable
   FROM per_wf;

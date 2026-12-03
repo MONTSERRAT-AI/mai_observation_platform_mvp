@@ -531,7 +531,13 @@ export interface EvidenceWorkflow {
   turnos: number;
   pConversacion: number | null;
   pMensajeCliente: number | null;
+  /** v3.2: replies the executions SENT that reached the platform, matched by id (null = unknown). */
   pRespuestaBot: number | null;
+  /** v3.2: replies sent in the period (null when no reply-id role is mapped). */
+  respuestasEnviadas: number | null;
+  respuestasRegistradas: number | null;
+  /** A reply-id role (reply_record_id / reply_channel_id) is mapped for this workflow. */
+  mapeoRespuesta: boolean;
   /** Q1b: the conversation roles configured (only for workflows Q1b lists). */
   rolesConfigurados: string[] | null;
 }
