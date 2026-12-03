@@ -215,6 +215,15 @@
   font-size:11px;
   color:var(--warn)
 }
+/* One line of text, not the step's count row (`.pc-stage p` is a wrapping flex row whose spans are
+   the muted 10px caption — the ◷ must stay inline with its text, in its colour). */
+.pc-stage p.pc-stage-unclosed {
+  display:block
+}
+.pc-stage p.pc-stage-unclosed>span {
+  font-size:inherit;
+  color:inherit
+}
 .pc-unclosed {
   color:var(--warn)
 }
