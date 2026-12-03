@@ -30,12 +30,12 @@ test('the service blocks and table select the same detail, with zero recorded mo
   const host = await render();
   assert.equal(host.querySelectorAll('.sales-block').length, 8);
   assert.match(d.textOf(host.querySelector('.sales-kpis')), /4\.260\.000.*133.*105.*69\.836/);
-  assert.match(d.textOf(host.querySelector('.sales-detail')), /Corte.*112 reservas.*87.*15.*10/);
+  assert.match(d.textOf(host.querySelector('.sales-detail')), /Corte.*112 citas.*87.*15.*10/);
   await d.click(d.getButton('Rayitos / Iluminaciones', host.querySelector('.sales-blocks')!));
   assert.match(d.textOf(host.querySelector('.sales-detail')), /Rayitos.*\$0 registrado.*no significa que fuera gratis.*Sin cobros/);
   assert.equal(host.querySelector('tbody tr[data-selected="true"] th')?.textContent, 'Rayitos / Iluminaciones');
   await d.click(d.getButton('Barba Ritual Signature', host.querySelector('tbody')!));
-  assert.match(d.textOf(host.querySelector('.sales-detail')), /Barba Ritual Signature.*5 reservas.*300\.000/);
+  assert.match(d.textOf(host.querySelector('.sales-detail')), /Barba Ritual Signature.*5 citas.*300\.000/);
   assert.equal(d.textOf(host.querySelector('tfoot')).endsWith('—'), true, 'ticket is not summed or averaged in the totals row');
   assert.ok(d.getButton('Descargar CSV', host));
 });
@@ -57,11 +57,11 @@ test('count-only users have complete labelled tabs and count-based blocks withou
   const host = await render('normal', false);
   assert.equal(host.querySelectorAll('[role="tab"]').length, 3);
   assert.equal(d.textOf(host).includes('$'), false);
-  assert.equal(d.textOf(host.querySelector('.sales-metrics')), 'AtendidasReservas');
+  assert.equal(d.textOf(host.querySelector('.sales-metrics')), 'AtendidasCitas');
   assert.ok(d.textOf(host).includes('Sin permiso de importes'));
   for (const node of host.querySelectorAll('[aria-label],[title]')) assert.equal(`${node.getAttribute('aria-label')}${node.getAttribute('title')}`.includes('$'), false);
   assert.equal(d.textOf(host.querySelector('thead')).includes('Ticket'), false);
-  await d.click(d.getButton('Reservas', host.querySelector('.sales-metrics')!));
+  await d.click(d.getButton('Citas', host.querySelector('.sales-metrics')!));
   assert.match(d.textOf(host.querySelector('.sales-block')), /112/);
 });
 
@@ -79,7 +79,7 @@ test('tabs preserve period and scope, have keyboard navigation, and product/prof
   assert.match(d.textOf(host.querySelector('.sales-detail')), /Muss.*80\.000.*No se suman/);
   await d.cleanup(); globals.__salesSearch = 'vista=profesionales'; host = await render();
   assert.equal(host.querySelectorAll('.sales-rank-row').length, 2);
-  assert.match(d.textOf(host.querySelector('.sales-detail')), /Martín.*80 reservas.*Sus servicios/);
+  assert.match(d.textOf(host.querySelector('.sales-detail')), /Martín.*80 citas.*Sus servicios/);
   assert.equal(host.querySelectorAll('tbody tr').length, 2);
 });
 

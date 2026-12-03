@@ -66,7 +66,7 @@ export default async function CampaignPage({
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-6">
         <DataQualityBanner notice={results.dataQuality} />
-        <CampaignResultsSection m={results.total} weeks={results.weeks} canMoney={results.canMoney} />
+        <CampaignResultsSection m={results.total} weeks={results.weeks} canMoney={results.canMoney} period={results.period} />
         {ledger && ledger.ok ? (
           <CampaignSpendSection
             clientId={client.id}

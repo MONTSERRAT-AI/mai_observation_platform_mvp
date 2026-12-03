@@ -61,6 +61,9 @@
 .rs-sales .sales-card { box-sizing: border-box; min-width: 0; border: 1px solid var(--kE4E6EB,#E4E6EB); border-radius: 16px; background: var(--kFFFFFF,#FFFFFF); box-shadow: 0 1px 2px rgba(18,21,27,.04); padding: 20px 22px; }
 .rs-sales .sales-kpi { display: flex; flex-direction: column; gap: 6px; }
 .rs-sales .sales-kpi > span:first-child { font-size: 12.5px; color: var(--k4A4D54,#4A4D54); }
+/* data-2 PR D: the name and its info button share one row; the button never pushes the value. */
+.rs-sales .sales-kpi-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 18px; }
+.rs-sales .sales-kpi-detail { color: var(--k12151B,#12151B); }
 .rs-sales .sales-kpi-value { font-size: 30px; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .rs-sales .sales-kpi-sub { font-size: 12px; line-height: 1.45; color: var(--k4A4D54,#4A4D54); }
 .rs-sales .sales-locked { display: flex; align-items: center; gap: 6px; padding: 6px 0; font-size: 15px; color: var(--k4A4D54,#4A4D54); }

@@ -113,12 +113,10 @@ export const fmtRoas = (n: number | null | undefined): string =>
 
 /** The definitions shown in the tooltips (one source for the UI and the report). */
 export const DEFINITIONS = {
-  cohort: "Oportunidades que entraron en el periodo y cuyo propio origen es un anuncio de la campaña. Cada etapa cuenta cuántas de ellas llegaron hasta ahí, en cualquier momento hasta hoy.",
-  ventas: "Lo cobrado (pagos registrados, sin anulados) en las citas de esas oportunidades. No es el precio de lista.",
   spend: "Inversión registrada de las semanas (lunes a domingo) que caen en el periodo. Una semana partida entre dos meses se reparte por días.",
   costPerLead: "Inversión ÷ leads. Sin inversión registrada en el periodo se muestra «—».",
   costPerPaid: "Inversión ÷ clientes que pagaron. Sin inversión o sin pagos se muestra «—».",
-  roas: "Ventas ÷ inversión. 2,0× significa que cada peso invertido volvió dos veces en cobros.",
+  roas: "Cobrado de las ventas que entraron ÷ inversión. 2,0× significa que cada peso invertido volvió dos veces en cobros.",
   sinRespuesta: "Leads que no llegaron a reservar y cuyo último mensaje es del cliente: el negocio no le respondió.",
   dejaron: "Leads que no llegaron a reservar y cuyo último mensaje es del negocio, hace 24 h o más: el cliente dejó de responder.",
 } as const;

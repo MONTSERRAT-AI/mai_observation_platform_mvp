@@ -26,7 +26,7 @@ async function render(patch:any={},query='period=2026-11&page=3'){
 const href=()=>new URL(globals.__pipelineQA.navigation.at(-1),'http://localhost');
 test('real compact component: complete snapshot independent of loaded rows, all stage names and one surface',async()=>{
  const host=await render();assert.equal(host.querySelectorAll('.pc-sale').length,1);
- assert.match(d.textOf(host),/25 de 100 ventas iniciadas/);assert.match(d.textOf(host),/45 abiertas · 30 ganadas · 25 perdidas/);
+ assert.match(d.textOf(host),/25 de 100 ventas que entraron/);assert.match(d.textOf(host),/45 abiertas · 30 ganadas · 25 perdidas/);
  assert.match(d.textOf(host),/Abiertas y ganadas · 75/);assert.match(d.textOf(host),/14 por responder/);
  assert.equal(host.querySelectorAll('.pc-stage').length,5);assert.equal(host.querySelectorAll('.pc-surface').length,1);
  assert.match(d.textOf(host),/21–30 de 75 ventas/);assert.equal(host.querySelector('.pc-board'),null);
@@ -35,7 +35,7 @@ test('real compact component: complete snapshot independent of loaded rows, all 
 test('stage filter preserves global scope and search, resets page; selected chip clears stage only',async()=>{
  const host=await render({},'period=2026-11&origin=organico&q=Mar&page=3');
  await d.click(host.querySelectorAll('.pc-stage')[2]);assert.equal(href().searchParams.get('stage'),'booked');assert.equal(href().searchParams.get('page'),null);assert.equal(href().searchParams.get('q'),'Mar');assert.equal(href().searchParams.get('origin'),'organico');
- assert.match(d.textOf(host),/25 de 100 ventas iniciadas/);
+ assert.match(d.textOf(host),/25 de 100 ventas que entraron/);
  await d.cleanup();const selected=await render({filters:{...props().filters,stage:'booked'}},'period=2026-11&stage=booked&q=Mar');
  await d.click(selected.querySelector('[aria-label="Quitar Etapa: Reservó"]'));assert.equal(href().searchParams.get('stage'),null);assert.equal(href().searchParams.get('q'),'Mar');
 });
@@ -53,7 +53,7 @@ test('zero cohort and local search miss have different empty explanations, clear
  assert.match(d.textOf(host),/Sin coincidencias para esta búsqueda/);assert.match(d.textOf(host),/100 ventas en el resumen/);
  await d.click(d.getButton('Ver todas las ventas del periodo',host));assert.equal(href().searchParams.get('period'),'2026-11');assert.equal(href().searchParams.get('q'),null);
  await d.cleanup();const empty=await render({cards:[],summary:{...summary,total:0},cohort:{steps:[],size:0,lost:0},pagination:{page:1,pageSize:10,total:0}});
- assert.match(d.textOf(empty),/No hay ventas iniciadas en este ámbito/);assert.ok(!d.textOf(empty).includes('NaN'));
+ assert.match(d.textOf(empty),/No entraron ventas en este ámbito/);assert.ok(!d.textOf(empty).includes('NaN'));
 });
 test('authorized off-page card opens detail even with no visible rows; close does not send',async()=>{
  const host=await render({cards:[],initialCard:card({id:'offpage',name:'Fuera de página'})},'period=2026-11&opp=offpage');

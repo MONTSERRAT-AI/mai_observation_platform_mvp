@@ -20,7 +20,7 @@ import {
   type Outcome,
   type ValueDashboardData,
 } from "@worker/analytics/valueDashboardModel.js";
-import { METRICS } from "@worker/metrics/dictionary.js";
+import { METRICS, metricHelp, metricLine } from "@worker/metrics/dictionary.js";
 
 /**
  * VALUE DASHBOARD — the presentation model. Pure (no React, no DB): every text, state and
@@ -117,12 +117,18 @@ const TIPO: Record<MetricId, string> = {
   val: "Precio de lista guardado en la cita: no es dinero cobrado.",
   time: "Calculado con supuestos del negocio.",
 };
-export const METRIC_TEXT: Record<MetricId, { label: string; cuenta: string; excluye: string; tipo: string }> = Object.fromEntries(
+type MetricText = { label: string; cuenta: string; excluye: string; fecha: string; tipo: string };
+export const METRIC_TEXT: Record<MetricId, MetricText> = Object.fromEntries(
   (Object.keys(DICT) as MetricId[]).map((id) => {
-    const m = METRICS[DICT[id]];
-    return [id, { label: m.label, cuenta: m.counts, excluye: m.excludes, tipo: TIPO[id] }];
+    const h = metricHelp(DICT[id]);
+    return [id, { label: h.title, cuenta: h.counts, excluye: h.excludes, fecha: h.dateBasis, tipo: TIPO[id] }];
   }),
-) as Record<MetricId, { label: string; cuenta: string; excluye: string; tipo: string }>;
+) as Record<MetricId, MetricText>;
+
+/** The card's one line under the value (universe · date basis), from the dictionary. */
+export function metricLineOf(id: MetricId, period: { ofPhrase: string; inPhrase: string }): string {
+  return metricLine(DICT[id], period);
+}
 
 /* ------------------------------------------------------------------ deltas -- */
 

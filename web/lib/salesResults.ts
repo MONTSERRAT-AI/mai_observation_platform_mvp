@@ -69,7 +69,7 @@ export function salesWithoutMoney(view: SalesView): SalesView {
 export function salesCsv(rows: SalesResultRow[], tab: SalesTab, canMoney: boolean): string {
   const heading = tab === "productos"
     ? ["Producto", "Unidades", ...(canMoney ? ["Cobrado en productos (COP)"] : [])]
-    : [tab === "profesionales" ? "Profesional" : "Servicio", "Reservas", "Atendidas", "No llegaron", ...(tab === "servicios" ? ["Sin cerrar", "Próximas"] : []), "% atendidas", ...(canMoney ? ["Cobrado en servicios (COP)", ...(tab === "servicios" ? ["Ticket promedio (COP)"] : [])] : [])];
+    : [tab === "profesionales" ? "Profesional" : "Servicio", "Citas", "Atendidas", "No llegaron", ...(tab === "servicios" ? ["Sin cerrar", "Próximas"] : []), "% atendidas", ...(canMoney ? ["Cobrado en servicios (COP)", ...(tab === "servicios" ? ["Ticket promedio (COP)"] : [])] : [])];
   const total: SalesResultRow = { key: "total", name: "Total", bookings: 0, attended: 0, noShows: 0, unclosed: 0, upcoming: 0, quantity: 0, sales: null, ...(canMoney ? { money: { cobrado: 0, ticket: null } } : {}) };
   for (const r of rows) {
     total.bookings += r.bookings; total.attended += r.attended; total.noShows += r.noShows; total.unclosed += r.unclosed; total.upcoming += r.upcoming; total.quantity += r.quantity;

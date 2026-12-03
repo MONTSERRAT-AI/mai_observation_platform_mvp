@@ -132,6 +132,9 @@ export interface ValuePeriod extends Omit<Period, 'key'> {
   inProgress: boolean;
   customFrom: string;
   customTo: string;
+  /** The dictionary line phrases («de noviembre» / «en noviembre»). */
+  ofPhrase: string;
+  inPhrase: string;
 }
 
 export const VALUE_PERIOD_RULES: ResolveOptions = { customNotAfterToday: true, maxCustomDays: PERIOD_MAX_DAYS };
@@ -156,6 +159,8 @@ export function valuePeriodOf(p: MetricsPeriod): ValuePeriod {
     inProgress: p.inProgress,
     customFrom: p.customFrom,
     customTo: p.customTo,
+    ofPhrase: p.ofPhrase,
+    inPhrase: p.inPhrase,
   };
 }
 
