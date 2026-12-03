@@ -14,6 +14,7 @@ import {
   recordedPaymentSql,
   windowWhere,
   type AppointmentBasis,
+  type AppointmentState,
 } from '../../metrics/sql.js';
 
 /**
@@ -28,7 +29,7 @@ export interface MetricsWindow {
   toIso?: string | null;
 }
 
-export type OutcomeGroup = 'service' | 'staff' | 'origin' | 'day';
+export type OutcomeGroup = 'service' | 'staff' | 'origin' | 'day' | 'state';
 
 export interface OutcomeFilter {
   /** Which date puts an appointment in the window: the visit (start) or when it was booked (created). */
@@ -50,6 +51,8 @@ export interface OutcomeRow {
   staff_name?: string | null;
   origin?: string;
   day?: string;
+  /** groupBy 'state': attended · no_show · unclosed · upcoming · cancelled (D3). */
+  state?: AppointmentState;
   /** «Citas» = not cancelled = attended + no_show + unclosed + upcoming. */
   booked: number;
   attended: number;
@@ -59,6 +62,9 @@ export interface OutcomeRow {
   cancelled: number;
   /** All appointments of the group, cancelled included («reservas creadas» counts them). */
   with_cancelled: number;
+  /** List price (price_snapshot) of ALL the group's appointments (cancelled included) and how many have one. */
+  list_price: number;
+  with_price: number;
   /** List price (price_snapshot) of the unclosed / upcoming ones — a reference, never «cobrado». */
   unclosed_list_price: number;
   upcoming_list_price: number;
@@ -74,6 +80,9 @@ export interface OutcomeRow {
   paid_visits: number;
 }
 
+/** The D3 state of `a`, with the read's `now` bound as $3. */
+const STATE = appointmentStateSql('a', '$3');
+
 const GROUP_COLS: Record<OutcomeGroup, { select: (tzParam: string, basisCol: string) => string; group: (basisCol: string, tzParam: string) => string }> = {
   service: {
     select: () => `a.service_id, COALESCE(max(sv.name), max(a.service_name_snapshot)) AS service_name`,
@@ -81,6 +90,7 @@ const GROUP_COLS: Record<OutcomeGroup, { select: (tzParam: string, basisCol: str
   },
   staff: { select: () => `a.staff_id, max(st.name) AS staff_name`, group: () => 'a.staff_id' },
   origin: { select: () => `a.origin`, group: () => 'a.origin' },
+  state: { select: () => `${STATE} AS state`, group: () => STATE },
   day: {
     select: (tz, col) => `to_char(a.${col} AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day`,
     group: (col, tz) => `to_char(a.${col} AT TIME ZONE ${tz}, 'YYYY-MM-DD')`,
@@ -116,7 +126,7 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
     params.push(f.tz);
     tzParam = `$${params.length}`;
   }
-  const state = appointmentStateSql('a', '$3');
+  const state = STATE;
   const selects = groups.map((g) => GROUP_COLS[g].select(tzParam, col));
   const groupBy = groups.map((g) => GROUP_COLS[g].group(col, tzParam));
   const r = await query<Record<string, unknown>>(
@@ -128,6 +138,8 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
             count(*) FILTER (WHERE ${state} = 'upcoming')::int AS upcoming,
             count(*) FILTER (WHERE ${state} = 'cancelled')::int AS cancelled,
             count(*)::int AS with_cancelled,
+            COALESCE(SUM(a.price_snapshot), 0)::text AS list_price,
+            count(a.price_snapshot)::int AS with_price,
             COALESCE(SUM(a.price_snapshot) FILTER (WHERE ${state} = 'unclosed'), 0)::text AS unclosed_list_price,
             COALESCE(SUM(a.price_snapshot) FILTER (WHERE ${state} = 'upcoming'), 0)::text AS upcoming_list_price,
             count(a.price_snapshot) FILTER (WHERE ${state} = 'upcoming')::int AS upcoming_with_price,
@@ -152,6 +164,7 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
     ...(groups.includes('staff') ? { staff_id: x.staff_id as string, staff_name: (x.staff_name as string | null) ?? null } : {}),
     ...(groups.includes('origin') ? { origin: x.origin as string } : {}),
     ...(groups.includes('day') ? { day: x.day as string } : {}),
+    ...(groups.includes('state') ? { state: x.state as AppointmentState } : {}),
     booked: num(x.booked),
     attended: num(x.attended),
     no_show: num(x.no_show),
@@ -159,6 +172,8 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
     upcoming: num(x.upcoming),
     cancelled: num(x.cancelled),
     with_cancelled: num(x.with_cancelled),
+    list_price: num(x.list_price),
+    with_price: num(x.with_price),
     unclosed_list_price: num(x.unclosed_list_price),
     upcoming_list_price: num(x.upcoming_list_price),
     upcoming_with_price: num(x.upcoming_with_price),
@@ -179,7 +194,7 @@ export async function appointmentTotals(tenantId: string, clientId: string, w: M
 
 export const sumOutcomes = (rows: OutcomeRow[]): OutcomeRow => {
   const z: OutcomeRow = {
-    booked: 0, attended: 0, no_show: 0, unclosed: 0, upcoming: 0, cancelled: 0, with_cancelled: 0,
+    booked: 0, attended: 0, no_show: 0, unclosed: 0, upcoming: 0, cancelled: 0, with_cancelled: 0, list_price: 0, with_price: 0,
     unclosed_list_price: 0, upcoming_list_price: 0, upcoming_with_price: 0, attended_untracked: 0, attended_untracked_list_price: 0,
     collected_total: 0, collected_services: 0, collected_products: 0, paid_visits: 0,
   };
@@ -353,11 +368,13 @@ export async function cohortMoney(tenantId: string, clientId: string, w: Metrics
 
 /**
  * The money bridge «Cobrado de las citas del periodo» (Ventas, by appointment date, every source)
- * → «Cobrado de las ventas que entraron en el periodo · en Pagó» (Pipeline, cohort). Every recorded
- * payment is classified once, so the identity is exact:
- *   byDate − noSale − otherCohort − cohortNotInPaid + cohortOutsideWindow = pipelinePaid
+ * → «Cobrado de las ventas que entraron» (Pipeline and Campañas, cohort). Every recorded payment is
+ * classified once, so the identity is exact:
+ *   byDate − noSale − otherCohort + cohortOutsideWindow = cohortCollected
  * and, toward Valor de la automatización:
  *   byDate − team = automation
+ * `cohortNotInPaid` (part of cohortCollected on sales not in Pagó today) and `pipelinePaid` (the
+ * part on sales in Pagó) are informative.
  */
 export interface MoneyBridge {
   byDate: number;
@@ -367,6 +384,7 @@ export interface MoneyBridge {
   otherCohort: number;
   cohortNotInPaid: number;
   cohortOutsideWindow: number;
+  cohortCollected: number;
   pipelinePaid: number;
   team: number;
   automation: number;
@@ -402,7 +420,8 @@ export async function moneyBridge(tenantId: string, clientId: string, w: { fromI
             COALESCE(SUM(total) FILTER (WHERE in_window AND NOT has_sale), 0)::text AS no_sale,
             COALESCE(SUM(total) FILTER (WHERE in_window AND has_sale AND in_cohort IS NOT TRUE), 0)::text AS other_cohort,
             COALESCE(SUM(total) FILTER (WHERE in_window AND in_cohort AND NOT paid_stage), 0)::text AS cohort_not_in_paid,
-            COALESCE(SUM(total) FILTER (WHERE NOT in_window AND in_cohort AND paid_stage), 0)::text AS cohort_outside_window,
+            COALESCE(SUM(total) FILTER (WHERE NOT in_window AND in_cohort), 0)::text AS cohort_outside_window,
+            COALESCE(SUM(total) FILTER (WHERE in_cohort), 0)::text AS cohort_collected,
             COALESCE(SUM(total) FILTER (WHERE in_cohort AND paid_stage), 0)::text AS pipeline_paid,
             COALESCE(SUM(total) FILTER (WHERE in_window AND origin <> ALL($5::text[])), 0)::text AS team,
             COALESCE(SUM(total) FILTER (WHERE in_window AND origin = ANY($5::text[])), 0)::text AS automation
@@ -418,6 +437,7 @@ export async function moneyBridge(tenantId: string, clientId: string, w: { fromI
     otherCohort: num(x.other_cohort),
     cohortNotInPaid: num(x.cohort_not_in_paid),
     cohortOutsideWindow: num(x.cohort_outside_window),
+    cohortCollected: num(x.cohort_collected),
     pipelinePaid: num(x.pipeline_paid),
     team: num(x.team),
     automation: num(x.automation),
@@ -475,7 +495,7 @@ export async function countBridge(tenantId: string, clientId: string, w: { fromI
 /** The closing residuals of both bridges — 0 when the identities hold. */
 export function bridgeResiduals(m: MoneyBridge, c: CountBridge): { ventasPipeline: number; ventasValor: number; citasReservas: number } {
   return {
-    ventasPipeline: m.byDate - m.noSale - m.otherCohort - m.cohortNotInPaid + m.cohortOutsideWindow - m.pipelinePaid,
+    ventasPipeline: m.byDate - m.noSale - m.otherCohort + m.cohortOutsideWindow - m.cohortCollected,
     ventasValor: m.byDate - m.team - m.automation,
     citasReservas: c.citas - c.team - c.automationCreatedOutside + c.automationDatedOutside + c.automationCancelled - c.reservasCreadas,
   };

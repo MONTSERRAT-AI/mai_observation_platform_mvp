@@ -7,7 +7,9 @@ import { after, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedSiteForClient, seedWorkflow } from './fixtures.js';
 import { MAPPINGS_FINGERPRINT_SQL, runTagged } from '../../src/db/repositories/valueDashboard.js';
-import { resolvePeriod } from '../../src/analytics/valueDashboardModel.js';
+import { resolveValuePeriod } from '../../src/analytics/valueDashboardModel.js';
+import { appointmentOutcomes } from '../../src/db/repositories/metrics.js';
+import { AUTOMATION_ORIGINS } from '../../src/metrics/sql.js';
 
 /**
  * VALUE DASHBOARD — server behaviour against a real local test database:
@@ -56,7 +58,8 @@ const { proposeValueAssumptionsAction, confirmValueAssumptionsAction } = await i
 after(closeDb);
 
 const NOW = new Date('2026-10-19T17:00:00Z'); // 12:00 in Bogotá
-const P30 = { key: '30' as const };
+// data-2 / D2: the shared period params («Últimos 30 días» = 30 full local days ending today).
+const P30 = { period: 'last_30' };
 const iso = (s: string) => new Date(s).toISOString();
 
 async function appt(s: { tenantId: string; siteId: string; staffA: string; serviceHaircut: string }, clientId: string, o: {
@@ -154,6 +157,10 @@ test('metrics: channels, unknown vs $0, other client/tenant excluded, conversati
     assert.equal(d.created.team.completed.count, 1);
     assert.equal(d.created.n8n.no_show.count, 0, 'created before the period: not in «creadas»');
     assert.equal(d.dated.n8n.no_show.count, 1, '…but dated in it: in «atendidas»');
+    // D1: «valor generado» is money by appointment date. No payment can exist before the client's
+    // payment tracking started, so an attended visit then counts its list price, marked «estimado».
+    assert.deepEqual(d.dated.n8n.completed, { count: 2, withPrice: 2, value: 50000, estimated: 50000 });
+    assert.equal(d.dated.n8n.no_show.value, 0, 'a no-show has no money and no estimate');
     // Nothing from the other tenant (777000) or the other client (999000).
     const all = JSON.stringify(d);
     assert.ok(!all.includes('777000') && !all.includes('999000'), 'no foreign amounts');
@@ -239,7 +246,7 @@ test('evidence: habilitable contrast is NOT enough — an approved review coveri
 
 /* ------------------------------------------------- extensions vs spec queries -- */
 
-test('extensions agree with the validated queries: Q4d≡Q4a, Q4bd≡Q4b, Q5h⊇Q5, Q8w≡Q8, Q2d≡Q2', async () => {
+test('the module agrees with the validated queries (Q4a, Q4b); extensions: Q5h⊇Q5, Q8w≡Q8', async () => {
   const s = await seedScenario();
   try {
     const { connectionId } = await seedWorkflow(s.tenantId, s.clientId, 'wf-x');
@@ -252,21 +259,23 @@ test('extensions agree with the validated queries: Q4d≡Q4a, Q4bd≡Q4b, Q5h⊇
     for (const st of ['success', 'error', 'crashed', 'success'])
       await query(`INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at) VALUES ($1, $2, $3, 'wf-x', $4, '2026-10-10T12:00:00Z')`, [s.tenantId, connectionId, randomUUID(), st]);
 
-    const p = resolvePeriod(P30, NOW, 'America/Bogota');
+    const p = resolveValuePeriod(P30, NOW, 'America/Bogota');
     assert.ok(p.ok);
     const base = { tenant: s.tenantId, client: s.clientId, from: p.period.startUtc, to: p.period.endUtc, tz: 'America/Bogota' };
 
     const sum = (rows: Array<Record<string, unknown>>, k: string) => rows.reduce((n, r) => n + Number(r[k] ?? 0), 0);
+    // data-2: the screen reads its reservations from the metrics module; with no test data in the
+    // fixture, the module's totals must equal the spec's validated Q4a (by creation) and Q4b (by date).
+    const w = { fromIso: p.period.startUtc, toIso: p.period.endUtc };
     const q4a = (await runTagged('Q4a', base)).filter((r) => ['n8n', 'public'].includes(String(r.canal)));
-    const q4d = await runTagged('Q4d', base);
-    assert.equal(sum(q4d, 'citas'), sum(q4a, 'reservas_creadas'));
-    assert.equal(sum(q4d, 'con_precio'), sum(q4a, 'con_precio'));
-    assert.equal(sum(q4d, 'valor'), sum(q4a, 'valor'));
+    const created = await appointmentOutcomes(s.tenantId, s.clientId, w, NOW, { basis: 'created', origins: AUTOMATION_ORIGINS, groupBy: ['day'], tz: 'America/Bogota' });
+    assert.equal(created.reduce((n, r) => n + r.with_cancelled, 0), sum(q4a, 'reservas_creadas'));
+    assert.equal(created.reduce((n, r) => n + r.with_price, 0), sum(q4a, 'con_precio'));
+    assert.equal(created.reduce((n, r) => n + r.list_price, 0), sum(q4a, 'valor'));
 
     const q4b = (await runTagged('Q4b', base)).filter((r) => ['n8n', 'public'].includes(String(r.canal)) && r.estado === 'completed');
-    const q4bd = await runTagged('Q4bd', base);
-    assert.equal(sum(q4bd, 'citas'), sum(q4b, 'citas_del_periodo'));
-    assert.equal(sum(q4bd, 'valor'), sum(q4b, 'valor'));
+    const dated = await appointmentOutcomes(s.tenantId, s.clientId, w, NOW, { basis: 'start', origins: AUTOMATION_ORIGINS, groupBy: [] });
+    assert.equal(dated[0].attended, sum(q4b, 'citas_del_periodo'));
 
     const q5 = (await runTagged('Q5', base))[0];
     const q5h = Object.fromEntries((await runTagged('Q5h', base)).map((r) => [String(r.franja), Number(r.reservas)]));

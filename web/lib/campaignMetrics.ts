@@ -123,15 +123,6 @@ export const DEFINITIONS = {
   dejaron: "Leads que no llegaron a reservar y cuyo último mensaje es del negocio, hace 24 h o más: el cliente dejó de responder.",
 } as const;
 
-// ── the period default ──────────────────────────────────────────────────────────────────────────
-/** The last CLOSED month as a period key ("YYYY-MM") in the business timezone. */
-export function lastClosedMonthKey(now: Date, tz: string): string {
-  const p = utcToZonedParts(now, tz);
-  const y = p.month === 1 ? p.year - 1 : p.year;
-  const m = p.month === 1 ? 12 : p.month - 1;
-  return `${y}-${String(m).padStart(2, "0")}`;
-}
-
 // ── the data-quality banner ──────────────────────────────────────────────────────────────────────
 export interface DataQuality {
   /** The banner title: "Datos incompletos antes del 23 oct". */

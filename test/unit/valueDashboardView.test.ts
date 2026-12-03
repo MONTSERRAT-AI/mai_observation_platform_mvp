@@ -10,6 +10,8 @@ import {
   lensFromRows,
   pendingProposal,
   resolvePeriod,
+  resolveValuePeriod,
+  valuePeriodParamsFrom,
   versionForDay,
   type AssumptionVersion,
   type UnitDay,
@@ -24,6 +26,7 @@ import {
   fmtCOP,
   fmtRange,
   kpis,
+  METRIC_TEXT,
   outOfHoursView,
   qualityRows,
   reservationNotes,
@@ -137,7 +140,7 @@ test('pending proposal = a proposal newer than the latest confirmation', () => {
 /* ------------------------------------------------------ presentation copy -- */
 
 function fixture(over: Partial<ValueDashboardData> = {}): ValueDashboardData {
-  const period = resolvePeriod({ key: '30' }, new Date('2026-10-19T17:00:00Z'), 'America/Bogota');
+  const period = resolveValuePeriod({ period: 'last_30' }, new Date('2026-10-19T17:00:00Z'), 'America/Bogota');
   if (!period.ok) throw new Error('period');
   return {
     generatedAt: '2026-10-19T17:00:00Z',
@@ -177,7 +180,12 @@ function fixture(over: Partial<ValueDashboardData> = {}): ValueDashboardData {
   };
 }
 
-const BANNED = [/ahorr(o|ado)/i, /resuelt/i, /cobrad[oa]\b(?! )/i, /facturad/i, /verificad/i, /Completa el precio del servicio/i, /se habrían perdido(?! sin)/i];
+// The KPI order (D1): reservas creadas · valor generado (cobrado) · reservado para después · tiempo.
+const RES = 0, GEN = 1, LATER = 2, TIME = 3;
+
+// data-2 / D1: «cobrado» is now the RIGHT word for the money — what is banned is calling a list price
+// money, the old «valor de reservas creadas», and BUG-1's false «no hay registro de pagos».
+const BANNED = [/ahorr(o|ado)/i, /resuelt/i, /facturad/i, /verificad/i, /Completa el precio del servicio/i, /se habrían perdido(?! sin)/i, /no hay registro de pagos/i, /no hay pagos/i, /Valor de reservas creadas/i];
 function allText(d: ValueDashboardData): string {
   const ev = estimateView(d);
   const parts: unknown[] = [kpis(d, ev), qualityRows(d), outOfHoursView(d), evidenceCopy(d)];
@@ -188,33 +196,65 @@ function allText(d: ValueDashboardData): string {
 }
 function assertCopyRules(d: ValueDashboardData, label: string) {
   const t = allText(d);
-  for (const re of BANNED) {
-    // The two allowed phrasings that NEGATE the claim («no es dinero cobrado», «no significa resuelta»).
-    const cleaned = t.replace(/no es dinero cobrado/gi, '').replace(/no equivale a dinero cobrado/gi, '').replace(/no dinero cobrado/gi, '');
-    assert.ok(!re.test(cleaned), `${label}: banned wording ${re}`);
-  }
+  for (const re of BANNED) assert.ok(!re.test(t), `${label}: banned wording ${re}`);
 }
+
+test('D1: «Valor generado» = cobrado by appointment date (any list price stays out); estimado only before tracking', () => {
+  const dated = lensFromRows([
+    { canal: 'n8n', estado: 'attended', count: 3, withPrice: 3, value: 120000 },
+    { canal: 'public', estado: 'attended', count: 1, withPrice: 1, value: 30000, estimated: 30000 },
+    { canal: 'team', estado: 'attended', count: 5, withPrice: 5, value: 500000 },
+  ]);
+  const created = lensFromRows([
+    { canal: 'n8n', estado: 'upcoming', count: 2, withPrice: 2, value: 80000 },
+    { canal: 'n8n', estado: 'attended', count: 3, withPrice: 3, value: 999999 },
+  ]);
+  const d = fixture({ created, dated });
+  const k = kpis(d, estimateView(d));
+  assert.equal(k[GEN].label, 'Valor generado por la automatización');
+  assert.equal(k[GEN].value, fmtCOP(150000), 'the team is a reference only, never in the automation total');
+  assert.equal(k[GEN].kind, 'estimate', 'part of it is a list price standing in for a charge');
+  assert.ok(k[GEN].note.includes(`${fmtCOP(30000)} estimado`));
+  assert.equal(k[LATER].label, 'Reservado para después');
+  assert.equal(k[LATER].value, fmtCOP(80000), 'only what has not happened yet — the attended list price is not «reservado»');
+  assert.equal(METRIC_TEXT.comp.label, 'Valor generado por la automatización', 'the help text is the dictionary entry');
+  assert.ok(!/no hay registro de pagos|no hay pagos/i.test(JSON.stringify(METRIC_TEXT)), 'BUG-1: the help never says there are no payments');
+  assertCopyRules(d, 'D1');
+});
+
+test('D3: «sin cerrar» is neither reservado nor atendida, and the notes say so', () => {
+  const created = lensFromRows([
+    { canal: 'n8n', estado: 'unclosed', count: 2, withPrice: 2, value: 70000 },
+    { canal: 'n8n', estado: 'upcoming', count: 1, withPrice: 1, value: 40000 },
+  ]);
+  const d = fixture({ created });
+  const k = kpis(d, estimateView(d));
+  assert.equal(k[LATER].value, fmtCOP(40000));
+  assert.ok(reservationNotes(d, 'creadas', 'count').some((n) => n.warn && n.text.includes('sin cerrar')));
+  const g = detailGroups(d, 'res', estimateView(d));
+  assert.deepEqual(g[1].rows.map((r) => r.label), ['Atendidas', 'No llegaron', 'Sin cerrar', 'Próximas', 'Canceladas']);
+  assertCopyRules(d, 'D3');
+});
 
 test('copy: all prices missing → «Valor desconocido», never $0, and no backfill instruction', () => {
   const created = lensFromRows([
-    { canal: 'n8n', estado: 'completed', count: 3, withPrice: 0, value: null },
-    { canal: 'public', estado: 'scheduled', count: 2, withPrice: 0, value: null },
+    { canal: 'n8n', estado: 'upcoming', count: 3, withPrice: 0, value: null },
+    { canal: 'public', estado: 'upcoming', count: 2, withPrice: 0, value: null },
   ]);
-  const d = fixture({ created, dated: created });
+  const d = fixture({ created });
   const k = kpis(d, estimateView(d));
-  assert.equal(k[1].value, 'Valor desconocido');
-  assert.equal(k[2].value, 'Valor desconocido');
-  assert.ok(!JSON.stringify(k).includes('$0'));
+  assert.equal(k[LATER].value, 'Valor desconocido');
+  assert.equal(k[GEN].value, '$0', 'no appointment dated in the period: measured zero');
   assert.ok(reservationNotes(d, 'creadas', 'value').some((n) => n.text.includes('desconocido, no $0')));
   assertCopyRules(d, 'all unpriced');
 });
 
 test('copy: free appointments ($0 saved) → $0, explained as a real price, not as missing', () => {
-  const created = lensFromRows([{ canal: 'public', estado: 'completed', count: 2, withPrice: 2, value: 0 }]);
-  const d = fixture({ created, dated: created });
+  const created = lensFromRows([{ canal: 'public', estado: 'upcoming', count: 2, withPrice: 2, value: 0 }]);
+  const d = fixture({ created });
   const k = kpis(d, estimateView(d));
-  assert.equal(k[1].value, '$0');
-  assert.equal(k[1].note, 'Precio guardado en la cita, no dinero cobrado');
+  assert.equal(k[LATER].value, '$0');
+  assert.equal(k[LATER].note, '2 citas por ocurrir · precio de lista, no cobrado');
   const notes = reservationNotes(d, 'creadas', 'value');
   assert.ok(notes.some((n) => n.text.includes('$0 (servicios gratuitos)')));
   assert.ok(!notes.some((n) => n.warn), 'no missing-price warning');
@@ -223,13 +263,13 @@ test('copy: free appointments ($0 saved) → $0, explained as a real price, not 
 
 test('copy: mix of priced and unpriced → partial value with the missing count', () => {
   const created = lensFromRows([
-    { canal: 'n8n', estado: 'completed', count: 4, withPrice: 3, value: 150000 },
+    { canal: 'n8n', estado: 'upcoming', count: 4, withPrice: 3, value: 150000 },
     { canal: 'n8n', estado: 'cancelled', count: 1, withPrice: 1, value: 50000 },
   ]);
-  const d = fixture({ created, dated: created });
+  const d = fixture({ created });
   const k = kpis(d, estimateView(d));
-  assert.equal(k[1].value, fmtCOP(150000));
-  assert.equal(k[1].note, '1 cita sin precio fuera del cálculo');
+  assert.equal(k[LATER].value, fmtCOP(150000));
+  assert.equal(k[LATER].note, '1 cita sin precio fuera del cálculo');
   const g = detailGroups(d, 'val', estimateView(d));
   assert.ok(!JSON.stringify(g).includes('Completa el precio'), 'removed backfill text');
   assertCopyRules(d, 'mix');
@@ -238,9 +278,10 @@ test('copy: mix of priced and unpriced → partial value with the missing count'
 test('copy: no activity → measured zeros; estimate not configured has no number', () => {
   const d = fixture();
   const k = kpis(d, estimateView(d));
-  assert.equal(k[0].value, '0');
-  assert.equal(k[1].value, '$0');
-  assert.equal(k[3].value, 'Configura tu estimación');
+  assert.equal(k[RES].value, '0');
+  assert.equal(k[GEN].value, '$0');
+  assert.equal(k[LATER].value, '$0');
+  assert.equal(k[TIME].value, 'Configura tu estimación');
   assert.equal(outOfHoursView(d).pct, 'Sin reservas del bot en el periodo');
   assertCopyRules(d, 'empty');
 });
@@ -250,10 +291,10 @@ test('copy: tracking mid-period and comparison unavailable are stated', () => {
     comparison: { available: false, reason: 'Sin comparación: la agenda registra citas desde el 2026-10-02' },
     coverage: { coveredDays: 18, since: '2026-10-02' },
     cohort: { tracking: { startedAt: '2026-10-07T05:00:00Z', effectiveStart: '2026-10-07T05:00:00Z', partial: true }, rows: [] },
-    created: lensFromRows([{ canal: 'n8n', estado: 'completed', count: 1, withPrice: 1, value: 1000 }]),
+    created: lensFromRows([{ canal: 'n8n', estado: 'attended', count: 1, withPrice: 1, value: 1000 }]),
   });
   const k = kpis(d, estimateView(d));
-  assert.equal(k[0].delta.text, 'Sin comparación disponible');
+  assert.equal(k[RES].delta.text, 'Sin comparación disponible');
   const q = qualityRows(d);
   assert.ok(q.find((r) => r.label === 'Reservas')!.text.includes('18 de 30 días'));
   assert.ok(q.find((r) => r.label === 'Origen de clientes')!.status.startsWith('Desde'));
@@ -265,8 +306,8 @@ test('copy: estimate confirmed without conversations is labelled partial, page-o
   d.units = Array.from({ length: 30 }, (_, i) => ({ day: `2026-10-${String(i + 1).padStart(2, '0')}`, u1: null, u2: null, u3: i % 2 }));
   const ev = estimateView(d);
   const k = kpis(d, ev);
-  assert.equal(k[3].note, 'Estimación parcial: solo página de reservas');
-  assert.equal(k[3].kind, 'estimate');
+  assert.equal(k[TIME].note, 'Estimación parcial: solo página de reservas');
+  assert.equal(k[TIME].kind, 'estimate');
   assertCopyRules(d, 'estimate partial');
 });
 
@@ -280,28 +321,46 @@ test('format: ranges in Spanish and exact pesos', () => {
 
 test('tooltips: exact numbers per segment and per day; unknown stays unknown, never $0', () => {
   const created = lensFromRows([
-    { canal: 'n8n', estado: 'completed', count: 3, withPrice: 2, value: 90000 },
+    { canal: 'n8n', estado: 'attended', count: 3, withPrice: 2, value: 90000 },
     { canal: 'n8n', estado: 'cancelled', count: 1, withPrice: 1, value: 40000 },
-    { canal: 'public', estado: 'scheduled', count: 2, withPrice: 0, value: null },
+    { canal: 'public', estado: 'upcoming', count: 2, withPrice: 0, value: null },
   ]);
-  const d = fixture({ created, dated: created });
+  const d = fixture({ created });
   const bot = channelRows(d, 'creadas', 'count').find((r) => r.channel === 'n8n')!;
   const done = bot.segments.find((x) => x.key === 'completed')!;
-  assert.equal(done.tip.title, 'Bot de WhatsApp · Completadas');
-  assert.deepEqual(done.tip.lines, ['3 citas · 75% del canal', '$90.000 · 1 cita sin precio']);
-  const canc = bot.segments.find((x) => x.key === 'cancelled')!;
-  assert.equal(canc.tip.lines[1], '$40.000 · no suma al valor');
+  assert.equal(done.tip.title, 'Bot de WhatsApp · Atendidas');
+  assert.deepEqual(done.tip.lines, ['3 citas · 75% del canal'], 'an attended list price is never shown as money');
   const page = channelRows(d, 'creadas', 'value').find((r) => r.channel === 'public')!;
-  assert.ok(page.segments.find((x) => x.key === 'pending')!.tip.lines[0].startsWith('Valor desconocido'));
+  assert.ok(page.segments.find((x) => x.key === 'upcoming')!.tip.lines[0].startsWith('Valor desconocido'));
 
   d.daily = [
-    { day: '2026-10-05', created: 2, reserved: { count: 2, withPrice: 0, value: null }, completed: { count: 0, withPrice: 0, value: 0 } },
+    { day: '2026-10-05', created: 2, reserved: { count: 2, withPrice: 0, value: null }, collected: { count: 1, withPrice: 1, value: 45000 } },
   ];
   const ev = estimateView(d);
   const [val] = dailyBars(d, 'val', ev);
   assert.equal(val.v, null);
   assert.equal(val.tip.title, '5 oct 2026');
-  assert.deepEqual(val.tip.lines, ['Valor desconocido: sin precio guardado', '2 citas vigentes']);
+  assert.deepEqual(val.tip.lines, ['Valor desconocido: sin precio guardado', '2 reservas por ocurrir']);
+  const [comp] = dailyBars(d, 'comp', ev);
+  assert.equal(comp.v, 45000);
+  assert.deepEqual(comp.tip.lines, [`${fmtCOP(45000)} cobrado`, '1 cita con fecha ese día']);
   const [res] = dailyBars(d, 'res', ev);
-  assert.deepEqual(res.tip.lines, ['2 reservas automatizadas', 'Valor vigente desconocido: sin precio guardado']);
+  assert.deepEqual(res.tip.lines, ['2 reservas automatizadas', 'Reservado para después: sin precio guardado']);
+});
+
+test('D2: the value period is THE shared one — calendar month vs the previous, custom ≤ 92 days and not in the future', () => {
+  const now = new Date('2026-10-19T03:00:00Z'); // still 18 oct in Bogotá
+  const m = resolveValuePeriod({}, now, 'America/Bogota');
+  assert.ok(m.ok);
+  assert.equal(m.period.key, 'this_month');
+  assert.equal(m.period.fromDay, '2026-10-01');
+  assert.equal(m.period.toDay, '2026-10-31');
+  assert.equal(m.period.prevFromDay, '2026-09-01');
+  assert.equal(m.period.prevDays, 30, 'September: the comparison window has its own length');
+  assert.equal(m.period.compareLine, 'Oct 2026 (en curso) vs Sep 2026');
+  const r7 = resolveValuePeriod({ period: 'last_7' }, now, 'America/Bogota');
+  assert.ok(r7.ok && r7.period.fromDay === '2026-10-12' && r7.period.toDay === '2026-10-18');
+  assert.equal(resolveValuePeriod({ period: 'custom', from: '2026-10-01', to: '2026-10-25' }, now, 'America/Bogota').ok, false, 'past today');
+  assert.equal(resolveValuePeriod({ period: 'custom', from: '2026-01-01', to: '2026-10-01' }, now, 'America/Bogota').ok, false, '> 92 days');
+  assert.deepEqual(valuePeriodParamsFrom({ periodo: '7' }), { period: 'last_7' }, 'an old link still opens its period');
 });

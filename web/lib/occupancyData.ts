@@ -23,6 +23,8 @@ import {
 } from "./occupancyView";
 import { occupancyBusyDays, occupancyBusyHours, occupancyDailyFromHeatmap, occupancyHoursForDay, type OccupancyResultsData, occupancyHistoryBuckets } from './occupancyResults';
 import {resolveOccupancyNavigation,occupancyMonthWeekBuckets,occupancyYearMonthStarts,occupancyHasMissingDays} from './occupancyNavigation';
+import { resolveMetricsPeriod } from "@worker/metrics/period.js";
+import { occupancyPct } from "./occupancyView";
 
 /**
  * JP-8 §3/§4 — the server loader for the Ocupación screen. ALL permission enforcement lives here
@@ -127,6 +129,10 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
   const monthAnchor=(navigation.contextMonth??anchor.slice(0,7))+'-01';
   const monthScope=periodRange('month',monthAnchor),yearScope=periodRange('year',anchor);
   const monthStarts=occupancyYearMonthStarts(anchor);
+  // The month level's comparison comes from THE period resolver (src/metrics/period.ts), so «Nov 2026
+  // vs Oct 2026» and the previous month's window are the ones every other results screen uses.
+  const monthPeriod = navigation.level==='weeks' ? resolveMetricsPeriod({ period: monthAnchor.slice(0,7) }, new Date(), tz) : null;
+  const prevMonth = monthPeriod?.compare ?? null;
   // Keep historical buckets separate from the chosen period and next-seven-day
   // window. A missing historical calculation must not become a fabricated zero.
   const reads = await Promise.allSettled([
@@ -135,12 +141,14 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
     occupancySeriesByStaff(tenantId, client.id, trendStarts[0] ?? period.from, period.to, granularity==='year'?'month':granularity, selectedSite.id),
     occupancySeriesByStaff(tenantId, client.id, yearScope.from, yearScope.to, 'day', selectedSite.id),
     occupancyCalculatedAt(tenantId, client.id, selectedSite.id, staffList.map(s=>s.id), period.from, period.to),
+    prevMonth ? occupancyTotalsByStaff(tenantId, client.id, prevMonth.fromDay, prevMonth.toDay, selectedSite.id) : Promise.resolve(null),
   ]);
   const totals = reads[0].status === 'fulfilled' ? reads[0].value as RawTotals[] : [];
   const free = reads[1].status === 'fulfilled' ? reads[1].value as Array<{staff_id:string;free_min:number}> : [];
   const buckets = reads[2].status === 'fulfilled' ? reads[2].value as RawBucket[] : [];
   const historical = reads[3].status === 'fulfilled' ? reads[3].value as RawBucket[] : [];
   const calculatedAt = reads[4].status === 'fulfilled' ? reads[4].value as string | null : null;
+  const prevTotals = reads[5].status === 'fulfilled' ? reads[5].value as RawTotals[] | null : null;
 
   const allowedIds = new Set(staffList.map((s) => s.id));
   const totalsMap = new Map<string, RawTotals>(totals.filter((t) => allowedIds.has(t.staff_id)).map((t) => [t.staff_id, t]));
@@ -151,6 +159,13 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
     bucketsMap.set(b.staff_id, [...(bucketsMap.get(b.staff_id) ?? []), b]);
   }
 
+  let compare: OccupancyResultsData['compare'];
+  if (monthPeriod && prevMonth) {
+    // The same scope as the visible total: the whole site, or a staff login's own row.
+    const prev = (prevTotals ?? []).filter((t) => allowedIds.has(t.staff_id));
+    const avail = prev.reduce((n, t) => n + t.available_min, 0), booked = prev.reduce((n, t) => n + t.booked_min, 0);
+    compare = { line: monthPeriod.compareLine, label: prevMonth.label, percent: prev.length ? occupancyPct(booked, avail) : null };
+  }
   const rows = assembleRows(staffList, totalsMap, freeMap, bucketsMap, trendStarts, canMoney);
   const siteTotal = staffLogin ? null : siteTotalRow(rows, canMoney);
 
@@ -188,6 +203,7 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
     ...(navigation.level==='day'?{hourly:occupancyHoursForDay(heatmap,period.from)}:{}),
     weekBusyDays: occupancyBusyDays(scopedHistory,monthScope.from,monthScope.to), monthBusyDays: occupancyBusyDays(scopedHistory,yearScope.from,yearScope.to),
     busyHours: occupancyBusyHours(heatmap), missingStaffIds, nextMissingStaffIds, notes, nextFrom: today, nextTo: freeTo,
+    ...(compare ? { compare } : {}),
   };
 
   return {

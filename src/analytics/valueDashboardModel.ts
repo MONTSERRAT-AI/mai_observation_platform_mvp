@@ -1,4 +1,5 @@
 import { utcToZonedParts, zonedPartsToUtc } from '../scheduling/timezone.js';
+import { customRangeError, localToday as metricsLocalToday, resolveMetricsPeriod, type MetricsPeriod, type ResolveOptions } from '../metrics/period.js';
 
 /**
  * VALUE DASHBOARD — the pure model (spec v3.1, docs/value-dashboard/ESPECIFICACION.md).
@@ -10,8 +11,9 @@ import { utcToZonedParts, zonedPartsToUtc } from '../scheduling/timezone.js';
  *  - an UNKNOWN amount is `null`, never 0. A 0 means "measured, and there was none";
  *  - a price is "present" when the appointment HAS a price_snapshot — a $0 snapshot is a
  *    valid, present price (a free service), so presence is counted, never positivity;
- *  - money is list price saved on the appointment (price_snapshot), never money collected:
- *    the schema has no payments.
+ *  - data-2 / D1: «Valor generado por la automatización» is money COLLECTED (recorded payments,
+ *    the metrics module) by appointment date; a list price (price_snapshot) is only ever a
+ *    reference — «Reservado para después», or «estimado» before payment tracking started.
  */
 
 /* ------------------------------------------------------------------ periods -- */
@@ -111,6 +113,85 @@ export function resolvePeriod(input: PeriodInput, now: Date, tz: string): Period
   };
 }
 
+/**
+ * data-2 / D2 — the value dashboard's period: THE shared resolver (src/metrics/period.ts), the
+ * same as Ventas, Ocupación, the Pipeline and Campañas. Default = the current calendar month vs the
+ * previous one; «Últimos N días» vs the N days before; a custom range ≤ PERIOD_MAX_DAYS, not past
+ * today. (`resolvePeriod` above stays for the AI-cost screens, which are not results screens.)
+ */
+export interface ValuePeriod extends Omit<Period, 'key'> {
+  key: string;
+  /** Days of the comparison window (a calendar month differs from the previous one). */
+  prevDays: number;
+  /** «Nov 2026» · «Últimos 30 días» · «3–9 nov». */
+  label: string;
+  /** «Oct 2026» · «30 días anteriores». */
+  compareLabel: string;
+  /** «Nov 2026 vs Oct 2026» · «Dic 2026 (en curso) vs Nov 2026». */
+  compareLine: string;
+  inProgress: boolean;
+  customFrom: string;
+  customTo: string;
+}
+
+export const VALUE_PERIOD_RULES: ResolveOptions = { customNotAfterToday: true, maxCustomDays: PERIOD_MAX_DAYS };
+
+export function valuePeriodOf(p: MetricsPeriod): ValuePeriod {
+  const w = p.window!;
+  const c = p.compare!;
+  return {
+    key: p.key,
+    fromDay: w.fromDay,
+    toDay: w.toDay,
+    days: w.days,
+    prevFromDay: c.fromDay,
+    prevToDay: c.toDay,
+    prevDays: c.days,
+    startUtc: w.fromIso,
+    endUtc: w.toIso,
+    prevStartUtc: c.fromIso,
+    label: p.label,
+    compareLabel: c.label,
+    compareLine: p.compareLine,
+    inProgress: p.inProgress,
+    customFrom: p.customFrom,
+    customTo: p.customTo,
+  };
+}
+
+export type ValuePeriodResult = { ok: true; period: ValuePeriod } | { ok: false; error: string };
+
+/** The value dashboard's params — the shared ones (`period`, `from`, `to`), as on every results
+ * screen. Old links (`periodo=7|30|custom&desde&hasta`) still open the matching period. */
+export interface ValuePeriodParams {
+  period?: string | null;
+  from?: string | null;
+  to?: string | null;
+}
+export function valuePeriodParamsFrom(p: {
+  period?: string | null;
+  from?: string | null;
+  to?: string | null;
+  periodo?: string | null;
+  desde?: string | null;
+  hasta?: string | null;
+}): ValuePeriodParams {
+  if (p.period) return { period: p.period, from: p.from ?? null, to: p.to ?? null };
+  if (p.periodo === '7' || p.periodo === '30') return { period: `last_${p.periodo}` };
+  if (p.periodo === 'custom') return { period: 'custom', from: p.desde ?? null, to: p.hasta ?? null };
+  return {};
+}
+
+/** URL params → the period. A bad custom range is an error (the form refuses it too); any other
+ * unknown key falls back to the default month. */
+export function resolveValuePeriod(params: { period?: string | null; from?: string | null; to?: string | null }, now: Date, tz: string): ValuePeriodResult {
+  if (params.period === 'custom') {
+    const err = customRangeError(params.from ?? '', params.to ?? '', metricsLocalToday(now, tz), VALUE_PERIOD_RULES);
+    if (err) return { ok: false, error: err };
+  }
+  return { ok: true, period: valuePeriodOf(resolveMetricsPeriod(params, now, tz, VALUE_PERIOD_RULES)) };
+}
+
 const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 /** "2026-09-09" → "9 sep 2026" (the dashboard's date style). */
@@ -136,25 +217,29 @@ export interface Bucket {
   count: number;
   withPrice: number;
   value: number | null;
+  /** The part of `value` that is a list price standing in for money not recordable then («estimado»). */
+  estimated?: number;
 }
 
 export const EMPTY_BUCKET: Bucket = { count: 0, withPrice: 0, value: 0 };
 
-export function bucket(count: number, withPrice: number, sum: number | null): Bucket {
+export function bucket(count: number, withPrice: number, sum: number | null, estimated = 0): Bucket {
   if (count === 0) return EMPTY_BUCKET;
-  return { count, withPrice, value: withPrice === 0 ? null : (sum ?? 0) };
+  return { count, withPrice, value: withPrice === 0 ? null : (sum ?? 0), ...(estimated ? { estimated } : {}) };
 }
 
 export function addBuckets(...bs: Bucket[]): Bucket {
   let count = 0;
   let withPrice = 0;
   let sum = 0;
+  let estimated = 0;
   for (const b of bs) {
     count += b.count;
     withPrice += b.withPrice;
     sum += b.value ?? 0;
+    estimated += b.estimated ?? 0;
   }
-  return bucket(count, withPrice, sum);
+  return bucket(count, withPrice, sum, estimated);
 }
 
 export type BucketState = 'zero' | 'unknown' | 'partial' | 'complete';
@@ -172,9 +257,10 @@ export const missingPrices = (b: Bucket): number => b.count - b.withPrice;
 /* --------------------------------------------------- channels and outcomes -- */
 
 export type Channel = 'n8n' | 'public' | 'team';
-export type Outcome = 'completed' | 'pending' | 'no_show' | 'cancelled';
+/** The five states of decision D3 (src/metrics/sql.ts appointmentStateSql); «completed» = atendida. */
+export type Outcome = 'completed' | 'no_show' | 'unclosed' | 'upcoming' | 'cancelled';
 export const CHANNELS: Channel[] = ['n8n', 'public', 'team'];
-export const OUTCOMES: Outcome[] = ['completed', 'pending', 'no_show', 'cancelled'];
+export const OUTCOMES: Outcome[] = ['completed', 'no_show', 'unclosed', 'upcoming', 'cancelled'];
 export const AUTOMATED: Channel[] = ['n8n', 'public'];
 
 export type ChannelBuckets = Record<Outcome, Bucket>;
@@ -187,26 +273,25 @@ export function channelOf(origin: string): Channel {
   return 'team';
 }
 
-/** appointments.status → outcome. scheduled/confirmed are not yet closed: «pendientes». */
-export function outcomeOf(status: string): Outcome {
-  if (status === 'completed') return 'completed';
-  if (status === 'no_show') return 'no_show';
-  if (status === 'cancelled') return 'cancelled';
-  return 'pending';
+/** The metrics module's state → outcome (attended → completed; the rest keep their name). */
+export function outcomeOf(state: string): Outcome {
+  if (state === 'attended' || state === 'completed') return 'completed';
+  if (state === 'no_show' || state === 'cancelled' || state === 'unclosed') return state;
+  return 'upcoming';
 }
 
 export function emptyLens(): Lens {
-  const ch = (): ChannelBuckets => ({ completed: EMPTY_BUCKET, pending: EMPTY_BUCKET, no_show: EMPTY_BUCKET, cancelled: EMPTY_BUCKET });
+  const ch = (): ChannelBuckets => ({ completed: EMPTY_BUCKET, no_show: EMPTY_BUCKET, unclosed: EMPTY_BUCKET, upcoming: EMPTY_BUCKET, cancelled: EMPTY_BUCKET });
   return { n8n: ch(), public: ch(), team: ch() };
 }
 
-/** Fold Q4a/Q4b rows (one per canal × estado) into a Lens. A missing row = 0 measured. */
-export function lensFromRows(rows: Array<{ canal: string; estado: string; count: number; withPrice: number; value: number | null }>): Lens {
+/** Fold rows (one per canal × estado) into a Lens. A missing row = 0 measured. */
+export function lensFromRows(rows: Array<{ canal: string; estado: string; count: number; withPrice: number; value: number | null; estimated?: number }>): Lens {
   const lens = emptyLens();
   for (const r of rows) {
     const c = channelOf(r.canal);
     const o = outcomeOf(r.estado);
-    lens[c][o] = addBuckets(lens[c][o], bucket(r.count, r.withPrice, r.value));
+    lens[c][o] = addBuckets(lens[c][o], bucket(r.count, r.withPrice, r.value, r.estimated ?? 0));
   }
   return lens;
 }
@@ -219,8 +304,8 @@ export function automatedTotal(lens: Lens, outcomes: Outcome[] = OUTCOMES): Buck
   return addBuckets(...AUTOMATED.map((c) => channelTotal(lens[c], outcomes)));
 }
 
-/** Outcomes that make up «valor de reservas creadas»: everything but cancelled. */
-export const RESERVED_OUTCOMES: Outcome[] = ['completed', 'pending', 'no_show'];
+/** «Reservado para después» (D1): reservations that have not happened yet. Never «sin cerrar» (D3). */
+export const LATER_OUTCOMES: Outcome[] = ['upcoming'];
 
 /* ------------------------------------------------------------------ deltas -- */
 
@@ -497,17 +582,22 @@ export interface ValueDashboardData {
   viewer: 'owner' | 'agency';
   canPropose: boolean;
   canConfirm: boolean;
-  period: Period;
+  period: ValuePeriod;
   /** When the scheduling records of this client start (its first site), if any. */
   schedulingSince: string | null;
   comparison: { available: boolean; reason: string | null };
   /** Set when the period starts before the scheduling records do. */
   coverage: { coveredDays: number; since: string } | null;
+  /** By CREATION date: count = reservations; value = list price (only «reservado para después» uses it). */
   created: Lens;
+  /** By APPOINTMENT date: count = appointments; value = cobrado (recorded payments, the metrics
+   * module) + the «estimado» list price of visits before payment tracking (bucket.estimated). */
   dated: Lens;
   prevCreated: Lens;
   prevDated: Lens;
-  daily: Array<{ day: string; created: number; reserved: Bucket; completed: Bucket }>;
+  /** Per local day: reservations created (count) and their «reservado para después» (list price, by
+   * creation day); `collected` = «valor generado» of the appointments DATED that day (cobrado). */
+  daily: Array<{ day: string; created: number; reserved: Bucket; collected: Bucket }>;
   outOfHours: Record<Franja, number>;
   botActions: { rescheduled: number; cancelled: number; confirmed: number };
   cohort: { tracking: { startedAt: string | null; effectiveStart: string | null; partial: boolean } | null; rows: CohortRow[] };

@@ -7,7 +7,7 @@ import { makeSalesReferenceFixture } from '../../web/lib/salesReferenceFixture.j
 test('the reference data reproduces the service totals and the professional read model has one row per professional', () => {
   const view = makeSalesReferenceFixture('normal', true);
   assert.equal(view.services.length, 8);
-  assert.deepEqual(view.servicesTotal, { bookings: 133, attended: 105, noShows: 18, paid: 61, money: { cobrado: 4260000, ticket: 4260000 / 61 } });
+  assert.deepEqual(view.servicesTotal, { bookings: 133, attended: 105, noShows: 18, unclosed: 10, upcoming: 0, paid: 61, money: { cobrado: 4260000, ticket: 4260000 / 61 } });
   const rows = salesResultRows(view, 'profesionales');
   assert.equal(rows.length, 2);
   assert.deepEqual(rows.map((r) => [r.name, r.bookings, r.attended, r.noShows, r.money?.cobrado]), [['Martín', 80, 64, 10, 2600000], ['Lucas', 53, 41, 8, 1660000]]);

@@ -15,7 +15,8 @@ export function isOccupancyMonth(month:unknown):month is string {
 }
 /** Month context clips a boundary week; every child keeps the parent's calendar scope. */
 export function resolveOccupancyNavigation(params:{vista?:string;g?:string;d?:string;month?:string},today:string):{level:OccupancyLevel;period:Period;contextMonth?:string} {
-  const level=LEVELS[params.vista??'']??(params.g==='dia'?'day':params.g==='mes'?'weeks':params.g==='ano'?'months':'week');
+  // data-2 / D2: the screen opens on the calendar month (vista=semanas), like every results screen.
+  const level=LEVELS[params.vista??'']??(params.g==='dia'?'day':params.g==='semana'?'week':params.g==='ano'?'months':'weeks');
   const anchor=isOccupancyDay(params.d)?params.d:today;
   const base=periodRange(GRAN[level],anchor);
   let contextMonth=level==='weeks'?anchor.slice(0,7):level==='months'?undefined:isOccupancyMonth(params.month)?params.month:undefined;

@@ -115,9 +115,9 @@ en `src/scripts/metricsCheck.ts` (contra la copia de staging o producción, sesi
    en total y en cada fila.
 3. Σ por servicio = Σ por profesional = Σ por fuente = Σ por día = total, en cada campo.
 4. **Puente Ventas → Pipeline** (dinero), exacto, cada pago clasificado una vez:
-   cobrado de las citas del periodo − citas sin venta − citas de ventas de otro periodo − ventas del
-   periodo que hoy no están en Pagó + cobros de ventas del periodo en citas de otro periodo
-   = cobrado de las ventas que entraron (en Pagó).
+   cobrado de las citas del periodo − citas sin venta − citas de ventas de otro periodo + cobros de
+   ventas del periodo en citas de otro periodo = cobrado de las ventas que entraron (todas las
+   etapas: es la cifra «Cobrado de las ventas que entraron en {mes}» del Pipeline).
 5. **Puente Ventas → Valor** (dinero): cobrado de las citas del periodo − citas del equipo
    = valor generado por la automatización.
 6. **Puente citas → reservas creadas** (conteo): citas − del equipo − del bot o la página creadas en
@@ -128,7 +128,7 @@ en `src/scripts/metricsCheck.ts` (contra la copia de staging o producción, sesi
 8. Dos métricas nunca comparten nombre ni línea (`test/unit/metricsDictionary.test.ts`).
 9. La regla de prueba y el filtro de dinero cobrado se importan de un solo módulo: ninguna consulta de
    métricas escribe su propio `'TEST'` ni su propio `status = 'recorded'`
-   (`test/unit/metricsContract.test.ts`, que entra con el paso de las pantallas al módulo).
+   (`test/unit/metricsContract.test.ts`).
 
 Ejecutar la comprobación (solo lectura; se niega a correr si el servidor no confirma la sesión de
 solo lectura; imprime solo agregados):

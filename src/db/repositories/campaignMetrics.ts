@@ -1,5 +1,6 @@
 import { query } from '../client.js';
-import { NOT_TEST, OPENED_AT, RESOLVED_TOUCH, SIN_RESPUESTA_HOURS } from './pipeline.js';
+import { SIN_RESPUESTA_HOURS } from './pipeline.js';
+import { NOT_TEST, OPENED_AT, RESOLVED_TOUCH, opportunityCollectedLateral } from '../../metrics/sql.js';
 
 /**
  * PHASE 4 §2 — CAMPAIGN PERFORMANCE reads. Money-agnostic (the caller decides who sees ventas and
@@ -100,12 +101,7 @@ export async function campaignCohorts(
             count(*) FILTER (WHERE NOT ${REACHED_B} AND lm.sender IN ('bot', 'human_agent')
                                    AND lm.created_at <= now() - make_interval(hours => $3::int))::int AS dejaron_de_responder
        FROM cohort c
-       LEFT JOIN LATERAL (
-         SELECT SUM(p.total) AS total
-           FROM appointments ap
-           JOIN payments p ON p.appointment_id = ap.id AND p.tenant_id = ap.tenant_id AND p.status = 'recorded'
-          WHERE ap.tenant_id = c.tenant_id AND ap.opportunity_id = c.id
-       ) pay ON true
+       ${opportunityCollectedLateral('c')}
        LEFT JOIN LATERAL (
          SELECT hm.sender, hm.created_at FROM handoff_messages hm
           WHERE hm.tenant_id = c.tenant_id AND hm.conversation_id = c.conversation_id

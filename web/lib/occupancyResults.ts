@@ -23,6 +23,9 @@ export interface OccupancyResultsData {
   nextFrom: string;
   nextTo: string;
   isExample?: boolean;
+  /** data-2 / D2: month level only — the shared resolver's comparison («Nov 2026 vs Oct 2026») and
+   * the previous month's «Ocupación» (null = no saved calculation then, never 0 %). */
+  compare?: { line: string; label: string; percent: number | null };
 }
 const MONTHS = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 export const OCC_DAYS = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];

@@ -16,7 +16,7 @@ export function makeSalesReferenceFixture(state: NonNullable<SalesView["state"]>
     ["Corte y barba Ritual de Toallas", 1, 1, 0, 0, 0, null],
   ] as const;
   let services: ServiceSalesRow[] = source.map(([service, bookings, attended, noShows, cobrado, paid, ticket], i) => ({
-    serviceId: `example-service-${i}`, service, bookings, attended, noShows, paid,
+    serviceId: `example-service-${i}`, service, bookings, attended, noShows, unclosed: bookings - attended - noShows, upcoming: 0, paid,
     ...(canMoney ? { money: { cobrado, ticket } } : {}),
   }));
   const byProfessional: ServiceProSalesRow[] = [
@@ -30,7 +30,7 @@ export function makeSalesReferenceFixture(state: NonNullable<SalesView["state"]>
     ["lucas", "Lucas", "Otros", 4, 4, 2, 170000],
   ].map(([staffId, professional, service, bookings, attended, noShows, cobrado], i) => ({
     staffId: String(staffId), professional: String(professional), serviceId: `example-pro-service-${i}`, service: String(service),
-    bookings: Number(bookings), attended: Number(attended), noShows: Number(noShows), paid: 1,
+    bookings: Number(bookings), attended: Number(attended), noShows: Number(noShows), unclosed: Number(bookings) - Number(attended) - Number(noShows), upcoming: 0, paid: 1,
     ...(canMoney ? { money: { cobrado: Number(cobrado), ticket: Number(cobrado) } } : {}),
   }));
   let products = [
@@ -43,9 +43,9 @@ export function makeSalesReferenceFixture(state: NonNullable<SalesView["state"]>
     clientId: "reference", canMoney, isStaff: false,
     professionals: [{ id: "martin", name: "Martín" }, { id: "lucas", name: "Lucas" }], selectedPro: null,
     period: resolvePeriod({ period: "2026-10" }, now, "America/Bogota"),
-    periodMonths: [{ key: "2026-10", label: "Oct 2026", group: "month" }], defaultPeriodKey: "2026-10",
+    periodMonths: [{ key: "2026-10", label: "Oct 2026", group: "month" }], defaultPeriodKey: "this_month",
     periodDescription: "Citas del 1 al 31 oct 2026", updatedLabel: "Actualizado hoy, 08:40 (ejemplo)",
-    services, servicesTotal: servicesTotal(services, canMoney),
+    services, servicesTotal: servicesTotal(services, canMoney), compare: null,
     byProfessional: services.length ? byProfessional : [], products: [], productSummary: products,
     productPaymentCount: null, asOf: now.toISOString(), timezone: "America/Bogota", state, referenceExample: true,
   };

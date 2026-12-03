@@ -44,6 +44,31 @@ export function appointmentTestJoins(a: string): string {
 }
 export const APPT_NOT_TEST = notTestSql({ ad: 'mad', contact: 'mct' });
 
+/**
+ * The rule for a CONTACT on its own (the contacts list, webhook snapshots): named «TEST», or its
+ * first touch is a test ad. Self-contained (no joins in the caller). `ct` = a contacts alias.
+ */
+export function contactNotTestWhere(ct: string): string {
+  return `(upper(btrim(${ct}.name)) IS DISTINCT FROM 'TEST'
+        AND NOT EXISTS (SELECT 1 FROM attribution_touches ctt JOIN ads cad ON cad.id = ctt.ad_id
+                         WHERE ctt.id = ${ct}.first_touch_id AND cad.is_test IS TRUE))`;
+}
+
+/**
+ * The same rule as a self-contained WHERE predicate on an appointment alias (no joins needed in the
+ * caller): for queries whose shape is fixed (the value dashboard's validated SQL, the occupancy
+ * rollup). Semantics are identical to appointmentTestJoins + APPT_NOT_TEST (tested).
+ */
+export function appointmentNotTestWhere(a: string): string {
+  return `NOT EXISTS (
+         SELECT 1 FROM (VALUES (1)) AS tx(one)
+           LEFT JOIN contacts tct ON tct.id = ${a}.contact_id AND tct.tenant_id = ${a}.tenant_id
+           LEFT JOIN opportunities topp ON topp.id = ${a}.opportunity_id AND topp.tenant_id = ${a}.tenant_id
+           LEFT JOIN attribution_touches ttch ON ttch.id = COALESCE(topp.origin_touch_id, tct.first_touch_id) AND ttch.tenant_id = ${a}.tenant_id
+           LEFT JOIN ads tad ON tad.id = ttch.ad_id AND tad.tenant_id = ${a}.tenant_id
+          WHERE NOT ${notTestSql({ ad: 'tad', contact: 'tct' })})`;
+}
+
 /* ──────────────────────────────────────────────────────────────── universes ── */
 
 /** Which date puts an appointment in a period. */
