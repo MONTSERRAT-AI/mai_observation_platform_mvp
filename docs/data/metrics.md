@@ -1,0 +1,138 @@
+# Diccionario de métricas (data-2)
+
+Una sola forma de calcular y de nombrar cada número, en todas las pantallas de resultados: Valor de la
+automatización, Ventas, Ocupación, el resumen del Pipeline y Campañas.
+
+- Sale de la auditoría de noviembre de 2026 (data-1, §4) con las tres decisiones del operador aplicadas
+  (D1–D3, abajo).
+- El código es la fuente: `src/metrics/` (periodo, regla de prueba, universos, dinero, «sin cerrar»,
+  diccionario) y `src/db/repositories/metrics.ts` (las lecturas). Este documento es su prosa. Un test
+  (`test/unit/metricsDocContract.test.ts`) falla si una métrica del código no aparece aquí con su nombre.
+- **Regla:** dos cosas distintas nunca comparten nombre. La misma métrica tiene el mismo nombre en todas
+  las pantallas.
+
+## 0. Decisiones del operador (definitivas)
+
+| | Decisión | Dónde queda |
+|---|---|---|
+| **D1** | «Valor de la automatización» mide lo **cobrado**, por **fecha de la cita**, igual que Ventas, solo en las citas que creó el bot o la página. «Reservas creadas por automatización» sigue siendo un conteo por fecha de creación, dicho así. El valor de citas futuras es una cifra aparte («Reservado para después»), nunca mezclada con lo cobrado. | `valor_automatizacion`, `reservas_automatizacion`, `reservado_despues` |
+| **D2** | Todas las pantallas abren en el **mes calendario** (zona de la sede), comparado con el mes calendario anterior. «Últimos N días» significa lo mismo en todas: N días locales completos terminando hoy, comparados con los N días anteriores. Un solo componente de periodo y un solo resolutor. | `src/metrics/period.ts`, `web/components/ui/PeriodControl.tsx` |
+| **D3** | Las citas pasadas que nadie cerró (siguen agendadas o confirmadas después de terminar) son **«Sin cerrar»**: salen de «valor reservado» y de todo lo «próximo», se cuentan aparte, y la Agenda lo recuerda. Nunca se cierran solas. | `sin_cerrar`, `ventas_cita_sin_cerrar`, `appointmentStateSql` |
+
+## 1. Reglas comunes
+
+1. **Zona horaria.** La de la sede principal del negocio (la primera creada; America/Bogota para
+   Gallery). Todos los cortes son a medianoche local, nunca en UTC.
+2. **Periodo (D2).** Un solo resolutor (`resolveMetricsPeriod`) para todas las pantallas:
+   - **Mes** (por defecto: el mes en curso, completo, del 1 al último día). Opciones: «Este mes»,
+     «Mes pasado» y cada mes con datos.
+   - **Semana**: lunes a domingo («Esta semana»).
+   - **Últimos 7 / 30 / 90 días**: N días locales completos que terminan **hoy** y lo incluyen. Nunca
+     «ahora − N × 24 h».
+   - **Personalizado**: dos fechas locales, ambas incluidas.
+   - **Todo**: solo en el Pipeline (el tablero de trabajo), sin comparación.
+3. **Comparación.** Un mes se compara con el **mes calendario anterior** («Nov 2026 vs Oct 2026»);
+   N días con los N días anteriores; una semana con la anterior; un personalizado con el mismo número
+   de días justo antes. La pantalla escribe siempre lo que compara. Si el periodo está **en curso**
+   (el mes de hoy), no se muestra un porcentaje contra un mes cerrado: se muestra la cifra del
+   periodo anterior como referencia («Dic 2026 (en curso) vs Nov 2026»).
+4. **Datos de prueba.** Una sola regla (`notTestSql`), en todas las pantallas, Ocupación y Valor
+   incluidas: es de prueba lo que viene de un **anuncio de prueba** (`ads.is_test`, por el toque de
+   origen resuelto de la venta, o el primer toque del contacto si la cita no tiene venta) **o** de un
+   contacto llamado exactamente **«TEST»** (sin importar mayúsculas ni espacios). Un walk-in sin
+   contacto no es prueba.
+5. **Dinero.** «Cobrado» = pagos **registrados** (`payments.status = 'recorded'`); un pago anulado no
+   suma en ninguna pantalla. «Precio de lista» (`price_snapshot`, el precio guardado al reservar) nunca
+   se llama «cobrado» ni «valor generado»; donde aparece, la línea lo dice. Si una cifra no incluye
+   productos, lo dice; si los incluye, también.
+6. **Dos universos, dos nombres.** Las métricas por **fecha de la cita** (qué pasó en el periodo) y
+   las de **cohorte** (qué hicieron, hasta hoy, las ventas que entraron en el periodo) nunca comparten
+   nombre. Las de **fecha de creación** (actividad de la automatización) lo dicen en su línea.
+7. **Estados de una cita (D3).** Cada cita está en uno de cinco estados, y solo uno:
+   atendida · no llegó · **sin cerrar** (agendada o confirmada cuya hora de fin ya pasó) · próxima
+   (agendada o confirmada que aún no termina) · cancelada. «Citas» = las cuatro primeras.
+8. **Antes del registro de cobros.** Una cita atendida antes de `payments_tracking_started_at` (o de
+   la creación del cliente) no pudo cobrarse en MAI: donde una pantalla necesita una cifra para ella
+   usa su precio de lista y la marca **«estimado»**.
+
+## 2. El diccionario
+
+Cada métrica: nombre tal como lo muestra la pantalla, la línea que va bajo el valor, universo, fecha,
+dinero, exclusiones (además de la regla de prueba, que aplica a todas) y pantallas. «{mes}» se
+sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
+
+### 2.1 Citas, por fecha de la cita
+
+| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+|---|---|---|---|---|---|---|
+| **Citas** (`citas`) | Citas {de mes} · todas las fuentes, sin canceladas | citas no canceladas de bot, página, agenda y sin cita previa = atendidas + no llegaron + sin cerrar + próximas | `start_at` | — | canceladas | Ventas |
+| **Atendidas** (`atendidas`) | Citas {de mes} marcadas como atendidas | `status = 'completed'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos) |
+| **No llegaron** (`no_llegaron`) | Citas {de mes} marcadas como inasistencia | `status = 'no_show'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos) |
+| **Sin cerrar** (`sin_cerrar`) | Citas {de mes} que ya pasaron y nadie cerró | agendadas o confirmadas con `service_end_at ≤ ahora` | `start_at` | precio de lista, solo como referencia | canceladas | Ventas, Valor, Agenda, Pipeline |
+| **Próximas** (`proximas`) | Citas {de mes} que todavía no ocurren | agendadas o confirmadas con `service_end_at > ahora` | `start_at` | — | sin cerrar | Ventas, Valor |
+| **Canceladas** (`canceladas`) | Citas {de mes} canceladas | `status = 'cancelled'`, siempre aparte de «Citas» | `start_at` | — | — | Ventas, Valor |
+| **Cobrado en servicios** (`cobrado_servicios`) | Citas {de mes} · cobrado registrado, sin productos | líneas de servicio de los pagos registrados de las citas del periodo, por el profesional de la cita | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ventas |
+| **Cobrado en productos** (`cobrado_productos`) | Citas {de mes} · productos cobrados | líneas de producto de esos pagos, por producto y por vendedor | `start_at` | `payment_lines.line_total` (producto) | anulados | Ventas |
+| **Ticket promedio** (`ticket_promedio`) | Cobrado en servicios ÷ citas cobradas {de mes} | cobrado en servicios ÷ citas con una línea de servicio cobrada | `start_at` | cobrado | productos, citas sin cobro | Ventas |
+| **Ocupación** (`ocupacion`) | Minutos con citas ÷ minutos de horario {de mes} | minutos de servicio de citas no canceladas (sin cerrar incluidas: el tiempo se reservó) dentro del horario ÷ minutos de horario de profesionales que reciben reservas | día local del turno | — | canceladas, preparación | Ocupación |
+| **Cobrado en servicios por quien cobró** (`cobrado_servicios_vendedor`) | Citas {de mes} · cobrado registrado, por quien vendió | lo mismo que «Cobrado en servicios», atribuido a quien vendió cada línea (`payment_lines.staff_id`); el total de la sede es igual | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ocupación |
+| **Cobrado por hora de horario** (`ventas_por_hora`) | Cobrado en servicios ÷ horas de horario {de mes} | cobrado en servicios por quien cobró ÷ horas de horario | día local | cobrado | productos | Ocupación |
+
+### 2.2 La automatización (bot de WhatsApp + página de reservas)
+
+| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+|---|---|---|---|---|---|---|
+| **Reservas creadas por automatización** (`reservas_automatizacion`) | Reservas creadas por el bot o la página {en mes} | citas con `origin` n8n (bot) o public (página), cualquier estado; las canceladas se cuentan e indican aparte («bot · página») | `created_at` | — | creadas por el equipo, reprogramaciones | Valor |
+| **Valor generado por la automatización** (`valor_automatizacion`) — D1 | Citas {de mes} del bot y la página · cobrado registrado | pagos registrados de las citas del bot o la página con fecha en el periodo (servicios + productos) | `start_at` | `payments.total`; antes del registro de cobros, precio de lista marcado «estimado» | anulados, equipo, citas futuras | Valor |
+| **Reservado para después** (`reservado_despues`) — D1 | Reservas creadas {en mes} con fecha futura · precio de lista | de las reservas creadas por automatización en el periodo, las que aún no ocurren | `created_at` | precio de lista | canceladas, sin cerrar, atendidas | Valor (cifra secundaria, nunca sumada al valor) |
+| **Tiempo liberado estimado** (`tiempo_liberado`) | Estimado con supuestos del negocio {de mes} | reservas de la página y, con evidencia, conversaciones del bot × minutos confirmados | `created_at` / turno | minutos × costo por hora (estimado) | conversaciones con intervención humana | Valor |
+
+### 2.3 Cohorte de ventas (ventas que entraron en el periodo, seguidas hasta hoy)
+
+| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+|---|---|---|---|---|---|---|
+| **Ventas que entraron** (`ventas_entraron`) | Ventas que entraron {en mes} · resultado hasta hoy | `opportunities` con `COALESCE(lead_at, created_at)` en el periodo; son ventas, no personas | inicio de la venta | — | — | Pipeline, Campañas |
+| **Llegaron a pago** (`conversion_pago`) | De las ventas que entraron {en mes} · hasta hoy | de la cohorte, las que tienen `paid_at` ÷ ventas que entraron | inicio de la venta | — | — | Pipeline, Campañas |
+| **Ganadas (asistieron)** (`ventas_ganadas`) | Ventas que entraron {en mes} y asistieron | cohorte con `status = 'won'` (ganada = asistió, no pagó) | inicio de la venta | — | — | Pipeline |
+| **Valor reservado** (`valor_reservado`) | Ventas que entraron {en mes} con cita próxima · precio de lista | ventas en Reservó cuya última cita no cancelada **todavía no termina** | inicio de la venta | precio de lista | **sin cerrar** (D3), canceladas | Pipeline |
+| **Con cita sin cerrar** (`ventas_cita_sin_cerrar`) — D3 | Ventas que entraron {en mes} en Reservó con la cita ya pasada | ventas en Reservó cuya última cita no cancelada está sin cerrar; siguen en Reservó, marcadas «Cita sin cerrar» | inicio de la venta | precio de lista, aparte | — | Pipeline |
+| **Asistieron sin cobro** (`asistieron_sin_cobro`) | Ventas que entraron {en mes} en Asistió · precio de lista | ventas en Asistió cuya cita, dentro del registro de cobros, no tiene pago | inicio de la venta | precio de lista | citas anteriores al registro de cobros | Pipeline |
+| **Cobrado de las ventas que entraron** (`cobrado_cohorte`) | Ventas que entraron {en mes} · cobrado hasta hoy, con productos | pagos registrados de todas las citas de la cohorte, de cualquier fecha y etapa | inicio de la venta | `payments.total` (incluye productos) | anulados | Pipeline (encabezado de Pagó), Campañas (antes «Ventas») |
+
+**Cuándo un universo distinto es legítimo.** El Pipeline y Campañas miden **cohortes** a propósito:
+sirven para ver la conversión de lo que entró. Por eso dicen siempre «ventas que entraron en
+noviembre» y «cobrado de esas ventas», nunca solo «cobrado». Valor de la automatización mide la
+**actividad** del bot y la página por fecha de creación en sus reservas, y lo cobrado por fecha de la
+cita en su valor; cada tarjeta lo dice en su línea.
+
+## 3. Invariantes (tests automáticos y comprobación de solo lectura)
+
+En `test/integration/metricsInvariants.test.ts` (datos de prueba con los valores esperados escritos) y
+en `src/scripts/metricsCheck.ts` (contra la copia de staging o producción, sesión de solo lectura):
+
+1. **Cobrado** de cualquier pantalla = Σ de los pagos no anulados de su universo.
+2. **Citas** = atendidas + no llegaron + sin cerrar + próximas (por fecha de la cita, sin canceladas),
+   en total y en cada fila.
+3. Σ por servicio = Σ por profesional = Σ por fuente = Σ por día = total, en cada campo.
+4. **Puente Ventas → Pipeline** (dinero), exacto, cada pago clasificado una vez:
+   cobrado de las citas del periodo − citas sin venta − citas de ventas de otro periodo − ventas del
+   periodo que hoy no están en Pagó + cobros de ventas del periodo en citas de otro periodo
+   = cobrado de las ventas que entraron (en Pagó).
+5. **Puente Ventas → Valor** (dinero): cobrado de las citas del periodo − citas del equipo
+   = valor generado por la automatización.
+6. **Puente citas → reservas creadas** (conteo): citas − del equipo − del bot o la página creadas en
+   otro periodo + creadas en el periodo con fecha fuera de él + creadas en el periodo y canceladas
+   = reservas creadas por automatización.
+7. La misma clave de periodo da exactamente el mismo [desde, hasta) en todas las pantallas
+   (`test/unit/metricsPeriod.test.ts`).
+8. Dos métricas nunca comparten nombre ni línea (`test/unit/metricsDictionary.test.ts`).
+9. La regla de prueba y el filtro de dinero cobrado se importan de un solo módulo: ninguna consulta de
+   métricas escribe su propio `'TEST'` ni su propio `status = 'recorded'`
+   (`test/unit/metricsContract.test.ts`, que entra con el paso de las pantallas al módulo).
+
+Ejecutar la comprobación (solo lectura; se niega a correr si el servidor no confirma la sesión de
+solo lectura; imprime solo agregados):
+
+```
+DATABASE_URL=… npx tsx src/scripts/metricsCheck.ts --tenant <uuid> --client <uuid> --period 2026-11
+```
