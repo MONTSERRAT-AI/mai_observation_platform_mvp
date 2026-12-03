@@ -44,7 +44,7 @@ test('the ficha\'s wording: «Aún sin visitas» / «N veces», «Última visita
 });
 
 test('columns, sorting, filters and paging are untouched', () => {
-  for (const kept of ['<span role="columnheader">Nombre</span>', '<span role="columnheader">Teléfono</span>', 'aria-sort={sort === "visits" ? "descending" : undefined}', 'hrefWith({ sort: sort === "visits" ? undefined : "visits", page: undefined })', 'optionalColumns.map((k) =>']) {
+  for (const kept of ['<span role="columnheader" className={HEAD_CELL}>Nombre</span>', '<span role="columnheader" className={HEAD_CELL}>Teléfono</span>', 'aria-sort={sort === "visits" ? "descending" : undefined}', 'hrefWith({ sort: sort === "visits" ? undefined : "visits", page: undefined })', 'optionalColumns.map((k) =>']) {
     assert.ok(table.includes(kept), kept);
   }
 });

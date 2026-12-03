@@ -70,7 +70,8 @@ export function StaffAvatar({ staff, size = "sm" }: { staff: StaffView; size?: k
 /** A professional as a value: avatar + name, truncated. */
 export function StaffLabel({ staff, size = "sm" }: { staff: StaffView; size?: keyof typeof STAFF_SIZE }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
+    // max-w-full: squeezed (a table cell), the name ends in an ellipsis instead of being clipped.
+    <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
       <StaffAvatar staff={staff} size={size} />
       <span className="truncate" title={staff.name}>
         {staff.name}
