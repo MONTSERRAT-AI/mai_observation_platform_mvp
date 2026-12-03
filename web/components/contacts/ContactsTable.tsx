@@ -13,7 +13,7 @@ import { originColumnChip, originColumnDetail } from "@/lib/originDisplay";
 import { STAGE_LABEL } from "@/lib/pipelineBoard";
 import type { ContactColumnKey } from "@/lib/contactColumns";
 import { formatDayMonthEs, formatStampFull, formatStampShort, relativeAgeShort } from "@/lib/format";
-import { CORE_TEMPLATE, TABLET_TEMPLATE, mobileRowLines, withOptionalTracks } from "@/lib/contactListLayout";
+import { CORE_TEMPLATE, TABLET_TEMPLATE, contactsTableMinWidth, mobileRowLines, withOptionalTracks } from "@/lib/contactListLayout";
 import { displayContactName, isMeaningfulName } from "@/lib/contactName";
 
 /**
@@ -47,7 +47,13 @@ import { displayContactName, isMeaningfulName } from "@/lib/contactName";
  * columns is the point of it. But the six optional columns were a real capability
  * (a shop that works by stage, or watches consent, filters on them), and a redesign
  * should not quietly delete function — so they still render, after the core seven,
- * each at a fixed 1fr. The DEFAULT is the artboard; the extras are opt-in.
+ * each on a track whose minimum fits its own content (lib/contactListLayout OPTIONAL_TRACKS).
+ * The DEFAULT is the artboard; the extras are opt-in.
+ *
+ * NO CELL PAINTS INTO ANOTHER: every track's minimum fits its column's content, the table's
+ * min-width is the sum of those minimums (the scroll container scrolls past it), and anything
+ * longer — a chip, a second line — ends in an ellipsis inside its own cell with the full text
+ * on hover. test/unit/contactsTableOverflow.test.ts measures this in a real browser.
  */
 const OPTIONAL_HEAD: Record<ContactColumnKey, string> = {
   channel: "Canal",
@@ -123,8 +129,13 @@ export function ContactsTable({
   // Desktop and tablet templates as CSS variables, picked by breakpoint (see
   // lib/contactListLayout): an inline `gridTemplateColumns` cannot be responsive.
   const gridVars = {
-    "--contacts-tpl": withOptionalTracks(CORE_TEMPLATE, optionalColumns.length),
-    "--contacts-tpl-md": withOptionalTracks(TABLET_TEMPLATE, optionalColumns.length),
+    "--contacts-tpl": withOptionalTracks(CORE_TEMPLATE, optionalColumns),
+    "--contacts-tpl-md": withOptionalTracks(TABLET_TEMPLATE, optionalColumns),
+    // The table is never narrower than the sum of its tracks' minimums (each sized to fit its
+    // column's content): below that the scroll container scrolls sideways, rather than the tracks
+    // spilling past a row — or a chip spilling into the next column.
+    "--contacts-min": `${contactsTableMinWidth(optionalColumns, "desktop")}px`,
+    "--contacts-min-md": `${contactsTableMinWidth(optionalColumns, "tablet")}px`,
   } as CSSProperties;
   const GRID = "grid [grid-template-columns:var(--contacts-tpl-md)] lg:[grid-template-columns:var(--contacts-tpl)]";
 
@@ -154,6 +165,7 @@ export function ContactsTable({
                   href={hrefWith({ c: c.id })}
                   scroll={false}
                   aria-current={selected ? "true" : undefined}
+                  title={lines.title}
                   className={`u-focus truncate text-[15px] font-medium tracking-[-0.01em] text-foreground no-underline after:absolute after:inset-0 after:content-[''] ${
                     lines.titleIsId ? "u-mono" : ""
                   }`}
@@ -166,10 +178,13 @@ export function ContactsTable({
                   </Chip>
                 ) : null}
               </span>
-              <span className={`truncate text-[13px] ${lines.identityKind === "none" ? "text-faint" : "tabular-nums text-muted"}`}>
+              <span className={`truncate text-[13px] ${lines.identityKind === "none" ? "text-faint" : "tabular-nums text-muted"}`} title={lines.identity}>
                 {lines.identity}
               </span>
-              <span className="truncate text-xs text-faint">
+              <span
+                className="truncate text-xs text-faint"
+                title={`${canSeeOrigin ? originColumnChip(c.origin_kind).label : sourceLabel(c.channel)} · ${relativeAgeShort(c.last_contact_at, now)}`}
+              >
                 {canSeeOrigin ? originColumnChip(c.origin_kind).label : sourceLabel(c.channel)} ·{" "}
                 <span title={formatStampFull(c.last_contact_at)}>{relativeAgeShort(c.last_contact_at, now)}</span>
               </span>
@@ -187,7 +202,7 @@ export function ContactsTable({
       })}
     </ul>
 
-    <div role="table" aria-label="Contactos" style={gridVars} className="hidden md:block md:min-w-[680px] lg:min-w-[860px]">
+    <div role="table" aria-label="Contactos" style={gridVars} className="hidden md:block md:[min-width:var(--contacts-min-md)] lg:[min-width:var(--contacts-min)]">
       <div
         role="row"
         className={`sticky top-0 z-10 ${GRID} bg-surface ${TABLE_HEADER_CLS}`}
@@ -195,9 +210,9 @@ export function ContactsTable({
         {/* Sentence-case sans at 590 — NOT the app's older mono-uppercase `u-th`. The
             design moved the table head to the same voice as the panel section headings,
             which is what stops a dense table from reading as a log file. */}
-        <span role="columnheader">Nombre</span>
-        <span role="columnheader">Teléfono</span>
-        <span role="columnheader" aria-sort={sort === "origin" ? "ascending" : undefined}>Origen</span>
+        <span role="columnheader" className={HEAD_CELL}>Nombre</span>
+        <span role="columnheader" className={HEAD_CELL}>Teléfono</span>
+        <span role="columnheader" className={HEAD_CELL} aria-sort={sort === "origin" ? "ascending" : undefined}>Origen</span>
         {/* §2: "Visitas atendidas" — a sortable header. Clicking toggles sort=visits (most-attended
             first); clicking again clears it back to recency. The figure itself carries no meter. */}
         <span role="columnheader" className="max-lg:hidden" aria-sort={sort === "visits" ? "descending" : undefined}>
@@ -212,7 +227,7 @@ export function ContactsTable({
           </Link>
         </span>
         {optionalColumns.map((k) => (
-          <span key={k} role="columnheader" className="truncate">
+          <span key={k} role="columnheader" className={HEAD_CELL} title={OPTIONAL_HEAD[k]}>
             {OPTIONAL_HEAD[k]}
           </span>
         ))}
@@ -253,7 +268,8 @@ export function ContactsTable({
                     href={hrefWith({ c: c.id })}
                     scroll={false}
                     aria-current={selected ? "true" : undefined}
-                    className={`truncate text-[0.8125rem] tracking-[-0.01em] text-foreground no-underline after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline ${
+                    title={display}
+                    className={`min-w-0 truncate text-[0.8125rem] tracking-[-0.01em] text-foreground no-underline after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:underline ${
                       named ? "" : "u-mono"
                     }`}
                   >
@@ -263,16 +279,18 @@ export function ContactsTable({
                       might decide to message them — so this rides the name, not an
                       optional column that can be switched off. */}
                   {c.messaging_consent === "opted_out" ? (
-                    <Chip tone="muted" title="Este contacto rechazó la mensajería">
-                      no contactar
-                    </Chip>
+                    <span className="shrink-0">
+                      <Chip tone="muted" title="Este contacto rechazó la mensajería">
+                        no contactar
+                      </Chip>
+                    </span>
                   ) : null}
                 </span>
                 {/* The email is the second line. An EMPTY one is a prompt that does the
                     thing — it opens this contact's panel with the edit dialog already
                     up — so it lifts above the row's stretched link. */}
                 {c.email ? (
-                  <span className="truncate text-[0.6875rem] text-faint">{c.email}</span>
+                  <span className="truncate text-[0.6875rem] text-faint" title={c.email}>{c.email}</span>
                 ) : !canEdit ? null : (
                   <Link
                     href={hrefWith({ c: c.id, edit: "1" })}
@@ -320,7 +338,7 @@ export function ContactsTable({
             {/* ── Visitas atendidas (desktop only; the record keeps the figure). The COMPLETED-visit
                    count over the date of the last visit — no meter: a visit count is a magnitude a
                    shop reads as a number, and the bar only ever said "busy relative to this page". ── */}
-            <span role="cell" className="min-w-0 max-lg:hidden">
+            <span role="cell" className="min-w-0 max-lg:hidden" title={visitsTitle(c)}>
               {/* ux-4 D: the ficha's «Asistencia» wording — «Aún sin visitas», «3 veces», the
                   no-shows in warn, then the last visit. */}
               <StackedCell
@@ -340,7 +358,7 @@ export function ContactsTable({
             {/* ── The opt-in extras (§6: Tipo de cliente · Canal preferido · Barbero · Autorización ·
                    Pipeline are the default set; Última interacción is now one of these). ── */}
             {optionalColumns.map((k) => (
-              <span key={k} role="cell" className="min-w-0 truncate text-[0.8125rem] text-muted">
+              <span key={k} role="cell" className="min-w-0 truncate text-[0.8125rem] text-muted" title={optionalCellTitle(k, c, now)}>
                 <OptionalCell column={k} contact={c} clientId={clientId} now={now} />
               </span>
             ))}
@@ -406,10 +424,10 @@ function OptionalCell({
       return c.pipeline_status === "open" && c.pipeline_opportunity_id && c.pipeline_stage ? (
         <Link
           href={`/clients/${clientId}/pipeline?opp=${c.pipeline_opportunity_id}`}
-          title="Ver la venta en el pipeline"
-          className="relative z-10 inline-flex w-fit items-center rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground no-underline hover:bg-subtle"
+          title={`Ver la venta en el pipeline · ${STAGE_LABEL[c.pipeline_stage]}`}
+          className="relative z-10 inline-flex w-fit min-w-0 max-w-full items-center rounded-full bg-chip px-2 py-0.5 text-[0.625rem] font-medium text-foreground no-underline hover:bg-subtle"
         >
-          {STAGE_LABEL[c.pipeline_stage]}
+          <span className="min-w-0 truncate">{STAGE_LABEL[c.pipeline_stage]}</span>
         </Link>
       ) : (
         <span className="text-faint">Sin venta abierta</span>
@@ -442,6 +460,37 @@ function OptionalCell({
       return (
         <span title={formatStampFull(c.created_at)}>{relativeAgeShort(c.created_at, now)}</span>
       );
+  }
+}
+
+/** A header label never runs into the next column: it truncates inside its own track. */
+const HEAD_CELL = "min-w-0 truncate";
+
+/** The «Visitas atendidas» cell's full text, for when its second line ends in an ellipsis. */
+function visitsTitle(c: ContactListItem): string {
+  const count = c.visit_count === 0 ? "Aún sin visitas" : `${c.visit_count} ${c.visit_count === 1 ? "vez" : "veces"}`;
+  const last = c.last_visit_at ? `Última visita ${formatDayMonthEs(c.last_visit_at)}` : null;
+  const noShows = c.no_show_count > 0 ? `${c.no_show_count} ${c.no_show_count === 1 ? "inasistencia" : "inasistencias"}` : null;
+  const secondary = [last, noShows].filter(Boolean).join(" · ");
+  return secondary ? `${count} · ${secondary}` : count;
+}
+
+/** An optional text cell's full text (hover), for values that can end in an ellipsis. Chips and
+ *  stamps that already carry their own title return undefined. */
+function optionalCellTitle(column: ContactColumnKey, c: ContactListItem, now: Date): string | undefined {
+  switch (column) {
+    case "channel":
+      return sourceLabel(c.channel);
+    case "preferredChannel":
+      return c.preferred_booking_channel ? bookingChannelLabel(c.preferred_booking_channel, c.preferred_booking_channel_is_first_contact) : undefined;
+    case "autorizacion":
+      return dataAuthorizationLabel(c);
+    case "lastInteraction":
+      return `${c.last_channel ? channelLabel(c.last_channel as PreferredChannel) : "—"} · ${relativeAgeShort(c.last_contact_at, now)}`;
+    case "consent":
+      return c.messaging_consent.replace("_", " ");
+    default:
+      return undefined;
   }
 }
 
