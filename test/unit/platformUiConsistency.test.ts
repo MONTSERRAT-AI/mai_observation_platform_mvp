@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CORE_TEMPLATE,
   TABLET_TEMPLATE,
+  contactsTableMinWidth,
   mobileRowLines,
   templateMinWidth,
   withOptionalTracks,
@@ -90,13 +91,16 @@ test('tablet: the table fits the ~723px a 768px screen leaves; desktop keeps the
   assert.equal(TABLET_TEMPLATE.split(' ').length, 4, 'tablet also drops Visitas atendidas');
   assert.ok(TABLET_TEMPLATE.endsWith(' 44px'), 'and its record link is a 44px target');
   // Optional columns splice in before the record link on both.
-  assert.equal(withOptionalTracks('a b c', 2), 'a b minmax(110px,1fr) minmax(110px,1fr) c');
+  assert.equal(withOptionalTracks('a b c', ['stage', 'created']), 'a b minmax(96px,0.8fr) minmax(88px,0.6fr) c');
   const t = read('components/contacts/ContactsTable.tsx');
   // §2: the visits column is "Visitas atendidas", still desktop-only, and a sort toggle (sort=visits).
   assert.match(t, /role="columnheader" className="max-lg:hidden" aria-sort=\{sort === "visits"/);
   assert.ok(t.includes('Visitas atendidas'), 'the visits column header reads "Visitas atendidas"');
   assert.match(t, /sort: sort === "visits" \? undefined : "visits"/);
-  assert.match(t, /className="hidden md:block md:min-w-\[680px\] lg:min-w-\[860px\]"/);
+  // The table's min-width is the design floor or the sum of its tracks' minimums (contactsTableMinWidth).
+  assert.match(t, /className="hidden md:block md:\[min-width:var\(--contacts-min-md\)\] lg:\[min-width:var\(--contacts-min\)\]"/);
+  assert.equal(contactsTableMinWidth([], 'desktop'), 860, 'the desktop floor');
+  assert.equal(contactsTableMinWidth([], 'tablet'), 680, 'the tablet floor');
 });
 
 test('phone: one compact row — who, how to reach them, and a 44px way into the record', () => {

@@ -9,6 +9,7 @@ import { startAutoReturn, stopAutoReturn } from './handoff/autoReturn.js';
 import { startOccupancyNightly, startOccupancyRollup, stopOccupancyNightly, stopOccupancyRollup } from './occupancy/rollup.js';
 import { startOutbound, stopOutbound } from './outbound/worker.js';
 import {startNativeAssistant,stopNativeAssistant} from './nativeAssistant/worker.js';
+import { startOwnerColumnCheck, stopOwnerColumnCheck } from './conversations/ownerColumnCheck.js';
 import { installFetchGuard } from './egress.js';
 
 // Staging kill switch (src/egress.ts): in staging, every fetch from this process passes the egress
@@ -73,6 +74,10 @@ startOccupancyNightly();
 // and a daily retention purge. Multi-instance safe (SKIP LOCKED; per-destination cap under its row lock).
 startOutbound();
 startNativeAssistant();
+// saas-2.2: the read-only owner-column check — logs + counts conversations whose stored owner columns
+// disagree with the workflow/native rule (the resolver always answers the rule). Hourly by default
+// (OWNER_COLUMN_CHECK_INTERVAL_SECONDS). Never writes.
+startOwnerColumnCheck();
 // El barrido de eliminaciones de Reuniones NO va aquí: tiene su propio
 // entrypoint (`src/maintenanceMain.ts`) y su propio servicio. Este proceso es
 // el de la ingesta de n8n, y mezclarlos haría que reiniciar uno reiniciara el
@@ -96,6 +101,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     stopOccupancyNightly();
     await stopOutbound();
     await stopNativeAssistant();
+    stopOwnerColumnCheck();
     await closePool();
   } catch (err) {
     logger.error({ err }, 'error during shutdown');

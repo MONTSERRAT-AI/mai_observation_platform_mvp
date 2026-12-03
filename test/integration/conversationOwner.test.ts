@@ -31,6 +31,7 @@ const refs: Record<string, string> = {};
 let conn1 = '';
 let conn2 = '';
 let agentUserId = '';
+let accountA = '';
 
 async function conv(name: string, namespace: string, mode = 'bot'): Promise<string> {
   refs[name] = `573${Math.floor(Math.random() * 1e9).toString().padStart(9, '0')}`;
@@ -98,6 +99,7 @@ before(async () => {
   await conv('dup', 'wf-dup');
   // 4. NATIVE: exact namespace of a same-client account, linked.
   const accA = await nativeAccount(A);
+  accountA = accA;
   await conv('native', `inbox-channel:${accA}`);
   await link(accA, A, ids.native);
   // 5. Linked, but the namespace is NOT that account's → unresolved (never a fallback).
@@ -135,7 +137,8 @@ test('every resolution path, with the strict facts', async () => {
 
   assert.deepEqual(
     { ...(await o('wfA')), workflowClientIds: undefined, workflowConnectionIds: undefined },
-    { clientId: A, via: 'workflow', ambiguous: false, workflowName: 'wf-A name', workflowClientIds: undefined, workflowConnectionIds: undefined },
+    { clientId: A, via: 'workflow', ambiguous: false, workflowName: 'wf-A name', workflowClientIds: undefined, workflowConnectionIds: undefined,
+      nativeAccountId: null, columnClientId: null, columnState: 'empty' },
   );
   const amb = await o('amb');
   assert.equal(amb.clientId, B, 'the canonical (most recently synced) row wins');
@@ -151,15 +154,18 @@ test('every resolution path, with the strict facts', async () => {
 
   assert.deepEqual(await o('native'), {
     clientId: A, via: 'native', ambiguous: false, workflowName: null, workflowClientIds: [], workflowConnectionIds: [],
+    nativeAccountId: accountA, columnClientId: null, columnState: 'empty',
   });
   assert.deepEqual(await o('nativeBadNs'), {
     clientId: null, via: 'unresolved', ambiguous: false, workflowName: null, workflowClientIds: [], workflowConnectionIds: [],
+    nativeAccountId: null, columnClientId: null, columnState: 'empty',
   });
   const linked = await o('wfLinked');
   assert.equal(linked.clientId, B, 'a workflow row beats a native link');
   assert.equal(linked.via, 'workflow');
   assert.deepEqual(await o('orphan'), {
     clientId: null, via: 'unresolved', ambiguous: false, workflowName: null, workflowClientIds: [], workflowConnectionIds: [],
+    nativeAccountId: null, columnClientId: null, columnState: 'empty',
   });
 
   // Cross-tenant: a conversation of tenant 1 never resolves from tenant 2.
