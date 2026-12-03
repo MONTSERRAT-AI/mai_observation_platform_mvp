@@ -6,7 +6,8 @@
   --sales-plot-0: #8E3B78; --sales-plot-1: #B8619E; --sales-plot-2: #D9A3C8; --sales-plot-3: #F1DDEB;
   --sales-rank-active: #8E3B78; --sales-rank-rest: #C98BB7;
   --sales-selection-ring: #12151B; --sales-selection-edge: #FFFFFF;
-  --sales-attended: #8E3B78; --sales-no-show: #E9C47A; --sales-other-state: #D5D8DD;
+  /* --sales-other-state paints «Próximas»; --sales-unclosed «Sin cerrar» (D3). */
+  --sales-attended: #8E3B78; --sales-no-show: #E9C47A; --sales-other-state: #D5D8DD; --sales-unclosed: #D9822B;
   --sales-mark-edge: #8E3B78; --sales-swatch-edge: #8E3B78;
   min-width: 0; min-height: 0; flex: 1; overflow: auto; background: var(--kF3F4F6,#F3F4F6); color: var(--k12151B,#12151B);
 }
@@ -20,7 +21,7 @@
   --sales-plot-0: #70315E; --sales-plot-1: #5A2E4F; --sales-plot-2: #45273E; --sales-plot-3: #34232F;
   --sales-rank-active: #70315E; --sales-rank-rest: #5A2E4F;
   --sales-selection-ring: #F0B7DA; --sales-selection-edge: #30212D;
-  --sales-attended: #70315E; --sales-no-show: #E9C47A; --sales-other-state: #96909B;
+  --sales-attended: #70315E; --sales-no-show: #E9C47A; --sales-other-state: #96909B; --sales-unclosed: #C07A35;
   --sales-mark-edge: #A56A95; --sales-swatch-edge: #A56A95;
 }
 .rs-sales .sales-content { display: flex; flex-direction: column; gap: 18px; padding: 28px 32px 40px; }

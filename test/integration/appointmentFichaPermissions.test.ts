@@ -198,7 +198,7 @@ test('custom role (agenda + contactos, no campañas, no cobros, no Inbox): no or
   assert.ok(v.stateOptions, 'agenda.book: may change the state');
 });
 
-test('confirmations say what happens; the time-passed notice offers the two outcomes inline', async () => {
+test('confirmations say what happens; the «Sin cerrar» notice offers the two outcomes inline', async () => {
   const v = await view(who.owner, manualId);
   const cancel = v.overflow.find((o) => o.key === 'cancel')!;
   assert.match(cancel.confirm.body, /No se le avisa a nadie, salvo que una automatización del negocio lo haga\./);
@@ -207,7 +207,8 @@ test('confirmations say what happens; the time-passed notice offers the two outc
   assert.match(noShow.confirm.body, /la venta se marca perdida con el motivo «No asistió»/);
   const late = await appt({ hours: -3, status: 'scheduled', origin: 'public' });
   const lv = await view(who.owner, late);
-  assert.equal(lv.notice?.text, 'Ya pasó la hora y sigue sin confirmar. Marca qué pasó.');
+  assert.equal(lv.notice?.text, 'Sin cerrar: ya terminó y nadie marcó qué pasó. No cuenta como atendida ni como próxima hasta que la cierres.');
+  assert.equal(lv.statusLabel, 'Sin cerrar', 'D3');
   assert.deepEqual(lv.notice?.actions, ['completed', 'no_show']);
   assert.equal(lv.rows.bookedVia, 'Reserva en línea', 'a booking-page appointment');
   assert.ok(lv.person?.actions[0]?.href?.includes(`c=${conversationId}`), '«Conversación» for a booking-page appointment too');

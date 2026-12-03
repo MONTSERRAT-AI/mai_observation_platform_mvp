@@ -424,8 +424,10 @@ export const STATE_LABEL: Record<string, string> = {
   completed: "Completada",
   cancelled: "Cancelada",
   no_show: "Inasistencia",
+  unclosed: "Sin cerrar",
 };
-export const STATE_ICON: Record<string, string> = { scheduled: "○", confirmed: "✓", completed: "✓✓", cancelled: "✕", no_show: "⊘" };
+/** «◷ Sin cerrar» (D3) is a SHOWN state — pass `agendaStateOf(appt, now)`, never a stored status. */
+export const STATE_ICON: Record<string, string> = { scheduled: "○", confirmed: "✓", completed: "✓✓", cancelled: "✕", no_show: "⊘", unclosed: "◷" };
 
 /** The state chip — glyph + words, never colour alone (26px, radius 8, 13/600). */
 export function MStateChip({ status, className = "" }: { status: string; className?: string }) {

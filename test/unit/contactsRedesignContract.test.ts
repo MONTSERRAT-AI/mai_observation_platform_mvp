@@ -1043,7 +1043,7 @@ test('panel: appointment status is humanised and tinted from tokens', () => {
   // ux-3: appointments render through the ficha's ApptStatusChip — the agenda's words, token tones.
   const chips = read('components/ficha/Chips.tsx');
   assert.ok(chips.includes('bg-success/10 text-success') && chips.includes('bg-warn-soft text-warn'), 'token tones');
-  assert.ok(read('lib/ficha/build.ts').includes('statusLabel: STATUS_NAME[a.status]'), 'the label is the agenda\'s, never the enum');
+  assert.ok(read('lib/ficha/build.ts').includes('UNCLOSED_LABEL : (STATUS_NAME[a.status] ?? a.status)'), 'the label is the agenda\'s (or D3 «Sin cerrar»), never the enum');
   const labels = read('lib/contactLabels.ts');
   for (const stored of ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show']) {
     assert.ok(new RegExp(`${stored}:\\s*STATUS_NAME\\.${stored}`).test(labels), `${stored} → the agenda's label`);

@@ -9,6 +9,7 @@ import {
   appointmentMoneyLateral,
   appointmentStateSql,
   appointmentTestJoins,
+  isUnclosedSql,
   paymentTrackedSql,
   paymentTrackingJoins,
   recordedPaymentSql,
@@ -499,4 +500,37 @@ export function bridgeResiduals(m: MoneyBridge, c: CountBridge): { ventasPipelin
     ventasValor: m.byDate - m.team - m.automation,
     citasReservas: c.citas - c.team - c.automationCreatedOutside + c.automationDatedOutside + c.automationCancelled - c.reservasCreadas,
   };
+}
+
+/* ───────────────────────────────────────────────── «Sin cerrar» list (D3) ── */
+
+export interface UnclosedAppointmentRow {
+  appointment_id: string;
+  start_at: Date;
+  service_name: string;
+  site_id: string;
+  staff_id: string;
+  staff_name: string | null;
+  contact_name: string | null;
+  guest_name: string | null;
+}
+
+/** D3 — the appointments the Agenda reminds the team to close: scheduled/confirmed and already
+ * ended (`isUnclosedSql`, the same predicate every «Sin cerrar» count uses), newest first (like «Cobros pendientes»), bounded.
+ * Every site and professional of the client: the caller filters by the viewer's reach. Read-only —
+ * nothing here (or anywhere) closes them by itself. Test appointments are listed too: closing them
+ * is the team's job as much as any other. */
+export async function listUnclosedAppointments(tenantId: string, clientId: string, now: Date, limit = 200): Promise<UnclosedAppointmentRow[]> {
+  const r = await query<UnclosedAppointmentRow>(
+    `SELECT a.id AS appointment_id, a.start_at, a.service_name_snapshot AS service_name, a.site_id, a.staff_id,
+            st.name AS staff_name, ct.name AS contact_name, a.guest_name
+       FROM appointments a
+       LEFT JOIN staff st ON st.id = a.staff_id AND st.tenant_id = a.tenant_id
+       LEFT JOIN contacts ct ON ct.id = a.contact_id AND ct.tenant_id = a.tenant_id
+      WHERE a.tenant_id = $1 AND a.client_id = $2 AND ${isUnclosedSql('a', '$3')}
+      ORDER BY a.start_at DESC, a.id DESC
+      LIMIT ${Math.max(1, Math.min(500, Math.trunc(limit)))}`,
+    [tenantId, clientId, now.toISOString()],
+  );
+  return r.rows;
 }

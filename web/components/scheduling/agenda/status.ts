@@ -7,7 +7,9 @@
  * validates every transition (this list is UX, not the gate).
  */
 
-export type AppointmentStatus = "scheduled" | "confirmed" | "completed" | "cancelled" | "no_show";
+import { isUnclosedAppointment, UNCLOSED_LABEL } from "@worker/metrics/state.js";
+
+export type AppointmentStatus ="scheduled" | "confirmed" | "completed" | "cancelled" | "no_show";
 
 export const STATUS_NAME: Record<string, string> = {
   scheduled: "Sin confirmar",
@@ -38,3 +40,12 @@ export const CANCEL_REASONS = ["Cliente canceló", "Reprogramará", "Profesional
 export const DESTRUCTIVE: ReadonlySet<string> = new Set(["cancelled", "no_show"]);
 
 export const isLive = (status: string) => status === "scheduled" || status === "confirmed";
+
+/** D3 «Sin cerrar»: a live appointment whose service already ended and nobody closed. The state
+ *  the Agenda SHOWS (glyph, words, accessible name) — the row keeps its real status, and it is
+ *  never closed by itself. Same rule as every metric (src/metrics/state.ts). */
+export { UNCLOSED_LABEL };
+export type AgendaState = AppointmentStatus | "unclosed";
+export function agendaStateOf(appt: { status: string; service_end_at: string }, nowMs: number): AgendaState {
+  return isUnclosedAppointment(appt.status, appt.service_end_at, nowMs) ? "unclosed" : (appt.status as AppointmentStatus);
+}

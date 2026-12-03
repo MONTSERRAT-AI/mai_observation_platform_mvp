@@ -86,6 +86,9 @@ export interface BoardCard {
   /** Reservó / Asistió: the sale's appointment (ISO, status, its site tz, and the list price). */
   apptStartAt: string | null;
   apptStatus: string | null;
+  /** D3: the appointment is «sin cerrar» (still scheduled/confirmed after it ended). The sale stays
+   *  in Reservó, marked «Cita sin cerrar»; its price is counted apart from «valor reservado». */
+  apptUnclosed: boolean;
   apptTz: string | null;
   /** The appointment's list price — only for a viewer with payments.view (same gate as paidAmount). */
   apptListAmount: string | null;
@@ -128,7 +131,7 @@ function computeStale(row: BoardOpportunityRow, nowMs: number): { reason: string
     if (age !== null && age > STALE_QUALIFIED_HOURS * 3_600_000) return { reason: `Calificada hace más de ${STALE_QUALIFIED_HOURS} h sin reservar.` };
   }
   if (row.stage === "booked" && row.appt_start_at && (row.appt_status === "scheduled" || row.appt_status === "confirmed")) {
-    if (row.appt_start_at.getTime() < nowMs) return { reason: "La cita ya pasó y no se marcó asistencia." };
+    if (row.appt_unclosed || row.appt_start_at.getTime() < nowMs) return { reason: "Cita sin cerrar: ya pasó y nadie marcó si asistió." };
   }
   return null;
 }
@@ -189,6 +192,7 @@ export function toBoardCard(row: BoardOpportunityRow, showAmounts = true, nowMs 
     qualifiedBy: qualifiedByLabel(row.qualified_by, row.qualified_by_name),
     apptStartAt: row.appt_start_at ? row.appt_start_at.toISOString() : null,
     apptStatus: row.appt_status,
+    apptUnclosed: row.appt_unclosed === true,
     apptTz: row.appt_tz,
     apptListAmount: showAmounts ? row.appt_list_price : null,
     stale: computeStale(row, nowMs),
@@ -221,7 +225,7 @@ export function apptLineOf(card: BoardCard): string | null {
   const today = todayAtSite(tz);
   const dayLabel = day === today ? "Hoy" : day === nextDay(today) ? "Mañana" : dayShort(day);
   const time = fmtTime(card.apptStartAt, tz, "12");
-  const state = card.apptStatus === "confirmed" ? " · Confirmada" : card.apptStatus === "scheduled" ? " · Sin confirmar" : "";
+  const state = card.apptUnclosed ? " · Sin cerrar" : card.apptStatus === "confirmed" ? " · Confirmada" : card.apptStatus === "scheduled" ? " · Sin confirmar" : "";
   return `${dayLabel} · ${time}${state}`;
 }
 function nextDay(dayKey: string): string {
@@ -306,8 +310,10 @@ export function cardUrgency(card: BoardCard, now: Date = new Date()): UrgencyKin
 }
 
 export interface StageTotals {
-  /** Reservó: expected list value (SUM of the upcoming appointment list prices). */
+  /** Reservó: expected list value (SUM of the UPCOMING appointment list prices — D3: a «sin cerrar»
+   *  appointment is not upcoming, so it is counted in `bookedUnclosed`, never here). */
   bookedExpected: number;
+  bookedUnclosed: number;
   /** Asistió: pending to collect (SUM of the attended appointment list prices). */
   attendedPending: number;
   /** Pagó: collected (SUM of recorded payment totals). */
@@ -319,15 +325,16 @@ export interface StageTotals {
  *  amounts, so this returns 0 for them (the caller gates earlier anyway). */
 export function stageTotals(cards: BoardCard[]): StageTotals {
   const num = (s: string | null) => (s ? Number(s) : 0);
-  let bookedExpected = 0, attendedPending = 0, paidCollected = 0;
+  let bookedExpected = 0, bookedUnclosed = 0, attendedPending = 0, paidCollected = 0;
   for (const c of cards) {
-    if (c.stage === "booked") bookedExpected += num(c.apptListAmount);
+    if (c.stage === "booked" && c.apptUnclosed) bookedUnclosed += num(c.apptListAmount);
+    else if (c.stage === "booked") bookedExpected += num(c.apptListAmount);
     // §5 follow-up: only payment-era attended visits are "pending to collect" (a pre-tracking
     // backfilled sale is not something the business still needs to charge).
     else if (c.stage === "attended" && c.paymentTracked) attendedPending += num(c.apptListAmount);
     else if (c.stage === "paid") paidCollected += num(c.paidAmount);
   }
-  return { bookedExpected, attendedPending, paidCollected };
+  return { bookedExpected, bookedUnclosed, attendedPending, paidCollected };
 }
 
 export interface FunnelStep {

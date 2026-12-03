@@ -3,6 +3,7 @@ import type { CustomerType, MessagingConsent } from "@worker/db/repositories/con
 import type { LostReason, OpportunityStage, OpportunityStatus } from "@worker/db/repositories/pipeline.js";
 import type { PermissionKey } from "@/lib/permissions/catalog";
 import { appointmentActionPlan } from "@/lib/appointmentActionPlan";
+import { isUnclosedAppointment, UNCLOSED_LABEL } from "@worker/metrics/state.js";
 import { customFieldLabel, customerTypeLabel, CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
 import { priceLabelCOP } from "@/lib/money";
 import { originColumnAdName, originColumnChip, originColumnDetail, originGroupOf, originKindLabel } from "@/lib/originDisplay";
@@ -174,7 +175,8 @@ function apptBrief(a: ApptRaw, clientId: string, canOpenAgenda: boolean, now: Da
     service: a.serviceName,
     staff: staffView(a.staffName, a.staffPhotoUrl, a.staffId ?? null),
     status: a.status,
-    statusLabel: STATUS_NAME[a.status] ?? a.status,
+    unclosed: isUnclosedAppointment(a.status, a.endAt, now.getTime()),
+    statusLabel: isUnclosedAppointment(a.status, a.endAt, now.getTime()) ? UNCLOSED_LABEL : (STATUS_NAME[a.status] ?? a.status),
     href: canOpenAgenda ? fichaHref.appointment(clientId, a.id, siteDayKey(a.startAt, a.siteTimezone)) : null,
   };
 }
@@ -480,13 +482,16 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
     whenLabel: `${fichaDay(a.startAt, tz, now)} · ${range} · ${fichaDuration(a.durationMin)}`,
     subtitle: person ? person.identity.name : (a.guestName?.trim() || (a.origin === "walk_in" ? "Atención sin cita" : "Sin contacto")),
     status: a.status,
-    statusLabel: STATUS_NAME[a.status] ?? a.status,
+    // D3: past its end and still scheduled/confirmed → «Sin cerrar» (never closed by itself).
+    unclosed: live && ended,
+    statusLabel: live && ended ? UNCLOSED_LABEL : (STATUS_NAME[a.status] ?? a.status),
     stateOptions,
     notice:
       live && ended
         ? {
-            text: a.status === "scheduled" ? "Ya pasó la hora y sigue sin confirmar. Marca qué pasó." : "Ya pasó la hora. Marca si asistió.",
+            text: "Sin cerrar: ya terminó y nadie marcó qué pasó. No cuenta como atendida ni como próxima hasta que la cierres.",
             actions: (["completed", "no_show"] as const).filter((t) => plan.transitions.includes(t)),
+            completeLabel,
           }
         : null,
     rows: {

@@ -73,7 +73,7 @@ test('current vs reached: cancellation, attended won without payment, historical
  assert.equal(current.summary.total,3);assert.equal(current.summary.current.booked,0);assert.equal(current.summary.current.attended,1);
  assert.equal(current.summary.won,1);assert.equal(current.summary.open,1);assert.equal(current.summary.lost,1);
  assert.equal(reached.reached_booked,2);assert.equal(reached.reached_paid,0);
- assert.deepEqual(current.summary.money,{booked:0,attended:0,paid:0});
+ assert.deepEqual(current.summary.money,{booked:0,attended:0,paid:0,unclosed:0});
  const empty=await readPipelinePage(s.tenantId,s.clientId,{openedFrom:'2099-01-01T00:00:00Z'},true);
  assert.equal(empty.summary.total,0);assert.equal(empty.total,0);assert.deepEqual(empty.summary.current,{lead:0,qualified:0,booked:0,attended:0,paid:0});
  assert.equal(toBoardCard(current.rows[0],false).paidAmount,null);assert.equal(toBoardCard(current.rows[0],false).apptListAmount,null);

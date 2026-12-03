@@ -239,11 +239,15 @@ test('JP-7 stageTotals sums per stage and is 0 without payments.view', () => {
     mkRow({ id: '3', contact_id: 'c', status: 'won', stage: 'paid', paid_total: '60000' }),
   ];
   const t = stageTotals(rows.map((r) => toBoardCard(r, true)));
-  assert.deepEqual(t, { bookedExpected: 90000, attendedPending: 45000, paidCollected: 60000 });
+  assert.deepEqual(t, { bookedExpected: 90000, bookedUnclosed: 0, attendedPending: 45000, paidCollected: 60000 });
+  // D3: a Reservó sale whose appointment is «sin cerrar» leaves «valor reservado» and is counted apart.
+  const unclosed = toBoardCard(mkRow({ id: '4', contact_id: 'd', status: 'open', stage: 'booked', appt_list_price: '30000', appt_unclosed: true }), true);
+  assert.equal(unclosed.apptUnclosed, true);
+  assert.deepEqual(stageTotals([...rows.map((r) => toBoardCard(r, true)), unclosed]), { bookedExpected: 90000, bookedUnclosed: 30000, attendedPending: 45000, paidCollected: 60000 });
   // Without payments.view the per-card amounts are null → totals collapse to 0 (and the page never
   // even builds totals for a Setter — see the revenue-gate test below).
   const hidden = stageTotals(rows.map((r) => toBoardCard(r, false)));
-  assert.deepEqual(hidden, { bookedExpected: 0, attendedPending: 0, paidCollected: 0 });
+  assert.deepEqual(hidden, { bookedExpected: 0, bookedUnclosed: 0, attendedPending: 0, paidCollected: 0 });
   // §5 follow-up: a PRE-TRACKING attended visit (appt_payment_tracked=false) is not "pending to
   // collect" — it must not inflate the attendedPending total (nothing is owed on a historical visit).
   const withPreTracking = [...rows, mkRow({ id: '4', contact_id: 'd', status: 'won', stage: 'attended', appt_list_price: '99999', appt_payment_tracked: false })];

@@ -38,7 +38,7 @@ export function ApptRow({ appt, emphasis = false }: { appt: ApptBrief; emphasis?
         <p className={`truncate text-[0.8125rem] leading-5 tabular-nums ${emphasis ? "font-semibold text-foreground" : "text-foreground"}`}>
           {appt.dayLabel} · {appt.timeLabel}
         </p>
-        <ApptStatusChip status={appt.status} label={appt.statusLabel} />
+        <ApptStatusChip status={appt.status} label={appt.statusLabel} unclosed={appt.unclosed} />
       </div>
       <div className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] leading-5 text-muted">
         <span className="min-w-0 truncate" title={appt.service}>

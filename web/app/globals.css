@@ -2184,6 +2184,7 @@ body {
 .u-m-st-completed { background-color: var(--m-st-completed-bg); color: var(--m-st-completed-fg); }
 .u-m-st-cancelled { background-color: var(--m-st-cancelled-bg); color: var(--m-st-cancelled-fg); }
 .u-m-st-no_show { background-color: var(--m-st-no_show-bg); color: var(--m-st-no_show-fg); }
+.u-m-st-unclosed { background-color: var(--m-warnbg); color: var(--m-warn); }
 
 /*
  * ── Sidebar groups (proposal "Mismo sidebar, tres bloques", 2026-10-20) ─────────────
@@ -2456,6 +2457,8 @@ body {
 .u-ag .u-ag-mk[data-kind="rev"] { background: var(--warn-soft); color: var(--warn); }
 .u-ag .u-ag-mk[data-kind="pay"] { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--ag-ink2); }
 .u-ag .u-ag-noshow { color: var(--danger); }
+/* D3 «Sin cerrar» (◷): the time passed and nobody closed it — the warn ink, like any "needs you". */
+.u-ag .u-ag-unclosed { color: var(--warn); }
 /* Card type: the capture's own — 14/500 name, 12.5 secondary — at its 88 px/h grid. Own classes
    on purpose: Agenda's compact desktop density (text-[14px] → 13px) must not shrink them. */
 .u-ag .u-ag-c-name { font-size: 14px; line-height: 17px; font-weight: 500; }
@@ -2465,7 +2468,7 @@ body {
 /* A narrow week chip that carries a mark gives the state icon's room to the name: the state
    still reads from the ring / dash / fill (and the label); a no-show keeps its red ⊘. */
 @container (max-width: 159px) {
-  .u-ag .u-appt2[data-marked] [data-glyph]:not(.u-ag-noshow) { display: none; }
+  .u-ag .u-appt2[data-marked] [data-glyph]:not(.u-ag-noshow):not(.u-ag-unclosed) { display: none; }
 }
 /* A narrow lane (overlaps): the time range falls first and only the highest-priority mark
    stays (! › $ › state), so the name keeps its room. */

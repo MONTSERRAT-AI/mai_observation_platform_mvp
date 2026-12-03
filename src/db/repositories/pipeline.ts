@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { NOT_TEST, OPENED_AT, RESOLVED_TOUCH, recordedPaymentSql } from '../../metrics/sql.js';
+import { NOT_TEST, OPENED_AT, RESOLVED_TOUCH, isUnclosedSql, recordedPaymentSql } from '../../metrics/sql.js';
 import { query } from '../client.js';
 import type { OriginKind } from './attribution.js';
 
@@ -196,6 +196,9 @@ export interface BoardOpportunityRow {
   /** Reservó / Asistió: the sale's most recent non-cancelled appointment (time, status, list price). */
   appt_start_at: Date | null;
   appt_status: string | null;
+  /** D3: that appointment is «sin cerrar» — still scheduled/confirmed after its service ended. The
+   *  sale stays in Reservó, marked «Cita sin cerrar», and its price leaves «valor reservado». */
+  appt_unclosed: boolean | null;
   /** The appointment's site timezone (so the card formats its time correctly). */
   appt_tz: string | null;
   /** The appointment's list price (price_snapshot) — only for a viewer with payments.view. */
@@ -278,6 +281,7 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
             pay.paid_total, pay.paid_method,
             o.qualification_service, o.qualification_timeframe, o.qualified_by, qu.name AS qualified_by_name,
             appt.start_at AS appt_start_at, appt.status AS appt_status, appt.price_snapshot AS appt_list_price, appt.tz AS appt_tz,
+            ${isUnclosedSql('appt', 'now()')} AS appt_unclosed,
             appt.id AS appt_id, appt.service_name_snapshot AS appt_service, appt.staff_name AS appt_staff_name,
             -- §5 follow-up: is the attended appointment in the client's payment-TRACKING era? A visit
             -- before payments_tracking_started_at (e.g. a pre-tracking backfilled sale) is NOT "pending
@@ -300,7 +304,7 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
        LEFT JOIN LATERAL (
          -- The sale's most recent non-cancelled appointment: the upcoming one for a booked sale,
          -- the completed one for an attended/paid sale. Drives the Reservó / Asistió card lines.
-         SELECT ap.id, ap.start_at, ap.status, ap.price_snapshot::text AS price_snapshot,
+         SELECT ap.id, ap.start_at, ap.service_end_at, ap.status, ap.price_snapshot::text AS price_snapshot,
                 ap.service_name_snapshot, si.timezone AS tz, st.name AS staff_name
            FROM appointments ap
            JOIN sites si ON si.id = ap.site_id AND si.tenant_id = ap.tenant_id
@@ -526,7 +530,11 @@ export interface PipelineSnapshot {
   tabs: Record<PipelineTab, number>;
   losses: Record<LostReason, number>;
   /** Aggregate authorization is independent of the per-row payments.view gate. */
-  money: { booked: number; attended: number; paid: number } | null;
+  /** booked = «Valor reservado» (upcoming appointments only); unclosed = the list price of the
+   *  Reservó sales whose appointment is «sin cerrar» (D3), counted apart and never inside booked. */
+  money: { booked: number; attended: number; paid: number; unclosed: number } | null;
+  /** D3: Reservó sales whose appointment is «sin cerrar» (a count — no money gate). */
+  unclosedBooked: number;
 }
 
 const REPLY_PREDICATE = `g.status = 'open' AND g.stage IN ('lead','qualified') AND g.conversation_id IS NOT NULL AND g.last_sender = 'user'`;
@@ -563,7 +571,9 @@ function pipelineScope(tenantId: string, clientId: string, filters: PipelinePage
 export async function readPipelinePage(tenantId: string, clientId: string, filters: PipelinePageFilters = {}, showRevenue = false) {
   const { params, cte, tab, bind, narrowed } = pipelineScope(tenantId, clientId, filters);
   const money = showRevenue ? `jsonb_build_object(
-    'booked',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'booked'),0),
+    'booked',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'booked' AND appt_unclosed IS NOT TRUE),0),
+    'unclosed',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'booked' AND appt_unclosed),0),
+
     'attended',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'attended' AND appt_payment_tracked AND paid_total IS NULL),0),
     'paid',COALESCE(sum(paid_total::numeric),0))` : 'NULL';
   // data-2: 'paid' is «Cobrado de las ventas que entraron» (docs/data/metrics.md, cobrado_cohorte) —
@@ -577,7 +587,7 @@ export async function readPipelinePage(tenantId: string, clientId: string, filte
     count(*)::int AS total, ${count("status = 'open'")} AS open, ${count("status = 'won'")} AS won,
     ${count("status = 'lost'")} AS lost, jsonb_build_object(${byStage}) AS current,
     jsonb_build_object('all',${count("status <> 'lost'")},'reply',${count(REPLY_PREDICATE)},'waiting',${count(WAITING_PREDICATE)},'lost',${count("status = 'lost'")}) AS tabs,
-    jsonb_build_object(${losses}) AS losses, ${money} AS money, jsonb_build_object(${columnCounts}) AS columns,
+    jsonb_build_object(${losses}) AS losses, ${money} AS money, ${count("status <> 'lost' AND stage = 'booked' AND appt_unclosed")} AS "unclosedBooked", jsonb_build_object(${columnCounts}) AS columns,
     ${count(narrowed)} AS local_total FROM g`, params);
   // `columns` (pipeline-board-2 §1) = each board column's TOTAL under the period, facets, tab, search
   // and stage/status/reason — the header count. Kept OUT of `summary`: local filters never change it.
