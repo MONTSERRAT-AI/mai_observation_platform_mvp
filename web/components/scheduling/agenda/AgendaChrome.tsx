@@ -83,13 +83,15 @@ export function AgAvatar(props: { name: string | null; id?: string | null; size:
 // ── State ─────────────────────────────────────────────────────────────────────
 
 // «⊘» for a no-show (as on the phone): «!» is reserved for «Requiere revisión».
-export const STATE_GLYPH: Record<string, string> = { scheduled: "○", confirmed: "✓", completed: "✓✓", cancelled: "✕", no_show: "⊘" };
+// «◷» for «Sin cerrar» (D3): the time passed and nobody closed it — shown, never auto-closed.
+export const STATE_GLYPH: Record<string, string> = { scheduled: "○", confirmed: "✓", completed: "✓✓", cancelled: "✕", no_show: "⊘", unclosed: "◷" };
 export const STATE_WORD: Record<string, string> = {
   scheduled: "Sin confirmar",
   confirmed: "Confirmada",
   completed: "Completada",
   cancelled: "Cancelada",
   no_show: "Inasistencia",
+  unclosed: "Sin cerrar",
 };
 
 /** A COMPLETED chip is never the generic green: it fills with the appointment's service

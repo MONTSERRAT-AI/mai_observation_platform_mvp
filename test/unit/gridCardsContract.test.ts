@@ -38,7 +38,7 @@ test('notices stay small: «!» review amber, «$» pending charge neutral, «�
 
 test('week keeps its board and the same look; the preview spells out the notices', () => {
   assert.ok(view.includes('aria-label="Semana por profesional"') && view.includes('const shown = chips.slice(0, 6);'));
-  assert.ok(css.includes('.u-ag .u-appt2[data-marked] [data-glyph]:not(.u-ag-noshow) { display: none; }'));
+  assert.ok(css.includes('.u-ag .u-appt2[data-marked] [data-glyph]:not(.u-ag-noshow):not(.u-ag-unclosed) { display: none; }'));
   const pv = r('web/components/scheduling/agenda/AppointmentPreview.tsx');
   assert.ok(pv.includes('! Requiere revisión') && pv.includes('{reviewReasons.join(" · ")}') && pv.includes('$ Cobro pendiente'));
   assert.ok(view.includes('!e.currentTarget.matches(":focus-visible")') && view.includes('if (e.pointerType !== "mouse" || selectedId || modal) return;'), 'keyboard focus shows it; touch opens the detail');
@@ -52,5 +52,5 @@ test('phone list: the same card (no bar), the dot, the range, the glyph at the t
   assert.ok(!m.includes('w-1 flex-none'), 'no side bar');
   assert.ok(m.includes('<span aria-hidden className="size-[7px] flex-none rounded-[2px] bg-[var(--m-dot)]" />'));
   assert.ok(m.includes('{fmt(a.start_at, tz)}–{end}'));
-  assert.ok(m.includes('a.status === "no_show" ? "text-m-dn" : "text-m-tx3"'));
+  assert.ok(m.includes('a.status === "no_show" ? "text-m-dn" : agendaStateOf(a, now.getTime()) === "unclosed" ? "text-m-warn" : "text-m-tx3"'));
 });

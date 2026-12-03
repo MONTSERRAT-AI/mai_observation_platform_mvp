@@ -45,6 +45,8 @@ import {
 } from "@/lib/schedulingActions";
 import { ChargePanel } from "./agenda/ChargePanel";
 import { PendingChargesPanel } from "./agenda/PendingChargesPanel";
+import { UnclosedPanel, UnclosedReminder, useMinuteClock, useUnclosedReminder } from "./agenda/UnclosedPanel";
+import { agendaStateOf } from "./agenda/status";
 import { AgendaAppointmentFicha } from "./agenda/AgendaAppointmentFicha";
 import { RescheduleInline } from "./agenda/RescheduleInline";
 import { FichaDock } from "@/components/ficha/FichaDock";
@@ -554,6 +556,10 @@ export function AgendaView(props: {
   /** PY-2: the charge step open for an appointment («Completar cita» / «Registrar cobro»). */
   const [charge, setCharge] = useState<{ apptId: string; mode: "complete" | "record" } | null>(null);
   const [pendingList, setPendingList] = useState(false);
+  // D3: the quiet «N citas sin cerrar» line (once a day) and its list — logins that can close one.
+  const [unclosedOpen, setUnclosedOpen] = useState(false);
+  const unclosed = useUnclosedReminder(props.clientId, props.canOperate, todayAtSite(tz), props.appointments);
+  const nowMs = useMinuteClock();
   /**
    * CREATE / BLOCK FROM THE GRID (reference slotPop, plus drag). Press and drag on an empty
    * part of a professional's lane to select a range (15-minute steps; a plain click takes
@@ -1162,6 +1168,7 @@ export function AgendaView(props: {
       <div className="-m-[var(--content-pad)] md:hidden">
         <MobileAgenda
           pendingCharges={props.canViewPayments ? { count: props.appointments.filter((x) => x.payment_state === "pending").length, onOpen: () => setPendingList(true) } : undefined}
+          unclosed={props.canOperate ? { count: unclosed.count, showReminder: unclosed.showReminder, onOpen: () => setUnclosedOpen(true), onQuiet: unclosed.quietToday } : undefined}
           title={props.lockStaffId ? "Mi agenda" : "Agenda"}
           subtitle={
             props.lockStaffId
@@ -1210,6 +1217,19 @@ export function AgendaView(props: {
       <div className="md:hidden">
         <MToast message={notice} bottom={84} />
       </div>
+      {unclosedOpen && props.canOperate ? (
+        <UnclosedPanel
+          list={unclosed.list}
+          timezone={tz}
+          onReload={unclosed.reload}
+          onClose={() => setUnclosedOpen(false)}
+          onOpen={({ appointmentId, siteId, dayKey }) => {
+            setUnclosedOpen(false);
+            const params = new URLSearchParams({ site: siteId, date: dayKey, appt: appointmentId });
+            router.push(`${props.basePath}?${params.toString()}`);
+          }}
+        />
+      ) : null}
       {pendingList && props.canViewPayments ? (
           <PendingChargesPanel
             clientId={props.clientId}
@@ -1350,6 +1370,7 @@ export function AgendaView(props: {
                 : []),
               ...(props.canOperate ? [{ label: "Atención sin cita", sub: "Alguien que llegó sin reserva", onSelect: () => setModal({ mode: "walkin" }) }] : []),
               ...(props.canViewPayments ? [{ label: "Cobros pendientes", sub: "Citas completadas sin cobro registrado", onSelect: () => setPendingList(true) }] : []),
+              ...(props.canOperate ? [{ label: "Citas sin cerrar", sub: "Ya terminaron y nadie marcó qué pasó", onSelect: () => setUnclosedOpen(true) }] : []),
               { label: "Horarios y ausencias", sub: "Horario de sede y de cada profesional", onSelect: () => router.push(`/clients/${props.clientId}/scheduling/hours`) },
               { label: "Equipo", sub: "Profesionales y sus servicios", onSelect: () => router.push(`/clients/${props.clientId}/scheduling/staff`) },
               ...(props.sites.length > 1
@@ -1371,6 +1392,7 @@ export function AgendaView(props: {
             {error}
           </p>
         ) : null}
+        {unclosed.showReminder ? <UnclosedReminder count={unclosed.count} onOpen={() => setUnclosedOpen(true)} onQuiet={unclosed.quietToday} /> : null}
         {/* The grid sits in its OWN frame (8px from the surface, hairline, 12px radius): that
             frame — not a rule under the bar — separates the tools from the calendar. Día clips
             to the frame; Semana does not (its board scrolls, and rounds its own corners). */}
@@ -1385,6 +1407,7 @@ export function AgendaView(props: {
           <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[11px]">
             {isWeek ? (
               <WeekTeamBoard
+                nowMs={nowMs}
                 days={weekDays}
                 staff={shownStaff}
                 appointments={visible}
@@ -1610,6 +1633,7 @@ export function AgendaView(props: {
                             const endMin = Math.min(Math.max(minutesOf(zonedParts(a.service_end_at, tz)), startMin), hi);
                             return (
                               <ApptCard
+                                nowMs={nowMs}
                                 key={a.id}
                                 appt={a}
                                 toneClass={appointmentToneClass(a)}
@@ -2026,8 +2050,9 @@ export function AgendaView(props: {
  *  or a whole-day absence — is an off-white cell that says so. Clicking a day opens it. */
 function WeekTeamBoard({
   days, staff, appointments, openingHours, timezone, today, selectedId, flashId, blocks, seriesOccurrences, dimmed, conflictIds, tintOf, previewFor,
-  onOpen, onDay, onMore,
+  onOpen, onDay, onMore, nowMs,
 }: {
+  nowMs: number;
   days: string[];
   staff: StaffOpt[];
   appointments: Appt[];
@@ -2136,9 +2161,10 @@ function WeekTeamBoard({
                           onClick={() => onOpen(c.a.id)}
                           {...previewFor(c.a)}
                           data-appt-card=""
-                          aria-label={`${fmtTime(c.a.start_at, timezone)} ${apptClientLabel(c.a)} ${STATE_WORD[c.a.status] ?? c.a.status}${c.a.payment_state === "pending" ? ", cobro pendiente" : ""}${c.a.review.length > 0 || conflictIds.has(c.a.id) ? ", requiere revisión" : ""}`}
+                          aria-label={`${fmtTime(c.a.start_at, timezone)} ${apptClientLabel(c.a)} ${STATE_WORD[agendaStateOf(c.a, nowMs)] ?? c.a.status}${c.a.payment_state === "pending" ? ", cobro pendiente" : ""}${c.a.review.length > 0 || conflictIds.has(c.a.id) ? ", requiere revisión" : ""}`}
                           className={`u-appt2 ${appointmentToneClass(c.a)} u-focus flex h-[32px] min-w-0 shrink-0 items-center gap-1 overflow-hidden px-[8px] text-left text-[13px] transition-[background,opacity] ${selectedId === c.a.id || flashId === c.a.id ? "shadow-[0_0_0_2px_var(--foreground)]" : ""} ${flashId === c.a.id ? "u-ag-flash" : ""}`}
                           data-status={c.a.status}
+                          data-unclosed={agendaStateOf(c.a, nowMs) === "unclosed" ? "" : undefined}
                           data-marked={c.a.status !== "cancelled" && (c.a.payment_state === "pending" || c.a.review.length > 0 || conflictIds.has(c.a.id)) ? "" : undefined}
                           data-selected={selectedId === c.a.id || flashId === c.a.id ? "" : undefined}
                           style={{ opacity: dimmed(c.a) ? 0.28 : 1 }}
@@ -2158,7 +2184,7 @@ function WeekTeamBoard({
                               $
                             </span>
                           ) : null}
-                          <span aria-hidden data-glyph="" className={`shrink-0 text-[11px] ${c.a.status === "no_show" ? "u-ag-noshow" : "text-[var(--ag-ink2)]"}`}>{STATE_GLYPH[c.a.status] ?? ""}</span>
+                          <span aria-hidden data-glyph="" title={STATE_WORD[agendaStateOf(c.a, nowMs)]} className={`shrink-0 text-[11px] ${c.a.status === "no_show" ? "u-ag-noshow" : agendaStateOf(c.a, nowMs) === "unclosed" ? "u-ag-unclosed" : "text-[var(--ag-ink2)]"}`}>{STATE_GLYPH[agendaStateOf(c.a, nowMs)] ?? ""}</span>
                         </button>
                       ),
                     )}
@@ -2491,8 +2517,11 @@ function ApptCard({
   dim = false,
   previewProps,
   onOpen,
+  nowMs,
 }: {
   appt: Appt;
+  /** The Agenda's minute clock — «Sin cerrar» (D3) is read against it. */
+  nowMs: number;
   toneClass: string;
   tz: string;
   top: number;
@@ -2524,7 +2553,9 @@ function ApptCard({
   // Everything else is in the preview (hover / keyboard focus) and the accessible label.
   const h = height - 3;
   const client = apptClientLabel(appt);
-  const stateWord = STATE_WORD[appt.status] ?? appt.status;
+  // D3: a live appointment whose time already ended reads «Sin cerrar» (◷) — never closed by itself.
+  const shown = agendaStateOf(appt, nowMs);
+  const stateWord = STATE_WORD[shown] ?? appt.status;
   const range = `${fmtTime(appt.start_at, tz)}–${fmtTime(appt.service_end_at, tz)}`;
   const n = lane?.laneCount ?? 1;
   const rev = review && !cancelled;
@@ -2535,8 +2566,8 @@ function ApptCard({
   const textH = three ? 53 : 35;
   const padY = one ? 0 : Math.max(4, Math.min(10, Math.floor((h - textH) / 2)));
   const glyph = (
-    <span key="st" aria-hidden title={stateWord} className={`u-ag-c-glyph ${appt.status === "no_show" ? "u-ag-noshow" : ""}`}>
-      {STATE_GLYPH[appt.status] ?? ""}
+    <span key="st" aria-hidden title={stateWord} className={`u-ag-c-glyph ${appt.status === "no_show" ? "u-ag-noshow" : shown === "unclosed" ? "u-ag-unclosed" : ""}`}>
+      {STATE_GLYPH[shown] ?? ""}
     </span>
   );
   // Priority order: the first one is the one a narrow lane keeps.
@@ -2568,6 +2599,7 @@ function ApptCard({
         one ? "justify-center pl-3 pr-2.5" : "justify-start gap-[3px] pl-3 pr-2.5"
       } ${selected || flash ? "shadow-[0_0_0_2px_var(--foreground)]" : ""} ${flash ? "u-ag-flash" : ""}`}
       data-status={appt.status}
+      data-unclosed={shown === "unclosed" ? "" : undefined}
       data-marked={rev || pay ? "" : undefined}
       data-selected={selected || flash ? "" : undefined}
       style={{

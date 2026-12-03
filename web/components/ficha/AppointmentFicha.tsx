@@ -104,7 +104,7 @@ export function AppointmentFicha({
             <h2 className="truncate text-[1rem] font-semibold leading-6" title={view.service}>
               {view.service}
             </h2>
-            <ApptStatusChip status={view.status} label={view.statusLabel} />
+            <ApptStatusChip status={view.status} label={view.statusLabel} unclosed={view.unclosed} />
           </div>
           <p className="truncate text-[0.8125rem] leading-5 text-muted" title={view.subtitle}>
             {view.subtitle}
@@ -155,7 +155,7 @@ export function AppointmentFicha({
                     onClick={() => (a === "completed" ? emit({ type: "appointment", action: "status", value: "completed" }) : noShow ? setConfirming(noShow) : undefined)}
                     className={`${SECTION_ACTION_CLS} mr-0 font-semibold disabled:opacity-50`}
                   >
-                    {a === "completed" ? "Completada" : "Inasistencia"}
+                    {a === "completed" ? view.notice!.completeLabel : "Inasistencia"}
                   </button>
                 </span>
               ))}

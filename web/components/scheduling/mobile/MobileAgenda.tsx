@@ -9,6 +9,8 @@ import { buildDay, groupWeek, hhmm, untilLabel, zoned, type MBlock } from "@/lib
 import { blockSpanLabel } from "@/lib/siteCalendar";
 import type { Appt } from "../AgendaView";
 import { Icon, ICON, M_CARD, MButton, MCheck, MIconButton, MPill, MSegmented, MStaffAvatar, MStateChip, Sheet, STATE_ICON, STATE_LABEL, staffColors } from "./kit";
+import { agendaStateOf } from "../agenda/status";
+import { UnclosedReminder } from "../agenda/UnclosedPanel";
 
 /**
  * The PHONE agenda (< 768px), after the reference "M_AI Scheduling Móvil v2" §01: a
@@ -110,6 +112,8 @@ export function MobileAgenda(props: {
   onOpenBlock?: (id: string) => void;
   /** PY-2: «Cobros pendientes» (payments.view only) — count in the loaded range + open the list. */
   pendingCharges?: { count: number; onOpen: () => void };
+  /** D3 «Citas sin cerrar»: the quiet once-a-day line + the list (logins that can close one). */
+  unclosed?: { count: number; showReminder: boolean; onOpen: () => void; onQuiet: () => void };
 }) {
   const tz = props.timezone;
   const isDay = props.view === "day";
@@ -342,6 +346,7 @@ export function MobileAgenda(props: {
 
       {/* ── LIST ── room at the bottom so "Nueva cita" never covers the last card */}
       <div className="flex-1 px-4 pb-[calc(100px+env(safe-area-inset-bottom))] pt-1.5">
+        {props.unclosed?.showReminder ? <UnclosedReminder variant="phone" count={props.unclosed.count} onOpen={props.unclosed.onOpen} onQuiet={props.unclosed.onQuiet} /> : null}
         {props.pendingCharges && props.pendingCharges.count > 0 ? (
           <button type="button" onClick={props.pendingCharges.onOpen} className="mb-2 flex min-h-[48px] w-full items-center gap-2 rounded-[14px] border border-m-bd bg-m-sf px-[14px] text-left text-[15px] text-m-tx">
             <span aria-hidden className="grid size-[24px] place-items-center rounded-full bg-m-sf2 text-[13px] font-semibold">$</span>
@@ -398,7 +403,7 @@ export function MobileAgenda(props: {
                       key={a.id}
                       type="button"
                       onClick={() => props.onOpen(a.id)}
-                      aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[a.status] ?? a.status}${a.payment_state === "pending" && a.status !== "cancelled" ? ", cobro pendiente" : ""}${a.review.length > 0 && a.status !== "cancelled" ? ", requiere revisión" : ""}`}
+                      aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}${a.payment_state === "pending" && a.status !== "cancelled" ? ", cobro pendiente" : ""}${a.review.length > 0 && a.status !== "cancelled" ? ", requiere revisión" : ""}`}
                       className="flex min-h-[64px] w-full items-center gap-[10px] border-0 border-t border-m-dv bg-transparent py-[10px] pl-[14px] pr-3 text-left text-m-tx first:border-t-0"
                     >
                       <span className="u-tnum w-11 flex-none text-[14px] font-semibold">{fmt(a.start_at, tz)}</span>
@@ -420,7 +425,7 @@ export function MobileAgenda(props: {
                           $
                         </span>
                       ) : null}
-                      <MStateChip status={a.status} className="self-center" />
+                      <MStateChip status={agendaStateOf(a, now.getTime())} className="self-center" />
                     </button>
                   ))}
                   {g.hidden > 0 ? (
@@ -528,6 +533,21 @@ export function MobileAgenda(props: {
             ))}
           </div>
         </section>
+        {props.unclosed ? (
+          <section className="flex flex-col gap-2">
+            <h2 className="m-0 text-[14px] font-semibold text-m-tx2">Por cerrar</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setFiltersOpen(false);
+                props.unclosed?.onOpen();
+              }}
+              className="flex min-h-[48px] items-center justify-between rounded-[12px] border border-m-bd bg-m-sf px-[14px] text-[15px] text-m-tx">
+              Citas sin cerrar
+              <span className="text-[14px] text-m-tx2">{props.unclosed.count > 0 ? `${props.unclosed.count} · Ver lista` : "Ver lista"}</span>
+            </button>
+          </section>
+        ) : null}
         {props.pendingCharges ? (
           <section className="flex flex-col gap-2">
             <h2 className="m-0 text-[14px] font-semibold text-m-tx2">Cobros</h2>
@@ -632,7 +652,7 @@ function DayList({
             type="button"
             data-appt-id={a.id}
             onClick={() => onOpen(a.id)}
-            aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[a.status] ?? a.status}${a.payment_state === "pending" && !cancelled ? ", cobro pendiente" : ""}${a.review.length > 0 && !cancelled ? ", requiere revisión" : ""}`}
+            aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}${a.payment_state === "pending" && !cancelled ? ", cobro pendiente" : ""}${a.review.length > 0 && !cancelled ? ", requiere revisión" : ""}`}
             className="flex w-full gap-3 border-0 bg-transparent p-0 text-left text-m-tx"
           >
             <div className="flex w-[52px] flex-none flex-col gap-0.5 pt-3">
@@ -671,8 +691,8 @@ function DayList({
                     $
                   </span>
                 ) : null}
-                <span aria-hidden title={STATE_LABEL[a.status]} className={`mt-0.5 flex-none text-[14px] ${a.status === "no_show" ? "text-m-dn" : "text-m-tx3"}`}>
-                  {STATE_ICON[a.status] ?? ""}
+                <span aria-hidden title={STATE_LABEL[agendaStateOf(a, now.getTime())]} className={`mt-0.5 flex-none text-[14px] ${a.status === "no_show" ? "text-m-dn" : agendaStateOf(a, now.getTime()) === "unclosed" ? "text-m-warn" : "text-m-tx3"}`}>
+                  {STATE_ICON[agendaStateOf(a, now.getTime())] ?? ""}
                 </span>
               </span>
               <span className="flex min-w-0 items-center gap-1.5 text-[14px] leading-[1.35] text-m-tx2">
@@ -685,7 +705,7 @@ function DayList({
               <div className="mt-1.5 flex items-center gap-1.5">
                 <MStaffAvatar id={a.staff_id} name={a.staff_name} size={24} color={colors.get(a.staff_id)} />
                 <span className="min-w-0 truncate text-[13px] text-m-tx2">{firstName(a.staff_name)}</span>
-                <span className="ml-auto shrink-0 text-[13px] text-m-tx3">{STATE_LABEL[a.status] ?? a.status}</span>
+                <span className="ml-auto shrink-0 text-[13px] text-m-tx3">{STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}</span>
               </div>
             </div>
           </button>

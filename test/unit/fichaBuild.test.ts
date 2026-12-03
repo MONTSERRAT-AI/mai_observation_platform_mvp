@@ -99,8 +99,12 @@ test('appointment: state control first; cancel and no-show only in the overflow,
 
 test('appointment: the time-passed notice, the payment lock said once, and Cobro only with payments.view', () => {
   const passed = buildAppointmentFicha(appointmentRaw({ startAt: hoursFromNow(-3), endAt: hoursFromNow(-2) }), AGENCY_VIEWER, NOW);
-  assert.equal(passed.notice?.text, 'Ya pasó la hora y sigue sin confirmar. Marca qué pasó.');
-  assert.deepEqual(passed.notice?.actions, ['completed', 'no_show'], 'Completada · Inasistencia inline');
+  assert.equal(passed.notice?.text, 'Sin cerrar: ya terminó y nadie marcó qué pasó. No cuenta como atendida ni como próxima hasta que la cierres.');
+  assert.deepEqual(passed.notice?.actions, ['completed', 'no_show'], 'Completar y cobrar · Inasistencia inline');
+  assert.equal(passed.notice?.completeLabel, 'Completar y cobrar');
+  assert.equal(passed.statusLabel, 'Sin cerrar', 'D3: the header says «Sin cerrar»; the row keeps its status');
+  assert.equal(passed.status, 'scheduled');
+  assert.equal(passed.unclosed, true);
   const paid = appointmentRaw({ status: 'completed', startAt: hoursFromNow(-3), endAt: hoursFromNow(-2), paymentLocked: true }, { state: 'recorded', total: '45000.00', method: 'Efectivo', recordedByMe: false, paidAt: hoursFromNow(-2) });
   const owner = buildAppointmentFicha(paid, { perms: AGENCY_PERMISSIONS, isAgency: true, isProfessional: false }, NOW);
   assert.equal(owner.rows.service.editable, false);

@@ -65,10 +65,13 @@ const STATUS_TONE: Record<AppointmentStatus, string> = {
   no_show: "bg-warn-soft text-warn",
 };
 
+/** D3 «Sin cerrar»: outlined warn — distinct from the FILLED warn of an Inasistencia. */
+const UNCLOSED_TONE = "border border-warn/40 text-warn";
+
 /** An appointment's state, read-only. Same words as the Agenda (components/scheduling/agenda/status). */
-export function ApptStatusChip({ status, label }: { status: AppointmentStatus; label: string }) {
+export function ApptStatusChip({ status, label, unclosed = false }: { status: AppointmentStatus; label: string; unclosed?: boolean }) {
   return (
-    <Pill className={`shrink-0 ${STATUS_TONE[status] ?? STATUS_TONE.scheduled}`} title={`Estado: ${label}`} testId="appt-status">
+    <Pill className={`shrink-0 ${unclosed ? UNCLOSED_TONE : (STATUS_TONE[status] ?? STATUS_TONE.scheduled)}`} title={`Estado: ${label}`} testId="appt-status">
       {label}
     </Pill>
   );

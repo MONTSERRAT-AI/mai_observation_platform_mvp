@@ -115,6 +115,8 @@ export interface ApptBrief {
   service: string;
   staff: StaffView | null;
   status: AppointmentStatus;
+  /** D3 «Sin cerrar» (statusLabel already says it). */
+  unclosed: boolean;
   statusLabel: string;
   /** Opens this appointment in the agenda (null when the agenda is off for this viewer). */
   href: string | null;
@@ -271,12 +273,14 @@ export interface AppointmentFichaView {
   /** Under the service in the header: who it is for («Laura Gómez», «Atención sin cita»). */
   subtitle: string;
   status: AppointmentStatus;
+  /** D3 «Sin cerrar»: live (scheduled/confirmed) and its time already ended. statusLabel says it. */
+  unclosed: boolean;
   statusLabel: string;
   /** The state control (first thing in the body); null when this viewer may not act. */
   stateOptions: StateOption[] | null;
   /** The short "time has passed" notice, one line, with the outcomes the viewer may record inline
    *  (Completada · Inasistencia). */
-  notice: { text: string; actions: ApptNoticeAction[] } | null;
+  notice: { text: string; actions: ApptNoticeAction[]; completeLabel: string } | null;
   rows: {
     when: { value: string; editable: boolean };
     service: { name: string; price: string | null; editable: boolean };

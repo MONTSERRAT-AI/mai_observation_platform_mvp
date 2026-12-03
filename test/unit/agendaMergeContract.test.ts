@@ -413,7 +413,7 @@ test('Claro rail: graphite tokens on the default rail; Light keeps Light; dark m
 test('completion FILLS with the service colour — no generic green on a completed appointment', () => {
   const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
   // ux-4 B: the appointment ficha's state is the shared read-only chip in its header.
-  assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('<ApptStatusChip status={view.status} label={view.statusLabel} />'), 'the ficha header chip');
+  assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('<ApptStatusChip status={view.status} label={view.statusLabel} unclosed={view.unclosed} />'), 'the ficha header chip');
   assert.ok(r('web/components/scheduling/agenda/AgendaChrome.tsx').includes('const done = status === "completed" ? `${toneClass ?? ""} u-ag-done-chip` : "";'), 'one chip rule: never green');
   assert.ok(r('web/app/globals.css').includes('.u-ag .u-ag-done-chip { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 18%, var(--surface)); color: var(--foreground);'), 'filled with the service colour');
   assert.ok(r('web/components/scheduling/agenda/AppointmentPreview.tsx').includes('<StateChip status={appt.status} size="sm" toneClass='), 'hover preview');
