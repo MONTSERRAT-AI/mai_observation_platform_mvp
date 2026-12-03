@@ -115,6 +115,7 @@
 }
 .pc-conversion>div {
   display:flex;
+  flex-wrap:wrap;
   align-items:baseline;
   gap:7px;
   color:var(--foreground)
@@ -127,6 +128,12 @@
 }
 .pc-conversion>div>span {
   font-size:12px
+}
+/* The name and its info button wrap together, never apart. */
+.pc-conversion-label {
+  display:inline-flex;
+  align-items:center;
+  gap:2px
 }
 .pc-help {
   margin-top:4px;
