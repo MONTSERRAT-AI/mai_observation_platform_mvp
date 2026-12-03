@@ -25,6 +25,7 @@ import {
   type LensKey,
   type MetricId,
   type ModeKey,
+  metricLineOf,
 } from "@/lib/valueDashboardView";
 import { localToday, VALUE_PERIOD_RULES, type ValueDashboardData } from "@worker/analytics/valueDashboardModel.js";
 
@@ -342,6 +343,9 @@ export function ValueDashboard({
                       {k.delta.text}
                     </V>
                   </button>
+                  <span className={s.kpiLine} data-metric-line={k.id}>
+                    {metricLineOf(k.id, data.period)}
+                  </span>
                   <div className={s.kpiFoot}>
                     <KindTag kind={k.kind} />
                     <V loading={loading} k={vk} w="10ch" className={s.note}>
@@ -355,8 +359,12 @@ export function ValueDashboard({
                         <span className={s.secondary}>{t.cuenta}</span>
                       </div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>Qué excluye</span>
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>Qué deja fuera</span>
                         <span className={s.secondary}>{t.excluye}</span>
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>Fecha que usa</span>
+                        <span className={s.secondary}>{t.fecha}</span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <KindTag kind={k.kind} />
@@ -415,7 +423,7 @@ export function ValueDashboard({
                       </span>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>Qué excluye</span>
+                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>Qué deja fuera</span>
                       <span className={s.secondary} style={{ fontSize: 13.5, lineHeight: 1.5 }}>
                         {METRIC_TEXT[detail.metric].excluye}
                       </span>

@@ -131,13 +131,13 @@ test('complete multi-hour amount is separate from the explanatory label; staff t
   assert.match(row.getAttribute('aria-label')!,/34 h 45 min de horario sin citas/);
   assert.match(d.textOf(host.querySelector('.occ-hours-explainer')),/suma de los tramos.*no es un hueco continuo/);
   assert.match(d.textOf(host.querySelector('.occ-professional-heading')),/total de la sede suma los horarios/);
-  await d.click(row);assert.match(d.textOf(host.querySelector('.occ-professional-detail')),/Horario sin citas34 h 45 min/);assert.ok(d.textOf(host.querySelector('.occ-professional-detail')).includes('Servicios cobrados'));
+  await d.click(row);assert.match(d.textOf(host.querySelector('.occ-professional-detail')),/Horario sin citas34 h 45 min/);assert.ok(d.textOf(host.querySelector('.occ-professional-detail')).includes('Cobrado en servicios por quien cobró'));
 });
 
 test('map keyboard focus reveals actual minutes; professional filter preserves URL scope and never widens staff access',async()=>{
   const host=await render();
   for(const heading of ['Horario ocupado por día','Horas con más citas','Por profesional','Próximos 7 días','Cuándo hay citas'])assert.ok(d.textOf(host).includes(heading));
-  await d.click(host.querySelector('.occ-professional-row'));assert.ok(host.querySelector('.occ-professional-detail'));assert.equal(d.textOf(host).includes('Servicios cobrados'),false);assert.equal(d.textOf(host).includes('$'),false);
+  await d.click(host.querySelector('.occ-professional-row'));assert.ok(host.querySelector('.occ-professional-detail'));assert.equal(d.textOf(host).includes('Cobrado en servicios por quien cobró'),false);assert.equal(d.textOf(host).includes('$'),false);
   const cell=host.querySelector<HTMLButtonElement>('[data-day="0"][data-hour="10"]')!;await d.act(()=>cell.focus());await d.flush();assert.match(d.textOf(host.querySelector('.occ-map-detail')),/0 %/);
   await d.act(()=>cell.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await d.flush();assert.equal(document.activeElement?.getAttribute('data-hour'),'11');assert.match(d.textOf(host.querySelector('.occ-map-detail')),/100 %/);
   await d.click(d.getButton('Martín',host.querySelector('.occ-map-controls')!));assert.equal(lastUrl().searchParams.get('staff'),'a');assert.equal(lastUrl().searchParams.get('qaData'),'fixture');

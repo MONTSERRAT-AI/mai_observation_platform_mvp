@@ -420,6 +420,13 @@
 .muted {
   color: var(--vd-tertiary);
 }
+/* data-2 PR D: the dictionary line — universe · date basis — under the value. */
+.kpiLine {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--vd-secondary);
+}
+
 .kpiFoot {
   margin-top: auto;
   display: flex;

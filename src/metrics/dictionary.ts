@@ -330,8 +330,21 @@ export function metric(id: MetricId): MetricDefinition {
   return METRICS[id];
 }
 
-/** The info-button text of a metric: what it counts and what it leaves out. */
-export function metricHelp(id: MetricId): { title: string; counts: string; excludes: string } {
+/** «Fecha que usa» in the info button: which date puts a row in the period, in plain words. */
+export const DATE_BASIS_TEXT: Readonly<Record<DateBasis, string>> = Object.freeze({
+  appointment: 'La fecha de la cita, en la hora local de la sede.',
+  creation: 'El día en que se creó la reserva, en la hora local de la sede.',
+  cohort: 'El día en que entró la venta; su resultado se sigue hasta hoy.',
+  shift_day: 'El día del horario de cada profesional, en la hora local de la sede.',
+});
+
+/** The one short line under a value: universe · date basis, for the screen's period. */
+export function metricLine(id: MetricId, p: PeriodPhrases): string {
+  return METRICS[id].line(p);
+}
+
+/** The info-button text of a metric: what it counts, what it leaves out, and which date it uses. */
+export function metricHelp(id: MetricId): { title: string; counts: string; excludes: string; dateBasis: string } {
   const m = METRICS[id];
-  return { title: m.label, counts: m.counts, excludes: m.excludes };
+  return { title: m.label, counts: m.counts, excludes: m.excludes, dateBasis: DATE_BASIS_TEXT[m.dateBasis] };
 }

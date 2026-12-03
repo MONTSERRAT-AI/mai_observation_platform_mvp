@@ -7,14 +7,16 @@ import { Popover } from "@/components/ui/Popover";
 import { fmtMoney } from "@/lib/campaignMetrics";
 import type { SalesView } from "@/lib/salesData";
 import { salesAttendance, salesCsv, salesMetricValue, SALES_BREAKDOWN, salesResultRows, salesRowsSorted, type SalesMetric, type SalesResultRow, type SalesTab } from "@/lib/salesResults";
+import { METRICS, type MetricId, type PeriodPhrases } from "@worker/metrics/dictionary.js";
+import { MetricInfo, MetricLine } from "@/components/ui/MetricInfo";
 import "./sales-results.css";
 
 const series = (i: number) => Math.min(i, 3);
 const color = (i: number) => `var(--sales-series-${series(i)}-bg)`;
 const ink = (i: number) => `var(--sales-series-${series(i)}-ink)`;
 const plotColor = (i: number) => `var(--sales-plot-${series(i)})`;
-const metricName = (m: SalesMetric) => ({ cobrado: "Cobrado", attended: "Atendidas", bookings: "Reservas", quantity: "Unidades" })[m];
-const metricShort = (m: SalesMetric) => ({ cobrado: "cobrado registrado", attended: "citas atendidas", bookings: "reservas", quantity: "unidades" })[m];
+const metricName = (m: SalesMetric) => ({ cobrado: "Cobrado", attended: "Atendidas", bookings: "Citas", quantity: "Unidades" })[m];
+const metricShort = (m: SalesMetric) => ({ cobrado: "cobrado registrado", attended: "citas atendidas", bookings: "citas", quantity: "unidades" })[m];
 const metricFormat = (v: number, m: SalesMetric) => m === "cobrado" ? (v ? fmtMoney(v) : "$0 registrado") : String(v);
 const tabTitle = (tab: SalesTab) => tab === "servicios" ? "Servicios" : tab === "productos" ? "Productos" : "Equipo · total por profesional";
 
@@ -110,7 +112,7 @@ export function SalesPanel({ view }: { view: SalesView }) {
         <SalesKpis view={view} tab={tab} rows={rows} />
         <div className="sales-grid">
           <section className="sales-card sales-chart" aria-label={`${tabTitle(tab)} · gráfico`}>
-            <div className="sales-card-heading"><div><h2>{tabTitle(tab)}</h2><span>{tab === "servicios" ? `Bloques: el tamaño es la parte del total · ${metricShort(metric)}` : metric === "cobrado" ? `Barras: cobrado en ${tab === "productos" ? "productos" : "servicios"} registrado, en pesos` : metric === "attended" ? "Barras: citas atendidas (completadas)" : metric === "bookings" ? "Barras: reservas no canceladas" : "Barras: unidades vendidas"}</span></div><div className="sales-metrics" role="group" aria-label="Medida">{metrics.map((m) => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}>{metricName(m)}</button>)}</div></div>
+            <div className="sales-card-heading"><div><h2>{tabTitle(tab)}</h2><span>{tab === "servicios" ? `Bloques: el tamaño es la parte del total · ${metricShort(metric)}` : metric === "cobrado" ? `Barras: cobrado en ${tab === "productos" ? "productos" : "servicios"} registrado, en pesos` : metric === "attended" ? "Barras: citas atendidas (completadas)" : metric === "bookings" ? "Barras: citas no canceladas" : "Barras: unidades vendidas"}</span></div><div className="sales-metrics" role="group" aria-label="Medida">{metrics.map((m) => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}>{metricName(m)}</button>)}</div></div>
             {tab === "servicios" ? <ServiceBlocks rows={rows} metric={metric} selected={selected?.key} onSelect={pick} /> : <RankBars rows={rows} metric={metric} selected={selected?.key} onSelect={pick} reference={!!view.referenceExample && tab === "profesionales"} />}
             {tab !== "servicios" ? <div className="sales-chart-footer"><span>Escala de 0 a {metricFormat(Math.max(...rows.map((r) => salesMetricValue(r, metric)), 1), metric)}.</span><span>{tab === "productos" ? "El filtro de esta vista es el vendedor registrado, no necesariamente quien hizo la cita." : "Cobrado en servicios y en productos se muestran por separado."}</span></div> : null}
           </section>
@@ -124,7 +126,7 @@ export function SalesPanel({ view }: { view: SalesView }) {
 }
 
 function SalesUnavailable({ tab, canMoney }: { tab: SalesTab; canMoney: boolean }) {
-  const labels = tab === "productos" ? ["Cobrado en productos", "Unidades", "Cobros con productos"] : ["Cobrado en servicios", "Reservas", "Atendidas", ...(canMoney ? ["Ticket promedio"] : [])];
+  const labels = tab === "productos" ? [METRICS.cobrado_productos.label, "Unidades", "Cobros con productos"] : [METRICS.cobrado_servicios.label, METRICS.citas.label, METRICS.atendidas.label, ...(canMoney ? [METRICS.ticket_promedio.label] : [])];
   return <div id="sales-tabpanel" role="tabpanel" aria-labelledby={`sales-tab-${tab}`} className="sales-tabpanel">
     <div className="sales-kpis">{labels.map((label, i) => <Kpi key={label} label={label} value={!canMoney && i === 0 ? null : "—"} sub={!canMoney && i === 0 ? "Tu permiso no incluye importes." : "Cálculo no disponible"} />)}</div>
     <div className="sales-grid"><section className="sales-card sales-chart"><div className="sales-card-heading"><div><h2>{tabTitle(tab)}</h2><span>El gráfico requiere los datos del periodo.</span></div></div><div className="sales-unavailable-chart">Cálculo no disponible</div></section><aside className="sales-card sales-detail"><span className="sales-detail-kicker">DETALLE</span><span>No se pudo consultar el detalle. Usa Reintentar para volver a cargarlo.</span></aside><section className="sales-card sales-table-card"><div className="sales-card-heading"><div><h2>{tabTitle(tab)} · tabla</h2><span>Los datos no están disponibles. No se generará una descarga vacía.</span></div></div></section></div>
@@ -133,21 +135,25 @@ function SalesUnavailable({ tab, canMoney }: { tab: SalesTab; canMoney: boolean 
 
 function SalesKpis({ view, tab, rows }: { view: SalesView; tab: SalesTab; rows: SalesResultRow[] }) {
   const t = view.servicesTotal, total = rows.reduce((s, r) => s + (r.money?.cobrado ?? 0), 0);
-  const partial = view.state === "partial" ? " · parcial" : "";
-  const c = view.compare;
-  const money = <Kpi label={`Cobrado en ${tab === "productos" ? "productos" : "servicios"}`} value={view.canMoney ? fmtMoney(tab === "productos" ? total : t.money?.cobrado) : null} sub={view.canMoney ? (tab === "productos" ? `Líneas de producto en cobros de citas del periodo${partial}` : `Registrado en los cobros de esas citas, sin anulados${partial}`) : "Tu permiso no incluye importes."} compare={tab !== "productos" && c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.cobrado)}` : undefined} />;
+  const partial = view.state === "partial" ? "Parcial: faltan datos del periodo" : undefined;
+  const c = view.compare, p = view.period;
+  const money = <Kpi metric={tab === "productos" ? "cobrado_productos" : "cobrado_servicios"} period={p} value={view.canMoney ? fmtMoney(tab === "productos" ? total : t.money?.cobrado) : null} sub="Tu permiso no incluye importes." detail={view.canMoney ? partial : undefined} compare={tab !== "productos" && c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.cobrado)}` : undefined} />;
   return <div className="sales-kpis">{money}{tab === "productos" ? <>
     <Kpi label="Unidades" value={String(rows.reduce((s, r) => s + r.quantity, 0))} sub={`de ${rows.length} productos`} />
     <Kpi label="Cobros con productos" value={view.productPaymentCount === null ? "Sin dato" : String(view.productPaymentCount)} sub={view.productPaymentCount === null ? "Un cobro puede incluir varios productos; no se obtiene sumando filas" : "Cobros únicos registrados con al menos un producto"} dashed={view.productPaymentCount === null} />
   </> : <>
-    <Kpi label="Reservas" value={String(t.bookings)} sub="citas no canceladas" compare={c ? `${c.label}: ${c.total.bookings}` : undefined} />
-    <Kpi label="Atendidas" value={String(t.attended)} sub={`${salesAttendance(t)} de las reservas · ${t.noShows} no llegaron`} compare={c ? `${c.label}: ${c.total.attended}` : undefined} />
-    {view.canMoney ? <Kpi label="Ticket promedio" value={fmtMoney(t.money?.ticket)} sub="cobrado ÷ citas con servicio cobrado" compare={c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.ticket)}` : undefined} /> : null}
+    <Kpi metric="citas" period={p} value={String(t.bookings)} compare={c ? `${c.label}: ${c.total.bookings}` : undefined} />
+    <Kpi metric="atendidas" period={p} value={String(t.attended)} detail={`${salesAttendance(t)} de las citas · ${t.noShows} no llegaron · ${t.unclosed} sin cerrar`} compare={c ? `${c.label}: ${c.total.attended}` : undefined} />
+    {view.canMoney ? <Kpi metric="ticket_promedio" period={p} value={fmtMoney(t.money?.ticket)} compare={c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.ticket)}` : undefined} /> : null}
   </>}</div>;
 }
 
-function Kpi({ label, value, sub, dashed, compare }: { label: string; value: string | null; sub: string; dashed?: boolean; compare?: string }) {
-  return <div className={`sales-card sales-kpi ${dashed ? "sales-dashed" : ""}`}><span>{label}</span>{value === null ? <strong className="sales-locked"><Icon name="lock" />Sin permiso de importes</strong> : <strong className="sales-kpi-value">{value}</strong>}<span className="sales-kpi-sub">{sub}</span>{compare && value !== null ? <span className="sales-kpi-sub" data-kpi-compare>{compare}</span> : null}</div>;
+/** A number card. With `metric`, its name, its one line (universe · date basis) and its info button
+ *  come from the dictionary (data-2 PR D); `sub` is then only the locked/unavailable sentence. Cards
+ *  that are not dictionary metrics (Unidades, Cobros con productos) keep their own `label` + `sub`. */
+function Kpi({ label, metric, period, value, sub, detail, dashed, compare }: { label?: string; metric?: MetricId; period?: PeriodPhrases; value: string | null; sub?: string; detail?: string; dashed?: boolean; compare?: string }) {
+  const name = metric ? METRICS[metric].label : label;
+  return <div className={`sales-card sales-kpi ${dashed ? "sales-dashed" : ""}`} data-kpi={metric}><span className="sales-kpi-label"><span>{name}</span>{metric ? <MetricInfo id={metric} /> : null}</span>{value === null ? <strong className="sales-locked"><Icon name="lock" />Sin permiso de importes</strong> : <strong className="sales-kpi-value">{value}</strong>}{metric && period && value !== null && value !== "—" ? <MetricLine id={metric} period={period} className="sales-kpi-sub" /> : <span className="sales-kpi-sub">{sub}</span>}{detail && value !== null ? <span className="sales-kpi-sub sales-kpi-detail">{detail}</span> : null}{compare && value !== null ? <span className="sales-kpi-sub" data-kpi-compare>{compare}</span> : null}</div>;
 }
 
 function ServiceBlocks({ rows, metric, selected, onSelect }: { rows: SalesResultRow[]; metric: SalesMetric; selected?: string; onSelect: (key: string) => void }) {
@@ -179,9 +185,9 @@ function SalesDetail({ row, tab, canMoney, reference }: { row?: SalesResultRow; 
   const subMax = Math.max(...sub.map((s) => canMoney ? s.money?.cobrado ?? 0 : s.attended), 1);
   return <aside className="sales-card sales-detail" aria-label="Detalle de la selección" aria-live="polite">{row ? <>
     <span className="sales-detail-kicker">{tab === "servicios" ? "SERVICIO" : tab === "productos" ? "PRODUCTO" : `PROFESIONAL${reference ? " · CIFRAS DE EJEMPLO" : ""}`}</span><h2>{row.name}</h2>
-    {tab !== "productos" ? <div className="sales-mix"><span>{row.bookings} reservas no canceladas</span><div className="sales-mix-bar" aria-hidden="true">{SALES_BREAKDOWN.map((b) => <i key={b.key} style={{ width: `${row.bookings ? row[b.key] / row.bookings * 100 : 0}%`, background: b.color }} />)}</div><div className="sales-mix-legend">{SALES_BREAKDOWN.map((b) => <span key={b.key} data-breakdown={b.key}><i style={{ background: b.color }} /><span>{b.label}</span><strong>{row[b.key]}</strong></span>)}</div></div> : null}
+    {tab !== "productos" ? <div className="sales-mix"><span>{row.bookings} {row.bookings === 1 ? "cita" : "citas"} no canceladas</span><div className="sales-mix-bar" aria-hidden="true">{SALES_BREAKDOWN.map((b) => <i key={b.key} style={{ width: `${row.bookings ? row[b.key] / row.bookings * 100 : 0}%`, background: b.color }} />)}</div><div className="sales-mix-legend">{SALES_BREAKDOWN.map((b) => <span key={b.key} data-breakdown={b.key}><i style={{ background: b.color }} /><span>{b.label}</span><strong>{row[b.key]}</strong></span>)}</div></div> : null}
     <div className="sales-facts">
-      {tab === "productos" ? <Fact label="Unidades" value={row.quantity} /> : <Fact label="Atendidas" value={`${salesAttendance(row)} de las reservas`} />}
+      {tab === "productos" ? <Fact label="Unidades" value={row.quantity} /> : <Fact label="Atendidas" value={`${salesAttendance(row)} de las citas`} />}
       <Fact label={`Cobrado en ${tab === "productos" ? "productos" : "servicios"}`} value={canMoney ? metricFormat(row.money?.cobrado ?? 0, "cobrado") : "Sin permiso de importes"} help={canMoney && !row.money?.cobrado ? "No hay cobros registrados; no significa que fuera gratis." : undefined} />
       {tab === "productos" ? <Fact label="Cobros que lo incluyen" value={row.sales ?? "Sin dato"} help="No se suman entre productos: un cobro puede incluir varios." /> : null}
       {tab === "servicios" && canMoney ? <Fact label="Ticket promedio" value={row.money?.ticket == null ? "Sin cobros" : fmtMoney(row.money.ticket)} help="cobrado ÷ citas con servicio cobrado" /> : null}
@@ -197,7 +203,7 @@ function Fact({ label, value, help }: { label: string; value: ReactNode; help?: 
 function SalesTable({ rows, selected, onSelect, tab, canMoney, description, reference, onDownload }: { rows: SalesResultRow[]; selected?: string; onSelect: (key: string) => void; tab: SalesTab; canMoney: boolean; description: string; reference: boolean; onDownload: () => void }) {
   type Column = { label: string; cell: (r: SalesResultRow) => ReactNode; key: string };
   const cols: Column[] = [{ key: "name", label: tab === "servicios" ? "Servicio" : tab === "productos" ? "Producto" : `Profesional${reference ? " (ejemplo)" : ""}`, cell: (r) => r.name }, ...(tab === "productos" ? [{ key: "quantity", label: "Unidades", cell: (r: SalesResultRow) => r.quantity }] : [
-    { key: "bookings", label: "Reservas", cell: (r: SalesResultRow) => r.bookings }, { key: "attended", label: "Atendidas", cell: (r: SalesResultRow) => r.attended }, { key: "noShows", label: "No llegaron", cell: (r: SalesResultRow) => r.noShows }, ...(tab === "servicios" ? [{ key: "unclosed", label: "Sin cerrar", cell: (r: SalesResultRow) => r.unclosed }, { key: "upcoming", label: "Próximas", cell: (r: SalesResultRow) => r.upcoming }] : []), { key: "percent", label: "% atendidas", cell: salesAttendance },
+    { key: "bookings", label: METRICS.citas.label, cell: (r: SalesResultRow) => r.bookings }, { key: "attended", label: "Atendidas", cell: (r: SalesResultRow) => r.attended }, { key: "noShows", label: "No llegaron", cell: (r: SalesResultRow) => r.noShows }, ...(tab === "servicios" ? [{ key: "unclosed", label: "Sin cerrar", cell: (r: SalesResultRow) => r.unclosed }, { key: "upcoming", label: "Próximas", cell: (r: SalesResultRow) => r.upcoming }] : []), { key: "percent", label: "% atendidas", cell: salesAttendance },
   ]), ...(canMoney ? [{ key: "cobrado", label: `Cobrado en ${tab === "productos" ? "productos" : "servicios"}`, cell: (r: SalesResultRow) => fmtMoney(r.money?.cobrado) }, ...(tab === "servicios" ? [{ key: "ticket", label: "Ticket promedio", cell: (r: SalesResultRow) => fmtMoney(r.money?.ticket) }] : [])] : [])];
   const total: SalesResultRow = { key: "total", name: "Total", bookings: 0, attended: 0, noShows: 0, unclosed: 0, upcoming: 0, quantity: 0, sales: null, ...(canMoney ? { money: { cobrado: 0, ticket: null } } : {}) };
   for (const r of rows) { total.bookings += r.bookings; total.attended += r.attended; total.noShows += r.noShows; total.unclosed += r.unclosed; total.upcoming += r.upcoming; total.quantity += r.quantity; if (total.money) total.money.cobrado += r.money?.cobrado ?? 0; }

@@ -77,6 +77,10 @@
 .occ-ring>div>span{font-size:11px;color:var(--k4A4D54,#4A4D54);}
 .occ-ring-legend{flex:1 1 200px;display:flex;flex-direction:column;gap:8px;font-size:12.5px;}
 .occ-ring-legend h3{font-size:15px;font-weight:600;}
+/* data-2 PR D: the dictionary's name, info button and one line for the headline figure. */
+.occ-ring-legend .occ-metric{display:flex;flex-direction:column;gap:1px;margin:-2px 0 2px;}
+.occ-ring-legend .occ-metric-name{display:flex;align-items:center;gap:2px;font-size:12.5px;font-weight:600;}
+.occ-ring-legend .occ-metric-line{font-size:12px;line-height:1.4;color:var(--k4A4D54,#4A4D54);}
 .occ-ring-legend p{display:flex;align-items:center;gap:7px;font-size:12.5px;}
 .occ-ring-legend i{width:10px;height:10px;flex:none;border-radius:5px;background:var(--occ-green);}
 .occ-ring-legend .occ-dark-dot{background:var(--occ-dark);}

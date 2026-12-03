@@ -149,8 +149,49 @@
   min-height:168px;
   border-right:1px solid var(--line)
 }
-.pc-stage:last-child {
+/* data-2 PR D: a step is a CELL — the filter button, then its money (with the dictionary's info
+   button, which cannot live inside another button), then the bar. The cell owns the divider. */
+.pc-stage-cell {
+  display:flex;
+  flex-direction:column;
+  min-height:168px;
+  border-right:1px solid var(--line)
+}
+.pc-stage-cell:last-child {
   border:0
+}
+.pc-stage-cell:has(.pc-stage:hover),.pc-stage-cell:has(.pc-stage[aria-pressed=true]) {
+  background:var(--subtle)
+}
+.pc-stage-cell:has(.pc-stage[aria-pressed=true]) {
+  box-shadow:inset 0 -2px 0 var(--foreground)
+}
+.pc-stage-cell>.pc-stage {
+  flex:1;
+  min-height:0;
+  border-right:0
+}
+.pc-stage-cell>.pc-stage:hover,.pc-stage-cell>.pc-stage[aria-pressed=true] {
+  background:transparent;
+  box-shadow:none
+}
+.pc-stage-cell>.pc-stage-money {
+  margin:0;
+  padding:0 12px 10px
+}
+.pc-stage-money-label {
+  display:flex;
+  align-items:center;
+  gap:2px
+}
+.pc-metric-info {
+  margin-right:-6px
+}
+.pc-metric-line {
+  flex-basis:100%;
+  font-size:11px!important;
+  line-height:1.35;
+  color:var(--muted)
 }
 .pc-stage:hover {
   background:var(--subtle)
@@ -238,7 +279,7 @@
   height:100%;
   background:var(--foreground)
 }
-.pc-stage:last-child .pc-track>span {
+.pc-stage-cell:last-child .pc-track>span {
   background:var(--success)
 }
 .pc-collected {
@@ -765,6 +806,9 @@
   }
   .pc-stage {
     padding:12px 8px
+  }
+  .pc-stage-cell>.pc-stage-money {
+    padding:0 8px 10px
   }
   .pc-stage-title {
     flex-wrap:wrap;
