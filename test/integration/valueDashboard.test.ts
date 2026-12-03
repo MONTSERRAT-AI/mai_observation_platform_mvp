@@ -47,7 +47,7 @@ const fingerprint = async (tenantId: string, wfs: string[]) => (await query<{ fi
 async function review(tenantId: string, clientId: string, o: { status: 'approved' | 'rejected'; wfs: string[]; at: string; fp?: string }) {
   await query(
     `INSERT INTO instrumentation_reviews (tenant_id, client_id, status, method_version, conversational_workflow_ids, mappings_fingerprint, sample_size, correct_count, reviewed_by, reviewed_at)
-     VALUES ($1, $2, $3, 'v3.1', $4, $5, 20, $6, 'test', $7)`,
+     VALUES ($1, $2, $3, 'v3.2', $4, $5, 20, $6, 'test', $7)`,
     [tenantId, clientId, o.status, o.wfs, o.fp ?? (await fingerprint(tenantId, o.wfs)), o.status === 'approved' ? 20 : 15, o.at],
   );
 }
@@ -187,20 +187,26 @@ test('evidence: habilitable contrast is NOT enough — an approved review coveri
     const { connectionId } = await seedWorkflow(s.tenantId, s.clientId, 'wf-bot');
     for (const role of ['conversation_id', 'user_message', 'ai_response'])
       await query(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, 'wf-bot', 'conversation', $2, 'W', $3)`, [s.tenantId, role, `$.${role}`]);
+    // v3.2: the reply is matched by the channel id the execution got back when it SENT it.
+    await query(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, 'wf-bot', 'conversation', 'reply_channel_id', 'Send', 'messages.0.id')`, [s.tenantId]);
+    await query(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, 'wf-bot', 'conversation', 'conversation_id_fallback', 'W', 'ref')`, [s.tenantId]);
     // 60 fully reported turns → contraste_suficiente.
     for (let i = 0; i < 60; i++) {
       const ts = new Date(Date.parse('2026-10-10T15:00:00Z') + i * 3600_000);
       const ref = `c-${i}`;
       const conv = (await query<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref) VALUES ($1, 'wf-bot', $2) RETURNING id`, [s.tenantId, ref])).rows[0].id;
-      const ex = (await query<{ id: string }>(`INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at) VALUES ($1, $2, $3, 'wf-bot', 'success', $4) RETURNING id`, [s.tenantId, connectionId, randomUUID(), ts])).rows[0].id;
+      const raw = { resultData: { runData: { W: [{ data: { main: [[{ json: { ref } }]] } }], Send: [{ data: { main: [[{ json: { messages: [{ id: `wamid-${i}` }] } }], []] } }] } } };
+      const ex = (await query<{ id: string }>(`INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at, raw_data) VALUES ($1, $2, $3, 'wf-bot', 'success', $4, $5) RETURNING id`, [s.tenantId, connectionId, randomUUID(), ts, JSON.stringify(raw)])).rows[0].id;
       await query(`INSERT INTO conversation_turns (tenant_id, n8n_workflow_id, execution_id, conversation_id, user_message, ai_response, turn_timestamp) VALUES ($1, 'wf-bot', $2, $3, 'hola', 'r', $4)`, [s.tenantId, ex, ref, ts]);
       await query(`INSERT INTO handoff_messages (tenant_id, conversation_id, sender, text, status, occurred_at) VALUES ($1, $2, 'user', 'x', 'received', $3)`, [s.tenantId, conv, ts]);
-      await query(`INSERT INTO handoff_messages (tenant_id, conversation_id, sender, text, status, occurred_at) VALUES ($1, $2, 'bot', 'y', 'sent', $3)`, [s.tenantId, conv, new Date(ts.getTime() + 10_000)]);
+      await query(`INSERT INTO handoff_messages (tenant_id, conversation_id, sender, text, status, occurred_at, external_message_id) VALUES ($1, $2, 'bot', 'y', 'sent', $3, $4)`, [s.tenantId, conv, new Date(ts.getTime() + 10_000), `wamid-${i}`]);
     }
     asUser(agency);
     const r1 = await buildValueDashboard(s.clientId, P30, NOW);
     assert.ok(r1.ok);
     assert.equal(r1.data.evidence.habilitable, true, 'Q9 says habilitable');
+    const wfEv = r1.data.evidence.workflows.find((w) => w.id === 'wf-bot');
+    assert.deepEqual([wfEv?.respuestasEnviadas, wfEv?.respuestasRegistradas, wfEv?.pRespuestaBot, wfEv?.mapeoRespuesta], [60, 60, 1, true]);
     assert.equal(r1.data.evidence.enabled, false, 'but there is no manual review');
     assert.equal(r1.data.evidence.reason, 'no_review');
     assert.equal(r1.data.conversations, null);

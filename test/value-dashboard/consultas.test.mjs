@@ -75,11 +75,12 @@ async function withScenario(fn) {
       async conv(ref, mode = "bot", wf = "wf-1") {
         return (await q(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref, mode) VALUES ($1, $4, $2, $3) RETURNING id`, [ids.tenant, ref, mode, wf])).rows[0].id;
       },
-      async msg(conv, sender, at) {
-        await q(
-          `INSERT INTO handoff_messages (tenant_id, conversation_id, sender, agent_user_id, text, status, occurred_at) VALUES ($1, $2, $3, NULL, 'x', $4, $5)`,
-          [ids.tenant, conv, sender, sender === "user" ? "received" : "sent", at],
-        );
+      async msg(conv, sender, at, ext = null) {
+        return (await q(
+          `INSERT INTO handoff_messages (tenant_id, conversation_id, sender, agent_user_id, text, status, occurred_at, created_at, external_message_id)
+           VALUES ($1, $2, $3, NULL, 'x', $4, $5, $5, $6) RETURNING id`,
+          [ids.tenant, conv, sender, sender === "user" ? "received" : "sent", at, ext],
+        )).rows[0].id;
       },
       async transition(conv, from, to, at) {
         await q(`INSERT INTO conversation_mode_transitions (tenant_id, conversation_id, from_mode, to_mode, source, created_at) VALUES ($1, $2, $3, $4, 'workflow', $5)`, [ids.tenant, conv, from, to, at]);
@@ -101,16 +102,38 @@ async function withScenario(fn) {
            origin === "n8n" ? "n8n" : origin === "public" ? "public" : "agent", createdAt],
         );
       },
-      async exec(wf, at, tenant = ids.tenant) {
+      async exec(wf, at, tenant = ids.tenant, raw = null) {
         return (await q(
-          `INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at) VALUES ($1, $2, $3, $4, 'success', $5) RETURNING id`,
-          [tenant, ids.conn, randomUUID(), wf, at],
+          `INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at, raw_data) VALUES ($1, $2, $3, $4, 'success', $5, $6) RETURNING id`,
+          [tenant, ids.conn, randomUUID(), wf, at, raw === null ? null : JSON.stringify(raw)],
         )).rows[0].id;
       },
-      async turn(ref, at, ai, wf = "wf-1") {
+      // v3.2: mapeos de un bot que informa la respuesta ENVIADA. Los nombres de nodo son
+      // configuración de la prueba (la consulta no conoce ninguno).
+      async botMappings(wf = "wf-1") {
+        for (const [role, node, path] of [
+          ["conversation_id", "Entrada", "contacts.0.wa_id"], ["user_message", "Entrada", "messages.0.text.body"],
+          ["conversation_id_fallback", "Entrada", "contacts.0.user_id"],
+          ["reply_record_id", "Registrar", "message_id"], ["reply_channel_id", "Enviar", "messages.0.id"],
+        ]) {
+          await q(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, $2, 'conversation', $3, $4, $5)`, [ids.tenant, wf, role, node, path]);
+        }
+      },
+      /** Una ejecución con forma n8n: { ref (wa_id), alt (user_id), rec (id registrado), ch (id del canal) }.
+       *  Sin rec ni ch, la ejecución generó la respuesta pero NO la envió. */
+      async replyExec(at, { ref = null, alt = null, rec = null, ch = null, wf = "wf-1" } = {}) {
+        const item = (json) => ({ main: [[{ json }], []] });
+        const contact = { ...(ref ? { wa_id: ref } : {}), ...(alt ? { user_id: alt } : {}) };
+        const runData = { Entrada: [{ data: item({ contacts: [contact], messages: [{ text: { body: "hola" } }] }) }] };
+        if (ch) runData.Enviar = [{ data: item({ messages: [{ id: ch }] }) }];
+        if (rec) runData.Registrar = [{ data: item({ message_id: rec }) }];
+        return s.exec(wf, at, ids.tenant, { resultData: { runData } });
+      },
+      async turn(ref, at, ai, wf = "wf-1", reply = null) {
+        const ex = reply ? await s.replyExec(at, { ref, wf, ...reply }) : await s.exec(wf, at);
         await q(
           `INSERT INTO conversation_turns (tenant_id, n8n_workflow_id, execution_id, conversation_id, user_message, ai_response, turn_timestamp) VALUES ($1, $2, $3, $4, 'hola', $5, $6)`,
-          [ids.tenant, wf, await s.exec(wf, at), ref, ai, at],
+          [ids.tenant, wf, ex, ref, ai, at],
         );
       },
       async mapping(wf, role) {
@@ -260,22 +283,61 @@ test("Q7: respeta tracking_started_at, suma solo el periodo y distingue 0 de des
 // ── 5. Contraste uno a uno (sin emparejamiento múltiple) ────────────────────────────
 test("Q1: un mismo mensaje no sirve de evidencia para dos turnos", async () => {
   await withScenario(async (s) => {
+    await s.botMappings();
     const A = await s.conv("ref-A");
     await s.msg(A, "user", ts("2026-10-05T15:00:00Z"));
-    await s.msg(A, "bot", ts("2026-10-05T15:00:10Z"));
+    await s.msg(A, "bot", ts("2026-10-05T15:00:10Z"), "w-A1");
     const B = await s.conv("ref-B");
     await s.msg(B, "user", ts("2026-10-06T15:00:00Z"));
-    await s.turn("ref-A", ts("2026-10-05T15:00:01Z"), "hola!");
-    await s.turn("ref-A", ts("2026-10-05T15:00:40Z"), "¿algo más?"); // 2.º turno de ejecución: sin mensajes propios registrados
-    await s.turn("ref-B", ts("2026-10-06T15:00:01Z"), "precio…");    // falta la respuesta del bot
-    await s.turn("ref-zzz", ts("2026-10-07T15:00:00Z"), "ok");        // conversación nunca reportada
+    await s.turn("ref-A", ts("2026-10-05T15:00:01Z"), "hola!", "wf-1", { ch: "w-A1" });
+    await s.turn("ref-A", ts("2026-10-05T15:00:40Z"), "¿algo más?", "wf-1", { ch: "w-A2" }); // enviada, nunca registrada
+    await s.turn("ref-B", ts("2026-10-06T15:00:01Z"), "precio…");                          // generada pero NO enviada
+    await s.turn("ref-zzz", ts("2026-10-07T15:00:00Z"), "ok", "wf-1", { ch: "w-Z" });       // conversación nunca reportada
 
     const [c] = await s.run("Q1", s.params());
     assert.equal(n(c.turnos_en_ejecuciones), 4);
     assert.equal(n(c.con_conversacion_registrada), 3);
     assert.equal(n(c.con_mensaje_cliente_registrado), 2, "A (una vez) y B — el mensaje de A no cuenta para su 2.º turno");
     assert.equal(n(c.con_respuesta_en_ejecucion), 4);
-    assert.equal(n(c.con_respuesta_bot_registrada), 1, "solo el primer turno de A");
+    assert.equal(n(c.respuestas_enviadas), 3, "la respuesta que no se envió no cuenta");
+    assert.equal(n(c.respuestas_registradas), 1, "solo la primera de A trae un id registrado");
+  });
+});
+
+// ── 5b. v3.2: la respuesta del bot se empareja por id, no por cercanía ──────────────
+test("Q1/Q9: respuestas enviadas emparejadas por id en su conversación (con user_id de respaldo)", async () => {
+  await withScenario(async (s) => {
+    await s.botMappings();
+    const at = (d) => ts(`2026-10-${d}T15:00:00Z`);
+    const r1 = await s.conv("r1");
+    const m1 = await s.msg(r1, "bot", plus(at("05"), 3 * 3600));            // registrada 3 h después: el tiempo no importa
+    await s.replyExec(at("05"), { ref: "r1", rec: m1 });                      // ✓ por id registrado
+    const r2 = await s.conv("CO.r2");
+    await s.msg(r2, "bot", plus(at("06"), 9), "w2");
+    await s.replyExec(at("06"), { alt: "CO.r2", ch: "w2" });                  // ✓ sin wa_id: user_id de respaldo
+    const otro = await s.conv("otro");
+    await s.msg(otro, "bot", plus(at("07"), 9), "w3");
+    await s.conv("r3");
+    await s.replyExec(at("07"), { ref: "r3", ch: "w3" });                     // ✗ el id está en OTRA conversación
+    const r4 = await s.conv("r4");
+    await s.msg(r4, "bot", plus(at("08"), 9), "w45");
+    await s.replyExec(at("08"), { ref: "r4", ch: "w45" });                    // ✓
+    await s.replyExec(plus(at("08"), 30), { ref: "r4", ch: "w45" });          // ✗ el mismo mensaje no vale dos veces
+    const r6 = await s.conv("r6");
+    await s.msg(r6, "user", plus(at("09"), 9), "w6");
+    await s.replyExec(at("09"), { ref: "r6", ch: "w6" });                     // ✗ el id es de un mensaje del cliente
+    const r7 = await s.conv("r7");
+    await s.msg(r7, "bot", plus(at("10"), 5), "otro-id");
+    await s.replyExec(at("10"), { ref: "r7", ch: "w7" });                     // ✗ un mensaje cercano sin el id no cuenta
+    await s.replyExec(at("11"), { ref: "r7" });                               // no enviada: fuera del universo
+
+    const [c] = await s.run("Q1", s.params());
+    assert.equal(n(c.respuestas_enviadas), 7);
+    assert.equal(n(c.respuestas_registradas), 3, "r1, r2 y una de r4");
+    assert.equal(n(c.turnos_en_ejecuciones), 0, "no hace falta un turno reconstruido");
+    const [r] = await s.run("Q9", s.params());
+    assert.equal(Number(r.p_respuesta_bot).toFixed(4), (3 / 7).toFixed(4));
+    assert.equal(r.mapeo_respuesta, true);
   });
 });
 
@@ -306,16 +368,13 @@ test("Q1b: «sin mapeos configurados» ≠ «mapeos sin turnos»; ejecuciones de
 // ── 7. Puerta de evidencia: sin evidencia, nada se habilita y nada es 0 % ───────────
 test("Q9: sin contraste suficiente las métricas conversacionales quedan deshabilitadas", async () => {
   await withScenario(async (s) => {
-    for (const wf of ["wf-1"]) {
-      await s.mapping(wf, "conversation_id");
-      await s.mapping(wf, "user_message");
-    }
+    await s.botMappings("wf-1");
     // wf-1: 3 turnos de ejecución con todo registrado → contraste_suficiente (mínimo 3).
     for (const [ref, at] of [["r1", "2026-10-05T15:00:00Z"], ["r2", "2026-10-06T15:00:00Z"], ["r3", "2026-10-07T15:00:00Z"]]) {
       const c = await s.conv(ref);
       await s.msg(c, "user", ts(at));
-      await s.msg(c, "bot", plus(ts(at), 8));
-      await s.turn(ref, plus(ts(at), 1), "respuesta");
+      await s.msg(c, "bot", plus(ts(at), 8), `w-${ref}`);
+      await s.turn(ref, plus(ts(at), 1), "respuesta", "wf-1", { ch: `w-${ref}` });
     }
     let rows = Object.fromEntries((await s.run("Q9", s.params())).map((x) => [x.n8n_workflow_id, x]));
     assert.equal(rows["wf-1"].estado, "contraste_suficiente");
@@ -345,12 +404,12 @@ test("Q9: sin contraste suficiente las métricas conversacionales quedan deshabi
 
 test("Q9: un workflow cuyas respuestas no quedan registradas está por debajo del umbral", async () => {
   await withScenario(async (s) => {
-    await s.mapping("wf-1", "conversation_id");
-    await s.mapping("wf-1", "user_message");
+    await s.botMappings("wf-1");
     for (const [ref, at] of [["r1", "2026-10-05T15:00:00Z"], ["r2", "2026-10-06T15:00:00Z"], ["r3", "2026-10-07T15:00:00Z"]]) {
       const c = await s.conv(ref);
       await s.msg(c, "user", ts(at));
-      await s.turn(ref, plus(ts(at), 1), "respuesta"); // la ejecución respondió; el mensaje del bot no se reportó
+      await s.msg(c, "bot", plus(ts(at), 8)); // un mensaje del bot cercano, pero sin el id de la respuesta enviada
+      await s.turn(ref, plus(ts(at), 1), "respuesta", "wf-1", { ch: `w-${ref}` }); // la envió; no se reportó con su id
     }
     const [r] = await s.run("Q9", s.params());
     assert.equal(r.estado, "por_debajo_del_umbral");
@@ -362,7 +421,7 @@ test("Q9: un workflow cuyas respuestas no quedan registradas está por debajo de
 test("Q9: si las ejecuciones no capturan la respuesta, su proporción es desconocida (no 0 %) y no se habilita", async () => {
   await withScenario(async (s) => {
     await s.mapping("wf-1", "conversation_id");
-    await s.mapping("wf-1", "user_message"); // sin mapeo ai_response
+    await s.mapping("wf-1", "user_message"); // sin mapeo del id de la respuesta enviada
     for (const [ref, at] of [["r1", "2026-10-05T15:00:00Z"], ["r2", "2026-10-06T15:00:00Z"], ["r3", "2026-10-07T15:00:00Z"]]) {
       const c = await s.conv(ref);
       await s.msg(c, "user", ts(at));
@@ -370,7 +429,8 @@ test("Q9: si las ejecuciones no capturan la respuesta, su proporción es descono
       await s.turn(ref, plus(ts(at), 1), null);
     }
     const [r] = await s.run("Q9", s.params());
-    assert.equal(r.p_respuesta_bot, null, "no hay respuestas en las ejecuciones con qué contrastar");
+    assert.equal(r.p_respuesta_bot, null, "sin id de la respuesta enviada no hay con qué emparejar (nunca por cercanía)");
+    assert.equal(r.mapeo_respuesta, false);
     assert.equal(n(r.p_mensaje_cliente), 1);
     assert.equal(r.estado, "por_debajo_del_umbral", "evidencia incompleta: no se habilita");
     assert.equal(r.habilitable, false);

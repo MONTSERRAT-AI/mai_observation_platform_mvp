@@ -30,7 +30,22 @@ import {
   outOfHoursView,
   qualityRows,
   reservationNotes,
+  workflowEvidenceRow,
 } from '../../web/lib/valueDashboardView.js';
+
+test('data-3: the bot-reply evidence counts sent replies matched by id, and says why it is unknown', () => {
+  const base = {
+    id: 'wf', name: 'Bot', conversational: true, estado: 'contraste_suficiente' as const, ejecuciones: 10, mensajesReportados: 10, turnos: 60,
+    pConversacion: 1, pMensajeCliente: 0.99, rolesConfigurados: null,
+  };
+  const sent = workflowEvidenceRow({ ...base, pRespuestaBot: 1344 / 1345, respuestasEnviadas: 1345, respuestasRegistradas: 1344, mapeoRespuesta: true }, 50, 0.95);
+  assert.match(sent.why, /respuestas enviadas registradas 99,9\s?% \(1\.344 de 1\.345\)/);
+  const unknown = { pRespuestaBot: null, respuestasEnviadas: null, respuestasRegistradas: null };
+  const unmapped = workflowEvidenceRow({ ...base, ...unknown, estado: 'por_debajo_del_umbral', mapeoRespuesta: false }, 50, 0.95);
+  assert.match(unmapped.why, /falta mapear el id de la respuesta enviada/);
+  const none = workflowEvidenceRow({ ...base, ...unknown, estado: 'por_debajo_del_umbral', mapeoRespuesta: true }, 50, 0.95);
+  assert.match(none.why, /ninguna respuesta enviada en el periodo/);
+});
 
 /* ---------------------------------------------------------------- buckets -- */
 

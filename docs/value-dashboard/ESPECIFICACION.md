@@ -1,4 +1,4 @@
-# Dashboard de valor: especificación de métricas (v3.1)
+# Dashboard de valor: especificación de métricas (v3.2)
 
 **Estado:** propuesta para revisión. No hay código del dashboard y **no se ejecutó nada en producción**.
 
@@ -18,6 +18,7 @@
 | Versión | Cambio |
 |---|---|
 | v2 | Resultado e intervención humana separados; turnos con ventana; Q7 desde el inicio del seguimiento; Q1 como contraste; etiquetas de Q4a/Q4b/Q5 |
+| v3.2 | La **respuesta del bot** del contraste (Q1, Q9) se empareja **por id**, no por cercanía: solo cuentan las respuestas que la ejecución **envió** (roles opcionales `reply_record_id` / `reply_channel_id`), y cada una debe estar como mensaje del bot con ese id en su conversación (`conversation_id`, o `conversation_id_fallback` si viene vacío). Motivo: en noviembre de 2026 el emparejamiento temporal marcaba 81,6 % cuando todas las respuestas enviadas estaban registradas |
 | v3.1 | Q9 juzga solo workflows **conversacionales** (un workflow de mantenimiento no bloquea); corregida la afirmación sobre el emparejamiento (evita duplicar evidencia, **no** garantiza parejas correctas); §9 para reproducir |
 | v3 | Q1 con emparejamiento **uno a uno**; Q1b distingue **sin mapeos configurados** de **mapeos sin turnos**; filtro **explícito de tenant** en ejecuciones (Q1b, Q8, Q9); nueva **Q9** (puerta de evidencia); **desconocido ≠ 0** en Q3, Q4a, Q4b, Q5, Q7 y Q9; limitaciones del contraste temporal (§5.3) |
 
@@ -127,9 +128,17 @@
 Las métricas conversacionales dependen de que el workflow **reporte** los mensajes a la plataforma (`POST /api/handoff/v1/messages`, `sender ∈ user|bot`). Contarlos no dice cuántos faltan, así que se contrastan con una segunda fuente independiente: los **turnos reconstruidos de las ejecuciones** de n8n (`conversation_turns`, `src/conversations/deriveTurns.ts`).
 
 **Q1, por workflow, con emparejamiento uno a uno:**
-- **Cómo empareja:** cada turno de ejecución se empareja con **a lo sumo un** mensaje del cliente y **a lo sumo una** respuesta del bot, y cada mensaje con a lo sumo un turno. Se elige la pareja **mutuamente más cercana** en el tiempo.
-- **Evita duplicar evidencia:** un mismo mensaje no justifica dos turnos.
-- **No garantiza parejas correctas:** dos mensajes cercanos pueden pertenecer a turnos distintos y emparejarse cruzados. Es un **contraste temporal aproximado**, que puede errar en ambos sentidos (§5.3).
+- **Mensaje del cliente, por cercanía:** cada turno de ejecución se empareja con **a lo sumo un** mensaje del cliente, y cada mensaje con a lo sumo un turno. Se elige la pareja **mutuamente más cercana** en el tiempo.
+  - **Evita duplicar evidencia:** un mismo mensaje no justifica dos turnos.
+  - **No garantiza parejas correctas:** dos mensajes cercanos pueden pertenecer a turnos distintos y emparejarse cruzados. Es un **contraste temporal aproximado**, que puede errar en ambos sentidos (§5.3).
+- **Respuesta del bot, por id (v3.2):**
+  - **Universo:** las ejecuciones del periodo que **enviaron** una respuesta, es decir, en las que alguno de estos roles opcionales extrae un valor:
+    - `reply_record_id`: el id del mensaje que la plataforma devolvió cuando el workflow reportó la respuesta;
+    - `reply_channel_id`: el id que el canal dio al mensaje entregado (en WhatsApp, el `wamid`).
+  - Una respuesta que la ejecución generó pero **decidió no enviar** (otra ejecución la reemplaza, o la conversación pasó a una persona) **no cuenta**.
+  - **Registrada:** existe un mensaje del bot del cliente con ese id (`handoff_messages.id` o `external_message_id`) en **la misma conversación**: `conversation_ref` = el valor de `conversation_id`, o de `conversation_id_fallback` cuando el primero viene vacío (p. ej. un contacto de WhatsApp con `user_id` y sin `wa_id`). Sin conversación conocida no cuenta como registrada.
+  - **Uno a uno:** un mensaje justifica a lo sumo una respuesta (la ejecución más antigua).
+  - No depende de los turnos: también cubre las ejecuciones de las que no se reconstruyó turno.
 
 **Q1b, workflows con ejecuciones que no se pueden contrastar:**
 - **`sin_mapeos_configurados`:** no tiene los roles `conversation_id` y `user_message` en `field_mappings` (`mapping_kind = 'conversation'`). Nunca habrá turnos. Incluye los mapeos incompletos y devuelve los roles que sí existen.
@@ -149,8 +158,8 @@ Las métricas conversacionales dependen de que el workflow **reporte** los mensa
 - **Qué mide:**
   - turnos con conversación registrada;
   - turnos con mensaje del cliente registrado;
-  - respuestas de la ejecución registradas como mensaje del bot.
-- **Proporción sin datos:** es **NULL**, no 0 %. Por ejemplo, si las ejecuciones no capturan la respuesta (sin mapeo `ai_response`), esa proporción es desconocida, y una evidencia incompleta **no habilita**.
+  - respuestas **enviadas** registradas por id como mensaje del bot (sobre las enviadas).
+- **Proporción sin datos:** es **NULL**, no 0 %. Por ejemplo, sin mapeo de id de respuesta (`reply_record_id` / `reply_channel_id`), o sin respuestas enviadas en el periodo, esa proporción es desconocida, y una evidencia incompleta **no habilita**.
 - **`habilitable`:** se cumple solo si hay **al menos un** workflow conversacional y **todos** los conversacionales están en `contraste_suficiente`.
 - **Sin datos:** un cliente sin ejecuciones ni mensajes no devuelve filas, y uno con solo workflows de mantenimiento tampoco es habilitable.
 

@@ -5,7 +5,7 @@ Las métricas conversacionales (atención automatizada, tiempos de respuesta y l
 1. **Contraste automático:** Q9 da `habilitable` para el cliente y el periodo consultado. Se recalcula en **cada** carga.
 2. **Revisión manual vigente:** la fila más reciente de `instrumentation_reviews` del cliente cumple las cuatro condiciones:
    - es `approved`;
-   - usa la metodología actual (`v3.1`);
+   - usa la metodología actual (`v3.2`);
    - incluye en `conversational_workflow_ids` **todos** los workflows que Q9 ve hoy como conversacionales;
    - su `mappings_fingerprint` coincide con la huella **actual** de los mapeos de esos workflows.
 
@@ -26,7 +26,7 @@ Las métricas conversacionales (atención automatizada, tiempos de respuesta y l
 
 1. **Contraste automático:**
    - correr Q0, Q1, Q1b y Q9 para **un** cliente y **un** periodo de 14 días, en solo lectura;
-   - parámetros de partida: ventana 30 min, tolerancia 2 min, umbral 0,95, mínimo 50 turnos;
+   - parámetros de partida: tolerancia 2 min (mensaje del cliente; la respuesta del bot se empareja por id), umbral 0,95, mínimo 50 turnos;
    - si Q9 no da `habilitable`, se corrige el workflow y se detiene aquí.
 2. **Confirmar la lista de workflows:**
    - los que Q9 marca como conversacionales deben serlo;
@@ -43,7 +43,7 @@ Las métricas conversacionales (atención automatizada, tiempos de respuesta y l
 INSERT INTO instrumentation_reviews
   (tenant_id, client_id, status, method_version, conversational_workflow_ids,
    mappings_fingerprint, sample_size, correct_count, reviewed_by, reviewed_at, notes)
-SELECT '<tenant_id>', '<client_id>', '<approved|rejected>', 'v3.1', ARRAY['<wf_id>', '<wf_id>'],
+SELECT '<tenant_id>', '<client_id>', '<approved|rejected>', 'v3.2', ARRAY['<wf_id>', '<wf_id>'],
        (SELECT md5(coalesce(string_agg(n8n_workflow_id || '|' || role || '|' || coalesce(node_name, '') || '|' || json_path,
                                        E'\n' ORDER BY n8n_workflow_id, role), ''))
           FROM field_mappings

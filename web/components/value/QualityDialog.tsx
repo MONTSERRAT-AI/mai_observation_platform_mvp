@@ -49,9 +49,9 @@ export function QualityDialog({ data, onClose }: { data: ValueDashboardData; onC
             <div style={{ display: "flex", flexDirection: "column", paddingTop: 18, gap: 4 }}>
               <span className={s.overline}>EVIDENCIA DE CONVERSACIONES POR WORKFLOW</span>
               <span className={s.note} style={{ lineHeight: 1.5 }}>
-                Contraste entre turnos reconstruidos de las ejecuciones y mensajes reportados: ventana {ev.params.ventana.replace("minutes", "min")}, tolerancia{" "}
-                {ev.params.tolerancia.replace("minutes", "min")}, umbral {fmtPct(ev.params.umbral)}, mínimo {ev.params.minimo} turnos (metodología {ev.params.methodVersion}). Son
-                un punto de partida, no una certificación.
+                Contraste entre las ejecuciones y los mensajes reportados: el mensaje del cliente se empareja por cercanía (tolerancia{" "}
+                {ev.params.tolerancia.replace("minutes", "min")}); la respuesta del bot, por id y solo si la ejecución la envió. Umbral {fmtPct(ev.params.umbral)}, mínimo{" "}
+                {ev.params.minimo} turnos (metodología {ev.params.methodVersion}). Son un punto de partida, no una certificación.
               </span>
               <div role="table" aria-label="Evidencia por flujo" style={{ display: "flex", flexDirection: "column" }}>
                 <div role="row" className={cx(s.qRow, s.qRowAgency)} style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", color: "var(--vd-tertiary)" }}>

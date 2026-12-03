@@ -47,7 +47,8 @@ export const EVIDENCE_PARAMS = {
   tolerancia: '2 minutes',
   umbral: 0.95,
   minimo: 50,
-  methodVersion: 'v3.1',
+  // v3.2 (data-3): the bot-reply contrast pairs by id. A review made under v3.1 is stale.
+  methodVersion: 'v3.2',
 } as const;
 
 /* ------------------------------------------------------- tagged SQL runner -- */
@@ -60,15 +61,19 @@ function compile(tag: string): { text: string; names: string[] } {
   const marker = `-- ${tag}\n`;
   const i = VALUE_DASHBOARD_SQL.indexOf(marker);
   if (i < 0) throw new Error(`value dashboard: unknown query ${tag}`);
-  const raw = VALUE_DASHBOARD_SQL.slice(i, VALUE_DASHBOARD_SQL.indexOf(';', i) + 1);
+  const out = bindPsqlPlaceholders(VALUE_DASHBOARD_SQL.slice(i, VALUE_DASHBOARD_SQL.indexOf(';', i) + 1));
+  compiled.set(tag, out);
+  return out;
+}
+
+/** :'name' placeholders → $n, in first-seen order (values are bound, never interpolated). */
+export function bindPsqlPlaceholders(raw: string): { text: string; names: string[] } {
   const names: string[] = [];
   const text = raw.replace(/:'([a-z]+)'/g, (_, name: string) => {
     if (!names.includes(name)) names.push(name);
     return `$${names.indexOf(name) + 1}`;
   });
-  const out = { text, names };
-  compiled.set(tag, out);
-  return out;
+  return { text, names };
 }
 
 /** Run one tagged query with BIND parameters (the :'name' placeholders become $n). */
@@ -283,6 +288,9 @@ export async function loadValueDashboard(
       pConversacion: numOrNull(r.p_conversacion),
       pMensajeCliente: numOrNull(r.p_mensaje_cliente),
       pRespuestaBot: numOrNull(r.p_respuesta_bot),
+      respuestasEnviadas: numOrNull(r.respuestas_enviadas),
+      respuestasRegistradas: numOrNull(r.respuestas_registradas),
+      mapeoRespuesta: Boolean(r.mapeo_respuesta),
       rolesConfigurados: Array.isArray(roles) ? (roles as string[]) : null,
     };
   });
