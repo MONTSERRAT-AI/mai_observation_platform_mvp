@@ -182,6 +182,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/pipelineBoard.test.ts': { max: 8, why: 'now injected into toBoardCard/cardUrgency/reminderText; the rest are source-text/inter-literal' },
   'unit/pipelineFilters.test.ts': { max: 1, why: 'filter-state values for a state<->params round-trip; no now compare' },
   'unit/pipelinePeriod.test.ts': { max: 21, why: 'NOW injected into resolvePeriod; windows/badges computed vs the injected NOW' },
+  'unit/metricsPeriod.test.ts': { max: 21, why: 'NOW injected into resolveMetricsPeriod; windows/labels computed vs the injected NOW' },
   'unit/platformUiConsistency.test.ts': { max: 6, why: 'formatting literals; formatDayLabelEs passes new Date() as both value and reference (always Hoy/Ayer)' },
   'unit/promotions.test.ts': { max: 3, why: 'checkEligibility/isOnOffer take now explicitly; appointmentReasons classifies the appointment own date vs the rule with explicit TZ' },
   'unit/publicAvailability.test.ts': { max: 33, why: 'ctx.today + explicit date args drive pure functions; no real now' },
@@ -211,6 +212,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/campaignMetrics.test.ts': { max: 3, why: 'lastClosedMonthKey/dataQualityNotice take the reference "now" as an explicit argument; pure period math' },
   'integration/campaignMetrics.test.ts': { max: 40, why: 'NOW + explicit OCT window injected into the metrics queries; the real-clock uses are relative offsets / void markers, never compared to a hardcoded date' },
   'integration/salesByService.test.ts': { max: 1, why: 'NOW injected into loadSalesView(clientId, OCT, NOW); explicit period 2026-10, no real-now compare' },
+  'integration/metricsInvariants.test.ts': { max: 1, why: 'NOW injected into appointmentOutcomes (the sin cerrar / próximas cut); fixed months 2026-10/11, no real-now compare' },
 };
 
 test('tests carry no new hard-coded current/future-year dates (time-bomb guard)', () => {
