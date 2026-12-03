@@ -12,9 +12,8 @@ import { MONEY_PERMISSION, RESULTS_READ } from "@/lib/campaignMetricsAccess";
 import { ModuleSurface, SurfaceHeader } from "@/components/ui/module/ModuleSurface";
 import { HeaderLink } from "@/components/campaigns/HeaderLink";
 import { CampaignSpendSection } from "@/components/campaigns/CampaignSpendSection";
-import { CampaignResultsSection, DataQualityBanner, ResultsPeriod } from "@/components/campaigns/CampaignResults";
+import { CampaignResultsSection, DataQualityBanner, ResultsCompare, ResultsPeriod } from "@/components/campaigns/CampaignResults";
 import { loadCampaignResults } from "@/lib/campaignResultsData";
-import { lastClosedMonthKey } from "@/lib/campaignMetrics";
 
 /**
  * PHASE 4 — one campaign: «Resultados» for the chosen period (§2, default the last closed month) and
@@ -60,7 +59,8 @@ export default async function CampaignPage({
             <HeaderLink href={`/clients/${client.id}/campaigns/resultados`}>
               Comparar campañas
             </HeaderLink>
-            <ResultsPeriod period={results.period} months={results.periodMonths} defaultKey={lastClosedMonthKey(now, tz)} />
+            <ResultsPeriod period={results.period} months={results.periodMonths} defaultKey="this_month" tz={tz} />
+            <ResultsCompare compare={results.compare} />
           </>
         }
       />

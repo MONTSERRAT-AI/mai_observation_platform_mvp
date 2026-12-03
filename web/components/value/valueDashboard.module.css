@@ -20,6 +20,7 @@
   --vd-team-l: #d5d8dd;
   --vd-ns: #e9c47a;
   --vd-canc: #e1e3e8;
+  --vd-unclosed: #df8a76;
   --vd-track: #f4f5f7;
   --vd-track-2: #f1f2f4;
   --vd-inset: #f7f8fa;
@@ -59,6 +60,7 @@
   --vd-team-l: #454a52;
   --vd-ns: #c9a24f;
   --vd-canc: #3a3d44;
+  --vd-unclosed: #b8604f;
   --vd-track: rgba(255, 255, 255, 0.06);
   --vd-track-2: rgba(255, 255, 255, 0.08);
   --vd-inset: rgba(255, 255, 255, 0.04);
@@ -664,6 +666,7 @@
 .c-team-pending { background: var(--vd-team-l); }
 .c-no_show { background: var(--vd-ns); }
 .c-cancelled { background: var(--vd-canc); }
+.c-unclosed { background: var(--vd-unclosed); }
 .t-n8n { background: var(--vd-bot); }
 .t-public { background: var(--vd-page); }
 .t-team { background: var(--vd-team); }
@@ -671,6 +674,8 @@
 .t-pending { background: var(--vd-tertiary); }
 .t-no_show { background: var(--vd-ns); }
 .t-cancelled { background: var(--vd-canc); }
+.t-unclosed { background: var(--vd-unclosed); }
+.t-upcoming { background: var(--vd-tertiary); }
 .t-time { background: var(--vd-est-bar); }
 .t-out { background: var(--vd-bot); }
 

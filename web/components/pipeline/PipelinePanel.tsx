@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTran
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
+import { METRICS } from "@worker/metrics/dictionary.js";
 import { PeriodControl } from "@/components/ui/PeriodControl";
 import { PipelineFicha } from "./PipelineFicha";
 import { PipelineBoard } from "./PipelineBoard";
@@ -43,10 +44,14 @@ interface Props {
   };
   period: Period;
   periodMonths: PeriodOption[];
+  /** The business timezone (the period's custom-range form uses it for «today»). */
+  timezone: string;
   cohort: {
     steps: CohortStep[];
     size: number;
     lost: number;
+    /** D2: the same cohort in the comparison window (null for «Todo»). */
+    compare?: { label: string; size: number; paid: number } | null;
   };
   reopenWindowDays: number;
   /** ux-3 C: the viewer holds pipeline.edit. Without it no card or drawer offers Calificar /
@@ -93,8 +98,10 @@ function makePref(key: string, fallback: string) {
   };
 }
 const viewPref = makePref('mai.pipelineView', 'list');
-const periodPref = makePref('mai.pipelinePeriod', 'all');
-export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, cohort, reopenWindowDays, canEdit, lostRules, campaigns, ads, filters }: Props) {
+// data-2 / D2: the default is this calendar month. A new key, so a «Todo» stored under the old
+// default (it used to be written whenever no period was chosen) does not override D2.
+const periodPref = makePref('mai.pipelinePeriod.v2', 'this_month');
+export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, timezone, cohort, reopenWindowDays, canEdit, lostRules, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +117,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   const now = new Date();
   const go = (patch: Record<string, string | null>) => {
     if ('period' in patch)
-      periodPref.write(patch.period || 'all');
+      periodPref.write(patch.period || 'this_month');
     const params = new URLSearchParams(searchParams.toString());
     if (!('page' in patch))
       params.delete('page');
@@ -128,7 +135,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
       return;
     restored.current = true;
     const saved = periodPref.read();
-    if (!searchParams.has('period') && saved !== 'all' && saved !== 'custom')
+    if (!searchParams.has('period') && saved !== 'this_month' && saved !== 'custom')
       go({ period: saved });
     // A shared URL's explicit period always wins. Restore only on the first visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +197,14 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   const setTab = (tab: PipelineTab) => go({ tab: tab === 'all' ? null : tab, stage: null, status: null, loss: null });
   const paid = cohort.steps.find(s => s.stage === 'paid')?.reached ?? 0;
   const rate = cohort.size ? Math.round(100 * paid / cohort.size) : null;
-  const labels = { booked: 'Valor reservado', attended: 'Sin cobro registrado', paid: 'Cobrado registrado' };
+  // Per-card amounts are about ONE sale; the summary figures are the dictionary's cohort metrics
+  // (docs/data/metrics.md §2.3), named with the period they belong to.
+  const labels = { booked: 'Precio de la cita', attended: 'Sin cobro registrado', paid: 'Cobrado registrado' };
+  const summaryLabels = {
+    booked: `${METRICS.valor_reservado.label} · precio de lista`,
+    attended: `${METRICS.asistieron_sin_cobro.label} · precio de lista`,
+    paid: `${METRICS.cobrado_cohorte.label} ${period.inPhrase}`,
+  };
   const localFilters = Boolean(filters.q || filters.stage || filters.status || filters.loss || filters.tab !== 'all');
   const chips: Array<{
     label: string;
@@ -246,15 +260,15 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   <div className="flex min-h-0 min-w-0 flex-1" data-pipeline-row>
   <div className="pipeline-compact min-h-0 min-w-0 flex flex-1 flex-col bg-surface">
   <div className="pc-surface">
-   <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} onPeriod={(key, from, to) => go({ period: key === 'all' ? null : key, from: from ?? null, to: to ?? null })}/>
+   <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas iniciadas en</span><PeriodControl period={period} months={periodMonths} allowAll showCompare tz={timezone} label="Periodo en que entraron las ventas" onPeriod={(key, from, to) => go({ period: key === 'this_month' ? null : key, from: from ?? null, to: to ?? null })}/>
     <Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>
     <button type="button" className="pc-button pc-filter" onClick={() => setFiltersOpen(true)} aria-label="Más filtros de Pipeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg><span className="sr-only">Filtros</span></button></div></header>
    <section className="pc-overview" aria-label="Resumen de ventas iniciadas en el periodo">
-    <div className="pc-conversion"><div><strong>{rate === null ? '—' : `${rate}%`}</strong><span>llegaron a pago</span></div><p>{paid} de {cohort.size} ventas iniciadas</p><p>{summary.open} abiertas · {summary.won} ganadas · {summary.lost} perdidas</p><button type="button" className="pc-help" onClick={() => setHelpOpen(true)}>Hasta hoy ⓘ</button><button type="button" className="pc-mobile-queue pc-attention" onClick={() => setTab('reply')}>{summary.tabs.reply} por responder</button></div>
+    <div className="pc-conversion"><div><strong>{rate === null ? '—' : `${rate}%`}</strong><span>llegaron a pago</span></div><p>{paid} de {cohort.size} ventas iniciadas</p>{cohort.compare ? <p data-cohort-compare>{cohort.compare.label}: {cohort.compare.paid} de {cohort.compare.size}{cohort.compare.size ? ` · ${Math.round(100 * cohort.compare.paid / cohort.compare.size)}%` : ''}</p> : null}<p>{summary.open} abiertas · {summary.won} ganadas · {summary.lost} perdidas</p><button type="button" className="pc-help" onClick={() => setHelpOpen(true)}>Hasta hoy ⓘ</button><button type="button" className="pc-mobile-queue pc-attention" onClick={() => setTab('reply')}>{summary.tabs.reply} por responder</button></div>
     <div className="pc-stage-grid" role="group" aria-label="Filtrar ventas por etapa actual">{cohort.steps.map(step => <button type="button" className="pc-stage" key={step.stage} aria-label={`${step.label}: ${summary.current[step.stage]} aquí ahora; ${step.reached} ${step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}. Filtrar ventas`} aria-pressed={filters.stage === step.stage} onClick={() => go({ stage: filters.stage === step.stage ? null : step.stage })}>
      <div className="pc-stage-title"><strong>{step.label}</strong><span>{step.convPct === null ? step.stage === 'lead' ? 'Inicio' : 'Sin base previa' : `${step.convPct}% del paso anterior`}</span></div>
      <p><b>{summary.current[step.stage]}</b><span>{step.stage === 'paid' ? 'con pago registrado' : 'aquí ahora'}</span></p><span>{step.reached} {step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}</span>
-     {summary.money && step.stage in labels ? <div className={`pc-stage-money ${step.stage === 'paid' ? 'pc-collected' : ''}`}><strong>{priceLabelCOP(summary.money[step.stage as keyof typeof summary.money])}</strong><span>{labels[step.stage as keyof typeof labels]}</span></div> : null}
+     {summary.money && step.stage in labels ? <div className={`pc-stage-money ${step.stage === 'paid' ? 'pc-collected' : ''}`}><strong>{priceLabelCOP(summary.money[step.stage as keyof typeof summary.money])}</strong><span>{summaryLabels[step.stage as keyof typeof summaryLabels]}</span></div> : null}
      <div className="pc-track" aria-hidden><span style={{ width: `${cohort.size ? 100 * summary.current[step.stage] / cohort.size : 0}%` }}/></div>
     </button>)}</div>
     <div className="pc-mobile-stage"><Select label="Etapa actual · filtra las ventas de abajo" value={filters.stage} onChange={stage => go({ stage })} options={stageOptions}/><p>{filters.stage ? `${summary.current[filters.stage as BoardCard['stage']]} aquí ahora · ${cohort.steps.find(s => s.stage === filters.stage)?.reached ?? 0} llegaron hasta aquí` : `${summary.tabs.all} abiertas y ganadas`}</p></div>

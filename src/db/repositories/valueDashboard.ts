@@ -1,13 +1,13 @@
 import { query } from '../client.js';
 import { VALUE_DASHBOARD_SQL } from './valueDashboardSql.js';
+import { appointmentOutcomes, type OutcomeRow } from './metrics.js';
+import { AUTOMATION_ORIGINS } from '../../metrics/sql.js';
 import {
   addBuckets,
   bucket,
   EMPTY_BUCKET,
   lensFromRows,
   periodDays,
-  RESERVED_OUTCOMES,
-  outcomeOf,
   localToday,
   daysBetweenInclusive,
   formatDayEs,
@@ -18,11 +18,11 @@ import {
   type Evidence,
   type EvidenceWorkflow,
   type Franja,
-  type Period,
   type Q9Estado,
   type TurnStats,
   type UnitDay,
   type ValueDashboardData,
+  type ValuePeriod,
 } from '../../analytics/valueDashboardModel.js';
 
 /**
@@ -187,21 +187,36 @@ async function peopleNames(ids: string[]): Promise<Record<string, string>> {
 
 /* ---------------------------------------------------------------- the load -- */
 
-type LensRow = { canal: string; estado: string; count: number; withPrice: number; value: number | null };
+/*
+ * data-2: the appointment figures (reservations, their states, their money) come from THE metrics
+ * module (src/db/repositories/metrics.ts) — the same reads as Ventas and the Pipeline, with the one
+ * test rule and the five D3 states. The validated Q4a/Q4b stay in valueDashboardSql.ts as the spec's
+ * reference text; test/integration/valueDashboard.test.ts checks the module's counts against them.
+ */
 
-function lensRows(rows: Array<Record<string, unknown>>, countCol: string): LensRow[] {
-  return rows.map((r) => ({
-    canal: String(r.canal),
-    estado: String(r.estado),
-    count: num(r[countCol]),
-    withPrice: num(r.con_precio),
-    value: numOrNull(r.valor),
-  }));
+/** By creation date: count every reservation; value = list price (only «reservado para después» reads it). */
+function createdLens(rows: OutcomeRow[]) {
+  return lensFromRows(rows.map((r) => ({ canal: r.origin!, estado: r.state!, count: r.with_cancelled, withPrice: r.with_price, value: r.list_price })));
+}
+
+/** By appointment date: value = cobrado (recorded payments) + the «estimado» list price of visits
+ * attended before payment tracking started. Money is always measured, so withPrice = count. */
+function datedLens(rows: OutcomeRow[]) {
+  return lensFromRows(
+    rows.map((r) => ({
+      canal: r.origin!,
+      estado: r.state!,
+      count: r.with_cancelled,
+      withPrice: r.with_cancelled,
+      value: r.collected_total + r.attended_untracked_list_price,
+      estimated: r.attended_untracked_list_price,
+    })),
+  );
 }
 
 export async function loadValueDashboard(
   ctx: ValueDashboardContext,
-  period: Period,
+  period: ValuePeriod,
   now: Date,
 ): Promise<Omit<ValueDashboardData, 'viewer' | 'canPropose' | 'canConfirm'>> {
   const { tenantId: tenant, clientId: client, tz } = ctx;
@@ -216,16 +231,21 @@ export async function loadValueDashboard(
   };
   const nowIso = now.toISOString();
 
+  const curW = { fromIso: period.startUtc, toIso: period.endUtc };
+  const prevW = { fromIso: period.prevStartUtc, toIso: period.startUtc };
+  const byState = ['origin', 'state'] as const;
+  const auto = { origins: AUTOMATION_ORIGINS, tz };
+
   const [
-    q4a, q4aPrev, q4b, q4bPrev, q4d, q4dPrev, q4bd, q5h, q6, q7, q7s, q8w, q9, q1b, wfNames, review, versions,
+    createdRows, createdPrevRows, datedRows, datedPrevRows, createdDaily, createdPrevDaily, datedDaily, q5h, q6, q7, q7s, q8w, q9, q1b, wfNames, review, versions,
   ] = await Promise.all([
-    runTagged('Q4a', cur),
-    runTagged('Q4a', prev),
-    runTagged('Q4b', cur),
-    runTagged('Q4b', prev),
-    runTagged('Q4d', { ...cur, tz }),
-    runTagged('Q4d', { ...prev, tz }),
-    runTagged('Q4bd', { ...cur, tz }),
+    appointmentOutcomes(tenant, client, curW, now, { basis: 'created', groupBy: [...byState] }),
+    appointmentOutcomes(tenant, client, prevW, now, { basis: 'created', groupBy: [...byState] }),
+    appointmentOutcomes(tenant, client, curW, now, { basis: 'start', groupBy: [...byState] }),
+    appointmentOutcomes(tenant, client, prevW, now, { basis: 'start', groupBy: [...byState] }),
+    appointmentOutcomes(tenant, client, curW, now, { basis: 'created', ...auto, groupBy: ['day', 'origin'] }),
+    appointmentOutcomes(tenant, client, prevW, now, { basis: 'created', ...auto, groupBy: ['day', 'origin'] }),
+    appointmentOutcomes(tenant, client, curW, now, { basis: 'start', ...auto, groupBy: ['day'] }),
     runTagged('Q5h', cur),
     runTagged('Q6', cur),
     runTagged('Q7', cur),
@@ -342,25 +362,24 @@ export async function loadValueDashboard(
 
   /* daily series and countable units */
   const days = periodDays(period);
-  const prevDays = periodDays({ fromDay: period.prevFromDay, days: period.days });
-  const byDay = new Map(days.map((d) => [d, { day: d, created: 0, reserved: EMPTY_BUCKET as Bucket, completed: EMPTY_BUCKET as Bucket }]));
+  const prevDays = periodDays({ fromDay: period.prevFromDay, days: period.prevDays });
+  const byDay = new Map(days.map((d) => [d, { day: d, created: 0, reserved: EMPTY_BUCKET as Bucket, collected: EMPTY_BUCKET as Bucket }]));
   const u3 = new Map<string, number>();
-  for (const r of q4d) {
-    const d = byDay.get(String(r.dia));
-    const n = num(r.citas);
-    if (String(r.canal) === 'public') u3.set(String(r.dia), (u3.get(String(r.dia)) ?? 0) + n);
+  for (const r of createdDaily) {
+    const day = r.day!;
+    if (r.origin === 'public') u3.set(day, (u3.get(day) ?? 0) + r.with_cancelled);
+    const d = byDay.get(day);
     if (!d) continue;
-    d.created += n;
-    if (RESERVED_OUTCOMES.includes(outcomeOf(String(r.estado)))) {
-      d.reserved = addBuckets(d.reserved, bucket(n, num(r.con_precio), numOrNull(r.valor)));
-    }
+    d.created += r.with_cancelled;
+    // «Reservado para después» of the day: the reservations made that day that have not happened yet.
+    d.reserved = addBuckets(d.reserved, bucket(r.upcoming, r.upcoming_with_price, r.upcoming_list_price));
   }
-  for (const r of q4bd) {
-    const d = byDay.get(String(r.dia));
-    if (d) d.completed = addBuckets(d.completed, bucket(num(r.citas), num(r.con_precio), numOrNull(r.valor)));
+  for (const r of datedDaily) {
+    const d = byDay.get(r.day!);
+    if (d) d.collected = bucket(r.with_cancelled, r.with_cancelled, r.collected_total + r.attended_untracked_list_price, r.attended_untracked_list_price);
   }
   const u3Prev = new Map<string, number>();
-  for (const r of q4dPrev) if (String(r.canal) === 'public') u3Prev.set(String(r.dia), (u3Prev.get(String(r.dia)) ?? 0) + num(r.citas));
+  for (const r of createdPrevDaily) if (r.origin === 'public') u3Prev.set(r.day!, (u3Prev.get(r.day!) ?? 0) + r.with_cancelled);
   const convByDay = (rows: Array<Record<string, unknown>>) =>
     new Map(rows.map((r) => [String(r.dia), { u1: num(r.u1_respondida_por_bot), u2: num(r.u2_cita_bot) }]));
   const cCur = convByDay(q2dCur);
@@ -444,10 +463,10 @@ export async function loadValueDashboard(
     schedulingSince: ctx.schedulingSince,
     comparison,
     coverage,
-    created: lensFromRows(lensRows(q4a, 'reservas_creadas')),
-    dated: lensFromRows(lensRows(q4b, 'citas_del_periodo')),
-    prevCreated: lensFromRows(lensRows(q4aPrev, 'reservas_creadas')),
-    prevDated: lensFromRows(lensRows(q4bPrev, 'citas_del_periodo')),
+    created: createdLens(createdRows),
+    dated: datedLens(datedRows),
+    prevCreated: createdLens(createdPrevRows),
+    prevDated: datedLens(datedPrevRows),
     daily: [...byDay.values()],
     outOfHours,
     botActions,

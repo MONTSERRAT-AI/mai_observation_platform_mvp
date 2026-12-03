@@ -14,6 +14,7 @@ import {
   fmtN,
   fmtSeconds,
   ORIGIN_LABEL,
+  OUTCOME_LABEL,
   outOfHoursView,
   qualityRows,
   reservationNotes,
@@ -25,8 +26,9 @@ import type { ValueDashboardData } from "@worker/analytics/valueDashboardModel.j
 
 type Common = { data: ValueDashboardData; loading: boolean; vk: string };
 
+/** Atendidas = the channel's colour, próximas = its light shade; the other states their own. */
 const segTone = (channel: string, key: string): string =>
-  key === "completed" || key === "pending" ? s[`c-${channel}-${key}`] : s[`c-${key}`];
+  key === "completed" ? s[`c-${channel}-completed`] : key === "upcoming" ? s[`c-${channel}-pending`] : s[`c-${key}`];
 
 /* ------------------------------------------------------- reservas y valor -- */
 
@@ -52,13 +54,17 @@ export function ReservationsCard({
           </h2>
           <p className={s.sub}>
             {lens === "creadas"
-              ? "Citas creadas en el periodo, sin importar cuándo se atienden."
-              : "Citas con fecha de atención en el periodo, sin importar cuándo se crearon."}
+              ? mode === "value"
+                ? "Reservas creadas en el periodo que todavía no ocurren · precio de lista, no cobrado."
+                : "Citas creadas en el periodo, sin importar cuándo se atienden."
+              : mode === "value"
+                ? "Citas con fecha en el periodo · cobrado registrado, igual que en Ventas."
+                : "Citas con fecha de atención en el periodo, sin importar cuándo se crearon."}
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Seg label="Qué fechas usar" value={lens} onChange={onLens} options={[["creadas", "Creadas"], ["atendidas", "Atendidas"]]} />
-          <Seg label="Medida" value={mode} onChange={onMode} options={[["count", "Reservas"], ["value", "Valor"]]} />
+          <Seg label="Qué fechas usar" value={lens} onChange={onLens} options={[["creadas", "Por creación"], ["atendidas", "Por fecha de la cita"]]} />
+          <Seg label="Medida" value={mode} onChange={onMode} options={[["count", "Citas"], ["value", lens === "creadas" ? "Reservado" : "Cobrado"]]} />
         </div>
       </div>
       <TipBox style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -101,10 +107,17 @@ export function ReservationsCard({
         })}
       </TipBox>
       <div className={s.legend}>
-        <LegendItem cls={s.swCompleted} label="Completadas" />
-        <LegendItem cls={s.swPending} label="Pendientes" />
-        <LegendItem cls={s["c-no_show"]} label="No asistió" />
-        {mode === "count" ? <LegendItem cls={s["c-cancelled"]} label="Canceladas" /> : null}
+        {mode === "value" && lens === "creadas" ? (
+          <LegendItem cls={s.swPending} label={`${OUTCOME_LABEL.upcoming} · precio de lista`} />
+        ) : (
+          <>
+            <LegendItem cls={s.swCompleted} label={OUTCOME_LABEL.completed} />
+            <LegendItem cls={s["c-no_show"]} label={OUTCOME_LABEL.no_show} />
+            <LegendItem cls={s["c-unclosed"]} label={OUTCOME_LABEL.unclosed} />
+            <LegendItem cls={s.swPending} label={OUTCOME_LABEL.upcoming} />
+            {mode === "count" ? <LegendItem cls={s["c-cancelled"]} label={OUTCOME_LABEL.cancelled} /> : null}
+          </>
+        )}
       </div>
       {loading ? null : <NoteList notes={notes} />}
     </section>

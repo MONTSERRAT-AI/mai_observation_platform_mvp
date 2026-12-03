@@ -89,7 +89,7 @@ export function SalesPanel({ view }: { view: SalesView }) {
       <header className="sales-header">
         <div className="sales-heading"><h1>Ventas</h1><div className="sales-description"><strong>{description}</strong><span className="sales-dot">·</span><span>por fecha de la cita, no del pago</span>{state !== "error" ? <><span className="sales-dot">·</span><span>{updated}</span></> : null}</div></div>
         <div className="sales-controls"><div className="sales-control-row">
-          <div className="sales-period"><Icon name="calendar" /><PeriodControl period={view.period} months={view.periodMonths} onPeriod={onPeriod} label="Periodo de las citas" triggerLabel={periodButton(view)} highlightKey={view.defaultPeriodKey} /></div>
+          <div className="sales-period"><Icon name="calendar" /><PeriodControl period={view.period} months={view.periodMonths} onPeriod={onPeriod} label="Periodo de las citas" triggerLabel={periodButton(view)} highlightKey={view.defaultPeriodKey} showCompare tz={view.timezone} /></div>
           <Popover label={filterLabel} contentWidth={256} sheetOnMobile renderTrigger={({ ref, open, toggle, controls }) => <button ref={ref} type="button" className="sales-button sales-filter" onClick={toggle} aria-expanded={open} aria-controls={controls} aria-haspopup="dialog" disabled={view.isStaff}><span>{filterLabel}</span><strong>{selectedName}</strong><Icon name="chevron" /></button>}>
             {({ close }) => <div className="sales-filter-menu" role="group" aria-label={filterLabel}>
               {!view.isStaff ? <button type="button" aria-pressed={!view.selectedPro} onClick={() => { nav({ pro: null }); close(); }}>Todos</button> : null}
@@ -134,19 +134,20 @@ function SalesUnavailable({ tab, canMoney }: { tab: SalesTab; canMoney: boolean 
 function SalesKpis({ view, tab, rows }: { view: SalesView; tab: SalesTab; rows: SalesResultRow[] }) {
   const t = view.servicesTotal, total = rows.reduce((s, r) => s + (r.money?.cobrado ?? 0), 0);
   const partial = view.state === "partial" ? " · parcial" : "";
-  const money = <Kpi label={`Cobrado en ${tab === "productos" ? "productos" : "servicios"}`} value={view.canMoney ? fmtMoney(tab === "productos" ? total : t.money?.cobrado) : null} sub={view.canMoney ? (tab === "productos" ? `Líneas de producto en cobros de citas del periodo${partial}` : `Registrado en los cobros de esas citas, sin anulados${partial}`) : "Tu permiso no incluye importes."} />;
+  const c = view.compare;
+  const money = <Kpi label={`Cobrado en ${tab === "productos" ? "productos" : "servicios"}`} value={view.canMoney ? fmtMoney(tab === "productos" ? total : t.money?.cobrado) : null} sub={view.canMoney ? (tab === "productos" ? `Líneas de producto en cobros de citas del periodo${partial}` : `Registrado en los cobros de esas citas, sin anulados${partial}`) : "Tu permiso no incluye importes."} compare={tab !== "productos" && c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.cobrado)}` : undefined} />;
   return <div className="sales-kpis">{money}{tab === "productos" ? <>
     <Kpi label="Unidades" value={String(rows.reduce((s, r) => s + r.quantity, 0))} sub={`de ${rows.length} productos`} />
     <Kpi label="Cobros con productos" value={view.productPaymentCount === null ? "Sin dato" : String(view.productPaymentCount)} sub={view.productPaymentCount === null ? "Un cobro puede incluir varios productos; no se obtiene sumando filas" : "Cobros únicos registrados con al menos un producto"} dashed={view.productPaymentCount === null} />
   </> : <>
-    <Kpi label="Reservas" value={String(t.bookings)} sub="citas no canceladas" />
-    <Kpi label="Atendidas" value={String(t.attended)} sub={`${salesAttendance(t)} de las reservas · ${t.noShows} no llegaron`} />
-    {view.canMoney ? <Kpi label="Ticket promedio" value={fmtMoney(t.money?.ticket)} sub="cobrado ÷ citas con servicio cobrado" /> : null}
+    <Kpi label="Reservas" value={String(t.bookings)} sub="citas no canceladas" compare={c ? `${c.label}: ${c.total.bookings}` : undefined} />
+    <Kpi label="Atendidas" value={String(t.attended)} sub={`${salesAttendance(t)} de las reservas · ${t.noShows} no llegaron`} compare={c ? `${c.label}: ${c.total.attended}` : undefined} />
+    {view.canMoney ? <Kpi label="Ticket promedio" value={fmtMoney(t.money?.ticket)} sub="cobrado ÷ citas con servicio cobrado" compare={c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.ticket)}` : undefined} /> : null}
   </>}</div>;
 }
 
-function Kpi({ label, value, sub, dashed }: { label: string; value: string | null; sub: string; dashed?: boolean }) {
-  return <div className={`sales-card sales-kpi ${dashed ? "sales-dashed" : ""}`}><span>{label}</span>{value === null ? <strong className="sales-locked"><Icon name="lock" />Sin permiso de importes</strong> : <strong className="sales-kpi-value">{value}</strong>}<span className="sales-kpi-sub">{sub}</span></div>;
+function Kpi({ label, value, sub, dashed, compare }: { label: string; value: string | null; sub: string; dashed?: boolean; compare?: string }) {
+  return <div className={`sales-card sales-kpi ${dashed ? "sales-dashed" : ""}`}><span>{label}</span>{value === null ? <strong className="sales-locked"><Icon name="lock" />Sin permiso de importes</strong> : <strong className="sales-kpi-value">{value}</strong>}<span className="sales-kpi-sub">{sub}</span>{compare && value !== null ? <span className="sales-kpi-sub" data-kpi-compare>{compare}</span> : null}</div>;
 }
 
 function ServiceBlocks({ rows, metric, selected, onSelect }: { rows: SalesResultRow[]; metric: SalesMetric; selected?: string; onSelect: (key: string) => void }) {

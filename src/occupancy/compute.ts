@@ -5,13 +5,13 @@ import { getSiteById } from '../db/repositories/scheduling/sites.js';
 import { getStaffById } from '../db/repositories/scheduling/staff.js';
 import { loadExplainExceptions } from '../db/repositories/scheduling/availabilityData.js';
 import {
-  collectedServiceByDay,
   deleteStaffDayOccupancy,
   listAppointmentsForOccupancy,
   upsertStaffDayOccupancy,
   type OccupancyMetrics,
 } from '../db/repositories/scheduling/occupancy.js';
 import type { AppointmentStatus } from '../db/repositories/scheduling/appointments.js';
+import { collectedServiceBySellerDay } from '../db/repositories/metrics.js';
 
 /**
  * JP-8 §1 — the occupancy MATH. `occupancyMinutesForDay` is pure (no DB/clock): given the day's
@@ -178,7 +178,7 @@ export async function recomputeStaffDays(
   const { tz, shiftByDay, apptsByDay } = load;
   const from = localMidnight(uniqueDays[0], tz);
   const to = localMidnightAfter(uniqueDays[uniqueDays.length - 1], tz);
-  const collected = await collectedServiceByDay(tenantId, clientId, staffId, from, to, tz);
+  const collected = await collectedServiceBySellerDay(tenantId, clientId, staffId, from, to, tz);
 
   for (const day of uniqueDays) {
     const minutes = occupancyMinutesForDay(shiftByDay.get(day) ?? [], apptsByDay.get(day) ?? []);

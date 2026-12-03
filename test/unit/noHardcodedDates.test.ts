@@ -202,14 +202,13 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/timeOffValidation.test.ts': { max: 18, why: 'normalizeTimeOff is pure shape normalization; it does not read now' },
   'unit/timezone.test.ts': { max: 7, why: 'pure wall-clock->UTC conversion against fixed inputs' },
   'unit/uiAuditPhase1Contract.test.ts': { max: 1, why: 'dates appear in route-path strings; buildDocumentTitle/pageForTitle are pure' },
-  'unit/valueDashboardView.test.ts': { max: 32, why: 'resolvePeriod takes an injected now; computeEstimate compares effectiveFrom to a fixed unit-day array' },
+  'unit/valueDashboardView.test.ts': { max: 39, why: 'resolvePeriod / resolveValuePeriod (data-2) take an injected now; computeEstimate compares effectiveFrom to a fixed unit-day array' },
 
   // Phase 2 §2/§4 (PR #76) — audited 2026-11-11, all deterministic.
   'integration/phase2BookingData.test.ts': { max: 2, why: 'NOW = zonedPartsToUtc(2026,8,1) injected into createAppointment(now:NOW); the fixed wed() slots are relative to it' },
   'unit/contactReachability.test.ts': { max: 2, why: 'dataAuthorizationLabel over fixed ISO inputs; pure label formatting, no real-now compare' },
   // Phase 4 metrics (PR #77) — audited 2026-11-11, all deterministic.
   'unit/metricsWeeks.test.ts': { max: 28, why: 'pure Monday–Sunday calendar/label math on fixed date-string inputs with fixed expected outputs; no clock' },
-  'unit/campaignMetrics.test.ts': { max: 3, why: 'lastClosedMonthKey/dataQualityNotice take the reference "now" as an explicit argument; pure period math' },
   'integration/campaignMetrics.test.ts': { max: 40, why: 'NOW + explicit OCT window injected into the metrics queries; the real-clock uses are relative offsets / void markers, never compared to a hardcoded date' },
   'integration/salesByService.test.ts': { max: 1, why: 'NOW injected into loadSalesView(clientId, OCT, NOW); explicit period 2026-10, no real-now compare' },
   'integration/metricsInvariants.test.ts': { max: 1, why: 'NOW injected into appointmentOutcomes (the sin cerrar / próximas cut); fixed months 2026-10/11, no real-now compare' },

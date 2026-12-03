@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { NOT_TEST, OPENED_AT, RESOLVED_TOUCH, recordedPaymentSql } from '../../metrics/sql.js';
 import { query } from '../client.js';
 import type { OriginKind } from './attribution.js';
 
@@ -238,7 +239,7 @@ export interface BoardFilters {
  * below is ON this resolved touch, so a returning customer whose new sale came from ad B counts for
  * B even though their first touch was ad A.
  */
-export const RESOLVED_TOUCH = `COALESCE(o.origin_touch_id, ct.first_touch_id)`;
+export { RESOLVED_TOUCH } from '../../metrics/sql.js';
 
 /**
  * The sale's EFFECTIVE origin kind: when the resolved touch points to an ad, the kind is that ad's
@@ -253,7 +254,7 @@ const EFFECTIVE_ORIGIN_KIND = `CASE WHEN ad.id IS NOT NULL THEN (CASE ad.source_
  *  late-created sale writes it later). Every period-scoped read — board, Perdidos, the queues, the
  *  cohort strip, campaign cohorts — MUST filter on this, or the strip and the board count a
  *  different set of people for the same month. */
-export const OPENED_AT = `COALESCE(o.lead_at, o.created_at)`;
+export { OPENED_AT } from '../../metrics/sql.js';
 
 /**
  * PHASE 1 §4: the ONE definition of "test data" on the pipeline, so the board, strip, tabs,
@@ -264,7 +265,7 @@ export const OPENED_AT = `COALESCE(o.lead_at, o.created_at)`;
  * contact-level signal — a test contact created organically under a different name cannot be
  * detected and will still show (reported in the §4 notes). IS DISTINCT FROM / IS NOT TRUE keep the
  * predicate null-safe (a null-named, non-ad contact is NOT test). Requires `ad` + `ct` in scope. */
-export const NOT_TEST = `(ad.is_test IS NOT TRUE) AND (upper(btrim(ct.name)) IS DISTINCT FROM 'TEST')`;
+export { NOT_TEST } from '../../metrics/sql.js';
 
 /** Shared row projection for paginated reads, aggregates and authorized off-page details. */
 const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.status, o.stage, o.created_at, o.lead_at, o.qualified_at, o.booked_at, o.attended_at, o.paid_at, o.lost_reason, o.lost_note, o.closed_at,
@@ -313,7 +314,7 @@ const PIPELINE_BOARD_SELECT = `SELECT o.id, o.contact_id, o.conversation_id, o.s
          SELECT SUM(p.total)::text AS paid_total,
                 CASE WHEN count(*) = 1 THEN max(pm.label) END AS paid_method
            FROM appointments ap
-           JOIN payments p ON p.appointment_id = ap.id AND p.tenant_id = ap.tenant_id AND p.status = 'recorded'
+           JOIN payments p ON p.appointment_id = ap.id AND p.tenant_id = ap.tenant_id AND ${recordedPaymentSql('p')}
            LEFT JOIN payment_methods pm ON pm.tenant_id = p.tenant_id AND pm.client_id = p.client_id AND pm.key = p.method_key
           WHERE ap.tenant_id = o.tenant_id AND ap.opportunity_id = o.id
        ) pay ON true
@@ -564,7 +565,10 @@ export async function readPipelinePage(tenantId: string, clientId: string, filte
   const money = showRevenue ? `jsonb_build_object(
     'booked',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'booked'),0),
     'attended',COALESCE(sum(appt_list_price::numeric) FILTER (WHERE status <> 'lost' AND stage = 'attended' AND appt_payment_tracked AND paid_total IS NULL),0),
-    'paid',COALESCE(sum(paid_total::numeric) FILTER (WHERE status <> 'lost' AND stage = 'paid'),0))` : 'NULL';
+    'paid',COALESCE(sum(paid_total::numeric),0))` : 'NULL';
+  // data-2: 'paid' is «Cobrado de las ventas que entraron» (docs/data/metrics.md, cobrado_cohorte) —
+  // every recorded payment of the cohort's sales, any stage, any date, products included; the same
+  // figure Campañas shows. Shown on the Pagó step because that is where paid sales sit.
   const count = (predicate: string) => `count(*) FILTER (WHERE ${predicate})::int`;
   const byStage = BOARD_STAGE_KEYS.map(k => `'${k}',${count(`status <> 'lost' AND stage = '${k}'`)}`).join(',');
   const columnCounts = BOARD_STAGE_KEYS.map(k => `'${k}',${count(`(${narrowed}) AND ${BOARD_STAGE} = '${k}'`)}`).join(',');
@@ -832,7 +836,7 @@ export async function getOpportunityPaymentSummary(tenantId: string, opportunity
   const r = await query<{ total: string | null; method: string | null }>(
     `SELECT SUM(p.total)::text AS total, CASE WHEN count(*) = 1 THEN max(pm.label) END AS method
        FROM appointments a
-       JOIN payments p ON p.appointment_id = a.id AND p.tenant_id = a.tenant_id AND p.status = 'recorded'
+       JOIN payments p ON p.appointment_id = a.id AND p.tenant_id = a.tenant_id AND ${recordedPaymentSql('p')}
        LEFT JOIN payment_methods pm ON pm.tenant_id = p.tenant_id AND pm.client_id = p.client_id AND pm.key = p.method_key
       WHERE a.tenant_id = $1 AND a.opportunity_id = $2`,
     [tenantId, opportunityId],

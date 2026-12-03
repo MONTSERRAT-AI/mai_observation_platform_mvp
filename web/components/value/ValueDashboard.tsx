@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import s from "./valueDashboard.module.css";
 import { Chip, cx, InfoIcon, KindTag, TipBox, tipAttr, V } from "./bits";
-import { AttentionCard, BotActionsCard, CohortCard, EstimateCard, HealthCard, OutOfHoursCard, ReservationsCard, Seg } from "./sections";
+import { AttentionCard, BotActionsCard, CohortCard, EstimateCard, HealthCard, OutOfHoursCard, ReservationsCard } from "./sections";
 import { AssumptionsDialog } from "./AssumptionsDialog";
 import { QualityDialog } from "./QualityDialog";
-import { buttonClass, FIELD } from "@/components/ui/controls";
+import { buttonClass } from "@/components/ui/controls";
+import { PeriodControl } from "@/components/ui/PeriodControl";
+import { periodMonthOptions, resolvePeriod as resolveControlPeriod } from "@/lib/pipelinePeriod";
 import { useIsOverlayWidth } from "@/components/ui/Overlay";
 import {
   comparisonLine,
-  customCompareNote,
   dailyBars,
   detailGroups,
   estimateView,
@@ -25,7 +26,7 @@ import {
   type MetricId,
   type ModeKey,
 } from "@/lib/valueDashboardView";
-import { localToday, PERIOD_MAX_DAYS, resolvePeriod, type PeriodKey, type ValueDashboardData } from "@worker/analytics/valueDashboardModel.js";
+import { localToday, VALUE_PERIOD_RULES, type ValueDashboardData } from "@worker/analytics/valueDashboardModel.js";
 
 /**
  * VALUE DASHBOARD — the client shell (prototype «Dashboard Valor», spec v3.1).
@@ -37,7 +38,8 @@ import { localToday, PERIOD_MAX_DAYS, resolvePeriod, type PeriodKey, type ValueD
  * and bars drop to their base; values return exact, fading in.
  */
 
-type Sel = { key: PeriodKey; from: string; to: string };
+/** The period as the URL carries it (the shared params: period, from, to). */
+type Sel = { key: string; from: string; to: string };
 
 export function ValueDashboard({
   clientId,
@@ -52,19 +54,18 @@ export function ValueDashboard({
   const [status, setStatus] = useState<"ready" | "loading" | "error">(initial ? "ready" : "error");
   const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [sel, setSel] = useState<Sel>(() =>
-    initial ? { key: initial.period.key, from: initial.period.fromDay, to: initial.period.toDay } : { key: "30", from: "", to: "" },
+    initial ? { key: initial.period.key, from: initial.period.customFrom, to: initial.period.customTo } : { key: "this_month", from: "", to: "" },
   );
   const [lens, setLens] = useState<LensKey>("creadas");
   const [mode, setMode] = useState<ModeKey>("count");
   const [detail, setDetail] = useState<{ open: boolean; metric: MetricId }>({ open: false, metric: "res" });
   const [help, setHelp] = useState<MetricId | null>(null);
-  const [pop, setPop] = useState<"quality" | "custom" | null>(null);
+  const [pop, setPop] = useState<"quality" | null>(null);
   // Horizontal shift of the quality popover so it always fits the viewport (on phones its
   // trigger sits mid-row and a left-anchored 320px card ran off the right edge).
   const [qualityShift, setQualityShift] = useState(0);
   const [dialog, setDialog] = useState<"assumptions" | "quality" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [draftRange, setDraftRange] = useState<{ from: string; to: string }>({ from: sel.from, to: sel.to });
   const [today] = useState(() => localToday(new Date(), initial?.tz ?? "America/Bogota"));
   const narrow = useIsOverlayWidth(1099.98);
 
@@ -119,10 +120,10 @@ export function ValueDashboard({
     ctrl.current = ac;
     setSel(next);
     setStatus("loading");
-    const qs = new URLSearchParams({ periodo: next.key });
+    const qs = new URLSearchParams({ period: next.key });
     if (next.key === "custom") {
-      qs.set("desde", next.from);
-      qs.set("hasta", next.to);
+      qs.set("from", next.from);
+      qs.set("to", next.to);
     }
     try {
       const res = await fetch(`/api/analytics/${clientId}/value?${qs}`, { signal: ac.signal, cache: "no-store" });
@@ -144,33 +145,10 @@ export function ValueDashboard({
     }
   }
 
-  function pickPeriod(key: PeriodKey) {
+  /** D2: the shared control picks a key; the server resolves the window with the one resolver. */
+  function pickPeriod(key: string, from?: string, to?: string) {
     setHelp(null);
-    if (key === "custom") {
-      setDraftRange(sel.key === "custom" ? { from: sel.from, to: sel.to } : { from: data?.period.fromDay ?? "", to: data?.period.toDay ?? "" });
-      setPop(pop === "custom" ? null : "custom");
-      return;
-    }
-    setPop(null);
-    const r = resolvePeriod({ key }, new Date(), data?.tz ?? "America/Bogota");
-    if (r.ok) void load({ key, from: r.period.fromDay, to: r.period.toDay });
-  }
-
-  const customError =
-    draftRange.from && draftRange.to
-      ? draftRange.from > draftRange.to
-        ? "La fecha inicial debe ser anterior a la final."
-        : draftRange.to > today
-          ? "El periodo no puede terminar después de hoy."
-          : Math.round((Date.parse(draftRange.to) - Date.parse(draftRange.from)) / 86_400_000) + 1 > PERIOD_MAX_DAYS
-            ? `Máximo ${PERIOD_MAX_DAYS} días.`
-            : null
-      : "Elige las dos fechas.";
-
-  function applyCustom() {
-    if (customError) return;
-    setPop(null);
-    void load({ key: "custom", from: draftRange.from, to: draftRange.to });
+    void load({ key, from: key === "custom" ? from ?? "" : "", to: key === "custom" ? to ?? "" : "" });
   }
 
   function openMetric(id: MetricId) {
@@ -193,7 +171,8 @@ export function ValueDashboard({
   const kpis = buildKpis(data, ev);
   const vk = `${data.period.fromDay}-${data.period.toDay}-${data.generatedAt}`;
   const qs = qualitySummary(data);
-  const pendingRange = fmtRange(sel.from || data.period.fromDay, sel.to || data.period.toDay);
+  const controlPeriod = resolveControlPeriod({ period: sel.key, from: sel.from, to: sel.to }, new Date(), data.tz, VALUE_PERIOD_RULES);
+  const periodMonths = periodMonthOptions(data.schedulingSince ? new Date(data.schedulingSince) : null, new Date(), data.tz);
   const automatedCount = kpis[0].value;
   const noActivity =
     !loading && status !== "error" && automatedCount === "0" && data.health.executions === 0 && (!data.conversations || totalOf(data) === 0);
@@ -279,59 +258,18 @@ export function ValueDashboard({
               </span>
             </div>
           </div>
-          <div className={s.periodBox} ref={pop === "custom" ? popRef : undefined}>
-            <Seg
+          <div className={s.periodBox}>
+            <PeriodControl
+              period={controlPeriod}
+              months={periodMonths}
+              onPeriod={pickPeriod}
               label="Periodo"
-              full
-              value={sel.key}
-              onChange={pickPeriod}
-              options={[
-                ["7", "7 días"],
-                ["30", "30 días"],
-                ["custom", sel.key === "custom" && sel.from ? fmtRange(sel.from, sel.to, false) : "Personalizado"],
-              ]}
+              customRules={VALUE_PERIOD_RULES}
+              tz={data.tz}
             />
             <span className={s.rangeLine} aria-live="polite">
-              {loading ? `Cargando ${pendingRange}…` : comparisonLine(data)}
+              {loading ? `Cargando ${controlPeriod.label}…` : comparisonLine(data)}
             </span>
-            {pop === "custom" ? (
-              <div role="dialog" aria-label="Periodo personalizado" className={cx(s.popover, s.popRight)} style={{ top: 50, right: 0, width: "min(320px, calc(100vw - 32px))", gap: 12 }}>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>Periodo personalizado</span>
-                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10 }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }} className={s.secondary}>
-                    Desde
-                    <input
-                      type="date"
-                      className={cx(FIELD, "h-[44px] lg:h-[40px]")}
-                      value={draftRange.from}
-                      max={today}
-                      onChange={(e) => setDraftRange((r) => ({ ...r, from: e.target.value }))}
-                    />
-                  </label>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }} className={s.secondary}>
-                    Hasta
-                    <input
-                      type="date"
-                      className={cx(FIELD, "h-[44px] lg:h-[40px]")}
-                      value={draftRange.to}
-                      max={today}
-                      onChange={(e) => setDraftRange((r) => ({ ...r, to: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <span className={s.note} style={{ lineHeight: 1.45 }} aria-live="polite">
-                  {customError ?? customCompareNote(draftRange.from, draftRange.to)}
-                </span>
-                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <button type="button" onClick={() => setPop(null)} className={buttonClass({ variant: "secondary" })}>
-                    Cancelar
-                  </button>
-                  <button type="button" onClick={applyCustom} disabled={!!customError} className={buttonClass({ variant: "primary" })}>
-                    Aplicar
-                  </button>
-                </div>
-              </div>
-            ) : null}
           </div>
         </div>
       </header>

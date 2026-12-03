@@ -8,7 +8,8 @@ import {
   deltaOf,
   missingPrices,
   pendingProposal,
-  RESERVED_OUTCOMES,
+  LATER_OUTCOMES,
+  OUTCOMES,
   type AssumptionVersion,
   type Bucket,
   type Channel,
@@ -19,6 +20,7 @@ import {
   type Outcome,
   type ValueDashboardData,
 } from "@worker/analytics/valueDashboardModel.js";
+import { METRICS } from "@worker/metrics/dictionary.js";
 
 /**
  * VALUE DASHBOARD — the presentation model. Pure (no React, no DB): every text, state and
@@ -26,7 +28,9 @@ import {
  * spec are testable in one place (test/unit/valueDashboardView.test.ts):
  *   - unknown is «Valor desconocido» / «—» with its reason, never $0 or 0;
  *   - $0 with a saved price is a real $0 (free services), not "missing price";
- *   - money is «valor», never ahorro / cobrado / facturado; a conversation is never «resuelta»;
+ *   - data-2 / D1: «Valor generado» is money COBRADO (recorded payments) by appointment date; a list
+ *     price is only «Reservado para después» or, before payment tracking, «estimado». Never mixed.
+ *     Never ahorro / facturado; a conversation is never «resuelta»;
  *   - an estimate always says it is one, and only exists with confirmed assumptions.
  */
 
@@ -87,43 +91,38 @@ export type Tone = "ok" | "warn" | "info" | "est";
 /* ---------------------------------------------------------------- channels -- */
 
 export const CHANNEL_LABEL: Record<Channel, string> = { n8n: "Bot de WhatsApp", public: "Página de reservas", team: "Equipo" };
+/** The five states (D3), named as the dictionary names them (docs/data/metrics.md §2.1). */
 export const OUTCOME_LABEL: Record<Outcome, string> = {
-  completed: "Completadas",
-  pending: "Pendientes",
-  no_show: "No asistió",
-  cancelled: "Canceladas",
+  completed: METRICS.atendidas.label,
+  no_show: METRICS.no_llegaron.label,
+  unclosed: METRICS.sin_cerrar.label,
+  upcoming: METRICS.proximas.label,
+  cancelled: METRICS.canceladas.label,
 };
 
 /* ------------------------------------------------------------------- texts -- */
 
 export type MetricId = "res" | "val" | "comp" | "time";
 
-export const METRIC_TEXT: Record<MetricId, { label: string; cuenta: string; excluye: string; tipo: string }> = {
-  res: {
-    label: "Reservas creadas por automatización",
-    cuenta: "Citas creadas en el periodo por el bot de WhatsApp o la página de reservas, con cualquier resultado posterior.",
-    excluye: "Citas creadas por el equipo y reprogramaciones de citas ya existentes.",
-    tipo: "Medido desde el registro de citas.",
-  },
-  val: {
-    label: "Valor de reservas creadas",
-    cuenta: "Precio guardado en cada cita creada por automatización en el periodo. Incluye pendientes y no asistidas.",
-    excluye: "Canceladas y citas sin precio guardado. No es dinero cobrado: no hay registro de pagos.",
-    tipo: "Medido con el precio guardado en la cita.",
-  },
-  comp: {
-    label: "Valor de servicios completados",
-    cuenta: "Precio guardado en las citas creadas por automatización, con fecha de atención en el periodo y marcadas como completadas.",
-    excluye: "Canceladas, no asistidas, pendientes y citas sin precio guardado. No equivale a dinero cobrado.",
-    tipo: "Medido con el precio guardado en la cita.",
-  },
-  time: {
-    label: "Tiempo liberado estimado",
-    cuenta: "Minutos que el equipo habría dedicado a reservas de la página y, con conversaciones verificadas, a conversaciones atendidas solo por el bot, según supuestos confirmados por el negocio.",
-    excluye: "Conversaciones con intervención del equipo, gestiones del bot y ejecuciones técnicas. No es una reducción de nómina.",
-    tipo: "Calculado con supuestos del negocio.",
-  },
+/** The help text of each card IS the dictionary entry (src/metrics/dictionary.ts): one definition. */
+const DICT: Record<MetricId, keyof typeof METRICS> = {
+  res: "reservas_automatizacion",
+  comp: "valor_automatizacion",
+  val: "reservado_despues",
+  time: "tiempo_liberado",
 };
+const TIPO: Record<MetricId, string> = {
+  res: "Medido desde el registro de citas.",
+  comp: "Medido con los cobros registrados. Antes del registro de cobros, estimado con el precio de lista.",
+  val: "Precio de lista guardado en la cita: no es dinero cobrado.",
+  time: "Calculado con supuestos del negocio.",
+};
+export const METRIC_TEXT: Record<MetricId, { label: string; cuenta: string; excluye: string; tipo: string }> = Object.fromEntries(
+  (Object.keys(DICT) as MetricId[]).map((id) => {
+    const m = METRICS[DICT[id]];
+    return [id, { label: m.label, cuenta: m.counts, excluye: m.excludes, tipo: TIPO[id] }];
+  }),
+) as Record<MetricId, { label: string; cuenta: string; excluye: string; tipo: string }>;
 
 /* ------------------------------------------------------------------ deltas -- */
 
@@ -168,8 +167,9 @@ export interface KpiView {
   kind: "measured" | "estimate";
 }
 
+/** What the period is compared with, as the shared resolver names it («Oct 2026»). */
 export function prevLabel(data: ValueDashboardData): string {
-  return fmtRange(data.period.prevFromDay, data.period.prevToDay, false);
+  return data.period.compareLabel;
 }
 
 export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
@@ -178,10 +178,13 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
   const cmp = data.comparison.available ? data.comparison : { available: false, reason: "Sin comparación disponible" };
   const created = automatedTotal(data.created);
   const createdPrev = automatedTotal(data.prevCreated);
-  const reserved = automatedTotal(data.created, RESERVED_OUTCOMES);
-  const reservedPrev = automatedTotal(data.prevCreated, RESERVED_OUTCOMES);
-  const completed = automatedTotal(data.dated, ["completed"]);
-  const completedPrev = automatedTotal(data.prevDated, ["completed"]);
+  const reserved = automatedTotal(data.created, LATER_OUTCOMES);
+  const reservedPrev = automatedTotal(data.prevCreated, LATER_OUTCOMES);
+  // «Valor generado»: cobrado of every automated appointment dated in the period (any state: a charge
+  // is money whatever the visit's state) — the Ventas↔Valor bridge closes on exactly this sum.
+  const generated = automatedTotal(data.dated);
+  const generatedPrev = automatedTotal(data.prevDated);
+  const attended = automatedTotal(data.dated, ["completed"]);
   const bot = channelTotal(data.created.n8n).count;
   const page = channelTotal(data.created.public).count;
 
@@ -204,31 +207,30 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
     delta: deltaText(rs === "zero" && reservedPrev.count === 0 ? deltaOf({ value: 0, exact: true }, { value: 0, exact: true }, pl, cmp) : deltaOf(exact(reserved), exact(reservedPrev), pl, cmp)),
     note:
       rs === "zero"
-        ? "Sin reservas automatizadas vigentes en el periodo"
+        ? "Ninguna reserva del periodo está por ocurrir"
         : rs === "unknown"
           ? `Ninguna de las ${fmtN(reserved.count)} citas tiene precio guardado`
           : rs === "partial"
             ? `${plural(missingPrices(reserved), "cita sin precio", "citas sin precio")} fuera del cálculo`
-            : "Precio guardado en la cita, no dinero cobrado",
+            : `${plural(reserved.count, "cita por ocurrir", "citas por ocurrir")} · precio de lista, no cobrado`,
     kind: "measured",
   };
 
-  const cs = bucketState(completed);
+  const gv = generated.value ?? 0;
+  const est = generated.estimated ?? 0;
   const comp: KpiView = {
     id: "comp",
     ...pick("comp"),
-    value: cs === "unknown" ? "Valor desconocido" : fmtCOP(completed.value ?? 0),
-    small: cs === "unknown",
-    delta: deltaText(cs === "zero" && completedPrev.count === 0 ? deltaOf({ value: 0, exact: true }, { value: 0, exact: true }, pl, cmp) : deltaOf(exact(completed), exact(completedPrev), pl, cmp)),
+    value: fmtCOP(gv),
+    small: false,
+    delta: deltaText(deltaOf({ value: gv, exact: true }, { value: generatedPrev.value ?? 0, exact: true }, pl, cmp)),
     note:
-      cs === "zero"
-        ? "Ningún servicio automatizado completado en el periodo"
-        : cs === "unknown"
-          ? `${plural(completed.count, "completado", "completados")}, ninguno con precio guardado`
-          : cs === "partial"
-            ? `${plural(completed.count, "completado", "completados")} · ${fmtN(missingPrices(completed))} sin precio`
-            : plural(completed.count, "servicio completado", "servicios completados"),
-    kind: "measured",
+      generated.count === 0
+        ? "Ninguna cita automatizada con fecha en el periodo"
+        : est > 0
+          ? `Incluye ${fmtCOP(est)} estimado con precio de lista (antes del registro de cobros)`
+          : `Cobrado en ${plural(attended.count, "cita atendida", "citas atendidas")} del bot y la página`,
+    kind: est > 0 ? "estimate" : "measured",
   };
 
   const e = ev.estimate;
@@ -256,7 +258,8 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
           : "Sin supuestos confirmados",
     kind: "estimate",
   };
-  return [res, val, comp, time];
+  // D1: the money that came in first; «reservado para después» apart, never added to it.
+  return [res, comp, val, time];
 }
 
 function pick(id: MetricId) {
@@ -307,22 +310,21 @@ export function channelRows(data: ValueDashboardData, lens: LensKey, mode: ModeK
   const L: Lens = lens === "creadas" ? data.created : data.dated;
   const raw = (["n8n", "public", "team"] as Channel[]).map((c) => {
     const cb = L[c];
-    const outcomes: Outcome[] = mode === "value" ? ["completed", "pending", "no_show"] : ["completed", "pending", "no_show", "cancelled"];
+    // value mode: «Reservado para después» (list price) for reservations created; cobrado for the dated lens.
+    const outcomes: Outcome[] = mode === "value" && lens === "creadas" ? LATER_OUTCOMES : OUTCOMES;
     const raw = outcomes.map((o) => ({ key: o, n: mode === "value" ? cb[o].value ?? 0 : cb[o].count }));
     const sum = raw.reduce((s, x) => s + x.n, 0);
     const segments: Segment[] = raw.map((x) => {
       const b = cb[x.key];
       const title = `${CHANNEL_LABEL[c]} · ${OUTCOME_LABEL[x.key]}`;
+      const money = lens === "creadas" ? (x.key === "upcoming" ? `${bucketValueLine(b)} reservado para después` : null) : `${fmtCOP(b.value ?? 0)} cobrado`;
       const lines =
         mode === "value"
-          ? [`${bucketValueLine(b)} · ${pctOf(x.n, sum)} del valor del canal`, plural(b.count, "cita", "citas")]
-          : [
-              `${plural(b.count, "cita", "citas")} · ${pctOf(x.n, sum)} del canal`,
-              x.key === "cancelled" ? `${bucketValueLine(b)} · no suma al valor` : bucketValueLine(b),
-            ];
+          ? [`${lens === "creadas" ? bucketValueLine(b) : fmtCOP(b.value ?? 0)} · ${pctOf(x.n, sum)} del canal`, plural(b.count, "cita", "citas")]
+          : [`${plural(b.count, "cita", "citas")} · ${pctOf(x.n, sum)} del canal`, ...(money ? [money] : [])];
       return { ...x, tip: { title, lines } };
     });
-    const live = addBuckets(...RESERVED_OUTCOMES.map((o) => cb[o]));
+    const live = addBuckets(...(lens === "creadas" ? LATER_OUTCOMES : OUTCOMES).map((o) => cb[o]));
     return { c, cb, segments, sum, live };
   });
   const max = Math.max(0, ...raw.map((r) => r.sum));
@@ -340,11 +342,13 @@ export function channelRows(data: ValueDashboardData, lens: LensKey, mode: ModeK
       sub:
         mode === "value"
           ? live.count === 0
-            ? "Sin citas vigentes"
-            : `${fmtN(live.withPrice)} de ${fmtN(live.count)} citas con precio`
+            ? lens === "creadas" ? "Ninguna por ocurrir" : "Sin citas en el periodo"
+            : lens === "creadas"
+              ? `${fmtN(live.withPrice)} de ${fmtN(live.count)} por ocurrir con precio`
+              : plural(cb.completed.count, "atendida", "atendidas")
           : lens === "creadas"
             ? plural(cb.cancelled.count, "cancelada", "canceladas")
-            : plural(cb.completed.count, "completada", "completadas"),
+            : plural(cb.completed.count, "atendida", "atendidas"),
       unknown,
       aria: `${CHANNEL_LABEL[c]}: ${segments.map((s) => `${OUTCOME_LABEL[s.key]} ${fmt(s.n)}`).join(", ")}${unknown ? ". Valor desconocido: ninguna cita con precio" : ""}`,
     };
@@ -359,19 +363,27 @@ export interface Note {
 
 export function reservationNotes(data: ValueDashboardData, lens: LensKey, mode: ModeKey): Note[] {
   const L = lens === "creadas" ? data.created : data.dated;
-  const live = automatedTotal(L, RESERVED_OUTCOMES);
-  const cancelled = automatedTotal(L, ["cancelled"]);
   const notes: Note[] = [];
+  if (mode === "value" && lens === "atendidas") {
+    notes.push({ mark: "i", text: "Dinero cobrado en las citas con fecha en el periodo (pagos registrados; los anulados no cuentan), igual que en Ventas." });
+    const est = automatedTotal(L).estimated ?? 0;
+    if (est > 0) notes.push({ mark: "!", warn: true, text: `${fmtCOP(est)} es estimado: citas atendidas antes de que empezara el registro de cobros, con su precio de lista.` });
+    notes.push({ mark: "i", text: "El equipo aparece solo como referencia: no suma a los totales de automatización." });
+    return notes;
+  }
+  const live = automatedTotal(L, LATER_OUTCOMES);
+  const unclosed = automatedTotal(L, ["unclosed"]);
   if (mode === "value") {
-    notes.push({
-      mark: "−",
-      text:
-        cancelled.count === 0
-          ? "Las citas canceladas no suman al valor. No asistidas se muestran aparte de completadas."
-          : `${plural(cancelled.count, "cita cancelada", "citas canceladas")}${cancelled.withPrice > 0 ? ` (${fmtCOP(cancelled.value ?? 0)})` : ""} no ${cancelled.count === 1 ? "suma" : "suman"} al valor. No asistidas se muestran aparte de completadas.`,
-    });
+    notes.push({ mark: "−", text: "Solo las reservas que todavía no ocurren, con su precio de lista. No es dinero cobrado y no se suma al valor generado." });
   } else {
-    notes.push({ mark: "i", text: "Canceladas y no asistidas se muestran por separado: no cuentan como servicios completados." });
+    notes.push({ mark: "i", text: "Canceladas, no llegaron y sin cerrar se muestran por separado: no cuentan como atendidas." });
+  }
+  if (unclosed.count > 0) {
+    notes.push({
+      mark: "!",
+      warn: true,
+      text: `${plural(unclosed.count, "cita ya pasó y sigue", "citas ya pasaron y siguen")} sin cerrar: no ${unclosed.count === 1 ? "cuenta" : "cuentan"} como reservado ni como atendida hasta que alguien la cierre en la Agenda.`,
+    });
   }
   const st = bucketState(live);
   if (st === "unknown") {
@@ -397,7 +409,7 @@ export function reservationNotes(data: ValueDashboardData, lens: LensKey, mode: 
 /** Is there a group whose saved prices are all $0? The aggregate cannot count $0 prices
  *  mixed among paid ones, so this only says free appointments EXIST — never how many. */
 function hasFreeGroup(L: Lens): boolean {
-  for (const c of ["n8n", "public"] as Channel[]) for (const o of RESERVED_OUTCOMES) if (L[c][o].withPrice > 0 && L[c][o].value === 0) return true;
+  for (const c of ["n8n", "public"] as Channel[]) for (const o of LATER_OUTCOMES) if (L[c][o].withPrice > 0 && L[c][o].value === 0) return true;
   return false;
 }
 
@@ -517,7 +529,7 @@ export interface QualityRow {
 }
 
 export function qualityRows(data: ValueDashboardData): QualityRow[] {
-  const live = automatedTotal(data.created, RESERVED_OUTCOMES);
+  const live = automatedTotal(data.created, LATER_OUTCOMES);
   const ps = bucketState(live);
   const ev = data.evidence;
   const t = data.cohort.tracking;
@@ -549,8 +561,8 @@ export function qualityRows(data: ValueDashboardData): QualityRow[] {
           : ps === "partial"
             ? `${plural(missingPrices(live), "cita se guardó", "citas se guardaron")} sin precio y no suman al valor.`
             : ps === "zero"
-              ? "No hubo citas automatizadas vigentes en el periodo."
-              : "Todas las citas automatizadas vigentes tienen precio guardado (un precio de $0 cuenta como guardado).",
+              ? "Ninguna reserva automatizada del periodo está por ocurrir."
+              : "Todas las reservas por ocurrir tienen precio guardado (un precio de $0 cuenta como guardado).",
     },
     {
       label: "Origen de clientes",
@@ -575,7 +587,7 @@ export function qualityRows(data: ValueDashboardData): QualityRow[] {
 }
 
 export function qualitySummary(data: ValueDashboardData): { label: string; tone: Tone } {
-  const ps = bucketState(automatedTotal(data.created, RESERVED_OUTCOMES));
+  const ps = bucketState(automatedTotal(data.created, LATER_OUTCOMES));
   if (ps === "unknown") return { label: "Faltan precios", tone: "warn" };
   if (ps === "partial" || data.coverage || data.cohort.tracking?.partial) return { label: "Datos parciales", tone: "warn" };
   if (!data.evidence.enabled && data.evidence.reason !== "no_conversational") return { label: "Conversaciones sin evidencia", tone: "warn" };
@@ -627,13 +639,14 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
     const out = (o: Outcome) => cr.n8n[o].count + cr.public[o].count;
     return [
       { title: "POR CANAL", rows: (["n8n", "public"] as Channel[]).map((c) => ({ label: CHANNEL_LABEL[c], val: fmtN(ch(c)), widthPct: pct(ch(c), tot), tone: c })) },
-      { title: "POR RESULTADO", rows: (["completed", "pending", "no_show", "cancelled"] as Outcome[]).map((o) => ({ label: OUTCOME_LABEL[o], val: fmtN(out(o)), widthPct: pct(out(o), tot), tone: o })) },
+      { title: "POR RESULTADO", rows: OUTCOMES.map((o) => ({ label: OUTCOME_LABEL[o], val: fmtN(out(o)), widthPct: pct(out(o), tot), tone: o })) },
     ];
   }
   if (metric === "val") {
-    const live = automatedTotal(cr, RESERVED_OUTCOMES);
+    const live = automatedTotal(cr, LATER_OUTCOMES);
+    const chLive = (c: Channel) => channelTotal(cr[c], LATER_OUTCOMES);
+    const unclosed = automatedTotal(cr, ["unclosed"]);
     const cancelled = automatedTotal(cr, ["cancelled"]);
-    const chLive = (c: Channel) => channelTotal(cr[c], RESERVED_OUTCOMES);
     if (bucketState(live) === "unknown") {
       return [
         {
@@ -656,7 +669,9 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
       {
         title: "FUERA DEL CÁLCULO",
         rows: [
-          { label: "Canceladas", val: cancelled.withPrice > 0 ? fmtCOP(cancelled.value ?? 0) : "—", widthPct: null, sub: plural(cancelled.count, "cita", "citas") },
+          { label: "Ya atendidas", val: fmtN(automatedTotal(cr, ["completed"]).count), widthPct: null, sub: "Su dinero está en «Valor generado», por fecha de la cita" },
+          { label: OUTCOME_LABEL.unclosed, val: fmtN(unclosed.count), widthPct: null, sub: "Ya pasaron y nadie las cerró: no son reservado ni cobrado" },
+          { label: "Canceladas", val: fmtN(cancelled.count), widthPct: null },
           {
             label: "Citas sin precio",
             val: fmtN(missingPrices(live)),
@@ -668,40 +683,31 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
     ];
   }
   if (metric === "comp") {
-    const comp = automatedTotal(at, ["completed"]);
-    if (bucketState(comp) === "unknown") {
-      return [
-        {
-          title: "SIN PRECIO GUARDADO",
-          rows: [
-            { label: "Completadas del bot", val: fmtN(at.n8n.completed.count), widthPct: null, sub: "Valor desconocido" },
-            { label: "Completadas de la página", val: fmtN(at.public.completed.count), widthPct: null, sub: "Valor desconocido" },
-            { label: "Cómo se calcula", val: "", widthPct: null, sub: "Se usa el precio guardado en la cita. Editar hoy un servicio no cambia las citas anteriores." },
-          ],
-        },
-      ];
-    }
+    const gen = automatedTotal(at);
+    const est = gen.estimated ?? 0;
+    const sumOf = (o: Outcome) => at.n8n[o].count + at.public[o].count;
     return [
       {
         title: "POR CANAL DE ORIGEN",
         rows: (["n8n", "public"] as Channel[]).map((c) => {
-          const b = at[c].completed;
+          const b = channelTotal(at[c]);
           return {
             label: CHANNEL_LABEL[c],
-            val: bucketState(b) === "unknown" ? "Valor desconocido" : fmtCOP(b.value ?? 0),
-            widthPct: pct(b.value ?? 0, comp.value ?? 0),
+            val: fmtCOP(b.value ?? 0),
+            widthPct: pct(b.value ?? 0, gen.value ?? 0),
             tone: c,
-            sub: plural(b.count, "completada", "completadas"),
+            sub: `${plural(at[c].completed.count, "atendida", "atendidas")}${(b.estimated ?? 0) > 0 ? ` · ${fmtCOP(b.estimated ?? 0)} estimado` : ""}`,
           };
         }),
       },
       {
-        title: "NO CUENTAN COMO COMPLETADAS",
+        title: "SIN DINERO COBRADO",
         rows: [
-          { label: "No asistió", val: fmtN(at.n8n.no_show.count + at.public.no_show.count), widthPct: null },
-          { label: "Canceladas", val: fmtN(at.n8n.cancelled.count + at.public.cancelled.count), widthPct: null },
-          { label: "Pendientes de marcar", val: fmtN(at.n8n.pending.count + at.public.pending.count), widthPct: null },
-          { label: "Completadas sin precio", val: fmtN(missingPrices(comp)), widthPct: null },
+          { label: OUTCOME_LABEL.no_show, val: fmtN(sumOf("no_show")), widthPct: null },
+          { label: OUTCOME_LABEL.unclosed, val: fmtN(sumOf("unclosed")), widthPct: null, sub: "Ya pasaron y nadie las cerró en la Agenda" },
+          { label: OUTCOME_LABEL.upcoming, val: fmtN(sumOf("upcoming")), widthPct: null, sub: "Su precio está en «Reservado para después»" },
+          { label: OUTCOME_LABEL.cancelled, val: fmtN(sumOf("cancelled")), widthPct: null },
+          ...(est > 0 ? [{ label: "Estimado", val: fmtCOP(est), widthPct: null, sub: "Precio de lista de citas atendidas antes del registro de cobros" }] : []),
         ],
       },
     ];
@@ -757,26 +763,31 @@ export function dailyBars(
         day: d.day,
         v: d.created,
         tip: { title, lines: [plural(d.created, "reserva automatizada", "reservas automatizadas"), ...(d.reserved.count > 0
-            ? [bucketState(d.reserved) === "unknown" ? "Valor vigente desconocido: sin precio guardado" : `Valor vigente: ${bucketValueLine(d.reserved)}`]
+            ? [bucketState(d.reserved) === "unknown" ? "Reservado para después: sin precio guardado" : `Reservado para después: ${bucketValueLine(d.reserved)}`]
             : [])] },
       };
     }
-    const b = metric === "val" ? d.reserved : d.completed;
+    if (metric === "comp") {
+      const b = d.collected;
+      return {
+        day: d.day,
+        v: b.value ?? 0,
+        tip: { title, lines: [`${fmtCOP(b.value ?? 0)} cobrado${(b.estimated ?? 0) > 0 ? ` (${fmtCOP(b.estimated ?? 0)} estimado)` : ""}`, plural(b.count, "cita con fecha ese día", "citas con fecha ese día")] },
+      };
+    }
+    const b = d.reserved;
     const unknown = b.count > 0 && b.withPrice === 0;
     return {
       day: d.day,
       v: unknown ? null : b.value ?? 0,
-      tip: {
-        title,
-        lines: [bucketValueLine(b), plural(b.count, metric === "val" ? "cita vigente" : "servicio completado", metric === "val" ? "citas vigentes" : "servicios completados")],
-      },
+      tip: { title, lines: [bucketValueLine(b), plural(b.count, "reserva por ocurrir", "reservas por ocurrir")] },
     };
   });
 }
 
 export function comparisonLine(data: ValueDashboardData): string {
   const range = fmtRange(data.period.fromDay, data.period.toDay);
-  if (data.comparison.available) return `${range} · comparado con ${prevLabel(data)}`;
+  if (data.comparison.available) return `${data.period.compareLine} · ${range}`;
   const why = data.comparison.reason?.replace(/^Sin comparación:\s*/, "");
   return why ? `${range} · sin comparación: ${why}` : `${range} · sin comparación disponible`;
 }

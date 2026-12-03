@@ -17,7 +17,7 @@ import type { CampaignResultRow, WeekRow } from "@/lib/campaignResultsData";
  */
 
 // ── period (URL-synced, same control as the pipeline) ────────────────────────────────────────────
-export function ResultsPeriod({ period, months, defaultKey }: { period: Period; months: PeriodOption[]; defaultKey: string }) {
+export function ResultsPeriod({ period, months, defaultKey, tz }: { period: Period; months: PeriodOption[]; defaultKey: string; tz: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -39,10 +39,24 @@ export function ResultsPeriod({ period, months, defaultKey }: { period: Period; 
       period={period}
       months={months}
       onPeriod={onPeriod}
-      label="Periodo en que entraron los leads"
-      triggerLabel={`Leads que entraron: ${period.label}`}
+      label="Periodo en que entraron las ventas"
+      triggerLabel={`Ventas que entraron: ${period.label}`}
       highlightKey={defaultKey}
+      showCompare
+      tz={tz}
     />
+  );
+}
+
+/** D2: the same totals in the comparison window, written out (never a % against an open month). */
+export function ResultsCompare({ compare }: { compare: { label: string; total: MetricsRow } | null }) {
+  if (!compare) return null;
+  const t = compare.total;
+  return (
+    <p className="text-xs text-muted" data-results-compare>
+      {compare.label}: {t.leads} {t.leads === 1 ? "venta entró" : "ventas entraron"} · {t.paid} llegaron a pago
+      {t.money ? ` · ${fmtMoney(t.money.ventas)} cobrado` : ""}
+    </p>
   );
 }
 

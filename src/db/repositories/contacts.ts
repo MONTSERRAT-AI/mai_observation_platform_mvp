@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { contactNotTestWhere } from '../../metrics/sql.js';
 import { query, withTransaction } from '../client.js';
 import { normalizeE164 } from '../../scheduling/phone.js';
 import { recordCrmActivity, type ActorKind } from './crmActivityEvents.js';
@@ -524,9 +525,7 @@ export async function listContacts(
   // sees it too; IS DISTINCT FROM keeps a null name non-test.
   if (!opts.includeTest) {
     where.push(
-      `(upper(btrim(c.name)) IS DISTINCT FROM 'TEST'
-        AND NOT EXISTS (SELECT 1 FROM attribution_touches att JOIN ads ad ON ad.id = att.ad_id
-                         WHERE att.id = c.first_touch_id AND ad.is_test IS TRUE))`,
+      contactNotTestWhere('c'),
     );
   }
   // 'origin' and 'visits' sorts are OFFSET-only (the keyset cursor orders by recency), so a cursor

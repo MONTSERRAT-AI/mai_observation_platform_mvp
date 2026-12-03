@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { contactNotTestWhere } from '../metrics/sql.js';
 import { DEFAULT_CURRENCY } from './constants.js';
 import { isoWithOffset, localDate, localText, localTime } from './localTime.js';
 import type { BookingChannel } from './registry.js';
@@ -20,11 +21,9 @@ import { ownerClientIdOf } from '../conversations/owner.js';
 type Runner = Pick<PoolClient, 'query'>;
 export type Snapshot = Record<string, string | number | null>;
 
-/** Is this contact test data? THE pipeline definition (src/db/repositories/pipeline.ts NOT_TEST):
- *  literally named "TEST", or its origin ad is a test ad. `ct` must be in scope. */
-export const TEST_CONTACT_SQL = `(upper(btrim(ct.name)) = 'TEST' OR EXISTS (
-    SELECT 1 FROM attribution_touches att JOIN ads ad ON ad.id = att.ad_id
-     WHERE att.id = ct.first_touch_id AND ad.is_test IS TRUE))`;
+/** Is this contact test data? THE one rule (src/metrics/sql.ts): literally named "TEST", or its
+ *  origin ad is a test ad. `ct` must be in scope. */
+export const TEST_CONTACT_SQL = `(NOT ${contactNotTestWhere('ct')})`;
 
 const CONTACT_COLS = `ct.id AS contact_id, ct.name AS contact_name, ct.phone_e164 AS contact_phone,
   ct.channel AS contact_channel, ct.channel_user_id AS contact_channel_user_id,

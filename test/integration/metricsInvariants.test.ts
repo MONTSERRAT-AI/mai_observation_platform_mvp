@@ -187,8 +187,8 @@ test('the automation: by creation date (reservas + reservado para después) and 
 test('bridges close at 0, term by term (November and October)', async () => {
   const m = await moneyBridge(s.tenantId, s.clientId, NOV);
   assert.deepEqual(
-    { byDate: m.byDate, noSale: m.noSale, otherCohort: m.otherCohort, cohortNotInPaid: m.cohortNotInPaid, cohortOutsideWindow: m.cohortOutsideWindow, pipelinePaid: m.pipelinePaid, team: m.team, automation: m.automation },
-    { byDate: 220000, noSale: 50000, otherCohort: 40000, cohortNotInPaid: 25000, cohortOutsideWindow: 0, pipelinePaid: 105000, team: 75000, automation: 145000 },
+    { byDate: m.byDate, noSale: m.noSale, otherCohort: m.otherCohort, cohortOutsideWindow: m.cohortOutsideWindow, cohortCollected: m.cohortCollected, cohortNotInPaid: m.cohortNotInPaid, pipelinePaid: m.pipelinePaid, team: m.team, automation: m.automation },
+    { byDate: 220000, noSale: 50000, otherCohort: 40000, cohortOutsideWindow: 0, cohortCollected: 130000, cohortNotInPaid: 25000, pipelinePaid: 105000, team: 75000, automation: 145000 },
   );
   const c = await countBridge(s.tenantId, s.clientId, NOV);
   assert.deepEqual(c, { citas: 9, team: 3, automationCreatedOutside: 1, automationDatedOutside: 1, automationCancelled: 1, reservasCreadas: 7 });
@@ -198,7 +198,9 @@ test('bridges close at 0, term by term (November and October)', async () => {
   const t = await appointmentTotals(s.tenantId, s.clientId, NOV, NOW, { basis: 'start' });
   assert.equal(m.byDateServices, t.collected_services, 'Ventas «cobrado en servicios»');
   assert.equal(m.byDateProducts, t.collected_products, 'Ventas «cobrado en productos»');
-  assert.equal(m.pipelinePaid, (await cohortMoney(s.tenantId, s.clientId, NOV)).collected_paid_stage, 'Pipeline «cobrado» of the sales in Pagó');
+  const cm = await cohortMoney(s.tenantId, s.clientId, NOV);
+  assert.equal(m.cohortCollected, cm.collected, 'Pipeline/Campañas «Cobrado de las ventas que entraron»');
+  assert.equal(m.pipelinePaid, cm.collected_paid_stage);
 
   const mo = await moneyBridge(s.tenantId, s.clientId, OCT);
   assert.equal(mo.cohortOutsideWindow, 40000, 'the October sale was paid on a November visit');

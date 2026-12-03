@@ -1,23 +1,31 @@
 /**
  * VALUE DASHBOARD — the SQL, as ONE text so every query is reviewable in one place.
  *
- * The first part (Q0–Q9) is consultas.sql v3.1 from the spec delivery (entrega-dashboard-valor/)
- * VERBATIM: the queries its 14 synthetic scenarios and 20 mutations validated. Do not edit them
- * here without re-running that suite — test/value-dashboard/run-spec.mjs runs it against THIS
- * text. The second part holds the implementation's extensions; each refines one validated
- * query without changing its rule, and test/integration/valueDashboard.test.ts checks their
- * totals against the original.
+ * The first part (Q0–Q9) is consultas.sql v3.1 from the spec delivery (entrega-dashboard-valor/):
+ * the queries its 14 synthetic scenarios and 20 mutations validated. Do not edit them here
+ * without re-running that suite — test/value-dashboard/run-spec.mjs runs it against THIS text.
+ * data-2 changed only two things, suite re-run green: the ONE test-data rule (src/metrics/sql.ts)
+ * in Q6/Q7, and Q4b's comment (money is cobrado now, BUG-1). The appointment figures of the screen
+ * come from the metrics module; Q4a/Q4b remain as the reference the integration test compares with.
+ * The second part holds the implementation's extensions; each refines one validated query
+ * without changing its rule, and test/integration/valueDashboard.test.ts checks their totals
+ * against the original.
  *
  * Parameters are psql-style :'name' placeholders; runTagged() in valueDashboard.ts turns
  * them into $n bind parameters (never string interpolation).
  */
 import { ownerJoin, ownedUnambiguouslyBy } from '../../conversations/owner.js';
+import { appointmentNotTestWhere, contactNotTestWhere } from '../../metrics/sql.js';
 
 // saas-2.1: a conversation's client comes from THE owner resolver (src/conversations/owner.ts).
 // The dashboard keeps its own rule on top of it: only conversations owned through an
 // UNAMBIGUOUS workflow row count; a workflow id synced under 2+ clients is excluded, never guessed.
 const OWN = ownerJoin('c');
 const MINE = ownedUnambiguouslyBy('own', ":'client'");
+
+// data-2 / BUG-2: the ONE test-data rule (src/metrics/sql.ts) in every query the dashboard runs.
+const APPT_REAL = appointmentNotTestWhere('a');
+const CONTACT_REAL = contactNotTestWhere('c');
 
 export const VALUE_DASHBOARD_SQL = `-- Dashboard de valor — consultas de referencia v3 (PostgreSQL, solo lectura).
 -- Parámetros (psql -v):
@@ -378,8 +386,8 @@ SELECT origin AS canal, status AS estado,
  GROUP BY origin, status;
 
 -- ── Q4b. Servicios CON FECHA en el periodo, por canal y estado ──────────────────────
--- Para "valor de servicios completados en el periodo": la cita es del periodo por su
--- fecha (start_at). Completado ≠ cobrado (no hay pagos). Mismas reglas de NULL que Q4a.
+-- La cita es del periodo por su fecha (start_at). Precio de lista, no dinero cobrado: lo
+-- cobrado sale de los pagos registrados (módulo de métricas, data-2). Mismas reglas de NULL que Q4a.
 -- Q4b
 SELECT origin AS canal, status AS estado,
        count(*)                AS citas_del_periodo,
@@ -413,6 +421,7 @@ SELECT e.event_type, count(*) AS gestiones
  WHERE e.tenant_id = :'tenant' AND a.client_id = :'client' AND e.actor_type = 'n8n'
    AND e.event_type IN ('appointment_rescheduled','appointment_cancelled','appointment_confirmed')
    AND e.created_at >= :'from' AND e.created_at < :'to'
+   AND ${APPT_REAL}
  GROUP BY e.event_type;
 
 -- ── Q7. Cohorte de clientes nuevos y valor de sus servicios EN EL PERIODO ───────────
@@ -435,6 +444,7 @@ SELECT coalesce(c.origin_kind, 'sin_origen') AS origen,
             ELSE sum(a.price_snapshot) FILTER (WHERE a.status = 'completed') END AS valor_servicios_completados_en_periodo
   FROM win
   JOIN contacts c ON c.tenant_id = :'tenant' AND c.client_id = :'client' AND c.created_at >= win.start_at AND c.created_at < :'to'
+                  AND ${CONTACT_REAL}
   LEFT JOIN appointments a ON a.contact_id = c.id AND a.tenant_id = c.tenant_id AND a.client_id = c.client_id
                           AND a.start_at >= win.start_at AND a.start_at < :'to'
  GROUP BY 1;
@@ -460,28 +470,6 @@ SELECT count(*) AS ejecuciones,
 -- la consulta de origen (test/integration/valueDashboard.test.ts lo comprueba).
 -- Parámetro extra: :'tz' zona IANA de la sede principal, para agrupar por día local.
 
--- ── Q4d. Q4a por DÍA local, solo canales automatizados (gráfica «Por día») ──────────
--- Q4d
-SELECT to_char(created_at AT TIME ZONE :'tz', 'YYYY-MM-DD') AS dia, origin AS canal, status AS estado,
-       count(*)              AS citas,
-       count(price_snapshot) AS con_precio,
-       sum(price_snapshot)   AS valor
-  FROM appointments
- WHERE tenant_id = :'tenant' AND client_id = :'client' AND created_at >= :'from' AND created_at < :'to'
-   AND origin IN ('n8n', 'public')
- GROUP BY 1, 2, 3;
-
--- ── Q4bd. Q4b por DÍA local, solo completadas de canales automatizados ──────────────
--- Q4bd
-SELECT to_char(start_at AT TIME ZONE :'tz', 'YYYY-MM-DD') AS dia, origin AS canal,
-       count(*)              AS citas,
-       count(price_snapshot) AS con_precio,
-       sum(price_snapshot)   AS valor
-  FROM appointments
- WHERE tenant_id = :'tenant' AND client_id = :'client' AND start_at >= :'from' AND start_at < :'to'
-   AND origin IN ('n8n', 'public') AND status = 'completed'
- GROUP BY 1, 2;
-
 -- ── Q5h. Q5 desglosada por franja, más las reservas del bot DENTRO del horario ───────
 -- La regla «fuera del horario» es la de Q5 (ningún tramo del día la contiene). Se añade:
 --   sin_horario   la sede no tiene NINGÚN tramo configurado en la semana (opening_hours
@@ -495,6 +483,7 @@ WITH bot AS (
     FROM appointments a JOIN sites s ON s.id = a.site_id AND s.tenant_id = a.tenant_id
    WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
      AND a.created_at >= :'from' AND a.created_at < :'to'
+     AND ${APPT_REAL}
 ), dayr AS (
   SELECT b.price_snapshot, b.local_at,
          coalesce(b.opening_hours -> (ARRAY['sun','mon','tue','wed','thu','fri','sat'])[extract(dow FROM b.local_at)::int + 1], '[]'::jsonb) AS ranges,
@@ -557,6 +546,7 @@ WITH wfc AS (
     FROM appointments a JOIN conv ON conv.id = a.source_conversation_id
    WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
      AND a.created_at >= :'from' AND a.created_at < :'to'
+     AND ${APPT_REAL}
    GROUP BY a.source_conversation_id
 ), population AS (
   SELECT conversation_id FROM classified UNION SELECT conversation_id FROM bot_appt

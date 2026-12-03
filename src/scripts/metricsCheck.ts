@@ -97,7 +97,7 @@ const rows: Array<[string, number, number]> = [
   ['Reservado para después', autoCreated.upcoming_list_price, Number(ind.reservado_despues)],
   ['Ventas que entraron', cohort.sales, Number(indCohort.ventas)],
   ['Cobrado de las ventas que entraron', cohort.collected, Number(indCohort.cobrado_cohorte)],
-  ['  … de ellas en Pagó', cohort.collected_paid_stage, Number(indCohort.cobrado_pago)],
+
 ];
 const invariants: Array<[string, number]> = [
   ['citas − (atendidas + no llegaron + sin cerrar + próximas)', total.booked - (total.attended + total.no_show + total.unclosed + total.upcoming)],
@@ -108,7 +108,7 @@ const invariants: Array<[string, number]> = [
   ['Puente Ventas ↔ Pipeline (residuo)', res.ventasPipeline],
   ['Puente Ventas ↔ Valor (residuo)', res.ventasValor],
   ['Puente citas ↔ reservas creadas (residuo)', res.citasReservas],
-  ['Pipeline en Pagó: puente − módulo', money.pipelinePaid - cohort.collected_paid_stage],
+  ['Cobrado de las ventas que entraron: puente − módulo', money.cohortCollected - cohort.collected],
 ];
 
 const fmt = (n: number) => n.toLocaleString('de-DE');
@@ -130,9 +130,9 @@ console.log(`\n## Puente de dinero (Ventas → Pipeline)\n
 | Cobrado de las citas del periodo (todas las fuentes) | ${fmt(money.byDate)} |
 | − citas sin venta | −${fmt(money.noSale)} |
 | − citas de ventas que entraron en otro periodo | −${fmt(money.otherCohort)} |
-| − ventas del periodo que hoy no están en Pagó | −${fmt(money.cohortNotInPaid)} |
 | + cobros de ventas del periodo en citas de otro periodo | +${fmt(money.cohortOutsideWindow)} |
-| = Pipeline: cobrado de las ventas que entraron (en Pagó) | ${fmt(money.pipelinePaid)} |
+| = Cobrado de las ventas que entraron (Pipeline, Campañas) | ${fmt(money.cohortCollected)} |
+| (de ellas, en ventas que hoy no están en Pagó) | ${fmt(money.cohortNotInPaid)} |
 | Residuo | ${fmt(res.ventasPipeline)} |
 
 ## Puente de dinero (Ventas → Valor de la automatización)\n
