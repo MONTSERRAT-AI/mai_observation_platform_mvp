@@ -16,7 +16,7 @@ test('preview is read-only and predicts what apply produces', async () => {
   const { connectionId } = await seedWorkflow(s.tenantId, s.clientId, 'wf-r');
   for (const [role, path] of [['conversation_id', 'contacts.0.wa_id'], ['user_message', 'messages.0.text.body']])
     await query(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, 'wf-r', 'conversation', $2, 'In', $3)`, [s.tenantId, role, path]);
-  const at = new Date('2026-10-05T15:00:00Z');
+  const at = new Date('2024-10-05T15:00:00Z');
   // 3 sent replies (one by a contact without wa_id), 2 registered with their channel id, 1 not.
   for (const [i, contact, registered] of [[1, { wa_id: '571' }, true], [2, { user_id: 'CO.2' }, true], [3, { wa_id: '573' }, false]] as const) {
     const ref = 'wa_id' in contact ? contact.wa_id : contact.user_id;
@@ -33,7 +33,7 @@ test('preview is read-only and predicts what apply produces', async () => {
     { role: 'reply_channel_id', nodeName: 'Out', jsonPath: 'messages.0.id' },
     { role: 'conversation_id_fallback', nodeName: 'In', jsonPath: 'contacts.0.user_id' },
   ];
-  const period = { tenantId: s.tenantId, workflowId: 'wf-r', from: '2026-10-01T00:00:00Z', to: '2026-11-01T00:00:00Z' };
+  const period = { tenantId: s.tenantId, workflowId: 'wf-r', from: '2024-10-01T00:00:00Z', to: '2024-11-01T00:00:00Z' };
 
   const dry = await previewReplyEvidence({ ...period, proposed });
   assert.equal(dry.clientId, s.clientId);
