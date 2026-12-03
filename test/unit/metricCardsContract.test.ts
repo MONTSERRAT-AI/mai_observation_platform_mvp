@@ -65,7 +65,7 @@ test('same metric, same name: the old labels are gone from the results screens',
     ['web/components/scheduling/SalesPanel.tsx', /label="Reservas"|"Reservas"|reservas no canceladas|de las reservas/],
     ['web/lib/salesResults.ts', /"Reservas"/],
     ['web/components/scheduling/OccupancyPanel.tsx', /'Servicios cobrados'/],
-    ['web/components/pipeline/PipelinePanel.tsx', /<span>llegaron a pago<\/span>|ventas iniciadas<\/p>/],
+    ['web/components/pipeline/PipelinePanel.tsx', /<span>llegaron a pago<\/span>|ventas iniciadas/],
     ['web/components/campaigns/CampaignResults.tsx', /label="Ventas"|>Ventas<|"Ventas"\)/],
     ['web/components/value/ValueDashboard.tsx', /Qué excluye/],
   ];

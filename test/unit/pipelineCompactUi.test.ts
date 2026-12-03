@@ -53,7 +53,7 @@ test('zero cohort and local search miss have different empty explanations, clear
  assert.match(d.textOf(host),/Sin coincidencias para esta búsqueda/);assert.match(d.textOf(host),/100 ventas en el resumen/);
  await d.click(d.getButton('Ver todas las ventas del periodo',host));assert.equal(href().searchParams.get('period'),'2026-11');assert.equal(href().searchParams.get('q'),null);
  await d.cleanup();const empty=await render({cards:[],summary:{...summary,total:0},cohort:{steps:[],size:0,lost:0},pagination:{page:1,pageSize:10,total:0}});
- assert.match(d.textOf(empty),/No hay ventas iniciadas en este ámbito/);assert.ok(!d.textOf(empty).includes('NaN'));
+ assert.match(d.textOf(empty),/No entraron ventas en este ámbito/);assert.ok(!d.textOf(empty).includes('NaN'));
 });
 test('authorized off-page card opens detail even with no visible rows; close does not send',async()=>{
  const host=await render({cards:[],initialCard:card({id:'offpage',name:'Fuera de página'})},'period=2026-11&opp=offpage');
