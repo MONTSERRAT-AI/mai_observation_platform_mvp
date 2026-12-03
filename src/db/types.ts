@@ -71,15 +71,7 @@ export type ConversationRole =
   | 'user_message'
   | 'ai_response'
   | 'contact_name'
-  | 'timestamp'
-  // Optional roles read ONLY by the value dashboard's evidence contrast (Q1/Q9), never by turn
-  // derivation: the conversation id to use when conversation_id is empty (e.g. a WhatsApp
-  // contact with a business-scoped user_id but no wa_id), and the ids of the reply the workflow
-  // actually SENT — the platform message id the workflow got back when it reported the reply,
-  // and/or the channel's id for the delivered message (WhatsApp's wamid).
-  | 'conversation_id_fallback'
-  | 'reply_record_id'
-  | 'reply_channel_id';
+  | 'timestamp';
 
 export interface FieldMappingRow {
   id: string;

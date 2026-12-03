@@ -10,6 +10,7 @@ import { fmtCOP, fmtDateTime, fmtDay, fmtHours, fmtN } from "@/lib/valueDashboar
 import {
   ASSUMPTION_LIMITS,
   computeEstimate,
+  ESTIMATE_COUNTS_CONVERSATIONS,
   isValidDay,
   pendingProposal,
   type AssumptionVersion,
@@ -63,7 +64,8 @@ export function AssumptionsDialog({
   const [pendingAction, startTransition] = useTransition();
   const ref = useTrappedPanel({ active: true, onClose });
 
-  const enabled = data.evidence.enabled;
+  // data-4: «Tiempo liberado estimado» stays page-only until its conversation minutes are confirmed for it.
+  const enabled = ESTIMATE_COUNTS_CONVERSATIONS;
   const m1 = intOrNull(draft.m1, ASSUMPTION_LIMITS.minutesMax);
   const m2 = intOrNull(draft.m2, ASSUMPTION_LIMITS.minutesMax);
   const m3 = intOrNull(draft.m3, ASSUMPTION_LIMITS.minutesMax);
@@ -112,13 +114,13 @@ export function AssumptionsDialog({
       key: "m1",
       label: "Minutos de atención manual por conversación",
       help: "Conversación que el bot respondió sin intervención y que no terminó en reserva.",
-      basis: enabled ? `× ${fmtN(u.u1)} conv.` : "Sin evidencia: aún no se aplica",
+      basis: enabled ? `× ${fmtN(u.u1)} conv.` : "Todavía no suma a la estimación",
     },
     {
       key: "m2",
       label: "Minutos por conversación que termina en reserva",
       help: "Incluye responder y agendar la cita a mano.",
-      basis: enabled ? `× ${fmtN(u.u2)} conv.` : "Sin evidencia: aún no se aplica",
+      basis: enabled ? `× ${fmtN(u.u2)} conv.` : "Todavía no suma a la estimación",
     },
     { key: "m3", label: "Minutos por reserva en la página pública", help: "Tiempo de tomar la reserva por teléfono o chat.", basis: `× ${fmtN(u.u3)} reservas` },
   ];
@@ -278,7 +280,7 @@ export function AssumptionsDialog({
             <span className={s.secondary} style={{ fontSize: 12.5, lineHeight: 1.5 }}>
               {enabled
                 ? `(${fmtN(u.u1)} × ${draft.m1 || "?"}) + (${fmtN(u.u2)} × ${draft.m2 || "?"}) + (${fmtN(u.u3)} × ${draft.m3 || "?"}) minutos, por ${cost !== null ? fmtCOP(cost) : "$?"} la hora.`
-                : `${fmtN(u.u3)} reservas de la página × ${draft.m3 || "?"} minutos, por ${cost !== null ? fmtCOP(cost) : "$?"} la hora. Estimación parcial: las conversaciones se suman cuando haya evidencia del registro de mensajes.`}{" "}
+                : `${fmtN(u.u3)} reservas de la página × ${draft.m3 || "?"} minutos, por ${cost !== null ? fmtCOP(cost) : "$?"} la hora. Estimación parcial: las conversaciones del bot todavía no suman.`}{" "}
               Solo cuentan los días desde la fecha de inicio.
             </span>
           </div>

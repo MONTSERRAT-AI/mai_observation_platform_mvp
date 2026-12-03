@@ -15,10 +15,7 @@ import {
   type Bucket,
   type CohortRow,
   type ConversationClasses,
-  type Evidence,
-  type EvidenceWorkflow,
   type Franja,
-  type Q9Estado,
   type TurnStats,
   type UnitDay,
   type ValueDashboardData,
@@ -26,30 +23,23 @@ import {
 } from '../../analytics/valueDashboardModel.js';
 
 /**
- * VALUE DASHBOARD — server-side aggregation (spec v3.1). Every number the dashboard shows is
- * computed HERE, in PostgreSQL, from the tagged queries in valueDashboardSql.ts; the browser
- * only receives aggregates (rows per channel × status, ≤ 92 daily points, per-workflow
- * evidence) — never appointment, message or execution histories.
+ * VALUE DASHBOARD — server-side aggregation. Every number the dashboard shows is computed HERE,
+ * in PostgreSQL, from the metrics module and the tagged queries in valueDashboardSql.ts; the
+ * browser only receives aggregates (rows per channel × status, ≤ 92 daily points, per-workflow
+ * health) — never appointment, message or execution histories.
  *
  * Isolation: every query is filtered by BOTH tenant_id and client_id (executions by an
  * explicit tenant filter too — §1). The caller (web/lib/valueDashboardAccess.ts) has already
  * checked the session may see this client's insights; these functions trust only the ids it
  * passes, never anything from the URL.
  *
- * Cost: two bounded batches. Batch 1 is the always-available metrics (appointments, health)
- * plus the evidence gate (Q9, Q1b); batch 2 — the conversational queries Q2d/Q3 — runs ONLY
- * when the gate is open, so a client without verified instrumentation never pays for them.
+ * Cost: one bounded batch. data-4 removed the evidence gate (execution ↔ message contrast and
+ * manual review): the conversation metrics (Q2d, Q3) are read from the messages MAI stores and
+ * always shown, with the conversation's owner from src/conversations/owner.ts.
  */
 
-/** Evidence parameters: §7's starting point, not a certification. */
-export const EVIDENCE_PARAMS = {
-  ventana: '30 minutes',
-  tolerancia: '2 minutes',
-  umbral: 0.95,
-  minimo: 50,
-  // v3.2 (data-3): the bot-reply contrast pairs by id. A review made under v3.1 is stale.
-  methodVersion: 'v3.2',
-} as const;
+/** A turn counts as answered when its first reply arrives within this window (docs/data/metrics.md §2.4). */
+export const CONVERSATION_PARAMS = { ventana: '30 minutes' } as const;
 
 /* ------------------------------------------------------- tagged SQL runner -- */
 
@@ -88,18 +78,6 @@ export async function runTagged<T extends Record<string, unknown>>(tag: string, 
 
 const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
-
-/**
- * Fingerprint of the conversation mappings of some workflows — the same expression the
- * manual review stores (docs/value-dashboard/REVISION-MANUAL.md). Mappings are upserted in
- * place and deleted without a timestamp, so comparing this hash is how an edit after the
- * review is noticed.
- */
-export const MAPPINGS_FINGERPRINT_SQL = `
-  SELECT md5(coalesce(string_agg(n8n_workflow_id || '|' || role || '|' || coalesce(node_name, '') || '|' || json_path, E'\n'
-                                 ORDER BY n8n_workflow_id, role), '')) AS fingerprint
-    FROM field_mappings
-   WHERE tenant_id = $1 AND mapping_kind = 'conversation' AND n8n_workflow_id = ANY($2::text[])`;
 
 /* ----------------------------------------------------------------- context -- */
 
@@ -227,14 +205,8 @@ export async function loadValueDashboard(
   const { tenantId: tenant, clientId: client, tz } = ctx;
   const cur = { tenant, client, from: period.startUtc, to: period.endUtc };
   const prev = { tenant, client, from: period.prevStartUtc, to: period.startUtc };
-  const ev = {
-    ...cur,
-    ventana: EVIDENCE_PARAMS.ventana,
-    tolerancia: EVIDENCE_PARAMS.tolerancia,
-    umbral: String(EVIDENCE_PARAMS.umbral),
-    minimo: String(EVIDENCE_PARAMS.minimo),
-  };
   const nowIso = now.toISOString();
+  const conv = { ...cur, now: nowIso, tz, ventana: CONVERSATION_PARAMS.ventana };
 
   const curW = { fromIso: period.startUtc, toIso: period.endUtc };
   const prevW = { fromIso: period.prevStartUtc, toIso: period.startUtc };
@@ -242,7 +214,7 @@ export async function loadValueDashboard(
   const auto = { origins: AUTOMATION_ORIGINS, tz };
 
   const [
-    createdRows, createdPrevRows, datedRows, datedPrevRows, createdDaily, createdPrevDaily, datedDaily, q5h, q6, q7, q7s, q8w, q9, q1b, wfNames, review, versions,
+    createdRows, createdPrevRows, datedRows, datedPrevRows, createdDaily, createdPrevDaily, datedDaily, q5h, q6, q7, q7s, q8w, q2d, q3, versions,
   ] = await Promise.all([
     appointmentOutcomes(tenant, client, curW, now, { basis: 'created', groupBy: [...byState] }),
     appointmentOutcomes(tenant, client, prevW, now, { basis: 'created', groupBy: [...byState] }),
@@ -256,117 +228,33 @@ export async function loadValueDashboard(
     runTagged('Q7', cur),
     runTagged('Q7s', { tenant, client, from: period.startUtc }),
     runTagged('Q8w', cur),
-    runTagged('Q9', ev),
-    runTagged('Q1b', cur),
-    query<{ n8n_workflow_id: string; name: string | null }>(
-      `SELECT n8n_workflow_id, name FROM workflows WHERE tenant_id = $1 AND client_id = $2`,
-      [tenant, client],
-    ),
-    query<{ status: 'approved' | 'rejected'; method_version: string; conversational_workflow_ids: string[]; mappings_fingerprint: string; reviewed_at: Date }>(
-      `SELECT status, method_version, conversational_workflow_ids, mappings_fingerprint, reviewed_at
-         FROM instrumentation_reviews WHERE tenant_id = $1 AND client_id = $2
-        ORDER BY reviewed_at DESC, created_at DESC LIMIT 1`,
-      [tenant, client],
-    ),
+    runTagged('Q2d', conv),
+    runTagged('Q3', conv),
     listAssumptionVersions(tenant, client),
   ]);
 
-  /* evidence gate (§5.2) */
-  const names = new Map(wfNames.rows.map((w) => [w.n8n_workflow_id, w.name]));
-  const q1bById = new Map(q1b.map((r) => [String(r.n8n_workflow_id), r]));
-  const workflows: EvidenceWorkflow[] = q9.map((r) => {
-    const id = String(r.n8n_workflow_id);
-    const roles = q1bById.get(id)?.roles_configurados;
-    return {
-      id,
-      name: names.get(id) ?? null,
-      conversational: Boolean(r.conversacional),
-      estado: String(r.estado) as Q9Estado,
-      ejecuciones: num(r.ejecuciones),
-      mensajesReportados: num(r.mensajes_reportados),
-      turnos: num(r.turnos),
-      pConversacion: numOrNull(r.p_conversacion),
-      pMensajeCliente: numOrNull(r.p_mensaje_cliente),
-      pRespuestaBot: numOrNull(r.p_respuesta_bot),
-      respuestasEnviadas: numOrNull(r.respuestas_enviadas),
-      respuestasRegistradas: numOrNull(r.respuestas_registradas),
-      mapeoRespuesta: Boolean(r.mapeo_respuesta),
-      rolesConfigurados: Array.isArray(roles) ? (roles as string[]) : null,
-    };
-  });
-  const hasConversational = workflows.some((w) => w.conversational);
-  const habilitable = q9.length > 0 && Boolean(q9[0].habilitable);
-  const rv = review.rows[0];
-  const conversationalIds = workflows.filter((w) => w.conversational).map((w) => w.id);
-  // A review is current only if it lists every workflow Q9 now sees as conversational, uses
-  // this method version, and the mappings it reviewed are unchanged (fingerprint).
-  let coversAll = false;
-  if (rv && rv.method_version === EVIDENCE_PARAMS.methodVersion && conversationalIds.every((id) => rv.conversational_workflow_ids.includes(id))) {
-    const fp = await query<{ fingerprint: string }>(MAPPINGS_FINGERPRINT_SQL, [tenant, rv.conversational_workflow_ids]);
-    coversAll = fp.rows[0]?.fingerprint === rv.mappings_fingerprint;
-  }
-  const enabled = habilitable && rv?.status === 'approved' && coversAll;
-  const evidence: Evidence = {
-    habilitable,
-    hasConversational,
-    review: rv ? { status: rv.status, reviewedAt: rv.reviewed_at.toISOString(), methodVersion: rv.method_version, coversAll } : null,
-    enabled,
-    reason: enabled
-      ? null
-      : !hasConversational
-        ? 'no_conversational'
-        : !habilitable
-          ? 'contrast_insufficient'
-          : !rv
-            ? 'no_review'
-            : rv.status === 'rejected'
-              ? 'review_rejected'
-              : 'review_stale',
-    workflows,
-    params: {
-      ventana: EVIDENCE_PARAMS.ventana,
-      tolerancia: EVIDENCE_PARAMS.tolerancia,
-      umbral: EVIDENCE_PARAMS.umbral,
-      minimo: EVIDENCE_PARAMS.minimo,
-      methodVersion: EVIDENCE_PARAMS.methodVersion,
-    },
+  /* conversations (data-4: always, from the messages MAI stores) */
+  const sum = (k: string) => q2d.reduce((n, r) => n + num(r[k]), 0);
+  const classes: ConversationClasses = {
+    conIntervencionHumana: sum('con_intervencion_humana'),
+    conIntervencionHumanaYCitaBot: sum('con_intervencion_humana_y_cita_bot'),
+    u2CitaBot: sum('u2_cita_bot'),
+    enCurso: sum('en_curso'),
+    u1RespondidaPorBot: sum('u1_respondida_por_bot'),
+    conTurnosSinRespuesta: sum('con_turnos_sin_respuesta'),
   };
-
-  /* batch 2: conversational metrics, only behind the gate */
-  let conversations: ValueDashboardData['conversations'] = null;
-  let q2dCur: Array<Record<string, unknown>> = [];
-  let q2dPrev: Array<Record<string, unknown>> = [];
-  if (enabled) {
-    const conv = { ...ev, now: nowIso, tz };
-    const [a, b, q3] = await Promise.all([
-      runTagged('Q2d', conv),
-      runTagged('Q2d', { ...conv, from: period.prevStartUtc, to: period.startUtc }),
-      runTagged('Q3', conv),
-    ]);
-    q2dCur = a;
-    q2dPrev = b;
-    const sum = (k: string) => q2dCur.reduce((s, r) => s + num(r[k]), 0);
-    const classes: ConversationClasses = {
-      conIntervencionHumana: sum('con_intervencion_humana'),
-      conIntervencionHumanaYCitaBot: sum('con_intervencion_humana_y_cita_bot'),
-      u2CitaBot: sum('u2_cita_bot'),
-      enCurso: sum('en_curso'),
-      u1RespondidaPorBot: sum('u1_respondida_por_bot'),
-      conTurnosSinRespuesta: sum('con_turnos_sin_respuesta'),
-    };
-    const t = q3[0] ?? {};
-    const turns: TurnStats = {
-      turnos: num(t.turnos),
-      respondidosPorBot: num(t.respondidos_por_bot),
-      respondidosPorPersona: num(t.respondidos_por_persona),
-      respuestaTardia: num(t.respuesta_tardia),
-      sinRespuestaObservable: num(t.sin_respuesta_observable),
-      enCurso: num(t.en_curso),
-      medianaBotS: numOrNull(t.mediana_bot_s),
-      p90BotS: numOrNull(t.p90_bot_s),
-    };
-    conversations = { classes, turns };
-  }
+  const t = q3[0] ?? {};
+  const turns: TurnStats = {
+    turnos: num(t.turnos),
+    respondidosPorBot: num(t.respondidos_por_bot),
+    respondidosPorPersona: num(t.respondidos_por_persona),
+    respuestaTardia: num(t.respuesta_tardia),
+    sinRespuestaObservable: num(t.sin_respuesta_observable),
+    enCurso: num(t.en_curso),
+    medianaBotS: numOrNull(t.mediana_bot_s),
+    p90BotS: numOrNull(t.p90_bot_s),
+  };
+  const conversations: ValueDashboardData['conversations'] = { classes, turns };
 
   /* daily series and countable units */
   const days = periodDays(period);
@@ -388,22 +276,9 @@ export async function loadValueDashboard(
   }
   const u3Prev = new Map<string, number>();
   for (const r of createdPrevDaily) if (r.origin === 'public') u3Prev.set(r.day!, (u3Prev.get(r.day!) ?? 0) + r.with_cancelled);
-  const convByDay = (rows: Array<Record<string, unknown>>) =>
-    new Map(rows.map((r) => [String(r.dia), { u1: num(r.u1_respondida_por_bot), u2: num(r.u2_cita_bot) }]));
-  const cCur = convByDay(q2dCur);
-  const cPrev = convByDay(q2dPrev);
-  const units: UnitDay[] = days.map((d) => ({
-    day: d,
-    u1: enabled ? cCur.get(d)?.u1 ?? 0 : null,
-    u2: enabled ? cCur.get(d)?.u2 ?? 0 : null,
-    u3: u3.get(d) ?? 0,
-  }));
-  const prevUnits: UnitDay[] = prevDays.map((d) => ({
-    day: d,
-    u1: enabled ? cPrev.get(d)?.u1 ?? 0 : null,
-    u2: enabled ? cPrev.get(d)?.u2 ?? 0 : null,
-    u3: u3Prev.get(d) ?? 0,
-  }));
+  // «Tiempo liberado estimado» stays page-only (ESTIMATE_COUNTS_CONVERSATIONS): U1/U2 unset.
+  const units: UnitDay[] = days.map((d) => ({ day: d, u1: null, u2: null, u3: u3.get(d) ?? 0 }));
+  const prevUnits: UnitDay[] = prevDays.map((d) => ({ day: d, u1: null, u2: null, u3: u3Prev.get(d) ?? 0 }));
 
   /* out of hours */
   const outOfHours: Record<Franja, number> = { antes_de_abrir: 0, despues_de_cerrar: 0, dia_sin_atencion: 0, en_pausa: 0, dentro: 0, sin_horario: 0 };
@@ -480,7 +355,6 @@ export async function loadValueDashboard(
     botActions,
     cohort: { tracking, rows: cohortRows },
     health,
-    evidence,
     conversations,
     units,
     prevUnits,

@@ -388,7 +388,14 @@ export function pendingProposal(versions: AssumptionVersion[]): AssumptionVersio
 
 /* ---------------------------------------------------------------- estimate -- */
 
-/** Countable units per local day (§4). u1/u2 are null while conversations are disabled. */
+/**
+ * data-4: «Tiempo liberado estimado» stays as it was — reservations of the booking page only (U3)
+ * until the business confirms how conversations count in it. The conversation metrics are shown on
+ * their own card; they do not feed the estimate while this is false.
+ */
+export const ESTIMATE_COUNTS_CONVERSATIONS = false;
+
+/** Countable units per local day (§4). u1/u2 are null while the estimate leaves conversations out. */
 export interface UnitDay {
   day: string;
   u1: number | null;
@@ -512,50 +519,6 @@ export function computeEstimate(units: UnitDay[], versions: AssumptionVersion[],
 
 export type Franja = 'antes_de_abrir' | 'despues_de_cerrar' | 'dia_sin_atencion' | 'en_pausa' | 'dentro' | 'sin_horario';
 
-export type Q9Estado =
-  | 'no_conversacional'
-  | 'sin_ejecuciones_para_contrastar'
-  | 'sin_mapeos_configurados'
-  | 'mapeos_sin_turnos'
-  | 'muestra_insuficiente'
-  | 'por_debajo_del_umbral'
-  | 'contraste_suficiente';
-
-export interface EvidenceWorkflow {
-  id: string;
-  name: string | null;
-  conversational: boolean;
-  estado: Q9Estado;
-  ejecuciones: number;
-  mensajesReportados: number;
-  turnos: number;
-  pConversacion: number | null;
-  pMensajeCliente: number | null;
-  /** v3.2: replies the executions SENT that reached the platform, matched by id (null = unknown). */
-  pRespuestaBot: number | null;
-  /** v3.2: replies sent in the period (null when no reply-id role is mapped). */
-  respuestasEnviadas: number | null;
-  respuestasRegistradas: number | null;
-  /** A reply-id role (reply_record_id / reply_channel_id) is mapped for this workflow. */
-  mapeoRespuesta: boolean;
-  /** Q1b: the conversation roles configured (only for workflows Q1b lists). */
-  rolesConfigurados: string[] | null;
-}
-
-export type EvidenceReason = 'no_conversational' | 'contrast_insufficient' | 'no_review' | 'review_rejected' | 'review_stale' | null;
-
-export interface Evidence {
-  /** Q9 habilitable for this client and period. */
-  habilitable: boolean;
-  hasConversational: boolean;
-  review: { status: 'approved' | 'rejected'; reviewedAt: string; methodVersion: string; coversAll: boolean } | null;
-  /** habilitable AND an approved review that covers every conversational workflow. */
-  enabled: boolean;
-  reason: EvidenceReason;
-  workflows: EvidenceWorkflow[];
-  params: { ventana: string; tolerancia: string; umbral: number; minimo: number; methodVersion: string };
-}
-
 export interface ConversationClasses {
   conIntervencionHumana: number;
   conIntervencionHumanaYCitaBot: number;
@@ -613,8 +576,8 @@ export interface ValueDashboardData {
   botActions: { rescheduled: number; cancelled: number; confirmed: number };
   cohort: { tracking: { startedAt: string | null; effectiveStart: string | null; partial: boolean } | null; rows: CohortRow[] };
   health: { executions: number; errors: number; workflows: Array<{ id: string; name: string | null; executions: number; errors: number }> };
-  evidence: Evidence;
-  conversations: { classes: ConversationClasses; turns: TurnStats } | null;
+  /** data-4: always measured, from the messages MAI stores (src/metrics/dictionary.ts, §2.4). */
+  conversations: { classes: ConversationClasses; turns: TurnStats };
   units: UnitDay[];
   prevUnits: UnitDay[];
   assumptions: { versions: AssumptionVersion[]; people: Record<string, string> };

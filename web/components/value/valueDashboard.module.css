@@ -903,16 +903,6 @@
 
 /* --------------------------------------------------------- conversations -- */
 
-.evidenceBox {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-  background: var(--vd-inset);
-  border: 1px dashed var(--line-strong);
-  border-radius: 14px;
-  padding: 20px;
-}
 .matrix {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -1061,9 +1051,6 @@
     box-shadow: var(--shadow-float);
     overflow: hidden;
     animation: vdDialog 240ms var(--vd-ease) both;
-  }
-  .dialogWide {
-    width: min(920px, calc(100vw - 48px));
   }
 }
 @keyframes vdDialog {

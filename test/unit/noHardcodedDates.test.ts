@@ -128,7 +128,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'integration/staffFields.test.ts': { max: 1, why: 'certification expiresOn compared only for ordering and a CHECK vs the other literal, never real now' },
   'integration/thirdPartyBooking.test.ts': { max: 2, why: 'book() passes now:NOW0; identity/phone assertions are clock-independent' },
   'integration/timeOff.test.ts': { max: 14, why: 'loadAvailability/createAppointment are given an injected now; the availability engine has no bare new Date(); exceptions do no now-gating' },
-  'integration/valueDashboard.test.ts': { max: 33, why: 'NOW injected into buildValueDashboard/resolvePeriod and Q2 params; all literals bucketed vs the injected-NOW period' },
+  'integration/valueDashboard.test.ts': { max: 38, why: 'NOW injected into buildValueDashboard/resolvePeriod and Q2 params; all literals bucketed vs the injected-NOW period' },
 
   'unit/outboundScheduled.test.ts': { max: 32, why: 'pure schedule/quiet-hours/template rules; every decision is given an explicit now, never real now' },
   'unit/accessInputs.test.ts': { max: 4, why: 'now is injected into the session/auth helpers' },
