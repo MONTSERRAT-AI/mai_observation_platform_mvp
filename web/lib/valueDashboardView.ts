@@ -5,6 +5,7 @@ import {
   bucketState,
   channelTotal,
   computeEstimate,
+  ESTIMATE_COUNTS_CONVERSATIONS,
   deltaOf,
   missingPrices,
   pendingProposal,
@@ -15,7 +16,6 @@ import {
   type Channel,
   type Delta,
   type Estimate,
-  type EvidenceWorkflow,
   type Lens,
   type Outcome,
   type ValueDashboardData,
@@ -151,10 +151,9 @@ export interface EstimateView {
 }
 
 export function estimateView(data: ValueDashboardData): EstimateView {
-  const enabled = data.evidence.enabled;
   const versions = data.assumptions.versions;
-  const estimate = computeEstimate(data.units, versions, enabled);
-  const prev = estimate.state === "confirmed" ? computeEstimate(data.prevUnits, versions, enabled) : null;
+  const estimate = computeEstimate(data.units, versions, ESTIMATE_COUNTS_CONVERSATIONS);
+  const prev = estimate.state === "confirmed" ? computeEstimate(data.prevUnits, versions, ESTIMATE_COUNTS_CONVERSATIONS) : null;
   const latestConfirmed =
     versions.filter((v) => v.status === "confirmed").sort((a, b) => ((a.confirmedAt ?? "") < (b.confirmedAt ?? "") ? 1 : -1))[0] ?? null;
   return { estimate, prev, pending: pendingProposal(versions), latestConfirmed };
@@ -453,88 +452,6 @@ export function outOfHoursView(data: ValueDashboardData) {
   };
 }
 
-/* --------------------------------------------------------------- evidence -- */
-
-const ESTADO: Record<EvidenceWorkflow["estado"], { label: string; tone: Tone }> = {
-  no_conversacional: { label: "No conversacional", tone: "info" },
-  sin_ejecuciones_para_contrastar: { label: "Sin ejecuciones", tone: "warn" },
-  sin_mapeos_configurados: { label: "Sin mapeos", tone: "warn" },
-  mapeos_sin_turnos: { label: "Mapeos sin turnos", tone: "warn" },
-  muestra_insuficiente: { label: "Muestra insuficiente", tone: "warn" },
-  por_debajo_del_umbral: { label: "Por debajo del umbral", tone: "warn" },
-  contraste_suficiente: { label: "Contraste suficiente", tone: "ok" },
-};
-
-const pctOrUnknown = (p: number | null) => (p === null ? "desconocida" : fmtPct(p));
-// One decimal, rounded DOWN: 1.344 of 1.345 must not read «100%» next to a 95% threshold.
-const pct1 = (p: number | null) =>
-  p === null ? "desconocida" : `${(Math.floor(p * 1000) / 10).toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-
-export function workflowEvidenceRow(w: EvidenceWorkflow, minimo: number, umbral: number) {
-  const e = ESTADO[w.estado];
-  let why: string;
-  switch (w.estado) {
-    case "no_conversacional":
-      why = "Sin mapeos de conversación ni mensajes reportados en el periodo. No bloquea las métricas.";
-      break;
-    case "sin_ejecuciones_para_contrastar":
-      why = `Reportó ${plural(w.mensajesReportados, "mensaje", "mensajes")}, pero no hay ejecuciones ingeridas con que contrastarlos.`;
-      break;
-    case "sin_mapeos_configurados":
-      why = `Faltan los mapeos conversation_id y user_message${w.rolesConfigurados && w.rolesConfigurados.length ? ` (tiene: ${w.rolesConfigurados.join(", ")})` : ""}. Nunca habrá turnos que contrastar.`;
-      break;
-    case "mapeos_sin_turnos":
-      why = `Tiene los mapeos, pero no se reconstruyó ningún turno de sus ${plural(w.ejecuciones, "ejecución", "ejecuciones")} del periodo.`;
-      break;
-    case "muestra_insuficiente":
-      why = `${plural(w.turnos, "turno", "turnos")} en el periodo; se necesitan al menos ${minimo} para juzgar.`;
-      break;
-    default: {
-      // v3.2: the bot-reply share counts only replies the executions SENT, matched by id.
-      const reply = !w.mapeoRespuesta
-        ? "respuesta del bot: sin dato (falta mapear el id de la respuesta enviada)"
-        : w.respuestasEnviadas
-          ? `respuestas enviadas registradas ${pct1(w.pRespuestaBot)} (${fmtN(w.respuestasRegistradas ?? 0)} de ${fmtN(w.respuestasEnviadas)})`
-          : "respuesta del bot: sin dato (ninguna respuesta enviada en el periodo)";
-      why = `Conversación registrada ${pctOrUnknown(w.pConversacion)} · mensaje del cliente ${pctOrUnknown(w.pMensajeCliente)} · ${reply} (mínimo ${fmtPct(umbral)}, ${plural(w.turnos, "turno", "turnos")}).`;
-    }
-  }
-  return { name: w.name ?? w.id, status: e.label, tone: e.tone, why };
-}
-
-export function evidenceCopy(data: ValueDashboardData): { title: string; text: string; agencyHint: string | null } {
-  const r = data.evidence.reason;
-  if (r === "no_conversational")
-    return {
-      title: "Sin automatizaciones conversacionales",
-      text: "Ningún flujo de este negocio registra conversaciones en la plataforma, así que no hay atención que medir.",
-      agencyHint: "Si un flujo atiende clientes, configura sus mapeos de conversación o haz que reporte sus mensajes.",
-    };
-  if (r === "contrast_insufficient")
-    return {
-      title: "Sin evidencia suficiente",
-      text: "Todavía no podemos confirmar que el registro de mensajes esté completo. No mostramos cifras de conversaciones ni tiempos de respuesta, ni siquiera ceros, hasta tener evidencia.",
-      agencyHint: "El contraste automático entre ejecuciones y mensajes no alcanza el mínimo. Revisa el motivo de cada flujo.",
-    };
-  if (r === "no_review")
-    return {
-      title: "Sin evidencia suficiente",
-      text: "El contraste automático del registro de mensajes es suficiente, pero falta su revisión manual. Hasta entonces no mostramos cifras de conversaciones.",
-      agencyHint: "Falta registrar la revisión manual de una muestra de ejecuciones (§7 de la especificación).",
-    };
-  if (r === "review_rejected")
-    return {
-      title: "Sin evidencia suficiente",
-      text: "La última revisión manual del registro de mensajes no se aprobó. No mostramos cifras de conversaciones hasta corregirlo.",
-      agencyHint: "Corrige el flujo y registra una nueva revisión.",
-    };
-  return {
-    title: "Sin evidencia suficiente",
-    text: "La revisión manual del registro de mensajes no cubre todos los flujos conversacionales actuales. No mostramos cifras de conversaciones hasta revisarlos.",
-    agencyHint: "Registra una revisión que incluya los flujos nuevos.",
-  };
-}
-
 /* ---------------------------------------------------------------- quality -- */
 
 export interface QualityRow {
@@ -547,7 +464,6 @@ export interface QualityRow {
 export function qualityRows(data: ValueDashboardData): QualityRow[] {
   const live = automatedTotal(data.created, LATER_OUTCOMES);
   const ps = bucketState(live);
-  const ev = data.evidence;
   const t = data.cohort.tracking;
   const errWf = data.health.workflows.filter((w) => w.errors > 0);
   return [
@@ -558,14 +474,6 @@ export function qualityRows(data: ValueDashboardData): QualityRow[] {
       text: data.coverage
         ? `La agenda registra citas desde el ${fmtDay(data.coverage.since, true)}: el periodo cubre ${data.coverage.coveredDays} de ${data.period.days} días.`
         : "Contamos cada cita creada por el bot, por la página de reservas o por el equipo, desde el registro de citas.",
-    },
-    {
-      label: "Conversaciones",
-      status: ev.enabled ? "Con evidencia" : ev.reason === "no_conversational" ? "No aplica" : "Sin evidencia",
-      tone: ev.enabled ? "ok" : ev.reason === "no_conversational" ? "info" : "warn",
-      text: ev.enabled
-        ? `Contraste automático suficiente y revisión manual aprobada el ${fmtDay(ev.review!.reviewedAt.slice(0, 10), true)}.`
-        : evidenceCopy(data).text,
     },
     {
       label: "Precios",
@@ -606,7 +514,6 @@ export function qualitySummary(data: ValueDashboardData): { label: string; tone:
   const ps = bucketState(automatedTotal(data.created, LATER_OUTCOMES));
   if (ps === "unknown") return { label: "Faltan precios", tone: "warn" };
   if (ps === "partial" || data.coverage || data.cohort.tracking?.partial) return { label: "Datos parciales", tone: "warn" };
-  if (!data.evidence.enabled && data.evidence.reason !== "no_conversational") return { label: "Conversaciones sin evidencia", tone: "warn" };
   return { label: "Datos completos", tone: "ok" };
 }
 
@@ -743,8 +650,8 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
     {
       title: "EXCLUIDO",
       rows: e.publicOnly
-        ? [{ label: "Conversaciones del bot", val: "—", widthPct: null, sub: "Sin evidencia suficiente del registro de mensajes. Se sumarán cuando la haya." }]
-        : [{ label: "Conversaciones con intervención del equipo", val: fmtN(data.conversations?.classes.conIntervencionHumana ?? 0), widthPct: null, sub: "No se estiman en esta versión." }],
+        ? [{ label: "Conversaciones del bot", val: "—", widthPct: null, sub: "Todavía no suman a esta estimación: se ven en «Atención automatizada»." }]
+        : [{ label: "Conversaciones con intervención del equipo", val: fmtN(data.conversations.classes.conIntervencionHumana), widthPct: null, sub: "No se estiman en esta versión." }],
     },
   ];
 }

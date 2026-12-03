@@ -84,26 +84,6 @@ export function customFieldValueExpr(
 }
 
 /**
- * The SAME extraction as customFieldValueExpr, for a mapping whose node name and dotted path are
- * read from SQL COLUMNS (e.g. a field_mappings row joined in the query) instead of bound params.
- * Used where one query applies each workflow's own mappings to many executions (the value
- * dashboard's evidence contrast). All three arguments are TRUSTED SQL expressions written by the
- * caller (column references), never user input; the mapping values themselves stay DATA (they
- * become jsonb path elements, never SQL text). A NULL node or path (role not configured) → NULL.
- */
-export function mappingValueExprFromColumns(
-  rawDataCol: string,
-  nodeNameCol: string,
-  jsonPathCol: string,
-): string {
-  if (!/^[A-Za-z0-9_]+$/.test(METADATA_NODE_NAME)) throw new Error('unexpected metadata node sentinel');
-  const segs = `array_remove(string_to_array(${jsonPathCol}, '.'), '')`;
-  return `(CASE WHEN ${nodeNameCol} IS NULL OR ${jsonPathCol} IS NULL THEN NULL
-      WHEN ${nodeNameCol} = '${METADATA_NODE_NAME}' THEN ${rawDataCol} #>> (ARRAY['resultData', 'metadata'] || ${segs})
-      ELSE (jsonb_path_query_first(${rawDataCol} #> ARRAY['resultData', 'runData', ${nodeNameCol}, '0', 'data'], '$.*') #> '{0,0,json}') #>> ${segs} END)`;
-}
-
-/**
  * A WHERE condition for one custom-field filter. The operator is whitelisted; the
  * value is BOUND. Returns a SQL boolean fragment; pushes its params onto `params`.
  */

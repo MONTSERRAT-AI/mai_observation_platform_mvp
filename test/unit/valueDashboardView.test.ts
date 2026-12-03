@@ -22,29 +22,22 @@ import {
   dailyBars,
   detailGroups,
   estimateView,
-  evidenceCopy,
   fmtCOP,
   fmtRange,
   kpis,
   METRIC_TEXT,
   outOfHoursView,
   qualityRows,
+  qualitySummary,
   reservationNotes,
-  workflowEvidenceRow,
 } from '../../web/lib/valueDashboardView.js';
 
-test('data-3: the bot-reply evidence counts sent replies matched by id, and says why it is unknown', () => {
-  const base = {
-    id: 'wf', name: 'Bot', conversational: true, estado: 'contraste_suficiente' as const, ejecuciones: 10, mensajesReportados: 10, turnos: 60,
-    pConversacion: 1, pMensajeCliente: 0.99, rolesConfigurados: null,
-  };
-  const sent = workflowEvidenceRow({ ...base, pRespuestaBot: 1344 / 1345, respuestasEnviadas: 1345, respuestasRegistradas: 1344, mapeoRespuesta: true }, 50, 0.95);
-  assert.match(sent.why, /respuestas enviadas registradas 99,9\s?% \(1\.344 de 1\.345\)/);
-  const unknown = { pRespuestaBot: null, respuestasEnviadas: null, respuestasRegistradas: null };
-  const unmapped = workflowEvidenceRow({ ...base, ...unknown, estado: 'por_debajo_del_umbral', mapeoRespuesta: false }, 50, 0.95);
-  assert.match(unmapped.why, /falta mapear el id de la respuesta enviada/);
-  const none = workflowEvidenceRow({ ...base, ...unknown, estado: 'por_debajo_del_umbral', mapeoRespuesta: true }, 50, 0.95);
-  assert.match(none.why, /ninguna respuesta enviada en el periodo/);
+test('data-4: no screen text refers to the removed evidence gate; quality never reports conversations', () => {
+  const d = fixture();
+  const t = allText(d);
+  for (const re of [/evidencia/i, /revisi[oó]n manual/i, /sin evidencia/i, /contraste/i]) assert.ok(!re.test(t), `gate wording ${re}`);
+  assert.ok(!qualityRows(d).some((r) => r.label === 'Conversaciones'));
+  assert.equal(qualitySummary(d).label, 'Datos completos', 'conversations never make the data look incomplete');
 });
 
 /* ---------------------------------------------------------------- buckets -- */
@@ -178,16 +171,10 @@ function fixture(over: Partial<ValueDashboardData> = {}): ValueDashboardData {
     botActions: { rescheduled: 0, cancelled: 0, confirmed: 0 },
     cohort: { tracking: null, rows: [] },
     health: { executions: 0, errors: 0, workflows: [] },
-    evidence: {
-      habilitable: false,
-      hasConversational: true,
-      review: null,
-      enabled: false,
-      reason: 'contrast_insufficient',
-      workflows: [],
-      params: { ventana: '30 minutes', tolerancia: '2 minutes', umbral: 0.95, minimo: 50, methodVersion: 'v3.1' },
+    conversations: {
+      classes: { conIntervencionHumana: 2, conIntervencionHumanaYCitaBot: 1, u2CitaBot: 3, enCurso: 0, u1RespondidaPorBot: 5, conTurnosSinRespuesta: 1 },
+      turns: { turnos: 20, respondidosPorBot: 17, respondidosPorPersona: 1, respuestaTardia: 1, sinRespuestaObservable: 1, enCurso: 0, medianaBotS: 12, p90BotS: 40 },
     },
-    conversations: null,
     units: [],
     prevUnits: [],
     assumptions: { versions: [], people: {} },
@@ -203,7 +190,7 @@ const RES = 0, GEN = 1, LATER = 2, TIME = 3;
 const BANNED = [/ahorr(o|ado)/i, /resuelt/i, /facturad/i, /verificad/i, /Completa el precio del servicio/i, /se habrían perdido(?! sin)/i, /no hay registro de pagos/i, /no hay pagos/i, /Valor de reservas creadas/i];
 function allText(d: ValueDashboardData): string {
   const ev = estimateView(d);
-  const parts: unknown[] = [kpis(d, ev), qualityRows(d), outOfHoursView(d), evidenceCopy(d)];
+  const parts: unknown[] = [kpis(d, ev), qualityRows(d), qualitySummary(d), outOfHoursView(d)];
   for (const lens of ['creadas', 'atendidas'] as const)
     for (const mode of ['count', 'value'] as const) parts.push(channelRows(d, lens, mode), reservationNotes(d, lens, mode));
   for (const m of ['res', 'val', 'comp', 'time'] as const) parts.push(detailGroups(d, m, ev));

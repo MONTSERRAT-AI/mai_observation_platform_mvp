@@ -5,7 +5,6 @@ import s from "./valueDashboard.module.css";
 import { Chip, cx, InfoIcon, KindTag, TipBox, tipAttr, V } from "./bits";
 import { AttentionCard, BotActionsCard, CohortCard, EstimateCard, HealthCard, OutOfHoursCard, ReservationsCard } from "./sections";
 import { AssumptionsDialog } from "./AssumptionsDialog";
-import { QualityDialog } from "./QualityDialog";
 import { buttonClass } from "@/components/ui/controls";
 import { PeriodControl } from "@/components/ui/PeriodControl";
 import { periodMonthOptions, resolvePeriod as resolveControlPeriod } from "@/lib/pipelinePeriod";
@@ -65,7 +64,7 @@ export function ValueDashboard({
   // Horizontal shift of the quality popover so it always fits the viewport (on phones its
   // trigger sits mid-row and a left-anchored 320px card ran off the right edge).
   const [qualityShift, setQualityShift] = useState(0);
-  const [dialog, setDialog] = useState<"assumptions" | "quality" | null>(null);
+  const [dialog, setDialog] = useState<"assumptions" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [today] = useState(() => localToday(new Date(), initial?.tz ?? "America/Bogota"));
   const narrow = useIsOverlayWidth(1099.98);
@@ -75,7 +74,6 @@ export function ValueDashboard({
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
   const helpRef = useRef<HTMLDivElement | null>(null);
-  const qualityBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(
     () => () => {
@@ -176,7 +174,7 @@ export function ValueDashboard({
   const periodMonths = periodMonthOptions(data.schedulingSince ? new Date(data.schedulingSince) : null, new Date(), data.tz);
   const automatedCount = kpis[0].value;
   const noActivity =
-    !loading && status !== "error" && automatedCount === "0" && data.health.executions === 0 && (!data.conversations || totalOf(data) === 0);
+    !loading && status !== "error" && automatedCount === "0" && data.health.executions === 0 && totalOf(data) === 0;
   const groups = detailGroups(data, detail.metric, ev);
   const bars = dailyBars(data, detail.metric, ev);
   const maxBar = Math.max(0, ...bars.map((b) => b.v ?? 0));
@@ -196,7 +194,6 @@ export function ValueDashboard({
               </span>
               <div style={{ position: "relative" }} ref={pop === "quality" ? popRef : undefined}>
                 <button
-                  ref={qualityBtnRef}
                   type="button"
                   aria-expanded={pop === "quality"}
                   aria-haspopup="dialog"
@@ -230,19 +227,8 @@ export function ValueDashboard({
                       </div>
                     ))}
                     <span className={s.note} style={{ lineHeight: 1.45 }}>
-                      Si algo no tiene evidencia suficiente lo indicamos en su sección, nunca con un cero.
+                      Si falta un dato lo indicamos en su sección, nunca con un cero.
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPop(null);
-                        setDialog("quality");
-                      }}
-                      className={buttonClass({ variant: "secondary", size: "sm" })}
-                      style={{ alignSelf: "flex-start" }}
-                    >
-                      Ver estado de los datos
-                    </button>
                   </div>
                 ) : null}
               </div>
@@ -495,7 +481,7 @@ export function ValueDashboard({
           <div className={s.grid}>
             <ReservationsCard data={data} loading={loading} vk={vk} lens={lens} mode={mode} onLens={setLens} onMode={setMode} style={{ ["--i" as string]: 4 }} />
             <OutOfHoursCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 5 }} />
-            <AttentionCard data={data} loading={loading} vk={vk} onOpenQuality={() => setDialog("quality")} style={{ ["--i" as string]: 6 }} />
+            <AttentionCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 6 }} />
             <EstimateCard data={data} loading={loading} vk={vk} ev={ev} onOpen={() => setDialog("assumptions")} style={{ ["--i" as string]: 7 }} />
             <CohortCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 8 }} />
             <BotActionsCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 9 }} />
@@ -521,16 +507,6 @@ export function ValueDashboard({
           }}
         />
       ) : null}
-      {dialog === "quality" ? (
-        <QualityDialog
-          data={data}
-          onClose={() => {
-            setDialog(null);
-            // Opened from a popover that no longer exists: return focus to its trigger.
-            requestAnimationFrame(() => qualityBtnRef.current?.focus());
-          }}
-        />
-      ) : null}
       {toast ? (
         <div role="status" className={s.toast}>
           {toast}
@@ -541,8 +517,8 @@ export function ValueDashboard({
 }
 
 function totalOf(d: ValueDashboardData): number {
-  const k = d.conversations?.classes;
-  return k ? k.conIntervencionHumana + k.u2CitaBot + k.enCurso + k.u1RespondidaPorBot + k.conTurnosSinRespuesta : 0;
+  const k = d.conversations.classes;
+  return k.conIntervencionHumana + k.u2CitaBot + k.enCurso + k.u1RespondidaPorBot + k.conTurnosSinRespuesta;
 }
 
 function WarnIcon() {

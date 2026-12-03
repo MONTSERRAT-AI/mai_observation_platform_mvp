@@ -24,6 +24,9 @@ const { query, pool } = await import('../db/client.js');
 const m = await import('../db/repositories/metrics.js');
 const { resolveMetricsPeriod } = await import('../metrics/period.js');
 const { AUTOMATION_ORIGINS } = await import('../metrics/sql.js');
+const { getValueDashboardContext, loadValueDashboard } = await import('../db/repositories/valueDashboard.js');
+const { valuePeriodOf } = await import('../analytics/valueDashboardModel.js');
+const { loadRecountInput, recountConversations } = await import('../metrics/conversationRecount.js');
 
 const ro = await query<{ default_transaction_read_only: string }>('SHOW default_transaction_read_only');
 if (ro.rows[0]?.default_transaction_read_only !== 'on') {
@@ -84,6 +87,35 @@ const money = await m.moneyBridge(tenantId, clientId, w);
 const count = await m.countBridge(tenantId, clientId, w);
 const res = m.bridgeResiduals(money, count);
 
+/* ── conversations (§2.4): the screen's payload vs the independent recount ──────────────────── */
+const ctx = await getValueDashboardContext(tenantId, clientId);
+if (!ctx) {
+  console.error('unknown client');
+  process.exit(2);
+}
+const screen = (await loadValueDashboard(ctx, valuePeriodOf(period), now)).conversations;
+const rc = recountConversations(await loadRecountInput(query, { tenantId, clientId, fromIso: w.fromIso, toIso: w.toIso, now }));
+const k = screen.classes;
+const tu = screen.turns;
+const convRows: Array<[string, number | null, number | null]> = [
+  ['Conversaciones', k.conIntervencionHumana + k.u2CitaBot + k.enCurso + k.u1RespondidaPorBot + k.conTurnosSinRespuesta, rc.conversaciones],
+  ['Sin intervención humana', k.u2CitaBot + k.enCurso + k.u1RespondidaPorBot + k.conTurnosSinRespuesta, rc.conversaciones - rc.conIntervencion],
+  ['Con intervención del equipo', k.conIntervencionHumana, rc.conIntervencion],
+  ['Con reserva del bot', k.u2CitaBot + k.conIntervencionHumanaYCitaBot, rc.citaBot + rc.conIntervencionYCita],
+  ['  · con intervención', k.conIntervencionHumanaYCitaBot, rc.conIntervencionYCita],
+  ['Respondidas por el bot', k.u1RespondidaPorBot, rc.respondidasBot],
+  ['  · en curso (conversaciones)', k.enCurso, rc.enCursoConv],
+  ['  · con turnos sin respuesta o tardíos', k.conTurnosSinRespuesta, rc.conTurnosSinRespuesta],
+  ['Turnos del cliente', tu.turnos, rc.turnos],
+  ['  · respondidos por el bot', tu.respondidosPorBot, rc.bot],
+  ['Respondidos por una persona', tu.respondidosPorPersona, rc.persona],
+  ['Respuestas tardías', tu.respuestaTardia, rc.tardia],
+  ['Turnos sin respuesta', tu.sinRespuestaObservable, rc.sinRespuesta],
+  ['Turnos en curso', tu.enCurso, rc.enCurso],
+  ['Primera respuesta del bot · mediana (s)', tu.medianaBotS, rc.medianaBotS],
+  ['Primera respuesta del bot · p90 (s)', tu.p90BotS, rc.p90BotS],
+];
+
 const rows: Array<[string, number, number]> = [
   ['Citas (por fecha de la cita, sin canceladas)', total.booked, Number(ind.citas)],
   ['Atendidas', total.attended, Number(ind.atendidas)],
@@ -100,6 +132,7 @@ const rows: Array<[string, number, number]> = [
 
 ];
 const invariants: Array<[string, number]> = [
+  ['turnos − (bot + persona + tardías + sin respuesta + en curso)', tu.turnos - (tu.respondidosPorBot + tu.respondidosPorPersona + tu.respuestaTardia + tu.sinRespuestaObservable + tu.enCurso)],
   ['citas − (atendidas + no llegaron + sin cerrar + próximas)', total.booked - (total.attended + total.no_show + total.unclosed + total.upcoming)],
   ['Σ por servicio − total (cobrado)', byService.collected_total - total.collected_total],
   ['Σ por servicio − total (citas)', byService.booked - total.booked],
@@ -119,6 +152,14 @@ for (const [label, a, b] of rows) {
   const ok = a === b;
   failed ||= !ok;
   console.log(`| ${label} | ${fmt(a)} | ${fmt(b)} | ${ok ? '✅' : '❌'} |`);
+}
+const same = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-6);
+const show = (n: number | null) => (n === null ? '—' : Number.isInteger(n) ? fmt(n) : n.toLocaleString('de-DE', { maximumFractionDigits: 1 }));
+console.log('\n## Conversaciones (Valor de la automatización, §2.4)\n\n| Métrica | Pantalla | Recuento independiente | ¿Coincide? |\n|---|---:|---:|---|');
+for (const [label, a, b] of convRows) {
+  const ok = same(a, b);
+  failed ||= !ok;
+  console.log(`| ${label} | ${show(a)} | ${show(b)} | ${ok ? '✅' : '❌'} |`);
 }
 console.log('\n| Invariante | Valor | ¿0? |\n|---|---:|---|');
 for (const [label, v] of invariants) {

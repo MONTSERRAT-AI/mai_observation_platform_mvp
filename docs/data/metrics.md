@@ -85,7 +85,44 @@ sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
 | **Reservas creadas por automatización** (`reservas_automatizacion`) | Reservas creadas por el bot o la página {en mes} | citas con `origin` n8n (bot) o public (página), cualquier estado; las canceladas se cuentan e indican aparte («bot · página») | `created_at` | — | creadas por el equipo, reprogramaciones | Valor |
 | **Valor generado por la automatización** (`valor_automatizacion`) — D1 | Citas {de mes} del bot y la página · cobrado registrado | pagos registrados de las citas del bot o la página con fecha en el periodo (servicios + productos) | `start_at` | `payments.total`; antes del registro de cobros, precio de lista marcado «estimado» | anulados, equipo, citas futuras | Valor |
 | **Reservado para después** (`reservado_despues`) — D1 | Reservas creadas {en mes} con fecha futura · precio de lista | de las reservas creadas por automatización en el periodo, las que aún no ocurren | `created_at` | precio de lista | canceladas, sin cerrar, atendidas | Valor (cifra secundaria, nunca sumada al valor) |
-| **Tiempo liberado estimado** (`tiempo_liberado`) | Estimado con supuestos del negocio {de mes} | reservas de la página y, con evidencia, conversaciones del bot × minutos confirmados | `created_at` / turno | minutos × costo por hora (estimado) | conversaciones con intervención humana | Valor |
+| **Tiempo liberado estimado** (`tiempo_liberado`) | Estimado con supuestos del negocio {de mes} | reservas de la página × minutos confirmados; las conversaciones del bot todavía no suman (pendiente de supuestos confirmados para ellas) | `created_at` | minutos × costo por hora (estimado) | conversaciones del bot, gestiones del bot | Valor |
+
+### 2.4 Conversaciones del bot (data-4)
+
+Salen de los **mensajes que MAI guarda** de cada conversación (`handoff_messages`), nunca de las
+ejecuciones de n8n. El negocio de una conversación lo decide `src/conversations/owner.ts`; una
+conversación de un flujo asignado a **más de un negocio** no se cuenta (nunca se adivina). La regla de
+prueba aplica al contacto de la conversación (una conversación sin contacto cuenta). Se muestran
+siempre: no hay ninguna puerta de evidencia ni revisión manual (se quitaron en diciembre de 2026).
+
+- **Turno:** empieza con un mensaje del cliente cuyo mensaje anterior en la conversación (en toda su
+  historia) no es del cliente; termina donde empieza el siguiente. Su **respuesta** es el primer mensaje
+  del bot o del equipo dentro del turno. **Ventana: 30 minutos.** Estado de cada turno, uno solo:
+  respondido por el bot · respondido por una persona (ambos dentro de la ventana) · tardío · sin
+  respuesta (ventana vencida) · en curso (ventana abierta ahora).
+- **Conversación del periodo:** tiene un turno que empieza en el periodo o una cita del bot creada en
+  el periodo y ligada a ella. Su día es el de su primer turno en el periodo (o el de la reserva).
+- **Intervención humana:** un mensaje del equipo en el periodo, un paso a persona (pending/human) en el
+  periodo, o la conversación ya estaba fuera del bot al empezar. Reserva e intervención **se cruzan**:
+  una conversación puede tener las dos.
+
+| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+|---|---|---|---|---|---|---|
+| **Conversaciones** (`conversaciones`) | Conversaciones con mensajes del cliente o reserva del bot {en mes} | conversaciones del periodo, cada una una vez | primer turno / reserva | — | flujo de varios negocios, prueba | Valor |
+| **Sin intervención humana** (`conv_sin_intervencion`) | Conversaciones {de mes} sin mensajes ni paso al equipo | conversaciones del periodo sin intervención humana, con o sin reserva | primer turno / reserva | — | las que ya estaban con el equipo | Valor |
+| **Con intervención del equipo** (`conv_con_intervencion`) | Conversaciones {de mes} con mensaje o paso al equipo | conversaciones del periodo con intervención humana | primer turno / reserva | — | — | Valor |
+| **Con reserva del bot** (`conv_reserva_bot`) | Conversaciones {de mes} con una cita creada por el bot | conversaciones ligadas a una cita `origin = 'n8n'` creada en el periodo (cualquier estado) | primer turno / reserva | — | citas de la página o del equipo, citas de prueba | Valor |
+| **Respondidas por el bot** (`conv_respondidas_bot`) | Conversaciones {de mes} sin reserva ni equipo, bot en cada turno | sin intervención ni reserva del bot, y el bot respondió primero, en 30 min, todos sus turnos del periodo. «Respondida» no es «resuelta» | primer turno | — | con turnos en curso, tardíos o sin respuesta | Valor |
+| **Turnos del cliente** (`turnos_cliente`) | Mensajes del cliente que abrieron un turno {en mes} | turnos que empiezan en el periodo | mensaje que abre el turno | — | mensajes seguidos del mismo cliente | Valor |
+| **Primera respuesta del bot** (`primera_respuesta_bot`) | Mediana de los turnos {de mes} que el bot respondió primero | mediana (y p90) del tiempo hasta la primera respuesta en los turnos respondidos por el bot; sin ninguno, desconocida (nunca 0) | mensaje que abre el turno | — | turnos del equipo, tardíos, sin respuesta, en curso | Valor |
+| **Respondidos por una persona** (`turnos_persona`) | Turnos {de mes} que el equipo respondió primero, en 30 min | primera respuesta del equipo dentro de la ventana | mensaje que abre el turno | — | — | Valor |
+| **Respuestas tardías** (`respuestas_tardias`) | Turnos {de mes} respondidos después de 30 min | primera respuesta (bot o equipo) fuera de la ventana | mensaje que abre el turno | — | — | Valor |
+| **Turnos sin respuesta** (`turnos_sin_respuesta`) | Turnos {de mes} sin ninguna respuesta guardada | sin mensaje del bot ni del equipo antes del siguiente turno, ventana vencida | mensaje que abre el turno | — | turnos en curso | Valor |
+| **Turnos en curso** (`turnos_en_curso`) | Turnos {de mes} con la ventana de 30 min aún abierta | sin respuesta y la ventana termina después de ahora | mensaje que abre el turno | — | — | Valor |
+
+Invariantes: conversaciones = sin intervención + con intervención; turnos del cliente = bot + persona
++ tardías + sin respuesta + en curso. `src/scripts/metricsCheck.ts` los recalcula de forma
+independiente (en TypeScript, desde los mensajes) y compara.
 
 ### 2.3 Cohorte de ventas (ventas que entraron en el periodo, seguidas hasta hoy)
 
@@ -129,6 +166,9 @@ en `src/scripts/metricsCheck.ts` (contra la copia de staging o producción, sesi
 9. La regla de prueba y el filtro de dinero cobrado se importan de un solo módulo: ninguna consulta de
    métricas escribe su propio `'TEST'` ni su propio `status = 'recorded'`
    (`test/unit/metricsContract.test.ts`).
+10. **Conversaciones** (§2.4): las cifras de la pantalla (SQL) = un recálculo independiente en
+    TypeScript desde los mensajes, transiciones y citas del bot; conversaciones = sin intervención +
+    con intervención; turnos = la suma de sus cinco estados.
 
 Ejecutar la comprobación (solo lectura; se niega a correr si el servidor no confirma la sesión de
 solo lectura; imprime solo agregados):

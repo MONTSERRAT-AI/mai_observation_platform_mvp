@@ -25,10 +25,6 @@ const ROLE_DEFS: { role: ConversationRole; label: string; required: boolean }[] 
   { role: "user_message", label: "User message", required: true },
   { role: "ai_response", label: "AI response", required: true },
   { role: "contact_name", label: "Contact name", required: false },
-  // Optional — read only by the value dashboard's evidence contrast (bot replies matched by id).
-  { role: "conversation_id_fallback", label: "Conversation ID fallback (when Conversation ID is empty)", required: false },
-  { role: "reply_record_id", label: "Reply record id (message id the platform returned for the sent reply)", required: false },
-  { role: "reply_channel_id", label: "Reply channel id (channel id of the sent reply, e.g. WhatsApp wamid)", required: false },
 ];
 
 const SAMPLE_SIZE = 10;

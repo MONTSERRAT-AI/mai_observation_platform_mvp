@@ -1,9 +1,9 @@
-# Dashboard de valor: especificación de métricas (v3.2)
+# Dashboard de valor: especificación de métricas (v4)
 
-**Estado:** propuesta para revisión. No hay código del dashboard y **no se ejecutó nada en producción**.
+**Estado:** implementado (`src/db/repositories/valueDashboardSql.ts`). Los nombres y definiciones vigentes de cada métrica están en `docs/data/metrics.md` (§2.2 y §2.4). **v4 (data-4, diciembre de 2026) retiró la puerta de evidencia:** las secciones §5 y §7 quedan solo como historia.
 
 **Archivos:**
-- **`consultas.sql`:** consultas de referencia Q0–Q9, solo lectura.
+- **`consultas.sql`:** copia histórica de las consultas de referencia Q0–Q9 de la entrega v3.1 (el texto vigente, sin Q1/Q1b/Q9, es `valueDashboardSql.ts`).
 - **`pruebas/consultas.test.mjs`:** 14 escenarios sintéticos que verifican que cada consulta mide lo que promete.
 - **`pruebas/mutaciones.py`:** 20 mutaciones que reintroducen los errores encontrados en revisión. Cada una debe hacer fallar al menos una prueba.
 - **Cómo reproducir todo:** §9.
@@ -11,12 +11,13 @@
 **Principios:**
 1. Cada cifra es un **hecho medido** o una **estimación declarada**, y la pantalla dice cuál es. Nada se llama «ahorro» ni «cobro» sin evidencia.
 2. **Un dato desconocido es NULL, nunca 0.** Un 0 significa «medido, y no hubo ninguno».
-3. **Las métricas conversacionales quedan deshabilitadas** («Sin evidencia suficiente») mientras no haya evidencia de instrumentación (§5).
+3. **Las métricas conversacionales se miden con los mensajes que guarda la plataforma** (`handoff_messages`), con el dueño de cada conversación resuelto por `src/conversations/owner.ts`, y se muestran siempre (v4).
 
 **Historial de cambios:**
 
 | Versión | Cambio |
 |---|---|
+| v4 | **Se retira la puerta de evidencia** (data-4): el contraste ejecuciones ↔ mensajes (Q1, Q1b, Q9), la revisión manual, el aviso «Conversaciones sin evidencia» con su diálogo, los mapeos opcionales de la respuesta enviada y su script. Las métricas de conversación (Q2/Q2d, Q3) se calculan **desde los mensajes que guarda MAI**, siempre visibles, y excluyen las conversaciones de prueba (contacto «TEST» o primer toque de un anuncio de prueba). Nombres y definiciones: `docs/data/metrics.md` §2.4. El tiempo liberado sigue igual: solo U3 (reservas de la página). No se borró ni cambió ninguna tabla ni dato (`instrumentation_reviews` y las filas de `field_mappings` siguen ahí, sin uso) |
 | v2 | Resultado e intervención humana separados; turnos con ventana; Q7 desde el inicio del seguimiento; Q1 como contraste; etiquetas de Q4a/Q4b/Q5 |
 | v3.2 | La **respuesta del bot** del contraste (Q1, Q9) se empareja **por id**, no por cercanía: solo cuentan las respuestas que la ejecución **envió** (roles opcionales `reply_record_id` / `reply_channel_id`), y cada una debe estar como mensaje del bot con ese id en su conversación (`conversation_id`, o `conversation_id_fallback` si viene vacío). Motivo: en noviembre de 2026 el emparejamiento temporal marcaba 81,6 % cuando todas las respuestas enviadas estaban registradas |
 | v3.1 | Q9 juzga solo workflows **conversacionales** (un workflow de mantenimiento no bloquea); corregida la afirmación sobre el emparejamiento (evita duplicar evidencia, **no** garantiza parejas correctas); §9 para reproducir |
@@ -32,7 +33,7 @@
 
 **Tenant explícito en ejecuciones:** el filtro de tenant se aplica de forma explícita también a `executions`. Esta tabla tiene llaves foráneas **separadas** a la conexión y al tenant (no una compuesta), así que el tenant **no** se puede deducir de la conexión.
 
-## 2. Conversaciones (solo con evidencia habilitada, §5)
+## 2. Conversaciones (desde los mensajes que guarda la plataforma; siempre visibles desde v4)
 
 ### 2.1 Turnos (Q3)
 
@@ -111,7 +112,7 @@
 
 **Requisitos para mostrarlos:**
 - **Supuestos:** sin supuestos confirmados, la pantalla muestra «Configura tu estimación».
-- **U1 y U2:** dependen de las métricas conversacionales. Mientras estas estén deshabilitadas (§5), el tiempo liberado **solo incluye U3** y lo dice («Solo reservas de la página. Las conversaciones se suman cuando se verifique el registro de mensajes»). Nunca se muestran como 0.
+- **U1 y U2:** el tiempo liberado **solo incluye U3** y lo dice («Solo reservas de la página»); las conversaciones del bot se muestran en su propia tarjeta y todavía no suman a la estimación (v4: queda pendiente de supuestos confirmados para ellas). Nunca se muestran como 0.
 
 **Supuestos** (tabla nueva, versionada y de solo inserción; propuesta, no creada):
 - **Qué guarda cada versión:**
@@ -121,77 +122,9 @@
   - `status`.
 - **Cómo se aplica:** cada día usa la versión confirmada vigente ese día, y el historial queda visible.
 
-## 5. Evidencia de instrumentación
+## 5. Evidencia de instrumentación (retirada en v4)
 
-### 5.1 Contraste automático (Q1, Q1b, Q9)
-
-Las métricas conversacionales dependen de que el workflow **reporte** los mensajes a la plataforma (`POST /api/handoff/v1/messages`, `sender ∈ user|bot`). Contarlos no dice cuántos faltan, así que se contrastan con una segunda fuente independiente: los **turnos reconstruidos de las ejecuciones** de n8n (`conversation_turns`, `src/conversations/deriveTurns.ts`).
-
-**Q1, por workflow, con emparejamiento uno a uno:**
-- **Mensaje del cliente, por cercanía:** cada turno de ejecución se empareja con **a lo sumo un** mensaje del cliente, y cada mensaje con a lo sumo un turno. Se elige la pareja **mutuamente más cercana** en el tiempo.
-  - **Evita duplicar evidencia:** un mismo mensaje no justifica dos turnos.
-  - **No garantiza parejas correctas:** dos mensajes cercanos pueden pertenecer a turnos distintos y emparejarse cruzados. Es un **contraste temporal aproximado**, que puede errar en ambos sentidos (§5.3).
-- **Respuesta del bot, por id (v3.2):**
-  - **Universo:** las ejecuciones del periodo que **enviaron** una respuesta, es decir, en las que alguno de estos roles opcionales extrae un valor:
-    - `reply_record_id`: el id del mensaje que la plataforma devolvió cuando el workflow reportó la respuesta;
-    - `reply_channel_id`: el id que el canal dio al mensaje entregado (en WhatsApp, el `wamid`).
-  - Una respuesta que la ejecución generó pero **decidió no enviar** (otra ejecución la reemplaza, o la conversación pasó a una persona) **no cuenta**.
-  - **Registrada:** existe un mensaje del bot del cliente con ese id (`handoff_messages.id` o `external_message_id`) en **la misma conversación**: `conversation_ref` = el valor de `conversation_id`, o de `conversation_id_fallback` cuando el primero viene vacío (p. ej. un contacto de WhatsApp con `user_id` y sin `wa_id`). Sin conversación conocida no cuenta como registrada.
-  - **Uno a uno:** un mensaje justifica a lo sumo una respuesta (la ejecución más antigua).
-  - No depende de los turnos: también cubre las ejecuciones de las que no se reconstruyó turno.
-
-**Q1b, workflows con ejecuciones que no se pueden contrastar:**
-- **`sin_mapeos_configurados`:** no tiene los roles `conversation_id` y `user_message` en `field_mappings` (`mapping_kind = 'conversation'`). Nunca habrá turnos. Incluye los mapeos incompletos y devuelve los roles que sí existen.
-- **`mapeos_sin_turnos`:** tiene los dos roles, pero no se reconstruyó ningún turno en el periodo. Puede ser una extracción fallida, ejecuciones que no son mensajes o una derivación aún no ejecutada.
-
-**Q9, decisión automática por workflow:**
-- **Solo juzga workflows conversacionales:** los que tienen algún mapeo de conversación o reportaron mensajes en el periodo.
-  - Los demás (por ejemplo, de mantenimiento) aparecen como `no_conversacional` y **no bloquean**.
-  - **Riesgo residual:** un workflow de atención que no reporta mensajes **y** no tiene mapeos se vería como no conversacional. Por eso la revisión manual (§7) también **confirma la lista** de workflows conversacionales.
-- **Estados posibles:**
-  - `sin_ejecuciones_para_contrastar` (reportó mensajes, pero no hay ejecuciones ingeridas que contrastar);
-  - `sin_mapeos_configurados`;
-  - `mapeos_sin_turnos`;
-  - `muestra_insuficiente` (menos de `minimo` turnos; propuesta: 50);
-  - `por_debajo_del_umbral` (alguna proporción por debajo de `umbral`, o desconocida);
-  - `contraste_suficiente`.
-- **Qué mide:**
-  - turnos con conversación registrada;
-  - turnos con mensaje del cliente registrado;
-  - respuestas **enviadas** registradas por id como mensaje del bot (sobre las enviadas).
-- **Proporción sin datos:** es **NULL**, no 0 %. Por ejemplo, sin mapeo de id de respuesta (`reply_record_id` / `reply_channel_id`), o sin respuestas enviadas en el periodo, esa proporción es desconocida, y una evidencia incompleta **no habilita**.
-- **`habilitable`:** se cumple solo si hay **al menos un** workflow conversacional y **todos** los conversacionales están en `contraste_suficiente`.
-- **Sin datos:** un cliente sin ejecuciones ni mensajes no devuelve filas, y uno con solo workflows de mantenimiento tampoco es habilitable.
-
-### 5.2 Regla de habilitación (para el futuro código del dashboard)
-
-Las métricas conversacionales (Q2, Q3 y U1/U2 en el tiempo) se muestran **solo si se cumplen las dos condiciones:**
-1. Q9 devuelve `habilitable = true` para el cliente y el periodo.
-2. Hay una **revisión manual aprobada** y vigente para ese cliente (§7), que alguien registró con fecha y responsable.
-
-**Si falta cualquiera de las dos:**
-- se muestra «Sin evidencia suficiente» con el motivo (por ejemplo, «el workflow X no registra las respuestas del bot»);
-- **ningún número**, ni siquiera 0.
-- Las métricas de citas (Q4a, Q4b, Q5, Q6, Q7) **no dependen** de esta regla.
-
-### 5.3 Limitaciones que conserva el contraste temporal
-
-1. **Relojes distintos.**
-   - **La hora del turno** es `executions.started_at`, el reloj de n8n (`deriveTurns.ts:104`).
-   - **La hora del mensaje** es la que envía el workflow en `occurred_at` (opcional). Si no la envía, es la hora de **recepción** en la plataforma (`messages/route.ts:91-99`).
-   - **El riesgo:** un desfase de reloj o una cola de envío mayor que la `tolerancia` desempareja turnos que sí se registraron, lo que hace subestimar.
-2. **La tolerancia es un compromiso.**
-   - **Si es amplia,** puede emparejar un mensaje con el turno equivocado de la misma conversación, porque dos mensajes cercanos pueden pertenecer a turnos distintos. El emparejamiento uno a uno evita usar un mensaje dos veces, pero **no** garantiza que la pareja sea la correcta: el resultado puede salir mejor o peor que la realidad.
-   - **Si es estrecha,** pierde las respuestas lentas o en cola.
-3. **Ráfagas.** Varios mensajes del cliente en pocos segundos pueden generar una sola ejecución o varias. La pareja mutua más cercana puede dejar sin pareja turnos reales (lo que subestima) o cruzar parejas (lo que oculta un faltante).
-4. **Clave de conversación.** El contraste exige que la clave extraída por el mapeo (`conversation_turns.conversation_id`) sea **la misma** que `conversations.conversation_ref`. Si el workflow usa claves distintas en cada lado, todo aparece como no registrado, aunque sí lo esté.
-5. **Cobertura de la segunda fuente.** Las ejecuciones no ingeridas, la derivación pendiente o con errores, y los workflows sin mapeos no aparecen como turnos. **Lo que n8n nunca ejecutó o no ingerimos es invisible para ambas fuentes.**
-6. **Contenido.** Solo se contrastan la presencia y el tiempo, no el texto. Un mensaje registrado podría no ser exactamente el de esa ejecución.
-7. **Reintentos.**
-   - **Reenvíos:** se deduplican por `external_message_id` cuando el workflow lo envía.
-   - **Reejecuciones:** reemplazan su turno por ejecución, pero pueden crear otro turno si son ejecuciones distintas.
-
-**Por estas limitaciones, Q9 solo sirve para descartar o habilitar provisionalmente.** La confirmación requiere la revisión manual de §7. Sus parámetros (`tolerancia`, `ventana`, `umbral`, `minimo`) son un punto de partida, **no** una certificación de fiabilidad.
+Hasta v3.2, las métricas conversacionales solo se mostraban si un contraste automático entre los turnos reconstruidos de las ejecuciones de n8n y los mensajes registrados (Q1, Q1b, Q9) superaba un umbral **y** había una revisión manual aprobada. En v4 se retiró: las métricas se calculan directamente desde los mensajes que guarda la plataforma y se muestran siempre. La investigación de noviembre de 2026 mostró que todas las respuestas enviadas estaban registradas y que el contraste medía mal. Las limitaciones que siguen siendo ciertas para cualquier cifra conversacional: lo que el workflow nunca reportó a la plataforma no aparece; la hora de un mensaje es la que envía el workflow (`occurred_at`) o la de recepción.
 
 ## 6. Evidencia y pruebas
 
@@ -211,6 +144,8 @@ Las métricas conversacionales (Q2, Q3 y U1/U2 en el tiempo) se muestran **solo 
 | Origen y seguimiento | CHECK `contacts.origin_kind`; `attribution_settings.tracking_started_at` (`migrations/1808000000000_attribution.ts:109`) |
 | Sin pagos | No existe ninguna tabla de pagos (`1798000000001_products.ts:6`) |
 | Ejecuciones con error | `status IN ('error','crashed')` (`src/db/repositories/analytics.ts:95`) |
+
+> **v4:** con Q1, Q1b y Q9 se retiraron los escenarios 6 a 12 y sus mutaciones. La suite del repositorio (`test/value-dashboard/run-spec.mjs`) corre hoy 9 escenarios (los de Q2, Q3, Q4, Q5 y Q7 de abajo, más «una conversación de un contacto TEST no cuenta» y «Q8 filtra el tenant») y 14 mutaciones, todas detectadas. Las tablas siguientes son las de la entrega v3.1.
 
 ### 6.2 Pruebas: 14 de 14 pasan contra la base local de pruebas, en transacciones que se deshacen
 
@@ -258,21 +193,9 @@ Las métricas conversacionales (Q2, Q3 y U1/U2 en el tiempo) se muestran **solo 
 
 **Lo que no comprobé:** datos de producción (no los consulté, según lo pedido) ni qué workflows de producción tienen mapeos o reportan mensajes.
 
-## 7. Comprobación acotada en producción (pendiente; no ejecutada)
+## 7. Comprobación en producción (v4)
 
-1. **Contraste automático, de solo lectura:**
-   - Q0, Q1, Q1b y Q9 para **un** cliente y **un** periodo (14 días);
-   - la ejecuta quien tenga acceso de lectura, con **autorización expresa**;
-   - parámetros de partida (no son una certificación): `ventana` 30 min, `tolerancia` 2 min, `umbral` 0,95, `minimo` 50.
-2. **Revisión manual.**
-   - **Lista de workflows:** primero se **confirma** qué workflows son conversacionales; los que Q9 marca como `no_conversacional` deben serlo de verdad.
-   - **Muestra:** luego se revisan 20 ejecuciones elegidas al azar de cada workflow de atención. Para cada una:
-   - ¿están el mensaje del cliente y la respuesta del bot en la conversación correcta de la plataforma?
-   - ¿la diferencia de hora cabe en la tolerancia?
-   - ¿la clave de conversación es la misma en ambos lados?
-3. **Criterio, fijado antes de mirar los datos:** se habilita solo si Q9 da `habilitable` y la muestra manual tiene ≥ 95 % de casos correctos (19 de 20). Si no, primero se corrige el workflow.
-4. **Registro:** el resultado, con fecha, responsable y versión de la metodología, se guarda como la «revisión manual aprobada» de §5.2.
-5. **Citas:** se mide el porcentaje de citas del bot con `source_conversation_id`, que condiciona U2.
+La revisión manual se retiró con la puerta de evidencia. La comprobación vigente es `src/scripts/metricsCheck.ts` (solo lectura, solo agregados): compara las cifras de conversación de la pantalla con un recuento independiente en TypeScript desde los mensajes (`src/metrics/conversationRecount.ts`), además de los puentes de citas y dinero (`docs/data/metrics.md` §3).
 
 ## 8. Alcance de V1
 
@@ -283,11 +206,10 @@ Las métricas conversacionales (Q2, Q3 y U1/U2 en el tiempo) se muestran **solo 
 - cohorte de clientes nuevos (Q7 / Q7s);
 - salud de las automatizaciones (Q8).
 
-**Solo con evidencia habilitada (§5.2):** conversaciones por clase (Q2), turnos y tiempo de respuesta (Q3), y U1/U2 en el tiempo.
+- conversaciones por clase (Q2/Q2d), turnos y tiempo de respuesta (Q3), desde los mensajes que guarda la plataforma (v4).
 
 **Estimación** (solo con supuestos confirmados): tiempo liberado y su valor, con la fórmula visible e indicando qué unidades incluye.
 
-**Para la agencia:** el estado de la evidencia (Q1, Q1b, Q9) por workflow.
 
 ## 9. Cómo reproducir las pruebas
 
