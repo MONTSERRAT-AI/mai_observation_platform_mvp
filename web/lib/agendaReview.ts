@@ -12,6 +12,8 @@ export function reviewByAppointment(input: {
   timeZone: string;
   siteHours: WeeklyHours;
   staffHours: Map<string, WeeklyHours>;
+  /** FASE 3 · each professional's closing margin in minutes (absent / 0 = off). */
+  closingMargins?: Map<string, number>;
   appointments: Array<{ id: string; staff_id: string; status: string; start_at: Date; service_end_at: Date }>;
   /** Dated blocks (schedule_exceptions) in range. */
   blocks: Array<{ staff_id: string | null; starts_at: Date; ends_at: Date }>;
@@ -39,6 +41,7 @@ export function reviewByAppointment(input: {
           ...input.occurrences.filter((o) => o.kind === "block" && o.staff_id === a.staff_id).map((o) => ({ from: o.from, until: o.until })),
         ],
         siteBlocks,
+        closingMarginMin: input.closingMargins?.get(a.staff_id) ?? 0,
       },
     );
     if (reasons.length > 0) out.set(a.id, reasons);

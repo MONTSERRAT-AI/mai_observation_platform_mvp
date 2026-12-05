@@ -1,4 +1,4 @@
-import { hoursToSpans } from './availability.js';
+import { hoursToSpans, startsInside, withClosingMargin } from './availability.js';
 import { intersect, normalize, subtract, type Span } from './intervals.js';
 import { localDatesInRange, utcToZonedParts, zonedPartsToUtc } from './timezone.js';
 import type { WeeklyHours } from './types.js';
@@ -49,6 +49,12 @@ export interface PastIntervalInput {
   /** When the service itself ends — must be ≤ now. */
   serviceEnd: Date;
   now: Date;
+  /** FASE 3 · the professional's closing margin (0/absent = off). With it, the interval may run
+   *  up to N minutes past their end of shift (and past the site's closing), provided the
+   *  service STARTS inside working time — the engine's rule (availability.ts). */
+  closingMarginMin?: number;
+  /** The service start (needed only with a margin: the start must be inside working time). */
+  startAt?: Date;
 }
 
 const spans = (xs: Array<{ from: Date; until: Date }>): Span[] => xs.map((x) => ({ start: x.from.getTime(), end: x.until.getTime() }));
@@ -78,6 +84,18 @@ export function checkPastInterval(input: PastIntervalInput): PastProblem[] {
   }
   siteOpen = normalize(siteOpen);
   staffWork = normalize(staffWork);
+  // Closing margin: the tail after the end of shift counts as open AND worked for the interval,
+  // as long as the service starts inside working time (else the margin does not apply at all).
+  const margin = input.closingMarginMin ?? 0;
+  if (margin > 0) {
+    const work = intersect(siteOpen, staffWork);
+    const start = (input.startAt ?? input.from).getTime();
+    if (startsInside(start, work)) {
+      const extended = withClosingMargin(work, staffWork, margin);
+      siteOpen = normalize([...siteOpen, ...extended]);
+      staffWork = normalize([...staffWork, ...extended]);
+    }
+  }
 
   if (!siteHasHours) {
     out.push({ code: 'site_closed_day', from: input.from, until: input.until });

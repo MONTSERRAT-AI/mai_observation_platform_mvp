@@ -24,6 +24,7 @@ import type {
 import { MError, MSection } from "./FullScreen";
 import { CertForm, categoryClass, employmentLabel, HoursForm, ProfileForm } from "./forms";
 import { PresenceChip } from "./TeamList";
+import { ClosingMarginCard, marginKey } from "../../staff/ClosingMarginCard";
 import { citas, fmtHM, hoursEs, inheritsSiteHours, toMin, weekRows, WEEK_ORDER, type Presence, type Weekly } from "./presence";
 
 type Layer = null | "menu" | "profile" | "hours" | "services" | "cert" | "deactivate" | { cert: StaffCertification };
@@ -52,6 +53,7 @@ export function TeamMember({
   listHref,
   onToast,
   photoUploadEnabled = false,
+  canApplyClosingMarginAll,
 }: {
   clientId: string;
   member: StaffMember;
@@ -70,6 +72,8 @@ export function TeamMember({
   listHref: string;
   onToast: (msg: string) => void;
   photoUploadEnabled?: boolean;
+  /** FASE 3: may apply one closing margin to the whole site (checked again on the server). */
+  canApplyClosingMarginAll?: boolean;
 }) {
   const router = useRouter();
   const [layer, setLayer] = useState<Layer>(null);
@@ -254,6 +258,22 @@ export function TeamMember({
             ))}
           </div>
         </MSection>
+
+        <ClosingMarginCard
+          key={marginKey(member.id, member.closingMargin)}
+          clientId={clientId}
+          staffId={member.id}
+          staffName={member.name}
+          siteId={member.siteId}
+          siteName={member.siteName}
+          margin={member.closingMargin}
+          canEdit
+          canApplyAll={canApplyClosingMarginAll ?? false}
+          onSaved={(m) => {
+            onToast(m);
+            router.refresh();
+          }}
+        />
 
         <MSection
           title="Perfil"

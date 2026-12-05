@@ -46,6 +46,11 @@ function toSpans(ranges: Array<{ from: Date; until: Date }>): Span[] {
  * (so service + buffers never cross a closure, break, or exception). Finally
  * filter by min_notice and booking_horizon.
  *
+ * CLOSING MARGIN (per professional, `closing_margin_min`): the free time extends past the end
+ * of shift by the margin (withClosingMargin) while the START must stay inside working time — a
+ * 50-min service at 18:30 with a 19:00 shift and a 20-min margin ends 19:20 and is offered; at
+ * 18:40 it would end 19:30 and is not.
+ *
  * EXACT-START mode (`exactStarts`): instead of the grid, only the given starts are tested,
  * with the very same fit / notice / horizon rules — a team booking at 14:07 is valid iff it
  * would be valid on a 1-minute grid.
@@ -105,7 +110,11 @@ export function computeAvailability(req: AvailabilityRequest): Slot[] {
         ? normalize(hoursToSpans(st.working_hours, date, weekday, site.timezone))
         : siteOpen;
 
-      let free = intersect(siteOpen, staffWork);
+      // Working time: a start must fall inside it. With a closing margin, the service may run
+      // past the end of shift (and past the site's closing) — `free` grows, the starts don't.
+      const work = intersect(siteOpen, staffWork);
+      const margin = st.closing_margin_min ?? 0;
+      let free = withClosingMargin(work, staffWork, margin);
       free = subtract(free, siteExc);
       free = subtract(free, toSpans(st.exceptions));
       free = subtract(free, toSpans(st.busy));
@@ -127,6 +136,7 @@ export function computeAvailability(req: AvailabilityRequest): Slot[] {
           const blockedFrom = s - bufBeforeMs;
           const blockedUntil = s + durMs + bufAfterMs;
           if (blockedFrom < span.start || blockedUntil > span.end) continue; // must fit fully
+          if (margin > 0 && !startsInside(s, work)) continue; // the margin never adds a START
           if (s < rangeStart || s + durMs > rangeEnd) continue; // within requested window
           if (s < minStart || s > maxStart) continue; // min-notice + horizon
           const entry = byStart.get(s) ?? new Map<string, number>();
@@ -172,6 +182,30 @@ function chooseStaff(
 }
 
 export type { StaffAvailabilityInput };
+
+/**
+ * FASE 3 · CLOSING MARGIN — the time a professional's service may OCCUPY on a day: their working
+ * time (site ∩ professional) plus, when the margin is on, the tail from the end of the last
+ * working span to `marginMin` after THEIR end of shift (the end of their last range that day —
+ * «hora de salida»; the site's last range when they inherit it). The tail ignores the site's
+ * closing time on purpose (the professional stays to finish); breaks, time off, closures and
+ * appointments are subtracted from it afterwards like from any other time. A margin of 0, or a
+ * day with no working time, returns `work` unchanged — exactly today's behaviour.
+ * A START must still fall inside `work` (startsInside).
+ */
+export function withClosingMargin(work: Span[], staffWork: Span[], marginMin: number): Span[] {
+  if (!(marginMin > 0) || work.length === 0 || staffWork.length === 0) return work;
+  const shiftEnd = staffWork[staffWork.length - 1].end;
+  const lastWorkEnd = work[work.length - 1].end;
+  const tailEnd = shiftEnd + marginMin * MS_PER_MIN;
+  if (tailEnd <= lastWorkEnd) return work;
+  return normalize([...work, { start: lastWorkEnd, end: tailEnd }]);
+}
+
+/** Does a service starting at `t` start inside working time (half-open spans)? */
+export function startsInside(t: number, work: Span[]): boolean {
+  return work.some((w) => t >= w.start && t < w.end);
+}
 
 /** Local-midnight epoch ms of the day containing `at` in `timeZone`. */
 function localMidnight(at: Date, timeZone: string): number {

@@ -783,6 +783,8 @@ export async function planPastAttendance(params: {
     until: blockedUntil,
     serviceEnd,
     now: params.now,
+    startAt: params.startAt,
+    closingMarginMin: staff.closing_margin_min ?? 0,
   });
   const overlapping = await listStaffAppointmentsOverlapping(params.tenantId, params.siteId, staff.id, blockedFrom, blockedUntil);
   return {
