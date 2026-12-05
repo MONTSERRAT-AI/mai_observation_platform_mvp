@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Icon, ICON, M_SMALL, MButton, MConfirm, MPill, MToggle, Sheet } from "@/components/scheduling/mobile/kit";
-import { serviceCategory } from "@/lib/agendaCategory";
+import { serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
 import {
   addStaffCertificationAction,
   createStaffAction,
@@ -38,10 +38,10 @@ export const EMPLOYMENT_ES: { value: string; label: string }[] = [
 ];
 export const employmentLabel = (v: string | null) => EMPLOYMENT_ES.find((t) => t.value === v)?.label ?? null;
 
-/** The category dot class for a service (kit pastels: u-m-cut|grooming|color|feature). */
-export function categoryClass(name: string, category?: string | null): string {
-  const c = serviceCategory(name, category);
-  return c === "cut" || c === "grooming" || c === "color" || c === "feature" ? `u-m-${c}` : "u-m-neutral";
+/** fase-2 A: the dot class of a service — its own palette colour (lib/serviceColor) on the
+ *  phone kit's `--m-dot` / `--m-fill` slots (`.u-m-svc`). */
+export function categoryClass(name: string, category?: string | null, color?: string | null): string {
+  return `${serviceColorClass(serviceColorOf({ name, category, color }))} u-m-svc`;
 }
 
 /** "Salir con cambios pide confirmación real" — the safe option first, with the focus. */
@@ -618,7 +618,7 @@ function CreateFormBody({
         ) : (
           <div className="flex flex-wrap gap-2">
             {active.map((s) => (
-              <span key={s.id} className={categoryClass(s.name, s.category)}>
+              <span key={s.id} className={categoryClass(s.name, s.category, s.color)}>
                 <MPill
                   selected={serviceIds.includes(s.id)}
                   dot="flex-none"

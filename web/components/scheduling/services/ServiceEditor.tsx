@@ -19,7 +19,9 @@ import { runServiceSave, type PersistedService } from "@/lib/serviceSave";
 import { SERVICE_DESCRIPTION_MAX } from "@/lib/serviceDescription";
 import type { BookingCategory, Service, Site, Staff } from "../AdminPanel";
 import { Alert, Avatar, Button, Field, INPUT, TEXTAREA, buttonClass, segmentClass, segmentShell } from "../ui/system";
-import { CATEGORY_CHOICES, categoryDot } from "./categories";
+import { CATEGORY_CHOICES } from "./categories";
+import { ServiceColorPicker } from "./ServiceColorPicker";
+import { nextServiceColor, serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
 import { EditorFrame, EditorHeader, EditorSection, ErrorSummary, MetaChip, SaveBar, countChanges, type SummaryError } from "@/components/ui/module/Editor";
 import { AffixInput, CheckItem, CheckList, ChoiceChips, FieldGroup, Notice, ToggleRow } from "@/components/ui/module/FormKit";
 import { DiscardChanges } from "@/components/ui/module/ConfirmLayer";
@@ -71,9 +73,14 @@ function initialPage(mode: Mode): PageForm {
   };
 }
 
+/** A stable empty list (a default `[]` would re-create the initial form every render). */
+const NO_SERVICES: Service[] = [];
+
 export interface FormState {
   name: string;
   category: string;
+  /** fase-2 A: the palette colour ("" = let the server give the next unused one). */
+  color: string;
   description: string;
   featured: boolean;
   duration: string;
@@ -101,12 +108,14 @@ export function validate(f: FormState, mode: Mode): Partial<Record<keyof FormSta
 
 /** The form as the editor opens it — an existing service's stored values, or a new
  *  one's defaults. Shared with the phone editor (mobile/config/ServicesMobile.tsx). */
-export function initialForm(mode: Mode, sites: Site[], staff: Staff[], siteServiceMap: Record<string, string[]>): FormState {
+export function initialForm(mode: Mode, sites: Site[], staff: Staff[], siteServiceMap: Record<string, string[]>, services: Service[] = []): FormState {
   if (mode.kind === "edit") {
     const s = mode.service;
     return {
       name: s.name,
       category: s.category ?? "",
+      // The colour it wears today (a never-chosen one: its family's) is its starting value.
+      color: serviceColorOf(s),
       description: s.description ?? "",
       featured: s.featured,
       duration: String(s.duration_min),
@@ -120,6 +129,8 @@ export function initialForm(mode: Mode, sites: Site[], staff: Staff[], siteServi
   return {
     name: "",
     category: mode.category ?? "",
+    // «New services get the next unused colour» — preselected, so what is shown is what is saved.
+    color: services.length > 0 ? nextServiceColor(services.filter((x) => x.active).map((x) => serviceColorOf(x))) : "",
     description: "",
     featured: false,
     duration: "60",
@@ -146,6 +157,7 @@ export async function saveServiceForm(clientId: string, persisted: PersistedServ
         bufferBeforeMin: Number(form.bBefore || 0),
         bufferAfterMin: Number(form.bAfter || 0),
         category: form.category === "" ? null : form.category,
+        color: form.color === "" ? null : form.color,
       },
       featured: form.featured,
       siteIds: form.siteIds,
@@ -173,7 +185,7 @@ export function ServiceEditor({
   staff,
   siteServiceMap,
   bookingCategories = [],
-  allServices = [],
+  allServices = NO_SERVICES,
   initialSection,
   backLabel = "Volver",
   onClose,
@@ -197,7 +209,7 @@ export function ServiceEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const initial = useMemo<FormState>(() => initialForm(mode, sites, staff, siteServiceMap), [mode, sites, staff, siteServiceMap]);
+  const initial = useMemo<FormState>(() => initialForm(mode, sites, staff, siteServiceMap, allServices), [mode, sites, staff, siteServiceMap, allServices]);
   const initialPageForm = useMemo(() => initialPage(mode), [mode]);
   // The image uploads at once, so it needs a saved service: an existing one (a new service
   // gets its image after the first Guardar, when the editor reopens it).
@@ -327,7 +339,7 @@ export function ServiceEditor({
   const differs = (keys: (keyof FormState)[]) => keys.some((k) => JSON.stringify(initial[k]) !== JSON.stringify(effective[k]));
   const errIn = (keys: (keyof FormState)[]) => (attempted ? keys.filter((k) => errors[k]).length : 0);
   const sectionMeta = [
-    { id: "svc-basic", label: "Información básica", dirty: differs(["name", "category", "description", "featured"]), errors: errIn(["name", "description"]) },
+    { id: "svc-basic", label: "Información básica", dirty: differs(["name", "color", "category", "description", "featured"]), errors: errIn(["name", "description"]) },
     { id: "svc-pricing", label: "Precio y duración", dirty: differs(["duration", "price", "bBefore", "bAfter"]), errors: errIn(["duration", "price", "bBefore", "bAfter"]) },
     { id: "svc-staff", label: "Profesionales", dirty: differs(["staffIds"]) },
     { id: "svc-sites", label: "Sedes", dirty: differs(["siteIds"]), errors: errIn(["siteIds"]) },
@@ -365,7 +377,7 @@ export function ServiceEditor({
         eyebrow={mode.kind === "edit" ? (archived ? "Servicio archivado" : "Editar servicio") : "Catálogo · Servicios"}
         chips={
           <>
-            <MetaChip dot={categoryDot(form.category)}>{catLabel}</MetaChip>
+            <MetaChip dot={form.color ? `${serviceColorClass(form.color)} u-svc-dot` : undefined}>{catLabel}</MetaChip>
             <MetaChip>{form.duration.trim() ? `${form.duration.trim()} min` : "Sin duración"}</MetaChip>
             <MetaChip>{priceText}</MetaChip>
             <MetaChip>{`${form.staffIds.length} profesional${form.staffIds.length === 1 ? "" : "es"}`}</MetaChip>
@@ -401,13 +413,11 @@ export function ServiceEditor({
           <Field label="Nombre" error={show("name")}>
             <input id="svc-f-name" value={form.name} onChange={(e) => set("name", e.target.value)} onBlur={touch("name")} maxLength={160} placeholder="Ej. Corte clásico" aria-invalid={Boolean(show("name"))} className={INPUT} />
           </Field>
-          <FieldGroup legend="Categoría" hint="Define el color automático de sus citas en la agenda. No es la agrupación de la página de reservas.">
-            <ChoiceChips
-              name="svc-category"
-              value={form.category}
-              options={CATEGORY_CHOICES.map((c) => ({ value: c.value, label: c.label, dot: categoryDot(c.value) }))}
-              onChange={(v) => set("category", v)}
-            />
+          <FieldGroup legend="Color" hint="El color de sus citas en la agenda.">
+            <ServiceColorPicker name="svc-color" value={form.color} onChange={(v) => set("color", v)} />
+          </FieldGroup>
+          <FieldGroup legend="Categoría" hint="Agrupa el servicio en este catálogo. No es la agrupación de la página de reservas.">
+            <ChoiceChips name="svc-category" value={form.category} options={CATEGORY_CHOICES.map((c) => ({ value: c.value, label: c.label }))} onChange={(v) => set("category", v)} />
           </FieldGroup>
           <Field label="Descripción" optional hint="Se muestra en la reserva en línea." error={show("description")}>
             <textarea
@@ -580,6 +590,7 @@ export function ServiceEditor({
 
 const FIELD_NAME: Record<keyof FormState, string> = {
   name: "Nombre",
+  color: "Color",
   category: "Categoría",
   description: "Descripción",
   featured: "Destacado",

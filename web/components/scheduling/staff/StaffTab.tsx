@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/icons";
 import { StaffCreateDrawer } from "./StaffCreateDrawer";
 import { AgAvatar, AgPageHeader, agTintAt, StateChip, usePopover } from "../agenda/AgendaChrome";
-import { apptCategoryClass, serviceCategory } from "@/lib/agendaCategory";
 import { updateStaffCommissionAction } from "@/lib/paymentActions";
 import { SidePanel } from "../agenda/SidePanel";
 import { BreakWeekPanel } from "../agenda/BreakWeekPanel";
@@ -61,8 +60,10 @@ export interface StaffServiceOpt {
   active: boolean;
   durationMin: number;
   description: string | null;
-  /** services.category — the colour family on the phone screens (optional). */
+  /** services.category — the old colour family (optional; the fallback of `color`). */
   category?: string | null;
+  /** fase-2 A: the service's palette colour (services.color, optional). */
+  color?: string | null;
 }
 export interface StaffCertification {
   id: string;
@@ -784,7 +785,7 @@ function StaffDetail({
                         <span className="truncate text-[14px]">{x.contactName ?? "Sin contacto"}</span>
                         <span className="truncate text-[12.5px] text-muted">{x.serviceName}</span>
                       </span>
-                      <StateChip status={x.status} size="sm" toneClass={`u-appt-service ${apptCategoryClass(serviceCategory(x.serviceName, services.find((sv) => sv.id === x.serviceId)?.category))}`} />
+                      <StateChip status={x.status} size="sm" />
                     </li>
                   ))}
                 </ul>

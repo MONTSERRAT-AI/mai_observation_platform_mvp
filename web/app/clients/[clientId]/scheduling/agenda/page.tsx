@@ -6,7 +6,8 @@ import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import { can, canAccessSchedulingSite, canAccessSchedulingStaff, isSchedulingStaff } from "@/lib/access";
 import { listSites } from "@worker/db/repositories/scheduling/sites.js";
 import { effectiveMargin, listClosingMargins, listStaff } from "@worker/db/repositories/scheduling/staff.js";
-import { listServicesForSite } from "@worker/db/repositories/scheduling/services.js";
+import { listServices, listServicesForSite } from "@worker/db/repositories/scheduling/services.js";
+import { serviceColorOf } from "@/lib/serviceColor";
 import { listAppointments, getAppointmentById } from "@worker/db/repositories/scheduling/appointments.js";
 import { listExceptions } from "@worker/db/repositories/scheduling/exceptions.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
@@ -137,7 +138,7 @@ export default async function ClientAgendaPage({
   const prevStart = new Date(rangeStart.getTime() - rangeMs);
   const prevEnd = new Date(rangeStart.getTime());
 
-  const [allStaff, services, appts, prevAppts, crmEnabled, inboxEnabled, exceptions, weekAppts, occurrences] = await Promise.all([
+  const [allStaff, services, catalogue, appts, prevAppts, crmEnabled, inboxEnabled, exceptions, weekAppts, occurrences] = await Promise.all([
     // includeInactive: a deactivated barber must still get a lane IF they have
     // appointments in the VISIBLE RANGE — otherwise their (intact) appointments have
     // nowhere to render and disappear. Note the range is now day OR week, so this
@@ -145,6 +146,9 @@ export default async function ClientAgendaPage({
     // staff only (AgendaView).
     listStaff(tenantId, { siteId: site.id, clientId: client.id, includeInactive: true }),
     listServicesForSite(tenantId, site.id),
+    // fase-2 A: the whole catalogue (archived too), only for the COLOUR of each appointment's
+    // service — a service later archived or taken off this site keeps its colour on its history.
+    listServices(tenantId, client.id, true),
     // A staff login SEES the whole site (all columns) for context — the site is already
     // pinned to their one site by canAccessSchedulingSite (the `sites` filter above), and
     // their WRITE is restricted to their own column by the scheduling actions.
@@ -223,8 +227,9 @@ export default async function ClientAgendaPage({
   const initialStaffId = sp.staff && isUuid(sp.staff) && staff.some((s) => s.id === sp.staff) ? sp.staff : null;
   const initialApptId = sp.appt && isUuid(sp.appt) && appts.some((a) => a.id === sp.appt) ? sp.appt : null;
 
-  // serviceId → stored category, built once for the whole board.
-  const serviceCategoryById = new Map(services.map((s) => [s.id, s.category]));
+  // serviceId → stored category and palette colour, built once for the whole board.
+  const serviceCategoryById = new Map(catalogue.map((s) => [s.id, s.category]));
+  const serviceColorById = new Map(catalogue.map((s) => [s.id, serviceColorOf(s)]));
 
   // TIME OFF blocks in the visible window (site-wide + per-staff). A STAFF login sees only
   // its OWN blocks and site closures (matrix: "own only"); everyone else sees them all. The
@@ -311,7 +316,7 @@ export default async function ClientAgendaPage({
       // query. They only drive the "closed" hatching of a day / barber lane.
       openingHours={site.opening_hours}
       staff={staff.map((s) => ({ id: s.id, name: s.name, active: s.active, workingHours: s.working_hours, photoUrl: s.public_photo_url }))}
-      services={services.map((s) => ({ id: s.id, name: s.name, duration_min: s.effective_duration_min, category: s.category, price: s.effective_price }))}
+      services={services.map((s) => ({ id: s.id, name: s.name, duration_min: s.effective_duration_min, category: s.category, color: serviceColorOf(s), price: s.effective_price }))}
       view={view}
       kpis={summarise(appts)}
       previousKpis={summarise(prevAppts)}
@@ -331,6 +336,9 @@ export default async function ClientAgendaPage({
         // removed from the site yields undefined → the card falls back to inferring
         // the family from the snapshot name, exactly as before this column existed.
         service_category: serviceCategoryById.get(a.service_id) ?? null,
+        // fase-2 A: the block's colour — the live service's palette colour; a service that no
+        // longer exists falls back to the family its snapshot name suggests (as before).
+        service_color: serviceColorById.get(a.service_id) ?? serviceColorOf({ name: a.service_name_snapshot }),
         duration_min: a.duration_min_snapshot,
         price: a.price_snapshot,
         status: a.status,

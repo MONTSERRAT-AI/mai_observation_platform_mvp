@@ -1,5 +1,6 @@
 import { query, firstRowOrThrow, withTransaction } from '../../client.js';
 import { matchByName, type NameMatch } from '../../../scheduling/nameMatch.js';
+import { colorForFamily, nextServiceColor, type ServiceColor } from '../../../scheduling/serviceColors.js';
 
 /**
  * Services repository — the per-CLIENT service catalogue (tenant_id + client_id) plus
@@ -40,6 +41,10 @@ export interface ServiceRow {
    *  said, and the caller falls back to matching keywords in the NAME (see
    *  web/lib/agendaCategory.ts). CHECK-constrained to the families that have a palette. */
   category: ServiceCategory | null;
+  /** fase-2 A: the colour this service wears on the Agenda, one of the curated palette
+   *  (src/scheduling/serviceColors.ts, CHECK-constrained). NULL = never chosen: the screens show
+   *  the colour its family gave it (`colorForFamily(category)`, else the name fallback). */
+  color: ServiceColor | null;
   /** Booking-page presentation (migration 1804) — read by the page and its editor only;
    *  the agenda and the bot ignore it. See bookingCategories.ts. */
   public_category_id: string | null;
@@ -189,12 +194,25 @@ export interface CreateServiceInput {
   bufferBeforeMin?: number;
   bufferAfterMin?: number;
   category?: ServiceCategory | null;
+  /** The chosen colour. Absent / null → the next colour none of the client's services wears. */
+  color?: ServiceColor | null;
 }
 
-const INSERT_SERVICE_SQL = `INSERT INTO services (tenant_id, client_id, name, description, duration_min, price, buffer_before_min, buffer_after_min, category)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`;
+const INSERT_SERVICE_SQL = `INSERT INTO services (tenant_id, client_id, name, description, duration_min, price, buffer_before_min, buffer_after_min, category, color)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`;
 
-const insertServiceParams = (input: CreateServiceInput): unknown[] => [
+/** The colours the client's ACTIVE services wear today (a never-chosen one counts as its
+ *  family's colour), for «the next unused colour». */
+const USED_COLORS_SQL = `SELECT color, category FROM services WHERE tenant_id = $1 AND client_id = $2 AND active = true`;
+
+type UsedColorsRead = (sql: string, params: unknown[]) => Promise<{ rows: Array<{ color: string | null; category: string | null }> }>;
+async function colorForNewService(read: UsedColorsRead, input: CreateServiceInput): Promise<ServiceColor> {
+  if (input.color) return input.color;
+  const r = await read(USED_COLORS_SQL, [input.tenantId, input.clientId]);
+  return nextServiceColor(r.rows.map((row) => row.color ?? (row.category ? colorForFamily(row.category) : null)));
+}
+
+const insertServiceParams = (input: CreateServiceInput, color: ServiceColor): unknown[] => [
   input.tenantId,
   input.clientId,
   input.name,
@@ -204,10 +222,11 @@ const insertServiceParams = (input: CreateServiceInput): unknown[] => [
   input.bufferBeforeMin ?? 0,
   input.bufferAfterMin ?? 0,
   input.category ?? null,
+  color,
 ];
 
 export async function createService(input: CreateServiceInput): Promise<ServiceRow> {
-  const r = await query<ServiceRow>(INSERT_SERVICE_SQL, insertServiceParams(input));
+  const r = await query<ServiceRow>(INSERT_SERVICE_SQL, insertServiceParams(input, await colorForNewService((sql, params) => query(sql, params), input)));
   return firstRowOrThrow(r, 'createService');
 }
 
@@ -229,7 +248,8 @@ export class ServiceSiteLinkError extends Error {
  */
 export async function createServiceWithSites(input: CreateServiceInput, siteIds: readonly string[]): Promise<ServiceRow> {
   return withTransaction(async (tx) => {
-    const svc = firstRowOrThrow(await tx.query<ServiceRow>(INSERT_SERVICE_SQL, insertServiceParams(input)), 'createServiceWithSites');
+    const color = await colorForNewService((sql, params) => tx.query(sql, params), input);
+    const svc = firstRowOrThrow(await tx.query<ServiceRow>(INSERT_SERVICE_SQL, insertServiceParams(input, color)), 'createServiceWithSites');
     for (const siteId of new Set(siteIds)) {
       const r = await tx.query(SITE_SERVICE_UPSERT_SQL, [input.tenantId, siteId, svc.id, true, null, null]);
       if ((r.rowCount ?? 0) === 0) throw new ServiceSiteLinkError(siteId);
@@ -249,6 +269,8 @@ export interface UpdateServiceInput {
   featured?: boolean;
   /** null CLEARS it, back to keyword inference. */
   category?: ServiceCategory | null;
+  /** A palette colour; null clears it (back to the family's colour). */
+  color?: ServiceColor | null;
 }
 
 export async function updateService(
@@ -272,6 +294,7 @@ export async function updateService(
   if (patch.active !== undefined) add('active', patch.active);
   if (patch.featured !== undefined) add('featured', patch.featured);
   if (patch.category !== undefined) add('category', patch.category);
+  if (patch.color !== undefined) add('color', patch.color);
   if (sets.length === 0) return getServiceById(tenantId, clientId, id);
   sets.push('updated_at = now()');
   const r = await query<ServiceRow>(

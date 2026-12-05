@@ -207,7 +207,7 @@ export function ChargePanel(props: {
         variant="card"
         title={title}
         subtitle={subtitle}
-        leading={<span aria-hidden className={`${props.toneClass ?? ""} c5-bar`} style={{ background: "var(--appt-rule, var(--c5-sec))" }} />}
+        leading={<span aria-hidden className={`${props.toneClass ?? ""} c5-bar`} style={{ background: "var(--svc-dot, var(--c5-sec))" }} />}
         dirty={dirty && !pending}
         onClose={props.onClose}
         handleRef={handle}

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition, type RefObject } from "react";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { AttentionChip, Avatar, buttonClass } from "./ui/system";
+import { AttentionChip, buttonClass } from "./ui/system";
 import { MobileAgenda } from "./mobile/MobileAgenda";
 import {
   Icon,
@@ -27,7 +27,7 @@ import {
 } from "./mobile/kit";
 import { OVERLAY_SCRIM, useIsOverlayWidth, useTrappedPanel } from "@/components/ui/Overlay";
 import { blockSpanLabel, dayHeadline, dayShort, monthTitle } from "@/lib/siteCalendar";
-import { apptCategoryClass, serviceCategory, type ApptCategory } from "@/lib/agendaCategory";
+import { serviceCategory, type ApptCategory } from "@/lib/agendaCategory";
 import { apptClientLabel } from "@/lib/apptClientLabel";
 import { priceLabelCOP } from "@/lib/money";
 import {
@@ -46,7 +46,10 @@ import {
 import { ChargePanel } from "./agenda/ChargePanel";
 import { PendingChargesPanel } from "./agenda/PendingChargesPanel";
 import { UnclosedPanel, UnclosedReminder, useMinuteClock, useUnclosedReminder } from "./agenda/UnclosedPanel";
-import { agendaStateOf } from "./agenda/status";
+import { agendaStateOf, AUTOMATION_TITLE, isAutomationOrigin } from "./agenda/status";
+import { AutomationMark, StateTag } from "./agenda/StateTag";
+import { ApptCard } from "./agenda/ApptCard";
+import { SERVICE_COLOR_LABEL, serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
 import { AgendaAppointmentFicha } from "./agenda/AgendaAppointmentFicha";
 import { RescheduleInline } from "./agenda/RescheduleInline";
 import { FichaDock } from "@/components/ficha/FichaDock";
@@ -69,7 +72,7 @@ import type { AffectedItem } from "./agenda/ScheduleFormParts";
 import { adoptLegacyBreakAction } from "@/lib/scheduleSeriesActions";
 import { AppointmentPreview } from "./agenda/AppointmentPreview";
 import { SidePanel } from "./agenda/SidePanel";
-import { AG_HEAD_CAL, AgAvatar, agTintAt, ALL_STATES, DateTitle, FiltersPopover, GearMenu, STATE_GLYPH, STATE_WORD, StateChip, TB_ICON, TB_PRIMARY, agendaTitle } from "./agenda/AgendaChrome";
+import { AG_HEAD_CAL, AgAvatar, agTintAt, ALL_STATES, DateTitle, FiltersPopover, GearMenu, STATE_WORD, TB_ICON, TB_PRIMARY, agendaTitle } from "./agenda/AgendaChrome";
 
 /** Serializable shapes passed from the server page. */
 interface SiteOpt { id: string; name: string; timezone: string }
@@ -92,6 +95,8 @@ interface ServiceOpt {
   /** `services.category` — needed so the booking modal previews the SAME colour the
    *  card will actually be drawn with, instead of re-guessing from the name. */
   category: string | null;
+  /** fase-2 A: the service's palette colour, resolved on the server (lib/serviceColor). */
+  color: string;
   /** The site's EFFECTIVE price (per-site override applied), numeric → string. NULL
    *  when the service has no price; the card then shows only its duration. */
   price: string | null;
@@ -108,6 +113,9 @@ export interface Appt {
   /** `services.category` — the stored colour family, NULL when unset (see
    *  lib/agendaCategory.ts, which then falls back to the service name). */
   service_category: string | null;
+  /** fase-2 A: the colour the block wears — the service's palette colour, resolved on the
+   *  server through the live catalogue (lib/serviceColor: stored colour, else its family's). */
+  service_color: string;
   duration_min: number;
   /** numeric from pg → string; null when the service has no price. */
   price: string | null;
@@ -150,29 +158,13 @@ export interface SeriesOcc {
 }
 
 /**
- * A card is painted by its SERVICE, in one of the four families stored on
- * `services.category` (Corte / Barba y cuidado / Color / Tratamiento destacado) —
- * a real, operator-editable column, not a derived index, so the board's colours are
- * stable across sessions and configurable in Catálogo → Servicios. An
- * uncategorised service falls back to keywords in its name (see lib/agendaCategory).
- *
- * `serviceCategory` is used rather than `apptCategory` ON PURPOSE: apptCategory lets
- * STATE outrank the service, which would repaint a whole column red on a single
- * no-show. State is carried in WORDS on the card instead (never colour alone), so the
- * fill can stay a stable answer to "what is this appointment for".
- *
- * PROFESSIONAL identity has not been dropped, only moved: it lives in the initials
- * puck on the card and in the column header, where it no longer competes with the
- * service for the same channel.
- *
- * TODO(agenda): four families means two services in the same family share a fill
- *   (e.g. "Beard sculpt" and "Grooming set"). A per-service colour needs a colour
- *   column on `services`; until then the family IS the unit of colour, and the
- *   service name on the card is what separates them.
+ * fase-2 A — a block is painted by its SERVICE's own colour (Catálogo → Servicios, a curated
+ * palette of 12; lib/serviceColor), never by its state: the state is the small tag inside the
+ * block (agenda/StateTag), so the fill stays a stable answer to «what is this appointment for».
+ * The professional lives in the column header and the avatar, not in the fill.
  */
 function appointmentToneClass(appt: Appt): string {
-  if (!appt.staff_name) return "u-appt-unassigned";
-  return `u-appt-service ${apptCategoryClass(serviceCategory(appt.service_name, appt.service_category))}`;
+  return serviceColorClass(appt.service_color);
 }
 interface Slot { start_at: string; service_end_at: string; staff_id: string; available_staff_ids: string[] }
 /** When booking for an existing contact (C-4.1 deep-link), the modal locks the identity
@@ -364,7 +356,7 @@ function staffWorksOn(staffHours: WeeklyHours | undefined, siteHours: WeeklyHour
   return opensOn(hasAnyHours(staffHours) ? staffHours : siteHours, wd);
 }
 
-interface DayLane {
+export interface DayLane {
   lane: number;
   laneCount: number;
 }
@@ -632,17 +624,13 @@ export function AgendaView(props: {
   /** Bumped when coming back from that reschedule → the form recalculates its conflicts. */
   const [recheck, setRecheck] = useState(0);
   /**
-   * The legend explains the CARD COLOURS, so it lists the service families actually
-   * present in the visible range — showing all four when only one is booked would
-   * make the reader hunt for colours that are not on the board.
+   * The legend explains the BLOCK COLOURS, so it lists the services actually on the board, each
+   * with its colour — never colours that are not there.
    */
   const serviceLegend = useMemo(() => {
-    const seen = new Map<ApptCategory, string>();
-    for (const appt of props.appointments) {
-      const family = serviceCategory(appt.service_name, appt.service_category);
-      if (!seen.has(family)) seen.set(family, SERVICE_FAMILY_LABEL[family] ?? family);
-    }
-    return [...seen].map(([family, label]) => ({ family, label }));
+    const seen = new Map<string, { name: string; color: string }>();
+    for (const appt of props.appointments) if (!seen.has(appt.service_name)) seen.set(appt.service_name, { name: appt.service_name, color: appt.service_color });
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
   }, [props.appointments]);
 
   const navigate = (patch: { site?: string; date?: string; view?: string }) => {
@@ -1354,7 +1342,7 @@ export function AgendaView(props: {
               content: (
                 <FiltersPopover
                   value={{ staff: staffSel, states: statesOn }}
-                  families={serviceLegend}
+                  services={serviceLegend}
                   people={props.staff.map((st) => ({ id: st.id, name: st.name, photoUrl: st.photoUrl ?? null }))}
                   tintOf={tintOf}
                   onChange={(v) => {
@@ -2161,7 +2149,7 @@ function WeekTeamBoard({
                           onClick={() => onOpen(c.a.id)}
                           {...previewFor(c.a)}
                           data-appt-card=""
-                          aria-label={`${fmtTime(c.a.start_at, timezone)} ${apptClientLabel(c.a)} ${STATE_WORD[agendaStateOf(c.a, nowMs)] ?? c.a.status}${c.a.payment_state === "pending" ? ", cobro pendiente" : ""}${c.a.review.length > 0 || conflictIds.has(c.a.id) ? ", requiere revisión" : ""}`}
+                          aria-label={`${fmtTime(c.a.start_at, timezone)} ${apptClientLabel(c.a)}, ${c.a.service_name}, ${STATE_WORD[agendaStateOf(c.a, nowMs)] ?? c.a.status}${c.a.payment_state === "pending" ? ", cobro pendiente" : ""}${c.a.review.length > 0 || conflictIds.has(c.a.id) ? ", requiere revisión" : ""}${isAutomationOrigin(c.a.origin) ? `, ${AUTOMATION_TITLE.toLocaleLowerCase("es")}` : ""}`}
                           className={`u-appt2 ${appointmentToneClass(c.a)} u-focus flex h-[32px] min-w-0 shrink-0 items-center gap-1 overflow-hidden px-[8px] text-left text-[13px] transition-[background,opacity] ${selectedId === c.a.id || flashId === c.a.id ? "shadow-[0_0_0_2px_var(--foreground)]" : ""} ${flashId === c.a.id ? "u-ag-flash" : ""}`}
                           data-status={c.a.status}
                           data-unclosed={agendaStateOf(c.a, nowMs) === "unclosed" ? "" : undefined}
@@ -2169,10 +2157,11 @@ function WeekTeamBoard({
                           data-selected={selectedId === c.a.id || flashId === c.a.id ? "" : undefined}
                           style={{ opacity: dimmed(c.a) ? 0.28 : 1 }}
                         >
-                          {/* Week chip, drawn like the day card (the approved capture): the time, the
-                              short name, then the small notices (! review · $ pending charge) and the
-                              state glyph (a red ⊘ for a no-show). Marks never shrink the time. */}
-                          <span className="shrink-0 text-[12px] tabular-nums text-[var(--ag-ink2)] opacity-80">{fmtTime(c.a.start_at, timezone)}</span>
+                          {/* Week chip, drawn like the day block: the service's colour, the time, the
+                              short name, the small notices (! review · $ pending charge), the status tag
+                              (a dot here: the chip is narrow) and the mascot for an automation booking.
+                              Marks never shrink the time. */}
+                          <span className="shrink-0 text-[12px] tabular-nums opacity-80">{fmtTime(c.a.start_at, timezone)}</span>
                           <span className={`min-w-0 flex-1 truncate font-medium ${c.a.status === "cancelled" ? "line-through" : ""}`}>{shortName(c.a.contact_name ?? c.a.guest_name)}</span>
                           {c.a.status !== "cancelled" && (c.a.review.length > 0 || conflictIds.has(c.a.id)) ? (
                             <span title="Requiere revisión" aria-hidden data-kind="rev" className="u-ag-mk">
@@ -2184,7 +2173,8 @@ function WeekTeamBoard({
                               $
                             </span>
                           ) : null}
-                          <span aria-hidden data-glyph="" title={STATE_WORD[agendaStateOf(c.a, nowMs)]} className={`shrink-0 text-[11px] ${c.a.status === "no_show" ? "u-ag-noshow" : agendaStateOf(c.a, nowMs) === "unclosed" ? "u-ag-unclosed" : "text-[var(--ag-ink2)]"}`}>{STATE_GLYPH[agendaStateOf(c.a, nowMs)] ?? ""}</span>
+                          <StateTag state={agendaStateOf(c.a, nowMs)} />
+                          {isAutomationOrigin(c.a.origin) ? <AutomationMark size={14} /> : null}
                         </button>
                       ),
                     )}
@@ -2264,16 +2254,16 @@ function WeekOverflowDialog({
                 key={appt.id}
                 type="button"
                 onClick={() => onSelect(appt.id)}
-                className={`u-appt ${appointmentToneClass(appt)} flex w-full min-w-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left transition hover:-translate-y-px hover:shadow-sm`}
+                className={`${appointmentToneClass(appt)} u-focus flex w-full min-w-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-[var(--subtle)]`}
               >
-                <Initial name={appt.staff_name} on="card" />
+                <span aria-hidden className="u-svc-dot size-2.5 shrink-0 rounded-full" />
                 <span className="min-w-0 flex-1">
                   <strong className="block truncate text-sm font-semibold text-foreground">{appt.service_name}</strong>
                   <span className="block truncate text-xs text-muted">{apptClientLabel(appt)}</span>
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="u-mono block text-xs font-semibold text-foreground">{fmtTime(appt.start_at, timezone)}</span>
-                  <span className="mt-0.5 block">{overlapping ? <AttentionChip size="sm" /> : <StateChip status={appt.status} size="sm" toneClass={appointmentToneClass(appt)} />}</span>
+                  <span className="mt-0.5 block">{overlapping ? <AttentionChip size="sm" /> : <StateTag state={appt.status} size="md" />}</span>
                 </span>
               </button>
             );
@@ -2312,17 +2302,6 @@ function initialsOf(name: string | null | undefined): string {
     .join("")
     .toLocaleUpperCase("es");
   return initials || "?";
-}
-
-/** A professional's initials — the shared circular Avatar. On a pastel card it takes the
- *  card's own avatar tone; elsewhere the neutral chip (muted = a closed/inactive lane). */
-function Initial({ name, muted, on, photoUrl }: { name: string | null; muted?: boolean; on?: "card"; photoUrl?: string | null }) {
-  if (on === "card") return <Avatar name={name} size="xs" tone="card" photoUrl={photoUrl} />;
-  return (
-    <span className={muted ? "opacity-60" : ""}>
-      <Avatar name={name} size="sm" photoUrl={photoUrl} />
-    </span>
-  );
 }
 
 /**
@@ -2503,139 +2482,6 @@ function BlockBand({
  * WEEK uses WeekBlockCard instead — see bucketWeekAppointments for why the two views
  * need different card geometry.
  */
-function ApptCard({
-  appt,
-  toneClass,
-  tz,
-  top,
-  height,
-  lane,
-  overlapping,
-  conflict,
-  selected,
-  flash,
-  dim = false,
-  previewProps,
-  onOpen,
-  nowMs,
-}: {
-  appt: Appt;
-  /** The Agenda's minute clock — «Sin cerrar» (D3) is read against it. */
-  nowMs: number;
-  toneClass: string;
-  tz: string;
-  top: number;
-  height: number;
-  /** Its slot in an overlap cluster — absent when nothing overlaps it. */
-  lane?: DayLane;
-  overlapping: boolean;
-  /** Kept despite falling inside a block / break / outside hours — «Requiere revisión». */
-  conflict?: boolean;
-  selected: boolean;
-  /** Just "located" from the detail panel — a brief ring so the eye finds it. */
-  flash: boolean;
-  /** Filtered out by state or search: still drawn (the time is taken), faded. */
-  dim?: boolean;
-  /** Hover / focus preview handlers + the data-appt-id the locate action looks for. */
-  previewProps: Record<string, unknown>;
-  onOpen: () => void;
-}) {
-  const cancelled = appt.status === "cancelled";
-  const review = conflict || appt.review.length > 0;
-  // Drawn as the approved «M_AI Agenda» capture. Its height IS its duration (HOUR_PX), so the
-  // content adapts to the real space — nothing is grown to fit. At 88 px/h the breaks are the
-  // capture's own:
-  //   < 56px (< 40 min)   one line: name · range + the glyph (12.5px name under 30px)
-  //   < 68px (40–48 min)  name / ● service
-  //   ≥ 68px (≥ 49 min)   name / ● service / range   (no duration: the range says it)
-  // The notices «!» (review) and «$» (pending charge) stay small, after the name. A narrow lane
-  // drops the range first and keeps only the highest-priority mark, so nothing covers the name.
-  // Everything else is in the preview (hover / keyboard focus) and the accessible label.
-  const h = height - 3;
-  const client = apptClientLabel(appt);
-  // D3: a live appointment whose time already ended reads «Sin cerrar» (◷) — never closed by itself.
-  const shown = agendaStateOf(appt, nowMs);
-  const stateWord = STATE_WORD[shown] ?? appt.status;
-  const range = `${fmtTime(appt.start_at, tz)}–${fmtTime(appt.service_end_at, tz)}`;
-  const n = lane?.laneCount ?? 1;
-  const rev = review && !cancelled;
-  const pay = appt.payment_state === "pending" && !cancelled;
-  const one = h < 56;
-  const three = h >= 68;
-  // The capture's 10px of breathing room, less only when the real height is tighter.
-  const textH = three ? 53 : 35;
-  const padY = one ? 0 : Math.max(4, Math.min(10, Math.floor((h - textH) / 2)));
-  const glyph = (
-    <span key="st" aria-hidden title={stateWord} className={`u-ag-c-glyph ${appt.status === "no_show" ? "u-ag-noshow" : shown === "unclosed" ? "u-ag-unclosed" : ""}`}>
-      {STATE_GLYPH[shown] ?? ""}
-    </span>
-  );
-  // Priority order: the first one is the one a narrow lane keeps.
-  const marks = [
-    ...(rev
-      ? [
-          <span key="rev" aria-hidden title="Requiere revisión" data-kind="rev" className="u-ag-mk">
-            !
-          </span>,
-        ]
-      : []),
-    ...(pay
-      ? [
-          <span key="pay" aria-hidden title="Cobro pendiente" data-kind="pay" className="u-ag-mk">
-            $
-          </span>,
-        ]
-      : []),
-    glyph,
-  ];
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      data-appt-card=""
-      {...previewProps}
-      aria-label={`${client}, ${fmtTime(appt.start_at, tz)} a ${fmtTime(appt.service_end_at, tz)}, ${appt.service_name}, ${stateWord}${appt.payment_state === "pending" ? ", cobro pendiente" : ""}${review ? ", requiere revisión" : ""}${overlapping ? ", solapamiento" : ""}`}
-      className={`u-appt2 ${toneClass} absolute flex flex-col items-stretch overflow-hidden text-left text-foreground transition-[opacity,background,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-edge)] ${
-        one ? "justify-center pl-3 pr-2.5" : "justify-start gap-[3px] pl-3 pr-2.5"
-      } ${selected || flash ? "shadow-[0_0_0_2px_var(--foreground)]" : ""} ${flash ? "u-ag-flash" : ""}`}
-      data-status={appt.status}
-      data-unclosed={shown === "unclosed" ? "" : undefined}
-      data-marked={rev || pay ? "" : undefined}
-      data-selected={selected || flash ? "" : undefined}
-      style={{
-        top: top + 1.5,
-        height: h,
-        left: `calc(${((lane?.lane ?? 0) / n) * 100}% + 3px)`,
-        width: `calc(${100 / n}% - 6px)`,
-        opacity: dim ? 0.28 : 1,
-        paddingTop: padY,
-        paddingBottom: padY,
-      }}
-    >
-      <span className="flex w-full min-w-0 items-center gap-2">
-        <span className={`u-ag-c-name min-w-0 flex-1 truncate ${one && h < 30 ? "u-ag-c-name-sm" : ""} ${cancelled ? "line-through" : ""}`}>{client}</span>
-        {one ? (
-          <span data-drop-sm="" className="u-ag-c-sub shrink-0 tabular-nums">
-            {range}
-          </span>
-        ) : null}
-        <span className="u-ag-marks flex shrink-0 items-center gap-1">{marks}</span>
-      </span>
-      {!one ? (
-        <span className="u-ag-c-sub flex min-w-0 items-center gap-1.5">
-          <span aria-hidden className={`${toneClass} u-appt2-dot size-[6px] shrink-0 bg-[var(--appt-rule)]`} />
-          <span className="truncate">{appt.service_name}</span>
-        </span>
-      ) : null}
-      {three ? (
-        <span data-drop="" className="u-ag-c-sub truncate tabular-nums">
-          {range}
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
 /** sessionStorage key: the appointment to highlight after "Cambiar fecha y hora". */
 const FLASH_KEY = "mai:agenda:flash";
 
@@ -2975,9 +2821,6 @@ function AppointmentModal(props: {
     onDraft(draftStaff && draftStart && draftMin ? { staffId: draftStaff, startAt: draftStart, durationMin: draftMin, label: selectedService ? `Nueva cita · ${selectedService.name}` : "Nueva cita · elige el servicio" } : null);
   }, [onDraft, draftStaff, draftStart, draftMin, selectedService]);
   useEffect(() => () => onDraft?.(null), [onDraft]);
-  const bookingFamily: ApptCategory | null = selectedService
-    ? serviceCategory(selectedService.name, selectedService.category)
-    : null;
 
   /**
    * WHO the booking is for, resolved from whichever of step 1's three routes is in
@@ -3264,8 +3107,8 @@ function AppointmentModal(props: {
             : "Elige un horario"
           : "Nada se guarda hasta que confirmes";
     const pickFamily = (f: "all" | ApptCategory) => setServiceFamily(f);
-    const fam = (f: ApptCategory) => ({ cut: "u-m-cut", grooming: "u-m-grooming", color: "u-m-color", feature: "u-m-feature" } as Partial<Record<ApptCategory, string>>)[f] ?? "u-m-neutral";
-    const heroFamily = bookingFamily ? fam(bookingFamily) : "u-m-neutral";
+    // fase-2 A: the booking wears its SERVICE's colour (the categories only group the list).
+    const heroColor = selectedService ? serviceColorClass(selectedService.color) : "";
     const confirmRows: [string, string][] = [
       ["Cliente", customer.label ?? "—"],
       ["Contacto", customer.identity ?? "—"],
@@ -3448,7 +3291,7 @@ function AppointmentModal(props: {
               name: sv.name,
               durationLabel: fichaDuration(sv.duration_min),
               price: priceLabelCOP(sv.price),
-              dotClass: `u-appt-service ${apptCategoryClass(serviceCategory(sv.name, sv.category))} bg-[var(--appt-rule)]`,
+              dotClass: `${serviceColorClass(sv.color)} u-svc-dot`,
               tag: spanMin !== null ? (sv.duration_min <= spanMin ? { text: "Cabe", tone: "ok" as const } : { text: `Dura ${fichaDuration(sv.duration_min)}`, tone: "warn" as const }) : null,
             })),
           }}
@@ -3728,7 +3571,7 @@ function AppointmentModal(props: {
                       Todos
                     </MPill>
                     {serviceFamilies.map((f) => (
-                      <MPill key={f} selected={serviceFamily === f} onClick={() => pickFamily(f)} dot={fam(f)}>
+                      <MPill key={f} selected={serviceFamily === f} onClick={() => pickFamily(f)}>
                         {SERVICE_FAMILY_LABEL[f] ?? f}
                       </MPill>
                     ))}
@@ -3737,7 +3580,7 @@ function AppointmentModal(props: {
                 <div role="radiogroup" aria-label="Servicio" className={M_CARD}>
                   {filteredServices.map((service) => {
                     const sel = service.id === serviceId;
-                    const f = fam(serviceCategory(service.name, service.category));
+                    const f = serviceColorClass(service.color);
                     return (
                       <button
                         key={service.id}
@@ -3753,7 +3596,7 @@ function AppointmentModal(props: {
                         <MRadio on={sel} />
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="flex items-center gap-2 text-[16px] leading-[1.3]">
-                            <span aria-hidden className={`${f} size-[10px] flex-none rounded-full bg-[var(--m-dot)]`} />
+                            <span aria-hidden className={`${f} u-svc-dot size-[10px] flex-none rounded-full`} />
                             <span className="break-words">{service.name}</span>
                           </span>
                           <span className="pl-[18px] text-[13px] text-m-tx3">{service.duration_min} min</span>
@@ -3910,7 +3753,7 @@ function AppointmentModal(props: {
 
           {step === 3 ? (
             <>
-              <div className={`${heroFamily} flex flex-col gap-0.5 rounded-[16px] bg-[var(--m-fill)] px-4 py-[14px]`}>
+              <div className={`${heroColor} flex flex-col gap-0.5 rounded-[16px] bg-[var(--svc-fill,var(--m-sf2))] px-4 py-[14px]`}>
                 <span className="text-[15px] text-m-tx2">{dayHeadline(selectedDate)}</span>
                 <span className="u-tnum text-[30px] font-semibold leading-[1.15] tracking-[-0.02em]">{timeRangeLabel ?? "—"}</span>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -3969,13 +3812,10 @@ function AppointmentModal(props: {
               <section className="flex flex-col gap-[10px]">
                 <h2 className="m-0 text-[15px] font-semibold">Color en la agenda</h2>
                 <div className="flex min-h-[64px] items-center gap-3 rounded-[16px] border border-m-bd bg-m-sf py-[10px] pl-[14px] pr-3">
-                  <span aria-hidden className={`${heroFamily} flex size-[40px] flex-none items-center justify-center rounded-full bg-[var(--m-fill)] shadow-[inset_0_0_0_1px_var(--m-bd)]`}>
-                    <span className="size-3.5 rounded-full bg-[var(--m-dot)]" />
+                  <span aria-hidden className={`${heroColor} flex size-[40px] flex-none items-center justify-center rounded-full bg-[var(--svc-fill,var(--m-sf2))] shadow-[inset_0_0_0_1px_var(--m-bd)]`}>
+                    <span className="u-svc-dot size-3.5 rounded-full" />
                   </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[15px]">Automático · {bookingFamily ? SERVICE_FAMILY_LABEL[bookingFamily] ?? "Sin categoría" : "Sin categoría"}</span>
-                    <span className="text-[13px] text-m-tx3">Según la categoría del servicio</span>
-                  </span>
+                  <span className="min-w-0 flex-1 text-[15px]">{selectedService ? SERVICE_COLOR_LABEL[serviceColorOf(selectedService)] : "Elige el servicio"}</span>
                 </div>
               </section>
             </>

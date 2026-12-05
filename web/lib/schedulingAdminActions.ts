@@ -1,5 +1,6 @@
 "use server";
 
+import { parseServiceColor } from "@worker/scheduling/serviceColors.js";
 import { revalidatePath } from "next/cache";
 import { NO_PERMISSION, canAny, type AccessScope } from "./access";
 import { writeTimeOff, deleteTimeOffAction } from "./timeOffActions";
@@ -320,6 +321,9 @@ export async function createServiceAction(input: {
    *  the agenda then falls back to inferring it from the name, which is the old
    *  behaviour, so a bad value degrades instead of failing a save. */
   category?: string | null;
+  /** fase-2 A: a palette colour (src/scheduling/serviceColors.ts). Absent or unrecognised →
+   *  the repository gives the next colour none of the client's services wears. */
+  color?: string | null;
 }): Promise<AdminResult> {
   const auth = await requireSchedulingAdmin(input.clientId, "services.manage");
   if (!auth.ok) return auth;
@@ -347,6 +351,7 @@ export async function createServiceAction(input: {
         bufferBeforeMin: input.bufferBeforeMin ?? 0,
         bufferAfterMin: input.bufferAfterMin ?? 0,
         category: parseServiceCategory(input.category),
+        color: parseServiceColor(input.color),
       },
       input.siteIds ?? [],
     );
@@ -361,7 +366,7 @@ export async function createServiceAction(input: {
 export async function updateServiceAction(
   clientId: string,
   id: string,
-  patch: { name?: string; description?: string; durationMin?: number; price?: number | null; bufferBeforeMin?: number; bufferAfterMin?: number; active?: boolean; featured?: boolean; category?: string | null },
+  patch: { name?: string; description?: string; durationMin?: number; price?: number | null; bufferBeforeMin?: number; bufferAfterMin?: number; active?: boolean; featured?: boolean; category?: string | null; color?: string | null },
 ): Promise<AdminResult> {
   const auth = await requireSchedulingAdmin(clientId, "services.manage");
   if (!auth.ok) return auth;
@@ -369,7 +374,9 @@ export async function updateServiceAction(
   // repository unvalidated: category is narrowed to a storable family (or NULL = infer from
   // name); description is trimmed, whitespace→NULL, and rejected over the shared limit (naming the
   // field). Absent = not in the patch (left unchanged).
-  const { category, description, ...rest } = patch;
+  // `color` likewise: narrowed to the palette; anything else is not in the patch (a bad value
+  // never wipes a colour the operator chose).
+  const { category, description, color, ...rest } = patch;
   let descriptionPatch: { description?: string | null } = {};
   if (description !== undefined) {
     const d = normalizeServiceDescription(description);
@@ -380,6 +387,7 @@ export async function updateServiceAction(
     ...rest,
     ...descriptionPatch,
     ...(category !== undefined ? { category: parseServiceCategory(category) } : {}),
+    ...(parseServiceColor(color) ? { color: parseServiceColor(color) } : {}),
   });
   if (!row) return { ok: false, error: "Service not found." };
   revalidateAdmin(clientId);

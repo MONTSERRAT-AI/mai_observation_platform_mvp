@@ -93,6 +93,7 @@ export async function loadSchedulingSettings(
         active: s.active,
         featured: s.featured,
         category: s.category,
+        color: s.color,
         public_category_id: s.public_category_id,
         public_visible: s.public_visible,
         public_sort: s.public_sort,

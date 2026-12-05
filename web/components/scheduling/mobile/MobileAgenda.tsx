@@ -2,14 +2,15 @@
 
 import { MobileMenuButton } from "@/components/MobileMenuButton";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { serviceCategory, type ApptCategory } from "@/lib/agendaCategory";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { serviceColorClass } from "@/lib/serviceColor";
+import { AutomationMark, StateTag } from "../agenda/StateTag";
 import { apptClientLabel } from "@/lib/apptClientLabel";
 import { buildDay, groupWeek, hhmm, untilLabel, zoned, type MBlock } from "@/lib/mobileAgenda";
 import { blockSpanLabel } from "@/lib/siteCalendar";
 import type { Appt } from "../AgendaView";
-import { Icon, ICON, M_CARD, MButton, MCheck, MIconButton, MPill, MSegmented, MStaffAvatar, MStateChip, Sheet, STATE_ICON, STATE_LABEL, staffColors } from "./kit";
-import { agendaStateOf } from "../agenda/status";
+import { Icon, ICON, M_CARD, MButton, MCheck, MIconButton, MPill, MSegmented, MStaffAvatar, Sheet, STATE_ICON, STATE_LABEL, staffColors } from "./kit";
+import { agendaStateOf, AUTOMATION_TITLE, isAutomationOrigin } from "../agenda/status";
 import { UnclosedReminder } from "../agenda/UnclosedPanel";
 
 /**
@@ -52,9 +53,8 @@ function addDays(dayKey: string, n: number): string {
 }
 const mondayOf = (dayKey: string) => addDays(dayKey, dow(dayKey) === 0 ? -6 : 1 - dow(dayKey));
 
-const FAMILY_CLASS: Partial<Record<ApptCategory, string>> = { cut: "u-m-cut", grooming: "u-m-grooming", color: "u-m-color", feature: "u-m-feature" };
-export const mFamilyClass = (a: Pick<Appt, "service_name" | "service_category">) =>
-  FAMILY_CLASS[serviceCategory(a.service_name, a.service_category)] ?? "u-m-neutral";
+/** fase-2 A: an appointment wears its SERVICE's palette colour (resolved on the server). */
+export const mServiceClass = (a: Pick<Appt, "service_color">) => serviceColorClass(a.service_color);
 
 const firstName = (name: string | null) => (name ?? "").replace(/^\s*[[(][^\])]*[\])]\s*/, "").trim().split(/\s+/)[0] || "—";
 
@@ -124,6 +124,12 @@ export function MobileAgenda(props: {
   const [stF, setStF] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const now = useNow();
+  // The legend lists the services on the board, each with its colour.
+  const legend = useMemo(() => {
+    const seen = new Map<string, { name: string; color: string }>();
+    for (const a of props.appointments) if (!seen.has(a.service_name)) seen.set(a.service_name, { name: a.service_name, color: a.service_color });
+    return [...seen.values()].sort((x, y) => x.name.localeCompare(y.name, "es"));
+  }, [props.appointments]);
 
   const closed = (dayKey: string) => {
     const h = props.openingHours;
@@ -403,11 +409,11 @@ export function MobileAgenda(props: {
                       key={a.id}
                       type="button"
                       onClick={() => props.onOpen(a.id)}
-                      aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}${a.payment_state === "pending" && a.status !== "cancelled" ? ", cobro pendiente" : ""}${a.review.length > 0 && a.status !== "cancelled" ? ", requiere revisión" : ""}`}
+                      aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}${a.payment_state === "pending" && a.status !== "cancelled" ? ", cobro pendiente" : ""}${a.review.length > 0 && a.status !== "cancelled" ? ", requiere revisión" : ""}${isAutomationOrigin(a.origin) ? `, ${AUTOMATION_TITLE.toLocaleLowerCase("es")}` : ""}`}
                       className="flex min-h-[64px] w-full items-center gap-[10px] border-0 border-t border-m-dv bg-transparent py-[10px] pl-[14px] pr-3 text-left text-m-tx first:border-t-0"
                     >
                       <span className="u-tnum w-11 flex-none text-[14px] font-semibold">{fmt(a.start_at, tz)}</span>
-                      <span aria-hidden className={`${mFamilyClass(a)} size-[10px] flex-none rounded-full bg-[var(--m-dot)]`} />
+                      <span aria-hidden className={`${mServiceClass(a)} u-svc-dot size-[10px] flex-none rounded-full`} />
                       <span className="flex min-w-0 flex-1 flex-col gap-px">
                         <span className={`text-[15px] font-semibold leading-[1.3] ${a.status === "cancelled" ? "line-through" : ""}`}>{apptClientLabel(a)}</span>
                         <span className="text-[13px] leading-[1.3] text-m-tx3">
@@ -425,7 +431,8 @@ export function MobileAgenda(props: {
                           $
                         </span>
                       ) : null}
-                      <MStateChip status={agendaStateOf(a, now.getTime())} className="self-center" />
+                      {isAutomationOrigin(a.origin) ? <AutomationMark size={20} /> : null}
+                      <StateTag state={agendaStateOf(a, now.getTime())} size="md" className="self-center" />
                     </button>
                   ))}
                   {g.hidden > 0 ? (
@@ -509,20 +516,20 @@ export function MobileAgenda(props: {
             </div>
           </section>
         ) : null}
-        <section className="flex flex-col gap-2">
-          <h2 className="m-0 text-[14px] font-semibold text-m-tx2">Color de las citas · por servicio</h2>
-          <ul aria-label="Leyenda" className="flex flex-wrap gap-x-3 gap-y-1.5 text-[14px] text-m-tx2">
-            {(["cut", "grooming", "color", "feature"] as const).map((f) => (
-              <li key={f} className="flex items-center gap-1.5">
-                <span aria-hidden className={`${FAMILY_CLASS[f]} size-3 rounded-[4px] bg-m-sf shadow-[inset_0_0_0_1.5px_var(--m-dot)]`} />
-                {{ cut: "Corte", grooming: "Barba y cuidado", color: "Color", feature: "Tratamiento" }[f]}
-              </li>
-            ))}
-          </ul>
-          <p className="m-0 text-[13px] leading-[1.45] text-m-tx3">
-            El color es el servicio. Contorno: confirmada · punteado: sin confirmar · relleno: completada. El icono y el texto de cada cita repiten el estado.
-          </p>
-        </section>
+        {/* fase-2 A: the colours on the board are the services' own. */}
+        {legend.length > 0 ? (
+          <section className="flex flex-col gap-2">
+            <h2 className="m-0 text-[14px] font-semibold text-m-tx2">Colores</h2>
+            <ul aria-label="Colores de los servicios" className="flex flex-wrap gap-x-3 gap-y-1.5 text-[14px] text-m-tx2">
+              {legend.map((sv) => (
+                <li key={sv.name} className="flex min-w-0 items-center gap-1.5">
+                  <span aria-hidden className={`${serviceColorClass(sv.color)} size-3 shrink-0 rounded-[4px] border border-[var(--svc-edge)] bg-[var(--svc-fill)]`} />
+                  <span className="truncate">{sv.name}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         <section className="flex flex-col gap-2">
           <h2 className="m-0 text-[14px] font-semibold text-m-tx2">Estado</h2>
           <div className="flex flex-wrap gap-2">
@@ -652,28 +659,24 @@ function DayList({
             type="button"
             data-appt-id={a.id}
             onClick={() => onOpen(a.id)}
-            aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}${a.payment_state === "pending" && !cancelled ? ", cobro pendiente" : ""}${a.review.length > 0 && !cancelled ? ", requiere revisión" : ""}`}
+            aria-label={`${fmt(a.start_at, tz)} ${apptClientLabel(a)}, ${a.service_name}, ${STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}${a.payment_state === "pending" && !cancelled ? ", cobro pendiente" : ""}${a.review.length > 0 && !cancelled ? ", requiere revisión" : ""}${isAutomationOrigin(a.origin) ? `, ${AUTOMATION_TITLE.toLocaleLowerCase("es")}` : ""}`}
             className="flex w-full gap-3 border-0 bg-transparent p-0 text-left text-m-tx"
           >
             <div className="flex w-[52px] flex-none flex-col gap-0.5 pt-3">
               <span className="u-tnum text-[15px] font-semibold">{fmt(a.start_at, tz)}</span>
               <span className="text-[12px] text-m-tx3">{a.duration_min} min</span>
             </div>
-            {/* Drawn like the desktop card (the approved capture): a light card with a hairline
-                neutral ring and a soft shadow, dashed when unconfirmed, the service's pastel when
-                completed, a soft red when a no-show; the service in the dot beside its name; the
-                state glyph quietly at the top right. «Siguiente» keeps its ink edge. The notices
-                («!» review, «$» pending charge) stay small. */}
+            {/* fase-2 A — drawn like the desktop block: the SERVICE's colour is the fill (its ink
+                chosen for contrast), the state is the tag at the bottom right, the static mascot
+                sits in the top-right corner for an automation booking; a cancelled one is faded
+                and struck through. «Siguiente» keeps its ink edge. The notices («!» review, «$»
+                pending charge) stay small. */}
             <div
               data-status={a.status}
-              className={`${mFamilyClass(a)} flex min-w-0 flex-1 flex-col gap-0.5 rounded-[16px] border px-[14px] py-3 ${
+              className={`${mServiceClass(a)} flex min-w-0 flex-1 flex-col gap-0.5 rounded-[16px] border px-[14px] py-3 ${
                 cancelled
-                  ? "border-dashed border-m-bd bg-transparent"
-                  : a.status === "completed"
-                    ? "border-transparent bg-[var(--m-fill)] shadow-[0_1px_3px_rgba(17,19,22,0.08)]"
-                    : a.status === "no_show"
-                      ? "border-[color-mix(in_srgb,var(--m-dn)_28%,var(--m-sf))] bg-[color-mix(in_srgb,var(--m-dn)_9%,var(--m-sf))] shadow-[0_1px_3px_rgba(17,19,22,0.08)]"
-                      : `border-m-bd bg-m-sf shadow-[0_1px_3px_rgba(17,19,22,0.08)] ${a.status === "scheduled" ? "border-dashed !border-m-tx3/50" : ""}`
+                  ? "border-dashed border-[var(--svc-edge)] bg-[color-mix(in_srgb,var(--svc-fill)_38%,var(--m-sf))] text-m-tx3"
+                  : "border-[var(--svc-edge)] bg-[var(--svc-fill)] text-[var(--svc-ink)] shadow-[0_1px_3px_rgba(17,19,22,0.08)]"
               } ${it.isNext ? "!border-m-tx" : ""}`}
             >
               {it.isNext ? (
@@ -691,21 +694,18 @@ function DayList({
                     $
                   </span>
                 ) : null}
-                <span aria-hidden title={STATE_LABEL[agendaStateOf(a, now.getTime())]} className={`mt-0.5 flex-none text-[14px] ${a.status === "no_show" ? "text-m-dn" : agendaStateOf(a, now.getTime()) === "unclosed" ? "text-m-warn" : "text-m-tx3"}`}>
-                  {STATE_ICON[agendaStateOf(a, now.getTime())] ?? ""}
-                </span>
+                {isAutomationOrigin(a.origin) ? <AutomationMark size={20} /> : null}
               </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-[14px] leading-[1.35] text-m-tx2">
-                <span aria-hidden className="size-[7px] flex-none rounded-[2px] bg-[var(--m-dot)]" />
+              <span className="u-svc-sub flex min-w-0 items-center gap-1.5 text-[14px] leading-[1.35]">
                 <span className="truncate">{a.service_name}</span>
               </span>
-              <span className="u-tnum text-[14px] leading-[1.35] text-m-tx2">
+              <span className="u-svc-sub u-tnum text-[14px] leading-[1.35]">
                 {fmt(a.start_at, tz)}–{end}
               </span>
               <div className="mt-1.5 flex items-center gap-1.5">
                 <MStaffAvatar id={a.staff_id} name={a.staff_name} size={24} color={colors.get(a.staff_id)} />
-                <span className="min-w-0 truncate text-[13px] text-m-tx2">{firstName(a.staff_name)}</span>
-                <span className="ml-auto shrink-0 text-[13px] text-m-tx3">{STATE_LABEL[agendaStateOf(a, now.getTime())] ?? a.status}</span>
+                <span className="u-svc-sub min-w-0 truncate text-[13px]">{firstName(a.staff_name)}</span>
+                <StateTag state={agendaStateOf(a, now.getTime())} size="md" className="ml-auto" />
               </div>
             </div>
           </button>

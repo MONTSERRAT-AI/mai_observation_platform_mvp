@@ -3,18 +3,20 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// Grid cards drawn as the approved «M_AI Agenda» capture (2026-10-24, the priority visual
-// reference): day cards, week chips and the phone list. Real duration (HOUR_PX), colour by
-// service (dot + completed fill), small notices that never cover the name.
+// Grid cards: the «M_AI Agenda» capture's geometry (2026-10-24) — real duration (HOUR_PX), small
+// notices that never cover the name — painted since fase-2 A (2026-12-05) in the SERVICE's own
+// colour with the state as a small tag (test/unit/serviceColors.test.ts owns the colours).
 const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
-const view = r('web/components/scheduling/AgendaView.tsx');
+// The Day block lives in agenda/ApptCard.tsx (fase-2 A) — read with the view it belongs to.
+const view = r('web/components/scheduling/AgendaView.tsx') + r('web/components/scheduling/agenda/ApptCard.tsx');
 const css = r('web/app/globals.css');
 
-test('the capture’s card: no side bar, neutral ring, soft shadow, pastel when completed', () => {
+test('the block: no side bar, the service colour as fill + hairline, the state as a tag', () => {
   assert.ok(!view.includes('u-appt2-bar') && !css.includes('.u-appt2-bar'), 'no vertical side bar');
-  assert.ok(css.includes('border: 1px solid rgba(17, 19, 22, 0.08); box-shadow: 0 1px 3px rgba(17, 19, 22, 0.08);'), 'a hairline neutral ring and a soft shadow');
-  assert.ok(css.includes('.u-ag .u-appt2[data-status="no_show"] { background: #fbeded; border-color: #f1c6c8; }'), 'no-show: the capture’s soft red');
-  assert.ok(view.includes('u-appt2-dot size-[6px] shrink-0 bg-[var(--appt-rule)]'), 'the service dot beside the service');
+  assert.ok(css.includes('background: var(--svc-fill, var(--surface)); border: 1px solid var(--svc-edge, var(--line));'), 'the service colour is the fill');
+  assert.ok(!css.includes('.u-ag .u-appt2[data-status="no_show"]'), 'a no-show is a red tag, not a red block');
+  assert.ok(view.includes('<StateTag key="st" state={shown} compact={one} />'), 'the status tag in the day block (its dot on a one-line block)');
+  assert.ok(!view.includes('u-appt2-dot'), 'no service dot inside a block that already is the colour');
 });
 
 test('day card: the line breaks follow the capture’s, in minutes — nothing is grown to fit', () => {
@@ -38,19 +40,18 @@ test('notices stay small: «!» review amber, «$» pending charge neutral, «�
 
 test('week keeps its board and the same look; the preview spells out the notices', () => {
   assert.ok(view.includes('aria-label="Semana por profesional"') && view.includes('const shown = chips.slice(0, 6);'));
-  assert.ok(css.includes('.u-ag .u-appt2[data-marked] [data-glyph]:not(.u-ag-noshow):not(.u-ag-unclosed) { display: none; }'));
+  assert.ok(view.includes('<StateTag state={agendaStateOf(c.a, nowMs)} />'), 'the week chip carries the tag');
+  assert.ok(css.includes('@container (max-width: 179px) {\n  .u-ag .u-appt2 .u-st-tag:where([data-tone="neutral"], [data-tone="ok"]) { display: none; }'), 'a narrow chip keeps only a red / amber dot');
   const pv = r('web/components/scheduling/agenda/AppointmentPreview.tsx');
   assert.ok(pv.includes('! Requiere revisión') && pv.includes('{reviewReasons.join(" · ")}') && pv.includes('$ Cobro pendiente'));
   assert.ok(view.includes('!e.currentTarget.matches(":focus-visible")') && view.includes('if (e.pointerType !== "mouse" || selectedId || modal) return;'), 'keyboard focus shows it; touch opens the detail');
 });
 
-test('phone list: the same card (no bar), the dot, the range, the glyph at the top right', () => {
+test('phone list: the same block (no bar) in the service colour, the range, the tag, the mascot at the top right', () => {
   const m = r('web/components/scheduling/mobile/MobileAgenda.tsx');
-  // The desktop's service colours on the phone agenda (dot + completed pastel), scoped to it.
-  assert.ok(m.includes('data-m-agenda=""') && css.includes('[data-m-agenda] { --m-svc-cut: #2f5fd0; --m-svc-grooming: #b4561f; --m-svc-color: #8a3db0; --m-svc-feature: #18785d; --m-svc-mix: 16%; }'));
-  assert.ok(css.includes('.u-ag {') && css.includes('--appt-cut-rule: #2f5fd0;') && css.includes('--appt-grooming-rule: #b4561f;'), 'the same values as the desktop families');
+  assert.ok(m.includes('"border-[var(--svc-edge)] bg-[var(--svc-fill)] text-[var(--svc-ink)] shadow-[0_1px_3px_rgba(17,19,22,0.08)]"'), 'the desktop block\'s fill and ink');
   assert.ok(!m.includes('w-1 flex-none'), 'no side bar');
-  assert.ok(m.includes('<span aria-hidden className="size-[7px] flex-none rounded-[2px] bg-[var(--m-dot)]" />'));
   assert.ok(m.includes('{fmt(a.start_at, tz)}–{end}'));
-  assert.ok(m.includes('a.status === "no_show" ? "text-m-dn" : agendaStateOf(a, now.getTime()) === "unclosed" ? "text-m-warn" : "text-m-tx3"'));
+  assert.ok(m.includes('<StateTag state={agendaStateOf(a, now.getTime())} size="md" className="ml-auto" />'), 'the state is the tag');
+  assert.ok(m.includes('{isAutomationOrigin(a.origin) ? <AutomationMark size={20} /> : null}'), 'the mascot closes the first line (top right)');
 });

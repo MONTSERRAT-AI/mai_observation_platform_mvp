@@ -199,7 +199,7 @@ export function TeamMember({
                     className={`flex min-h-[64px] w-full items-center gap-3 py-[10px] pl-[14px] pr-3 text-left text-m-tx no-underline ${i ? "border-t border-m-dv" : ""}`}
                   >
                     <span className="u-tnum w-11 flex-none text-[14px] font-semibold">{fmtHM(a.startAt, tz)}</span>
-                    <span aria-hidden className={`${categoryClass(a.serviceName, sv?.category)} size-[10px] flex-none rounded-full`} style={{ background: "var(--m-dot)" }} />
+                    <span aria-hidden className={`${categoryClass(a.serviceName, sv?.category, sv?.color)} size-[10px] flex-none rounded-full`} style={{ background: "var(--m-dot)" }} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="text-[15px] [overflow-wrap:anywhere]">{a.contactName ?? "Sin nombre"}</span>
                       <span className="text-[13px] text-m-tx3 [overflow-wrap:anywhere]">{a.serviceName}</span>
@@ -226,7 +226,7 @@ export function TeamMember({
           ) : (
             <div className="flex flex-wrap gap-2">
               {offered.map((s) => (
-                <span key={s.id} className={`${categoryClass(s.name, s.category)} inline-flex min-h-9 items-center gap-1.5 rounded-[12px] bg-m-sf2 px-3 text-[14px]`}>
+                <span key={s.id} className={`${categoryClass(s.name, s.category, s.color)} inline-flex min-h-9 items-center gap-1.5 rounded-[12px] bg-m-sf2 px-3 text-[14px]`}>
                   <span aria-hidden className="size-2 flex-none rounded-full" style={{ background: "var(--m-dot)" }} />
                   {s.name}
                   {!s.active ? <span className="text-m-tx3">· archivado</span> : null}
@@ -423,7 +423,7 @@ export function TeamMember({
             <div className={M_CARD}>
               {top.map(([name, count], i) => (
                 <div key={name} className={`flex min-h-12 items-center gap-3 px-[14px] py-2 ${i ? "border-t border-m-dv" : ""}`}>
-                  <span aria-hidden className={`${categoryClass(name)} size-2 flex-none rounded-full`} style={{ background: "var(--m-dot)" }} />
+                  <span aria-hidden className={`${categoryClass(name, services.find((x) => x.name === name)?.category, services.find((x) => x.name === name)?.color)} size-2 flex-none rounded-full`} style={{ background: "var(--m-dot)" }} />
                   <span className="min-w-0 flex-1 text-[15px] [overflow-wrap:anywhere]">{name}</span>
                   <span className="u-tnum flex-none text-[15px] text-m-tx2">{count}</span>
                 </div>
@@ -622,7 +622,7 @@ function ServicesSheet({
                   }
                   className={`flex min-h-[60px] w-full items-center gap-3 border-0 bg-transparent py-2 pl-[14px] pr-3 text-left text-m-tx disabled:opacity-60 ${i ? "border-t border-solid border-m-dv" : ""}`}
                 >
-                  <span aria-hidden className={`${categoryClass(sv.name, sv.category)} size-[10px] flex-none rounded-full`} style={{ background: "var(--m-dot)" }} />
+                  <span aria-hidden className={`${categoryClass(sv.name, sv.category, sv.color)} size-[10px] flex-none rounded-full`} style={{ background: "var(--m-dot)" }} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="text-[16px] [overflow-wrap:anywhere]">{sv.name}</span>
                     <span className="text-[13px] text-m-tx3">
