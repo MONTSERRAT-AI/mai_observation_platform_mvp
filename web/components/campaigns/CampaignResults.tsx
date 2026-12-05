@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Popover } from "@/components/ui/Popover";
-import { PeriodControl } from "@/components/ui/PeriodControl";
+import { FilterBar, PeriodFilter } from "@/components/ui/FilterBar";
 import { DASH, DEFINITIONS, fmtMoney, fmtPct, fmtRoas, type DataQuality, type MetricsRow } from "@/lib/campaignMetrics";
 import type { Period, PeriodOption } from "@/lib/pipelinePeriod";
 import type { CampaignResultRow, WeekRow } from "@/lib/campaignResultsData";
@@ -37,16 +37,9 @@ export function ResultsPeriod({ period, months, defaultKey, tz }: { period: Peri
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
   return (
-    <PeriodControl
-      period={period}
-      months={months}
-      onPeriod={onPeriod}
-      label="Periodo en que entraron las ventas"
-      triggerLabel={`Ventas que entraron: ${period.label}`}
-      highlightKey={defaultKey}
-      showCompare
-      tz={tz}
-    />
+    <FilterBar>
+      <PeriodFilter period={period} months={months} onPeriod={onPeriod} label="Periodo en que entraron las ventas" tz={tz} />
+    </FilterBar>
   );
 }
 
@@ -55,7 +48,7 @@ export function ResultsCompare({ compare }: { compare: { label: string; total: M
   if (!compare) return null;
   const t = compare.total;
   return (
-    <p className="text-xs text-muted" data-results-compare>
+    <p className="px-4 pb-2 text-xs text-muted md:px-[20px]" data-results-compare>
       {compare.label}: {t.leads} {t.leads === 1 ? "venta entró" : "ventas entraron"} · {t.paid} llegaron a pago
       {t.money ? ` · ${fmtMoney(t.money.ventas)} cobrado` : ""}
     </p>

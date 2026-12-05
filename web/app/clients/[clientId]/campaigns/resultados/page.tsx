@@ -44,11 +44,11 @@ export default async function CampaignComparisonPage({
               Volver a campañas
             </HeaderLink>
             <ResultsPeriod period={res.period} months={res.periodMonths} defaultKey="this_month" tz={res.tz} />
-            <ResultsCompare compare={res.compare} />
           </>
         }
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-6">
+        <ResultsCompare compare={res.compare} />
         <DataQualityBanner notice={res.dataQuality} />
         {res.rows.length === 0 ? (
           <EmptyState title="Aún no hay campañas" body="Crea una campaña y asígnale sus anuncios para ver aquí sus resultados." />

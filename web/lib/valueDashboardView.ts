@@ -708,13 +708,6 @@ export function dailyBars(
   });
 }
 
-export function comparisonLine(data: ValueDashboardData): string {
-  const range = fmtRange(data.period.fromDay, data.period.toDay);
-  if (data.comparison.available) return `${data.period.compareLine} · ${range}`;
-  const why = data.comparison.reason?.replace(/^Sin comparación:\s*/, "");
-  return why ? `${range} · sin comparación: ${why}` : `${range} · sin comparación disponible`;
-}
-
 export function customCompareNote(from: string, to: string): string | null {
   if (!from || !to || from > to) return null;
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;

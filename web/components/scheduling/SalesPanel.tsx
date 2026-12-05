@@ -2,8 +2,7 @@
 
 import { useState, useTransition, type CSSProperties, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { PeriodControl } from "@/components/ui/PeriodControl";
-import { Popover } from "@/components/ui/Popover";
+import { FilterBar, FilterSelect, PeriodFilter, ResultsHeader } from "@/components/ui/FilterBar";
 import { fmtMoney } from "@/lib/campaignMetrics";
 import type { SalesView } from "@/lib/salesData";
 import { salesAttendance, salesCsv, salesMetricValue, SALES_BREAKDOWN, salesResultRows, salesRowsSorted, type SalesMetric, type SalesResultRow, type SalesTab } from "@/lib/salesResults";
@@ -73,8 +72,7 @@ export function SalesPanel({ view }: { view: SalesView }) {
   const changeTab = (next: SalesTab) => { setMetric(null); nav({ vista: next === "servicios" ? null : next }); };
   const onPeriod = (key: string, from?: string, to?: string) => nav({ period: key === view.defaultPeriodKey ? null : key, from: key === "custom" ? from ?? null : null, to: key === "custom" ? to ?? null : null });
   const description = periodText(view);
-  const selectedName = view.professionals.find((p) => p.id === view.selectedPro)?.name ?? (view.isStaff ? "Tu agenda" : "Todos");
-  const filterLabel = tab === "productos" ? "Vendedor registrado" : "Profesional de la cita";
+  const filterLabel = tab === "productos" ? "Vendedor" : "Profesional";
   const updated = view.updatedLabel ?? `Actualizado ${new Intl.DateTimeFormat("es-CO", { timeZone: view.timezone ?? "America/Bogota", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(view.asOf))}`;
   const tabs = [
     { key: "servicios" as const, label: "Servicios", count: view.services.length },
@@ -88,18 +86,21 @@ export function SalesPanel({ view }: { view: SalesView }) {
   };
   return <main className="rs-surface rs-sales -m-[var(--content-pad)]" aria-label="Ventas" aria-busy={pending || loading}>
     <div className="sales-content">
-      <header className="sales-header">
-        <div className="sales-heading"><h1>Ventas</h1><div className="sales-description"><strong>{description}</strong><span className="sales-dot">·</span><span>por fecha de la cita, no del pago</span>{state !== "error" ? <><span className="sales-dot">·</span><span>{updated}</span></> : null}</div></div>
-        <div className="sales-controls"><div className="sales-control-row">
-          <div className="sales-period"><Icon name="calendar" /><PeriodControl period={view.period} months={view.periodMonths} onPeriod={onPeriod} label="Periodo de las citas" triggerLabel={periodButton(view)} highlightKey={view.defaultPeriodKey} showCompare tz={view.timezone} /></div>
-          <Popover label={filterLabel} contentWidth={256} sheetOnMobile renderTrigger={({ ref, open, toggle, controls }) => <button ref={ref} type="button" className="sales-button sales-filter" onClick={toggle} aria-expanded={open} aria-controls={controls} aria-haspopup="dialog" disabled={view.isStaff}><span>{filterLabel}</span><strong>{selectedName}</strong><Icon name="chevron" /></button>}>
-            {({ close }) => <div className="sales-filter-menu" role="group" aria-label={filterLabel}>
-              {!view.isStaff ? <button type="button" aria-pressed={!view.selectedPro} onClick={() => { nav({ pro: null }); close(); }}>Todos</button> : null}
-              {view.professionals.map((p) => <button key={p.id} type="button" aria-pressed={view.selectedPro === p.id} onClick={() => { nav({ pro: p.id }); close(); }}>{p.name}</button>)}
-            </div>}
-          </Popover>
-        </div><span className="sales-control-help">Periodo y filtro afectan a toda la pantalla.</span></div>
-      </header>
+      <ResultsHeader
+        title="Ventas"
+        updated={state !== "error" ? updated : null}
+        filters={<FilterBar>
+          <PeriodFilter period={view.period} months={view.periodMonths} onPeriod={onPeriod} label="Periodo de las citas" tz={view.timezone} />
+          <FilterSelect
+            label={view.isStaff ? "Tu agenda" : filterLabel}
+            value={view.isStaff ? "" : view.selectedPro ?? ""}
+            disabled={view.isStaff}
+            onChange={(pro) => nav({ pro: pro || null })}
+            options={view.isStaff ? [{ value: "", label: "Tu agenda" }] : [{ value: "", label: "Todos" }, ...view.professionals.map((p) => ({ value: p.id, label: p.name }))]}
+            className="sales-filter"
+          />
+        </FilterBar>}
+      />
       {state === "error" || state === "partial" ? <div role="status" className={`sales-banner sales-banner-${state}`}><Icon name="alert" /><span><strong>{state === "error" ? view.dataUnavailable ? "No pudimos cargar este cálculo." : "No pudimos actualizar." : "Datos incompletos."}</strong> {state === "error" ? view.dataUnavailable ? "No hay un cálculo guardado disponible. Reintenta para consultar los datos del periodo." : `Ves el último cálculo guardado (${updated.replace(/^Actualizado /, "")}). Puede haber cambiado.` : view.partialReason ?? "Hay cobros sin servicio asignado; el cobrado por servicio es parcial."}</span>{state === "error" ? <button type="button" className="sales-button" onClick={() => view.referenceExample ? nav({ qaState: null }) : startTransition(() => router.refresh())}>Reintentar</button> : null}</div> : null}
       {loading ? <div role="status" aria-label="Cargando" className="sales-loading"><div className="sales-loading-cards"><i /><i /><i /></div><i className="sales-loading-chart" /><span>Calculando con los datos del periodo…</span></div> : null}
       {empty ? <div className="sales-card sales-empty"><strong>{tab === "productos" ? "No se cobraron productos en este periodo" : `No hubo citas en ${periodButton(view).toLowerCase()}`}</strong><span>{tab === "productos" ? "No hay líneas de producto en cobros registrados de las citas con estos filtros." : "El periodo no tiene citas no canceladas con estos filtros."}</span><button className="sales-button" type="button" onClick={() => nav({ period: null, from: null, to: null, pro: null, qaState: null })}>Volver al periodo inicial</button></div> : null}

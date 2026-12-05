@@ -74,7 +74,7 @@ test('tabs preserve period and scope, have keyboard navigation, and product/prof
   await d.cleanup(); globals.__salesSearch += '&vista=productos'; host = await render();
   assert.equal(host.querySelectorAll('.sales-rank-row').length, 2);
   assert.match(d.textOf(host.querySelector('.sales-kpis')), /220\.000.*3.*2 productos.*Sin dato/);
-  assert.match(d.textOf(host.querySelector('.sales-filter')), /Vendedor registrado/);
+  assert.match(d.textOf(host.querySelector('.sales-filter')), /Vendedor/);
   await d.click(d.getButton('Muss', host.querySelector('.sales-rank')!));
   assert.match(d.textOf(host.querySelector('.sales-detail')), /Muss.*80\.000.*No se suman/);
   await d.cleanup(); globals.__salesSearch = 'vista=profesionales'; host = await render();

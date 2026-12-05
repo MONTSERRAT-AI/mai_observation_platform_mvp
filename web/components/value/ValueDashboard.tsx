@@ -6,11 +6,10 @@ import { Chip, cx, InfoIcon, KindTag, TipBox, tipAttr, V } from "./bits";
 import { AttentionCard, BotActionsCard, CohortCard, EstimateCard, HealthCard, OutOfHoursCard, ReservationsCard } from "./sections";
 import { AssumptionsDialog } from "./AssumptionsDialog";
 import { buttonClass } from "@/components/ui/controls";
-import { PeriodControl } from "@/components/ui/PeriodControl";
+import { FilterBar, PeriodFilter, ResultsHeader } from "@/components/ui/FilterBar";
 import { periodMonthOptions, resolvePeriod as resolveControlPeriod } from "@/lib/pipelinePeriod";
 import { useIsOverlayWidth } from "@/components/ui/Overlay";
 import {
-  comparisonLine,
   dailyBars,
   detailGroups,
   estimateView,
@@ -183,10 +182,9 @@ export function ValueDashboard({
   return (
     <div className={s.root} aria-busy={loading || undefined}>
       {/* ---------------------------------------------------------- header -- */}
-      <header style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <div className={s.headRow}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 }}>
-            <h1 className={s.h1}>El valor de tu automatización</h1>
+      <ResultsHeader
+        title="El valor de tu automatización"
+        updated={
             <div className={s.meta}>
               <span>{loading ? "Actualizando…" : updatedLabel(data.generatedAt, data.tz)}</span>
               <span aria-hidden style={{ color: "var(--faintest)" }}>
@@ -244,22 +242,13 @@ export function ValueDashboard({
                 Datos del negocio · {data.sites.length === 1 ? "1 sede" : `${data.sites.length} sedes`}
               </span>
             </div>
-          </div>
-          <div className={s.periodBox}>
-            <PeriodControl
-              period={controlPeriod}
-              months={periodMonths}
-              onPeriod={pickPeriod}
-              label="Periodo"
-              customRules={VALUE_PERIOD_RULES}
-              tz={data.tz}
-            />
-            <span className={s.rangeLine} aria-live="polite">
-              {loading ? `Cargando ${controlPeriod.label}…` : comparisonLine(data)}
-            </span>
-          </div>
-        </div>
-      </header>
+        }
+        filters={
+          <FilterBar>
+            <PeriodFilter period={controlPeriod} months={periodMonths} onPeriod={pickPeriod} label="Periodo" customRules={VALUE_PERIOD_RULES} tz={data.tz} />
+          </FilterBar>
+        }
+      />
 
       {/* --------------------------------------------------------- banners -- */}
       {!loading && status !== "error" && data.coverage ? (

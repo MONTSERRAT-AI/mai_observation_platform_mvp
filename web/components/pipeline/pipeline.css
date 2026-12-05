@@ -27,27 +27,8 @@
   opacity:.45
 }
 .pc-header {
-  display:flex;
-  align-items:center;
-  gap:16px;
-  flex-wrap:wrap;
   padding:10px 20px 12px;
   border-bottom:1px solid var(--line)
-}
-.pc-header h1 {
-  font-weight:600;
-  letter-spacing:-.6px
-}
-.pc-global {
-  display:flex;
-  align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-  margin-left:auto
-}
-.pc-global>span {
-  font-size:11px;
-  color:var(--muted)
 }
 .pc-input,.pc-button {
   min-height:34px;
@@ -77,26 +58,12 @@
   background:var(--foreground);
   opacity:.9
 }
-.pc-filter {
-  font-size:19px;
-  min-width:34px
-}
 .pc-select {
   display:flex;
   flex-direction:column;
   gap:5px;
   font-size:11px;
   color:var(--muted)
-}
-.pc-global .pc-select>span {
-  position:absolute;
-  width:1px;
-  height:1px;
-  overflow:hidden;
-  clip-path:inset(50%)
-}
-.pc-global .pc-input {
-  max-width:180px
 }
 .pc-overview {
   display:grid;
@@ -888,23 +855,7 @@
 }
 @media(max-width:767px) {
   .pc-header {
-    padding:13px 14px;
-    gap:10px
-  }
-  .pc-global {
-    width:100%;
-    gap:8px;
-    align-items:center
-  }
-  .pc-global>span {
-    width:100%
-  }
-  .pc-global>.pc-select {
-    display:none
-  }
-  .pc-global .pc-filter {
-    margin-left:auto;
-    min-width:40px
+    padding:13px 14px
   }
   .pc-overview {
     display:block
