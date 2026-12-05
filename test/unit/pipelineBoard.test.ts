@@ -7,6 +7,7 @@ import {
   STALE_QUALIFIED_HOURS,
   apptLineOf,
   apptWhenLine,
+  saleTagOf,
   cardUrgency,
   cohortFunnelSteps,
   cohortTopLoss,
@@ -383,4 +384,16 @@ test('ux-3 C: the drawer loader gates on pipeline.view, builds for the viewer, a
   // Every write still refuses without pipeline.edit, whatever the UI shows.
   assert.ok(/requirePipelineActor[\s\S]*?resolveClientModuleContext\(clientId, "crm", "pipeline\.edit"\)/.test(ACTIONS), 'the actions need pipeline.edit');
   assert.ok(!/commission/i.test(ACTIONS) && !/comisi[oó]n/i.test(ACTIONS), 'the drawer never reads commission');
+});
+
+// fase-1 D — the one tag of a sale card.
+test('saleTagOf: Sin cerrar (passed, not closed) · Próxima with day and time · No asistió in Perdidas', () => {
+  const now = new Date('2024-12-04T15:00:00.000Z');
+  const booked = (over: Partial<BoardCard>) => mkCard({ stage: 'booked', apptTz: 'America/Bogota', ...over });
+  assert.deepEqual(saleTagOf(booked({ apptStartAt: '2024-12-06T21:00:00.000Z' }), now), { tone: 'neutral', text: 'Próxima · vie 6 dic, 4:00 p. m.' });
+  assert.deepEqual(saleTagOf(booked({ apptStartAt: '2024-12-03T21:00:00.000Z' }), now), { tone: 'warn', text: 'Sin cerrar' }, 'passed and nobody closed it');
+  assert.deepEqual(saleTagOf(booked({ apptStartAt: '2024-12-06T21:00:00.000Z', apptUnclosed: true }), now)?.tone, 'warn', 'the server\'s D3 flag wins');
+  assert.deepEqual(saleTagOf(booked({ status: 'lost', lostReason: 'no_asistio' }), now), { tone: 'danger', text: 'No asistió' });
+  assert.equal(saleTagOf(booked({ status: 'lost', lostReason: 'precio' }), now), null);
+  assert.equal(saleTagOf(mkCard({ stage: 'attended', apptStartAt: '2024-12-03T21:00:00.000Z' }), now), null, 'only Reservó carries the appointment tag');
 });

@@ -42,7 +42,8 @@ test('MetricLine is the dictionary line for the period, nothing else', async () 
 const SCREENS: Array<{ file: string; ids: string[] }> = [
   { file: 'web/components/scheduling/SalesPanel.tsx', ids: ['citas', 'atendidas', 'ticket_promedio', 'cobrado_servicios', 'cobrado_productos'] },
   { file: 'web/components/scheduling/OccupancyPanel.tsx', ids: ['ocupacion'] },
-  { file: 'web/components/pipeline/PipelinePanel.tsx', ids: ['conversion_pago', 'valor_reservado', 'asistieron_sin_cobro', 'cobrado_cohorte'] },
+  // fase-1 D: the always-$0 list-price lines (valor_reservado, asistieron_sin_cobro) left the summary.
+  { file: 'web/components/pipeline/PipelinePanel.tsx', ids: ['conversion_pago', 'cobrado_cohorte', 'ventas_cita_sin_cerrar'] },
   { file: 'web/components/campaigns/CampaignResults.tsx', ids: ['cobrado_cohorte', 'ventas_entraron'] },
 ];
 
