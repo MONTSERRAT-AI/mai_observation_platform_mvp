@@ -21,7 +21,7 @@ test('agenda page loads inactive staff and builds lanes as active ∪ has-appoin
   assert.ok(src.includes('includeInactive: true'), 'staff loaded with includeInactive');
   // Lanes = active OR appearing in the day\'s appointments.
   assert.ok(/apptStaffIds\s*=\s*new Set\(appts\.map/.test(src), 'derives the set of staff ids that have appointments');
-  assert.ok(/allStaff\.filter\(\(s\)\s*=>\s*s\.active\s*\|\|\s*apptStaffIds\.has\(s\.id\)\)/.test(src), 'lane union: active OR has-appointment');
+  assert.ok(/s\.active\s*\|\|\s*apptStaffIds\.has\(s\.id\)/.test(src), 'lane union: active OR has-appointment (a professional login: its own lane, fase-2 B)');
   assert.ok(/active:\s*s\.active/.test(src), 'passes the active flag to AgendaView');
 });
 

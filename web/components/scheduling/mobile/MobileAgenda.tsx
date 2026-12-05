@@ -12,6 +12,8 @@ import type { Appt } from "../AgendaView";
 import { Icon, ICON, M_CARD, MButton, MCheck, MIconButton, MPill, MSegmented, MStaffAvatar, Sheet, STATE_ICON, STATE_LABEL, staffColors } from "./kit";
 import { agendaStateOf, AUTOMATION_TITLE, isAutomationOrigin } from "../agenda/status";
 import { UnclosedReminder } from "../agenda/UnclosedPanel";
+import { MobileMonth } from "./MobileMonth";
+import { monthLabel, stepMonth, summariseMonth } from "@/lib/agendaMonth";
 
 /**
  * The PHONE agenda (< 768px), after the reference "M_AI Scheduling Móvil v2" §01: a
@@ -88,7 +90,7 @@ export function MobileAgenda(props: {
   timezone: string;
   date: string;
   todayKey: string;
-  view: "day" | "week";
+  view: "day" | "week" | "month";
   appointments: Appt[];
   /** Appointments per day for the week around `date` (day view's strip dots). */
   weekCounts: Record<string, number>;
@@ -101,7 +103,7 @@ export function MobileAgenda(props: {
   ownStaffId: string | null;
   canBook: boolean;
   initialStaffFilter: string[];
-  onNavigate: (patch: { date?: string; view?: "day" | "week" }) => void;
+  onNavigate: (patch: { date?: string; view?: "day" | "week" | "month" }) => void;
   onOpen: (id: string) => void;
   onNew: () => void;
   /** Only supplied to roles allowed to manage time off; server rechecks the write. */
@@ -117,6 +119,8 @@ export function MobileAgenda(props: {
 }) {
   const tz = props.timezone;
   const isDay = props.view === "day";
+  const isMonth = props.view === "month";
+  const isWeek = !isDay && !isMonth;
   const width = useViewportWidth();
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -150,8 +154,23 @@ export function MobileAgenda(props: {
   const day = isDay ? buildDay(visible, props.blocks, props.date, tz, now, { staffInView }) : null;
   const weekStart = mondayOf(props.date);
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const week = !isDay ? groupWeek(visible, weekDays, tz, closed) : null;
-  const weekBlockCount = !isDay ? weekDays.reduce((n, d) => n + buildDay([], props.blocks, d, tz, now, { staffInView }).blockCount, 0) : 0;
+  const week = isWeek ? groupWeek(visible, weekDays, tz, closed) : null;
+  // fase-2 B: the month, from what the filters let through; one professional in view (this
+  // login's own, or the one picked) greys the days they do not work.
+  const oneStaff = props.ownStaffId ?? (proF.length === 1 ? proF[0] : null);
+  const oneMember = oneStaff ? props.staff.find((s) => s.id === oneStaff) : undefined;
+  const month = isMonth
+    ? summariseMonth({
+        day: props.date,
+        timeZone: tz,
+        appointments: visible,
+        openingHours: props.openingHours,
+        blocks: props.blocks,
+        staff: oneMember ? { id: oneMember.id, workingHours: oneMember.workingHours } : null,
+      })
+    : null;
+  const monthCount = month ? month.reduce((n, d) => n + (d.inMonth ? d.count : 0), 0) : 0;
+  const weekBlockCount = isWeek ? weekDays.reduce((n, d) => n + buildDay([], props.blocks, d, tz, now, { staffInView }).blockCount, 0) : 0;
 
   const nShow = width < 380 ? 3 : width < 420 ? 4 : 5;
   const teamShown = activeStaff.slice(0, nShow);
@@ -160,7 +179,9 @@ export function MobileAgenda(props: {
 
   const countMain = isDay
     ? `${day!.items.filter((i) => i.kind === "appt").length} ${day!.items.filter((i) => i.kind === "appt").length === 1 ? "cita" : "citas"}`
-    : `${visible.length} ${visible.length === 1 ? "cita" : "citas"} en la semana`;
+    : isMonth
+      ? `${monthCount} ${monthCount === 1 ? "cita" : "citas"} en el mes`
+      : `${visible.length} ${visible.length === 1 ? "cita" : "citas"} en la semana`;
   const blocksN = isDay ? day!.blockCount : weekBlockCount;
   const countSub = [
     blocksN ? `${blocksN} bloqueo${blocksN === 1 ? "" : "s"}` : null,
@@ -170,7 +191,9 @@ export function MobileAgenda(props: {
 
   const periodLabel = isDay
     ? `${WD_LONG[dow(props.date)]} ${dnum(props.date)} ${mon(props.date)}${props.date === props.todayKey ? " · Hoy" : ""}`
-    : `${dnum(weekStart)} ${mon(weekStart)} – ${dnum(weekDays[6])} ${mon(weekDays[6])}`;
+    : isMonth
+      ? monthLabel(props.date)
+      : `${dnum(weekStart)} ${mon(weekStart)} – ${dnum(weekDays[6])} ${mon(weekDays[6])}`;
 
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const resultCount = isDay ? day!.items.filter((i) => i.kind === "appt").length : visible.length;
@@ -232,13 +255,13 @@ export function MobileAgenda(props: {
 
         <div className="flex min-h-[44px] items-center gap-1">
           {!isDay ? (
-            <button type="button" aria-label="Semana anterior" onClick={() => props.onNavigate({ date: addDays(props.date, -7) })} className="-ml-3 flex size-[44px] flex-none items-center justify-center border-0 bg-transparent text-m-tx">
+            <button type="button" aria-label={isMonth ? "Mes anterior" : "Semana anterior"} onClick={() => props.onNavigate({ date: isMonth ? stepMonth(props.date, -1) : addDays(props.date, -7) })} className="-ml-3 flex size-[44px] flex-none items-center justify-center border-0 bg-transparent text-m-tx">
               <Icon d={ICON.back} size={18} width={1.6} />
             </button>
           ) : null}
           <span className="whitespace-nowrap text-[15px] font-semibold">{periodLabel}</span>
           {!isDay ? (
-            <button type="button" aria-label="Semana siguiente" onClick={() => props.onNavigate({ date: addDays(props.date, 7) })} className="flex size-[44px] flex-none items-center justify-center border-0 bg-transparent text-m-tx">
+            <button type="button" aria-label={isMonth ? "Mes siguiente" : "Semana siguiente"} onClick={() => props.onNavigate({ date: isMonth ? stepMonth(props.date, 1) : addDays(props.date, 7) })} className="flex size-[44px] flex-none items-center justify-center border-0 bg-transparent text-m-tx">
               <Icon d={ICON.next} size={18} width={1.6} />
             </button>
           ) : null}
@@ -249,6 +272,7 @@ export function MobileAgenda(props: {
               options={[
                 { value: "day", label: "Día" },
                 { value: "week", label: "Semana" },
+                { value: "month", label: "Mes" },
               ]}
               onChange={(v) => props.onNavigate({ view: v })}
             />
@@ -283,7 +307,7 @@ export function MobileAgenda(props: {
               );
             })}
           </div>
-        ) : (
+        ) : isWeek ? (
           <div className="flex gap-1 pb-1">
             {week!.map((g) => {
               const today = g.dayKey === props.todayKey;
@@ -307,7 +331,7 @@ export function MobileAgenda(props: {
               );
             })}
           </div>
-        )}
+        ) : null}
       </header>
 
       {props.showTeam && !searchOpen ? (
@@ -385,6 +409,17 @@ export function MobileAgenda(props: {
               setProF([]);
               setStF([]);
             }}
+          />
+        ) : isMonth ? (
+          <MobileMonth
+            days={month!}
+            date={props.date}
+            todayKey={props.todayKey}
+            timezone={tz}
+            nowMs={now.getTime()}
+            onMonth={(delta) => props.onNavigate({ date: stepMonth(props.date, delta) })}
+            onDay={(d) => props.onNavigate({ date: d, view: "day" })}
+            onOpen={props.onOpen}
           />
         ) : (
           week!.map((g) => (

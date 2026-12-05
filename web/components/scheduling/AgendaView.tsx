@@ -49,6 +49,9 @@ import { UnclosedPanel, UnclosedReminder, useMinuteClock, useUnclosedReminder } 
 import { agendaStateOf, AUTOMATION_TITLE, isAutomationOrigin } from "./agenda/status";
 import { AutomationMark, StateTag } from "./agenda/StateTag";
 import { ApptCard } from "./agenda/ApptCard";
+import { MonthGrid } from "./agenda/MonthGrid";
+import { FilterSelect } from "@/components/ui/FilterBar";
+import { monthLabel, parseAgendaView, rememberAgendaView, stepMonth, summariseMonth } from "@/lib/agendaMonth";
 import { SERVICE_COLOR_LABEL, serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
 import { AgendaAppointmentFicha } from "./agenda/AgendaAppointmentFicha";
 import { RescheduleInline } from "./agenda/RescheduleInline";
@@ -427,9 +430,8 @@ function layoutDayLanes(appointments: Appt[]): Map<string, DayLane> {
  * TODO(agenda): "N FREE" per barber needs an availability computation over the day.
  * TODO(agenda): staff_id is NOT NULL, so an unassigned walk-in cannot exist; the
  *   design's red "?" Unassigned column/chip is omitted.
- * TODO(agenda): Month and Staff views are not implemented -- the toggle now OMITS them
- *   entirely rather than showing a permanently-disabled control that promises a view the
- *   product can't deliver. Restore the option here once a real month grid exists.
+ * fase-2 B: Día · Semana · Mes (agenda/MonthGrid on desktop, mobile/MobileMonth on the phone).
+ *   A Staff view is still not implemented.
  * TODO(agenda): "Mark as arrived", "Duplicate", "Remind customer" and "Edit" have no
  *   server action; the drawer exposes only the real lifecycle actions.
  */
@@ -463,6 +465,8 @@ export function AgendaView(props: {
   timezone: string;
   date: string;
   view: string;
+  /** fase-2 B: the cookie that remembers THIS user's last view (lib/agendaMonth). */
+  viewCookie: string;
   /** The four headline metrics for the visible range, computed server-side. */
   kpis: { total: number; completedPct: number | null; noShowPct: number | null; revenue: number };
   /** The SAME metrics for the preceding equivalent window — powers the deltas. */
@@ -507,6 +511,7 @@ export function AgendaView(props: {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const isWeek = props.view === "week";
+  const isMonth = props.view === "month";
   const tz = props.timezone;
 
   // Auto-open from a deep-link (book-for-contact / reschedule) on first render — the
@@ -637,8 +642,11 @@ export function AgendaView(props: {
     const params = new URLSearchParams();
     params.set("site", patch.site ?? props.currentSiteId);
     params.set("date", patch.date ?? props.date);
-    const nextView = patch.view ?? props.view;
-    if (nextView === "week") params.set("view", "week");
+    const nextView = parseAgendaView(patch.view ?? props.view) ?? "day";
+    // Always explicit: without ?view= the page opens the REMEMBERED view.
+    params.set("view", nextView);
+    // The view switch remembers this user's choice (a plain cookie, as the sidebar's).
+    if (patch.view) rememberAgendaView(props.viewCookie, nextView);
     if (props.from) params.set("from", props.from); // keep the origin workflow
     router.push(`${props.basePath}?${params.toString()}`);
   };
@@ -816,6 +824,27 @@ export function AgendaView(props: {
       .some((value) => value.toLocaleLowerCase("es").includes(searchKey));
   };
 
+  /**
+   * fase-2 B — the month: what the filters let through (professional, states, search), per
+   * site-local day. One professional in view (a professional login, or one chosen) greys the
+   * days they do not work; the whole team greys only the days the site is closed.
+   */
+  const monthDays = useMemo(() => {
+    if (!isMonth) return [];
+    const one = props.lockStaffId ?? (staffSel.length === 1 ? staffSel[0] : null);
+    const member = one ? props.staff.find((s) => s.id === one) : undefined;
+    return summariseMonth({
+      day: props.date,
+      timeZone: tz,
+      appointments: visible.filter((a) => !isDimmed(a)),
+      openingHours: props.openingHours,
+      blocks: props.blocks,
+      staff: member ? { id: member.id, workingHours: member.workingHours } : null,
+    });
+    // isDimmed reads statesOn + searchKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMonth, props.date, tz, visible, statesOn, searchKey, props.openingHours, props.blocks, props.lockStaffId, staffSel, props.staff]);
+
   /** Same barber, overlapping service windows — a real conflict, derived not stored. */
   const overlapIds = useMemo(() => {
     const out = new Set<string>();
@@ -944,7 +973,7 @@ export function AgendaView(props: {
   const canSlotMenu = (staffKey: string) =>
     (props.canOperate || props.canBlockStaff) && (!props.lockStaffId || props.lockStaffId === staffKey);
   const canPaint = props.canOperate || props.canBlockStaff;
-  const painting = paint && canPaint && !isWeek;
+  const painting = paint && canPaint && !isWeek && !isMonth;
   const shownStaff = staffSel.length > 0 ? props.staff.filter((s) => staffSel.includes(s.id)) : props.staff;
   /** The site-local day a DAY view is showing — the weekday every barber lane is
    *  checked against. */
@@ -1167,7 +1196,7 @@ export function AgendaView(props: {
           timezone={tz}
           date={props.date}
           todayKey={nowParts.dayKey}
-          view={isWeek ? "week" : "day"}
+          view={isMonth ? "month" : isWeek ? "week" : "day"}
           appointments={props.appointments}
           weekCounts={isWeek ? weekCountsFromRange : props.weekCounts}
           blocks={[
@@ -1242,7 +1271,7 @@ export function AgendaView(props: {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className={`${AG_HEAD_CAL} relative z-30`}>
           <DateTitle
-            label={agendaTitle(isWeek ? "week" : "day", props.date, weekDays[0])}
+            label={isMonth ? monthLabel(props.date) : agendaTitle(isWeek ? "week" : "day", props.date, weekDays[0])}
             date={props.date}
             today={nowParts.dayKey}
             onPick={(d) => navigate({ date: d })}
@@ -1282,7 +1311,7 @@ export function AgendaView(props: {
               </svg>
             </button>
           )}
-          {canPaint && !isWeek ? (
+          {canPaint && !isWeek && !isMonth ? (
             <button
               type="button"
               aria-pressed={paint}
@@ -1300,14 +1329,24 @@ export function AgendaView(props: {
               </svg>
             </button>
           ) : null}
+          {!props.lockStaffId && props.staff.length > 1 ? (
+            <FilterSelect
+              label="Profesional"
+              value={staffSel.length === 1 ? staffSel[0] : ""}
+              options={[{ value: "", label: "Todo el equipo" }, ...props.staff.map((st) => ({ value: st.id, label: st.name }))]}
+              onChange={(v) => setStaffSel(v ? [v] : [])}
+              className="!h-[32px] !text-[13px]"
+            />
+          ) : null}
           <div role="group" aria-label="Vista" className="flex h-[32px] shrink-0 gap-0.5 rounded-[9px] border border-[var(--line-strong)] bg-[var(--surface)] p-[2px]">
             {(
               [
                 ["day", "D", "Día"],
                 ["week", "S", "Semana"],
+                ["month", "M", "Mes"],
               ] as const
             ).map(([k, letter, full]) => {
-              const on = (k === "week") === isWeek;
+              const on = k === (isMonth ? "month" : isWeek ? "week" : "day");
               return (
                 <button
                   key={k}
@@ -1324,13 +1363,13 @@ export function AgendaView(props: {
             })}
           </div>
           <div className="flex h-[32px] shrink-0 items-center overflow-hidden rounded-[9px] border border-[var(--line-strong)] bg-[var(--surface)]">
-            <button type="button" aria-label={isWeek ? "Semana anterior" : "Día anterior"} onClick={() => shiftDate(isWeek ? -7 : -1)} className="u-focus inline-flex h-full w-[32px] items-center justify-center text-[var(--ag-ink2)] hover:bg-[var(--subtle)]">
+            <button type="button" aria-label={isMonth ? "Mes anterior" : isWeek ? "Semana anterior" : "Día anterior"} onClick={() => (isMonth ? navigate({ date: stepMonth(props.date, -1) }) : shiftDate(isWeek ? -7 : -1))} className="u-focus inline-flex h-full w-[32px] items-center justify-center text-[var(--ag-ink2)] hover:bg-[var(--subtle)]">
               <svg aria-hidden viewBox="0 0 16 16" className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>
             </button>
             <button type="button" onClick={() => navigate({ date: nowParts.dayKey })} className="u-focus h-full px-2.5 text-[13px] text-foreground hover:bg-[var(--subtle)]">
               Hoy
             </button>
-            <button type="button" aria-label={isWeek ? "Semana siguiente" : "Día siguiente"} onClick={() => shiftDate(isWeek ? 7 : 1)} className="u-focus inline-flex h-full w-[32px] items-center justify-center text-[var(--ag-ink2)] hover:bg-[var(--subtle)]">
+            <button type="button" aria-label={isMonth ? "Mes siguiente" : isWeek ? "Semana siguiente" : "Día siguiente"} onClick={() => (isMonth ? navigate({ date: stepMonth(props.date, 1) }) : shiftDate(isWeek ? 7 : 1))} className="u-focus inline-flex h-full w-[32px] items-center justify-center text-[var(--ag-ink2)] hover:bg-[var(--subtle)]">
               <svg aria-hidden viewBox="0 0 16 16" className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
             </button>
           </div>
@@ -1384,7 +1423,7 @@ export function AgendaView(props: {
         {/* The grid sits in its OWN frame (8px from the surface, hairline, 12px radius): that
             frame — not a rule under the bar — separates the tools from the calendar. Día clips
             to the frame; Semana does not (its board scrolls, and rounds its own corners). */}
-        <div className={`relative mx-2 mb-2 flex min-h-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${isWeek ? "" : "overflow-hidden"}`}>
+        <div className={`relative mx-2 mb-2 flex min-h-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${isWeek || isMonth ? "" : "overflow-hidden"}`}>
           {/* «Pintar» hint: floats over the grid's header row, so turning the brush on moves
               nothing on screen (no reflow, no scroll change). */}
           {painting ? (
@@ -1393,7 +1432,15 @@ export function AgendaView(props: {
             </span>
           ) : null}
           <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[11px]">
-            {isWeek ? (
+            {isMonth ? (
+              <MonthGrid
+                days={monthDays}
+                today={nowParts.dayKey}
+                timezone={tz}
+                onDay={(date) => navigate({ date, view: "day" })}
+                onOpen={openAppointment}
+              />
+            ) : isWeek ? (
               <WeekTeamBoard
                 nowMs={nowMs}
                 days={weekDays}

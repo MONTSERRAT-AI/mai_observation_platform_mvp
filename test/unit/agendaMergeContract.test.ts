@@ -43,8 +43,8 @@ test('an INACTIVE barber still gets a lane when they have appointments in range'
   assert.ok(page.includes('includeInactive: true'), 'staff are loaded including inactive');
   assert.ok(page.includes('const apptStaffIds = new Set(appts.map((a) => a.staff_id))'), 'ids of booked staff');
   assert.ok(
-    page.includes('allStaff.filter((s) => s.active || apptStaffIds.has(s.id))'),
-    'lanes = active OR has an appointment in range',
+    page.includes('allStaff.filter((s) => (isStaff ? s.id === myStaffId : s.active || apptStaffIds.has(s.id)))'),
+    'lanes = active OR has an appointment in range (a professional login: its own lane only, fase-2 B)',
   );
   // The lane set is derived from `appts` — the VISIBLE range — so a barber
   // deactivated mid-week still appears on the week that contains their bookings.
@@ -110,7 +110,7 @@ test('the redesigned CALENDAR survived — main\'s horizontal card list did not'
 
 test('Day/Week survived the merge; the reference draws no KPI strip', () => {
   const page = read(PAGE);
-  assert.ok(page.includes('const view = sp.view === "week" ? "week" : "day"'), 'the day/week switch');
+  assert.ok(page.includes('const view = resolveAgendaView({'), 'the Día / Semana / Mes switch (fase-2 B: ?view=, else the remembered one)');
   assert.ok(page.includes('const rangeStart =') && page.includes('const rangeEnd ='), 'the visible range');
   const src = read(VIEW);
   // The strip was already hidden; the approved calendar has none, so the view does not
@@ -373,7 +373,7 @@ test('the agenda title is THE page title: same class and size on Calendario, Equ
 
 test('calendar: the grid sits in its own frame; a click marks 15 min; the slot menu takes focus, not its item', () => {
   const src = read(VIEW) + read(CARD);
-  assert.ok(src.includes('relative mx-2 mb-2 flex min-h-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${isWeek ? "" : "overflow-hidden"}'), 'framed grid; Semana does not clip');
+  assert.ok(src.includes('relative mx-2 mb-2 flex min-h-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${isWeek || isMonth ? "" : "overflow-hidden"}'), 'framed grid; Semana and Mes do not clip');
   assert.ok(!src.includes('relative flex min-h-0 flex-1 border-t border-[var(--line)]'), 'no rule under the bar');
   assert.ok(src.includes('setSlotPop((cur) => (cur ? { ...cur, dragging: false, dragged: d.moved, at } : cur));') && !src.includes('to: from + 60'), 'a click keeps the 15 minutes pressed');
   assert.ok(src.includes('if (!props.dragging) menu.current?.focus({ preventScroll: true });') && src.includes('tabIndex={-1}\n          data-slot-menu=""'), 'no focus ring after a pointer click; ↓/↑ reach the items');
