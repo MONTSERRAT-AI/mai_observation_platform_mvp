@@ -39,6 +39,7 @@ export type PageId =
   | "calendar"
   | "occupancy"
   | "sales"
+  | "performance"
   | "team"
   | "hours"
   | "services"
@@ -149,10 +150,24 @@ export function buildSections(ctx: NavContext): NavSection[] {
   /** May this login use `key` on the client in view? (A member, only on its own.) */
   const p = (key: string) => forOwnClient && permissions.includes(key);
 
-  // A PROFESSIONAL login: their own agenda and nothing else (unchanged).
+  // A PROFESSIONAL login: their own performance (fase-4, their home) and their own agenda.
   if (staffBound) {
-    return forOwnClient && has("scheduling") && p("agenda.view")
+    if (!(forOwnClient && has("scheduling") && p("agenda.view"))) return [];
+    const performance: NavSection[] = p("performance.own")
       ? [{
+          id: "results",
+          label: "Mi rendimiento",
+          block: 1,
+          href: c("/scheduling/rendimiento"),
+          kind: "link",
+          aliases: ["Rendimiento", "Lo que cobré"],
+          homeHref: null,
+          pages: [{ id: "performance", label: "Mi rendimiento", href: c("/scheduling/rendimiento") }],
+        }]
+      : [];
+    return [
+      ...performance,
+      {
           id: "agenda",
           label: "Agenda",
           block: 1,
@@ -167,8 +182,8 @@ export function buildSections(ctx: NavContext): NavSection[] {
             // PHASE 4 §3: their OWN services (the loader returns only their rows, no money).
             { id: "sales", label: "Mi actividad", href: c("/scheduling/ventas"), aliases: ["Lo que hago"] },
           ],
-        }]
-      : [];
+        },
+    ];
   }
 
   // A scheduling settings page exists only with the module on, never on the default client.
@@ -207,6 +222,8 @@ export function buildSections(ctx: NavContext): NavSection[] {
       p("analytics.view") && { id: "value", label: "Valor de la automatización", href: c("/analytics"), aliases: ["Dashboard de valor"] },
       p("agenda.view") && has("scheduling") && !isDefault && { id: "occupancy", label: "Ocupación", href: c("/scheduling/ocupacion") },
       p("agenda.view") && has("scheduling") && !isDefault && { id: "sales", label: "Ventas", href: c("/scheduling/ventas"), aliases: ["Qué se vende"] },
+      // fase-4: every professional's numbers + the team comparison (web/lib/performanceAccess.ts).
+      p("analytics.view") && has("scheduling") && !isDefault && { id: "performance", label: "Rendimiento por profesional", href: c("/scheduling/rendimiento"), aliases: ["Rendimiento", "Profesionales", "Equipo"] },
       // What THIS business's bots spend in AI (same gate as the value dashboard). The
       // cross-business view is «Costos globales», agency only.
       p("analytics.view") && !isDefault && { id: "ai-costs", label: "Costos", href: c("/costos-ia"), aliases: ["Costos de IA", "IA"] },
@@ -266,6 +283,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/contacts(?:\/|$)/, section: "contacts", page: "contacts" },
   { re: /^\/scheduling\/ocupacion(?:\/|$)/, section: "results", page: "occupancy" },
   { re: /^\/scheduling\/ventas(?:\/|$)/, section: "results", page: "sales" },
+  { re: /^\/scheduling\/rendimiento(?:\/|$)/, section: "results", page: "performance" },
   { re: /^\/scheduling\/agenda(?:\/|$)/, section: "agenda", page: "calendar" },
   { re: /^\/scheduling\/staff(?:\/|$)/, section: "agenda", page: "team" },
   { re: /^\/scheduling\/(?:hours|exceptions|availability)(?:\/|$)/, section: "agenda", page: "hours" },

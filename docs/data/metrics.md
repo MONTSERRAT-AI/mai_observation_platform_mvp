@@ -160,7 +160,8 @@ agencia, con selector y la comparación del equipo). **No hay métricas nuevas:*
   Hoy y esta semana están en curso: muestran la cifra anterior como referencia, nunca un %.
 - **Por tipo de servicio:** atendidas y cobrado en servicios de cada servicio, con su color (fase-2).
 - **Rendimiento (gráfico):** cobrado en servicios o atendidas por día (semana o mes) o por semana
-  lunes–domingo recortada al periodo (mes). Un día no tiene gráfico.
+  lunes–domingo recortada al periodo (mes). Un día no tiene gráfico: muestra el reparto de sus citas
+  (atendidas, próximas, sin cerrar, no llegaron).
 - **Comisiones:** nunca. Ningún rol las ve en esta pantalla.
 - **Quién ve qué** (`web/lib/performanceAccess.ts`): una cuenta de profesional ve solo su perfil, con
   `performance.own`, diga lo que diga la URL; el servidor ni siquiera lee las cifras de otros. Ver a

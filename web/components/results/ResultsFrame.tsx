@@ -17,6 +17,8 @@ export async function ResultsFrame({clientId,current,children}:{clientId:string;
   const pages:ResultsPage[]=[];
   if(crm&&can(scope,'pipeline.view',clientId)) pages.push('pipeline');
   if(scheduling&&can(scope,'agenda.view',clientId)) pages.push('occupancy','sales');
+  // fase-4: the same rule as web/lib/performanceAccess.ts (a bound professional: performance.own).
+  if(scheduling&&(scope.schedulingStaffId?can(scope,'performance.own',clientId):can(scope,'analytics.view',clientId))) pages.push('performance');
   return <div className="rs-frame rs-surface" data-integrated-nav="">
     <ResultsMobileNav clientId={clientId} current={current} pages={pages}/>
     <div className="rs-slot">{children}</div>
