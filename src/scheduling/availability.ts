@@ -46,6 +46,10 @@ function toSpans(ranges: Array<{ from: Date; until: Date }>): Span[] {
  * (so service + buffers never cross a closure, break, or exception). Finally
  * filter by min_notice and booking_horizon.
  *
+ * EXACT-START mode (`exactStarts`): instead of the grid, only the given starts are tested,
+ * with the very same fit / notice / horizon rules — a team booking at 14:07 is valid iff it
+ * would be valid on a 1-minute grid.
+ *
  * "Any staff": a slot offered by multiple staff is returned ONCE, its staff_id
  * chosen deterministically — fewest active appointments that local day, then
  * lowest id (never "always the first row") — with available_staff_ids listing all.
@@ -61,6 +65,7 @@ export function computeAvailability(req: AvailabilityRequest): Slot[] {
   const maxStart = now.getTime() + cfg.booking_horizon_days * 24 * 60 * MS_PER_MIN;
 
   const dates = localDatesInRange(req.from, req.to, site.timezone);
+  const exact = req.exactStarts ? req.exactStarts.map((d) => d.getTime()) : null;
   const siteExc = toSpans(req.siteExceptions);
 
   // Precompute per-staff active-appointment count PER local day for the tie-break.
@@ -106,12 +111,19 @@ export function computeAvailability(req: AvailabilityRequest): Slot[] {
       free = subtract(free, toSpans(st.busy));
 
       for (const span of free) {
-        const firstStart = span.start + bufBeforeMs; // earliest S so blocked_from ≥ span.start
-        // Snap up to the next slot-grid tick ≥ firstStart (grid aligned to midnight).
-        const offset = firstStart - midnight;
-        const aligned = midnight + Math.ceil(offset / slotMs) * slotMs;
+        let starts: number[];
+        if (exact) {
+          starts = exact.filter((s) => s >= span.start && s < span.end);
+        } else {
+          starts = [];
+          const firstStart = span.start + bufBeforeMs; // earliest S so blocked_from ≥ span.start
+          // Snap up to the next slot-grid tick ≥ firstStart (grid aligned to midnight).
+          const offset = firstStart - midnight;
+          const aligned = midnight + Math.ceil(offset / slotMs) * slotMs;
+          for (let s = aligned; s + durMs + bufAfterMs <= span.end; s += slotMs) starts.push(s);
+        }
 
-        for (let s = aligned; s + durMs + bufAfterMs <= span.end; s += slotMs) {
+        for (const s of starts) {
           const blockedFrom = s - bufBeforeMs;
           const blockedUntil = s + durMs + bufAfterMs;
           if (blockedFrom < span.start || blockedUntil > span.end) continue; // must fit fully
@@ -160,3 +172,34 @@ function chooseStaff(
 }
 
 export type { StaffAvailabilityInput };
+
+/** Local-midnight epoch ms of the day containing `at` in `timeZone`. */
+function localMidnight(at: Date, timeZone: string): number {
+  const p = utcToZonedParts(at, timeZone);
+  return zonedPartsToUtc(p.year, p.month, p.day, 0, 0, timeZone).getTime();
+}
+
+/** Is `at` a tick of the booking grid (every `stepMin` minutes from LOCAL midnight — the very
+ * grid computeAvailability generates)? 14:15 is off a 30-minute grid; 14:30 is on it. */
+export function isOnGrid(at: Date, timeZone: string, stepMin: number): boolean {
+  if (!(stepMin > 0)) return true;
+  const off = at.getTime() - localMidnight(at, timeZone);
+  return off % (stepMin * MS_PER_MIN) === 0;
+}
+
+/** The nearest bookable starts strictly BEFORE and AFTER `at` on `at`'s local day, from slots
+ * the engine computed (so each one already passed every rule: hours, breaks, time off,
+ * appointments, buffers, notice, horizon, the service's duration and the closing margin). */
+export function nearestSlots(slots: Slot[], at: Date, timeZone: string): { before: Slot | null; after: Slot | null } {
+  const day = localMidnight(at, timeZone);
+  const t = at.getTime();
+  let before: Slot | null = null;
+  let after: Slot | null = null;
+  for (const s of slots) {
+    const st = s.start_at.getTime();
+    if (localMidnight(s.start_at, timeZone) !== day) continue;
+    if (st < t && (!before || st > before.start_at.getTime())) before = s;
+    if (st > t && (!after || st < after.start_at.getTime())) after = s;
+  }
+  return { before, after };
+}

@@ -118,6 +118,26 @@ export function publicPriceChanged(price: string | null): Response {
   );
 }
 
+/** A refused time on the public page: the usual slot error (same code + status) plus,
+ *  ADDITIVELY, `alternatives` — the nearest valid times before / after, without staff. */
+export function publicSlotRefusal(
+  error: BookingError,
+  offGrid: boolean,
+  alt: { on_grid: boolean; step_minutes: number; before: { start_at: string; day: string; time: string; start_label: string } | null; after: { start_at: string; day: string; time: string; start_label: string } | null } | null,
+): Response {
+  const e = ENGINE_ERRORS[error] ?? ENGINE_ERRORS.unavailable!;
+  const message = offGrid && alt ? `Las citas empiezan cada ${alt.step_minutes} minutos. Elige una de las horas disponibles.` : e.message;
+  const pick = (x: { start_at: string; day: string; time: string; start_label: string } | null) =>
+    x ? { start_at: x.start_at, day: x.day, time: x.time, start_label: x.start_label } : null;
+  return publicJson(
+    {
+      error: { code: e.code, message },
+      ...(alt ? { alternatives: { on_grid: alt.on_grid, step_minutes: alt.step_minutes, before: pick(alt.before), after: pick(alt.after) } } : {}),
+    },
+    e.status,
+  );
+}
+
 export function publicEngineError(error: BookingError): Response {
   const e = ENGINE_ERRORS[error];
   // Anything unexpected becomes a generic, safe message — never the engine's English text.

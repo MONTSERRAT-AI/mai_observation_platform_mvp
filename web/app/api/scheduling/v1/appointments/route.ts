@@ -9,7 +9,10 @@ import {
   resolveLabelParams,
   resolveOwnedSite,
   schedulingError,
+  slotRefusal,
+  staffNameMap,
 } from "@/lib/schedulingApi";
+import { buildAlternatives, offGridHint } from "@/lib/bookingAlternatives";
 import { nearestTimesHint, resolveServiceParam, resolveStaffParam, resolveStartParam } from "@/lib/semanticParams";
 import { dateLabel, localClock24, localDay, timeLabel } from "@/lib/localTime";
 import { isUuid } from "@/lib/clientModuleValidation";
@@ -316,7 +319,12 @@ export async function POST(req: Request): Promise<Response> {
     // re-offer immediately instead of guessing (§2).
     if (result.error === "unavailable" || result.error === "no_staff" || result.error === "conflict_slot") {
       const hint = await nearestTimesHint(auth.auth, site.site.id, svc.value, stf.value, startAt, site.site.timezone, labels.locale);
-      return schedulingError(bookingErrorStatus(result.error), result.error, result.message + hint);
+      // FASE 3 (ADDITIVE): the nearest valid starts on the booking grid, before and after.
+      const alternatives = await buildAlternatives({
+        tenantId: auth.auth.tenantId, siteId: site.site.id, serviceId: svc.value, staffId: stf.value, at: startAt,
+        nameById: await staffNameMap(auth.auth.tenantId, site.site.id), tz: labels.tzOverride ?? site.site.timezone, locale: labels.locale,
+      });
+      return slotRefusal(bookingErrorStatus(result.error), result.error, result.message + offGridHint(alternatives) + hint, alternatives);
     }
     return createErrorResponse(result);
   }
