@@ -50,7 +50,8 @@ test('each results screen names its cards from the dictionary and gives each an 
   for (const s of SCREENS) {
     const src = r(s.file);
     assert.ok(src.includes('from "@/components/ui/MetricInfo"'), `${s.file}: the shared MetricInfo`);
-    assert.ok(/<MetricInfo id=/.test(src) && /<MetricLine id=/.test(src), `${s.file}: info button + line`);
+    // fase-1 B: the line may live inside the info button (`<MetricInfo id period>`) instead of under the value.
+    assert.ok(/<MetricInfo id=/.test(src) && (/<MetricLine id=/.test(src) || /<MetricInfo id=[^>]*period=\{/.test(src)), `${s.file}: info button + line`);
     for (const id of s.ids) assert.ok(src.includes(`"${id}"`) || src.includes(`'${id}'`), `${s.file} shows ${id}`);
   }
   // Valor de la automatización: its own card, the same dictionary text (line + definition + date).
