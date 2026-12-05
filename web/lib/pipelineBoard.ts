@@ -234,6 +234,20 @@ function nextDay(dayKey: string): string {
   return `${n.getUTCFullYear()}-${String(n.getUTCMonth() + 1).padStart(2, "0")}-${String(n.getUTCDate()).padStart(2, "0")}`;
 }
 
+/** fase-1 D — the one tag of a sale card: Reservó says whether its appointment is behind or ahead,
+ *  and in Perdidas a sale lost because the client did not come says so in red.
+ *    appointment passed and not closed → «Sin cerrar» (amber, the D3 name, kept);
+ *    appointment ahead                 → «Próxima · vie 5 dic, 4:00 p. m.» (neutral);
+ *    lost by no-show                   → «No asistió» (red). */
+export type SaleTag = { tone: "warn" | "neutral" | "danger"; text: string };
+export function saleTagOf(card: BoardCard, now: Date = new Date()): SaleTag | null {
+  if (card.status === "lost") return card.lostReason === "no_asistio" ? { tone: "danger", text: LOST_REASON_LABEL.no_asistio } : null;
+  if (card.stage !== "booked" || card.status !== "open" || !card.apptStartAt) return null;
+  if (card.apptUnclosed || new Date(card.apptStartAt).getTime() <= now.getTime()) return { tone: "warn", text: "Sin cerrar" };
+  const tz = card.apptTz ?? "America/Bogota";
+  return { tone: "neutral", text: `Próxima · ${dayShort(siteDayKey(card.apptStartAt, tz))}, ${fmtTime(card.apptStartAt, tz, "12")}` };
+}
+
 /** JP-9 Reservó/Asistió line: "Hoy · 11:30 · Corte" / "Mañana · 10:30 · Corte" / "sáb 8 nov · 17:00 ·
  *  Corte" — day · 24h time · service name. (The status is a SEPARATE line, see the card.) */
 export function apptWhenLine(card: BoardCard, now: Date = new Date()): string | null {

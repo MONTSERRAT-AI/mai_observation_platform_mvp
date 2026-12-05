@@ -67,10 +67,11 @@ test('the ficha: «Sin cerrar» chip and «Completar y cobrar · Inasistencia» 
   assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('view.notice!.completeLabel'));
 });
 
-test('Pipeline: the Reservó card says «Cita sin cerrar» and the summary counts it apart', () => {
+test('Pipeline: the Reservó card says «Sin cerrar» and the summary counts it apart', () => {
   const panel = r('web/components/pipeline/PipelinePanel.tsx');
-  assert.ok(panel.includes("card.apptUnclosed ? 'Cita sin cerrar'"));
-  assert.ok(panel.includes('METRICS.ventas_cita_sin_cerrar.label') && panel.includes('summary.money.unclosed'));
+  // fase-1 D: the card's tag (saleTagOf) and a compact «N sin cerrar» chip, the amount in its ⓘ.
+  assert.ok(r('web/lib/pipelineBoard.ts').includes('if (card.apptUnclosed || new Date(card.apptStartAt).getTime() <= now.getTime()) return { tone: "warn", text: "Sin cerrar" };'));
+  assert.ok(panel.includes('<MetricInfo id="ventas_cita_sin_cerrar"') && panel.includes('summary.money.unclosed'));
   const repo = r('src/db/repositories/pipeline.ts');
   assert.ok(repo.includes("stage = 'booked' AND appt_unclosed IS NOT TRUE"), '«valor reservado» excludes them');
 });

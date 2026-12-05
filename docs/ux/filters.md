@@ -81,6 +81,19 @@ legend that carries the numbers**:
 - No «Medido» tags and no data-quality chip in the header: what a number is lives in its ⓘ. A
   real estimate keeps its dashed card; the «Estimación» tag stays only where nothing else says it.
 
+## The Pipeline summary (fase-1 D)
+
+- The rate is the number: «22 % llegaron a pago» and its «▲ 4 pts vs oct» (`comparePoints`). The
+  counts behind it («94 de 421…», the previous period, «33 abiertas · 94 ganadas · 294 perdidas»)
+  and the «hasta hoy» explanation live in its ⓘ.
+- Only Pagó shows money (Cobrado). No list-price lines that read $0, no caption under the bars.
+- Reservó says «N sin cerrar» as a compact amber chip beside the step (never inside its button), the
+  amount in its ⓘ.
+- A sale card carries **one tag** (`saleTagOf`, `web/lib/pipelineBoard.ts`): amber «Sin cerrar»
+  (the appointment passed and nobody closed it), neutral «Próxima · vie 5 dic, 4:00 p. m.» (ahead;
+  the line under the name then says the service and whether it is confirmed), and in Perdidas red
+  «No asistió». Tones from tokens (`--warn`, `--danger`, `--chip`).
+
 ## Quality floor
 
 - Light and dark from tokens only (`test/unit/themeParity`).

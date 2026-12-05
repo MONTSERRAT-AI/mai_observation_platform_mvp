@@ -5,10 +5,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ModuleSurface } from "@/components/ui/module/ModuleSurface";
 import { OVERLAY_SCRIM, useTrappedPanel } from "@/components/ui/Overlay";
 import { METRICS, type MetricId } from "@worker/metrics/dictionary.js";
-import { MetricInfo, MetricLine } from "@/components/ui/MetricInfo";
+import { MetricInfo } from "@/components/ui/MetricInfo";
+import { CompareTag } from "@/components/ui/CompareTag";
+import { comparePoints } from "@/lib/comparison";
 
-/** The money each Pipeline step shows, as a dictionary metric (its name, info and definition). */
-const STAGE_MONEY_METRIC: Record<'booked' | 'attended' | 'paid', MetricId> = { booked: 'valor_reservado', attended: 'asistieron_sin_cobro', paid: 'cobrado_cohorte' };
+/** The money each Pipeline step shows, as a dictionary metric (its name, info and definition).
+ *  fase-1 D: only Pagó keeps one — «Valor reservado» and «Asistieron sin cobro» (list prices that
+ *  read $0 almost always) left the summary. */
+const STAGE_MONEY_METRIC: Record<'paid', MetricId> = { paid: 'cobrado_cohorte' };
 import { FILTER_BUTTON, FilterBar, FilterSelect, PeriodFilter, ResultsHeader } from "@/components/ui/FilterBar";
 import { PipelineFicha } from "./PipelineFicha";
 import { PipelineBoard } from "./PipelineBoard";
@@ -16,7 +20,7 @@ import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
 import { priceLabelCOP } from "@/lib/money";
 import { ORIGIN_GROUPS } from "@/lib/originDisplay";
 import { appendReplyDraft, draftKey } from "@/lib/inboxDrafts";
-import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, originTitleOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
+import { BOARD_STAGES, LOST_REASON_LABEL, LOST_REASONS, STAGE_LABEL, apptWhenLine, agoShort, saleTagOf, type SaleTag, pipelineNextAction, reminderText, qualificationLineOf, originLineOf, originTitleOf, type BoardCard, type CohortStep } from "@/lib/pipelineBoard";
 import { markOpportunityLostAction, qualifyOpportunityAction, reopenOpportunityAction, unqualifyOpportunityAction } from "@/lib/pipelineActions";
 import { confirmAppointmentAction } from "@/lib/schedulingActions";
 import type { Period, PeriodOption } from "@/lib/pipelinePeriod";
@@ -105,6 +109,11 @@ const viewPref = makePref('mai.pipelineView', 'list');
 // data-2 / D2: the default is this calendar month. A new key, so a «Todo» stored under the old
 // default (it used to be written whenever no period was chosen) does not override D2.
 const periodPref = makePref('mai.pipelinePeriod.v2', 'this_month');
+/** fase-1 D — a sale's tag: amber «Sin cerrar», neutral «Próxima · …», red «No asistió». */
+function SaleTagChip({ tag }: { tag: SaleTag }) {
+  return <span className={`pc-tag pc-tag-${tag.tone}`} data-sale-tag={tag.tone} title={tag.text}>{tag.tone !== 'neutral' ? <i aria-hidden /> : null}<span>{tag.text}</span></span>;
+}
+
 export function PipelinePanel({ clientId, cards, initialCard, summary, boardScope, columnTotals, pagination, period, periodMonths, timezone, cohort, reopenWindowDays, canEdit, lostRules, campaigns, ads, filters }: Props) {
   const router = useRouter(), pathname = usePathname(), searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
@@ -114,7 +123,7 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
     kind: 'qualify' | 'lost';
     card: BoardCard;
   } | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false), [helpOpen, setHelpOpen] = useState(false), [lostHelpOpen, setLostHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
+  const [filtersOpen, setFiltersOpen] = useState(false), [lostHelpOpen, setLostHelpOpen] = useState(false), [searchOpen, setSearchOpen] = useState(Boolean(filters.q));
   const view = useSyncExternalStore(viewPref.subscribe, viewPref.read, viewPref.server);
   // A completed action changes what the columns hold → they reload from their first 20.
   const [boardReload, setBoardReload] = useState(0);
@@ -204,11 +213,18 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   // Per-card amounts are about ONE sale; the summary figures are the dictionary's cohort metrics
   // (docs/data/metrics.md §2.3), named with the period they belong to.
   const labels = { booked: 'Precio de la cita', attended: 'Sin cobro registrado', paid: 'Cobrado registrado' };
-  const summaryLabels = {
-    booked: `${METRICS.valor_reservado.label} · precio de lista`,
-    attended: `${METRICS.asistieron_sin_cobro.label} · precio de lista`,
-    paid: `${METRICS.cobrado_cohorte.label} ${period.inPhrase}`,
-  };
+  const summaryLabels = { paid: `${METRICS.cobrado_cohorte.label} ${period.inPhrase}` };
+  // fase-1 D: the big rate and ONLY its comparison («▲ 4 pts vs oct»); every figure behind it lives
+  // in its ⓘ (the dictionary line, the counts, the previous period, «hasta hoy»).
+  const prev = cohort.compare, prevRate = prev && prev.size ? Math.round(100 * prev.paid / prev.size) : null;
+  const rateCompare = prev ? comparePoints(rate, prevRate, period, `${prev.paid} de ${prev.size}${prevRate !== null ? ` · ${prevRate} %` : ''}`) : null;
+  const conversionDetail = <>
+    <span className="block">{paid} de {cohort.size} ventas que entraron</span>
+    {prev ? <span className="block" data-cohort-compare>{prev.label}: {prev.paid} de {prev.size}{prevRate !== null ? ` · ${prevRate} %` : ''}</span> : null}
+    <span className="block">{summary.open} abiertas · {summary.won} ganadas · {summary.lost} perdidas</span>
+    <span className="mt-1.5 block">Hasta hoy: cuenta el pago aunque se haya registrado después del periodo. Son ventas, no personas únicas.</span>
+    <span className="mt-1.5 block">Barras: la etapa actual de las ventas no perdidas. «Llegaron»: el recorrido acumulado, incluidas las que se perdieron después; esas cifras no se suman.</span>
+  </>;
   // The choices only the «más filtros» sheet holds (origin has its own control in the bar).
   const moreFilters = [filters.campaign, filters.ad, filters.status].filter(Boolean).length;
   const localFilters = Boolean(filters.q || filters.stage || filters.status || filters.loss || filters.tab !== 'all');
@@ -233,7 +249,9 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
     const next = pipelineNextAction(card, now);
     const kind = next === 'qualify' && !canEdit ? 'detail' : next, label = { respond: 'Responder', qualify: 'Calificar', schedule: 'Agendar', write: 'Escribir', confirm: 'Confirmar', remind: 'Recordar', collect: 'Cobrar', detail: 'Ver venta' }[kind];
     const amount = card.stage === 'paid' ? card.paidAmount : card.stage === 'booked' || (card.stage === 'attended' && card.paymentTracked && !card.hasPayment) ? card.apptListAmount : null;
-    const context = card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada');
+    // fase-1 D: a Reservó card ahead says its day in its tag; the line then says what and whether confirmed.
+    const tag = saleTagOf(card, now);
+    const context = card.stage === 'lead' ? card.lastMessageText ? `“${card.lastMessageText}”` : 'Sin mensajes registrados' : card.stage === 'qualified' ? qualificationLineOf(card) ?? 'Sin datos de calificación' : tag?.tone === 'neutral' ? `${card.apptService?.trim() || 'Cita'} · ${card.apptStatus === 'confirmed' ? 'Confirmada' : 'Sin confirmar'}` : apptWhenLine(card, now) ?? (card.stage === 'paid' ? 'Pago registrado' : 'Asistencia registrada');
     const attention = card.spokeLast === 'customer' && card.status === 'open' && ['lead', 'qualified'].includes(card.stage);
     // The wait time is its own part so the compact card can keep it visible when the text shortens.
     const waitTail = card.status !== 'lost' && (card.stage === 'lead' || card.stage === 'qualified') && card.lastMessageAt ? ` · ${agoShort(card.lastMessageAt, now)}` : '';
@@ -246,14 +264,14 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
       return <article key={card.id} className={`pc-sale-card pc-card ${selected?.id === card.id ? 'pc-selected' : ''}`} aria-current={selected?.id === card.id || undefined} onClick={e => { if (!(e.target as HTMLElement).closest('button, a')) setSelected(card); }}>
      <div className="pc-card-top"><span className="pc-avatar" aria-hidden>{card.avatar}</span><button type="button" className="pc-name" title={card.name} onClick={() => setSelected(card)}>{card.name}</button><span className={`pc-origin ${card.originChip.tone}`} title={originTitleOf(card)}>{originLineOf(card)}</span></div>
      <div className="pc-card-context"><p title={context}>{context}</p>{amount !== null ? <strong className={card.stage === 'paid' ? 'pc-collected' : ''} title={amountLabel} aria-label={`${amountLabel}: ${priceLabelCOP(amount)}`}>{priceLabelCOP(amount)}</strong> : null}</div>
-     <div className="pc-card-foot"><span className={attention ? 'pc-attention' : card.stage === 'booked' && card.apptUnclosed ? 'pc-unclosed' : ''} title={status}><span>{statusHead}</span>{waitTail ? <span>{waitTail}</span> : null}</span><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
+     <div className="pc-card-foot">{tag ? <SaleTagChip tag={tag} /> : <span className={attention ? 'pc-attention' : ''} title={status}><span>{statusHead}</span>{waitTail ? <span>{waitTail}</span> : null}</span>}<button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
     </article>;
     }
     return <article key={card.id} className={`pc-sale ${amount === null ? 'pc-no-amount' : ''} ${selected?.id === card.id ? 'pc-selected' : ''}`} aria-current={selected?.id === card.id || undefined}>
    <div className="pc-contact"><span className="pc-avatar" aria-hidden>{card.avatar}</span><div><button type="button" className="pc-name" onClick={() => setSelected(card)}>{card.name}</button><p>{originLineOf(card)}</p></div></div>
    <span className="pc-sale-stage">{STAGE_LABEL[card.stage]}</span>
    <div className="pc-context"><p>{context}</p>
-    <span className={attention ? 'pc-attention' : card.stage === 'booked' && card.apptUnclosed ? 'pc-unclosed' : ''}>{status}</span>
+    {tag ? <SaleTagChip tag={tag} /> : <span className={attention ? 'pc-attention' : ''}>{status}</span>}
    </div>
    <div className={`pc-money ${card.stage === 'paid' ? 'pc-collected' : ''}`}>{amount !== null ? <><strong>{priceLabelCOP(amount)}</strong><span>{labels[card.stage as keyof typeof labels]}</span></> : <span aria-label="Importe no disponible">—</span>}</div>
    <div className="pc-action"><button type="button" className={`pc-button ${kind === 'respond' ? 'pc-primary' : ''}`} disabled={pending} aria-label={`${label}: ${card.name}`} onClick={() => action(card)}>{label}</button></div>
@@ -272,17 +290,16 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
     <button type="button" className={`${FILTER_BUTTON} ${moreFilters ? 'border-foreground' : ''}`} onClick={() => setFiltersOpen(true)} aria-label={moreFilters ? `Más filtros de Pipeline: ${moreFilters} activos` : 'Más filtros de Pipeline'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg>{moreFilters ? <span aria-hidden className="tabular-nums">{moreFilters}</span> : null}</button>
    </FilterBar>}/></div>
    <section className="pc-overview" aria-label="Resumen de las ventas que entraron en el periodo">
-    <div className="pc-conversion" data-kpi="conversion_pago"><div><strong>{rate === null ? '—' : `${rate}%`}</strong><span className="pc-conversion-label">{METRICS.conversion_pago.label.toLocaleLowerCase('es')}<MetricInfo id="conversion_pago" className="pc-metric-info" /></span>{period.key !== 'all' ? <MetricLine id="conversion_pago" period={period} className="pc-metric-line" /> : null}</div><p>{paid} de {cohort.size} ventas que entraron</p>{cohort.compare ? <p data-cohort-compare>{cohort.compare.label}: {cohort.compare.paid} de {cohort.compare.size}{cohort.compare.size ? ` · ${Math.round(100 * cohort.compare.paid / cohort.compare.size)}%` : ''}</p> : null}<p>{summary.open} abiertas · {summary.won} ganadas · {summary.lost} perdidas</p><button type="button" className="pc-help" onClick={() => setHelpOpen(true)}>Hasta hoy ⓘ</button><button type="button" className="pc-mobile-queue pc-attention" onClick={() => setTab('reply')}>{summary.tabs.reply} por responder</button></div>
+    <div className="pc-conversion" data-kpi="conversion_pago"><div><strong>{rate === null ? '—' : `${rate}%`}</strong><span className="pc-conversion-label">{METRICS.conversion_pago.label.toLocaleLowerCase('es')}<MetricInfo id="conversion_pago" period={period.key !== 'all' ? period : undefined} detail={conversionDetail} className="pc-metric-info" /></span></div>{rateCompare ? <CompareTag view={rateCompare} className="pc-conversion-compare" /> : null}<button type="button" className="pc-mobile-queue pc-attention" onClick={() => setTab('reply')}>{summary.tabs.reply} por responder</button></div>
     <div className="pc-stage-grid" role="group" aria-label="Filtrar ventas por etapa actual">{cohort.steps.map(step => <div className="pc-stage-cell" key={step.stage}><button type="button" className="pc-stage" aria-label={`${step.label}: ${summary.current[step.stage]} aquí ahora; ${step.reached} ${step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}. Filtrar ventas`} aria-pressed={filters.stage === step.stage} onClick={() => go({ stage: filters.stage === step.stage ? null : step.stage })}>
      <div className="pc-stage-title"><strong>{step.label}</strong><span>{step.convPct === null ? step.stage === 'lead' ? 'Inicio' : 'Sin base previa' : `${step.convPct}% del paso anterior`}</span></div>
      <p><b>{summary.current[step.stage]}</b><span>{step.stage === 'paid' ? 'con pago registrado' : 'aquí ahora'}</span></p><span>{step.reached} {step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}</span>
-     {step.stage === 'booked' && summary.unclosedBooked > 0 ? <p className="pc-stage-unclosed" data-unclosed-booked title={METRICS.ventas_cita_sin_cerrar.counts}><span aria-hidden>◷</span> {summary.unclosedBooked} {METRICS.ventas_cita_sin_cerrar.label.toLocaleLowerCase('es')}{summary.money ? ` · ${priceLabelCOP(summary.money.unclosed)} aparte` : ''}</p> : null}
     </button>
-     {summary.money && step.stage in labels ? <div className={`pc-stage-money ${step.stage === 'paid' ? 'pc-collected' : ''}`} data-kpi={STAGE_MONEY_METRIC[step.stage as keyof typeof summaryLabels]}><strong>{priceLabelCOP(summary.money[step.stage as keyof typeof summaryLabels])}</strong><span className="pc-stage-money-label"><span>{summaryLabels[step.stage as keyof typeof summaryLabels]}</span><MetricInfo id={STAGE_MONEY_METRIC[step.stage as keyof typeof summaryLabels]} className="pc-metric-info" /></span></div> : null}
+     {step.stage === 'booked' && summary.unclosedBooked > 0 ? <div className="pc-stage-unclosed" data-unclosed-booked><SaleTagChip tag={{ tone: 'warn', text: `${summary.unclosedBooked} sin cerrar` }} /><MetricInfo id="ventas_cita_sin_cerrar" detail={summary.money ? `${priceLabelCOP(summary.money.unclosed)} en precio de lista de esas citas, aparte de lo cobrado.` : undefined} className="pc-metric-info" /></div> : null}
+     {summary.money && step.stage === 'paid' ? <div className={`pc-stage-money ${step.stage === 'paid' ? 'pc-collected' : ''}`} data-kpi={STAGE_MONEY_METRIC[step.stage as keyof typeof summaryLabels]}><strong>{priceLabelCOP(summary.money[step.stage as keyof typeof summaryLabels])}</strong><span className="pc-stage-money-label"><span>{summaryLabels[step.stage as keyof typeof summaryLabels]}</span><MetricInfo id={STAGE_MONEY_METRIC[step.stage as keyof typeof summaryLabels]} className="pc-metric-info" /></span></div> : null}
      <div className="pc-track" aria-hidden><span style={{ width: `${cohort.size ? 100 * summary.current[step.stage] / cohort.size : 0}%` }}/></div>
     </div>)}</div>
     <div className="pc-mobile-stage"><Select label="Etapa actual · filtra las ventas de abajo" value={filters.stage} onChange={stage => go({ stage })} options={stageOptions}/><p>{filters.stage ? `${summary.current[filters.stage as BoardCard['stage']]} aquí ahora · ${cohort.steps.find(s => s.stage === filters.stage)?.reached ?? 0} llegaron hasta aquí` : `${summary.tabs.all} abiertas y ganadas`}</p></div>
-    <p className="pc-caption">Barras: estado actual sobre {cohort.size} ventas que entraron. “Llegaron”: recorrido acumulado; esas cifras no se suman.</p>
    </section>
    <section className="pc-sales" aria-label="Ventas para gestionar" aria-busy={pending}>
     <div className="pc-toolbar"><nav className="pc-tabs" aria-label="Vistas de ventas">{TABS.map(t => <button type="button" key={t.key} aria-pressed={filters.tab === t.key} onClick={() => setTab(t.key)}>{t.key === 'reply' ? <i aria-hidden/> : null}{t.label} · {summary.tabs[t.key]}</button>)}</nav>
@@ -302,7 +319,6 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
    </section>
   </div>
   {filtersOpen ? <ModalShell title="Filtros de Pipeline" onClose={() => setFiltersOpen(false)}><p className="text-xs text-muted">Origen, campaña y anuncio afectan el resumen y las ventas. Estado solo afecta el listado.</p><Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>{filters.origin === 'anuncio' ? <><Select label="Campaña" value={filters.campaign} onChange={campaign => go({ campaign, ad: null })} options={[{ value: '', label: 'Todas las campañas' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}/>{filters.campaign ? <Select label="Anuncio" value={filters.ad} onChange={ad => go({ ad })} options={[{ value: '', label: 'Todos los anuncios' }, ...ads.filter(a => a.campaignId === filters.campaign).map(a => ({ value: a.id, label: a.label }))]}/> : null}</> : null}<Select label="Estado del listado" value={filters.status} onChange={status => go({ status, tab: status === 'lost' ? 'lost' : filters.tab === 'lost' ? 'all' : filters.tab })} options={[{ value: '', label: 'Todos los estados de la vista' }, { value: 'open', label: 'Abiertas' }, { value: 'won', label: 'Ganadas' }, { value: 'lost', label: 'Perdidas' }]}/><button className="pc-button pc-primary" onClick={() => setFiltersOpen(false)}>Ver resultados</button></ModalShell> : null}
-  {helpOpen ? <ModalShell title="Cómo leer estos datos" onClose={() => setHelpOpen(false)}><p>La conversión cuenta las ventas que entraron en el periodo y llegaron a pago hasta hoy. Son ventas, no personas únicas; el pago pudo registrarse después del periodo.</p><p>“Aquí ahora” muestra la etapa actual de las ventas no perdidas. “Llegaron” cuenta el recorrido acumulado, incluidas ventas después perdidas. Los porcentajes comparan cada paso con el anterior.</p><p>Valor reservado: precio de lista de la cita próxima; las citas sin cerrar se cuentan aparte. Sin cobro registrado: citas asistidas dentro del seguimiento de cobros. Las históricas pueden contar sin aportar importe. Estos valores no demuestran una deuda.</p><button className="pc-button pc-primary" onClick={() => setHelpOpen(false)}>Entendido</button></ModalShell> : null}
   {lostHelpOpen ? <LostRulesModal rules={lostRules} reopenWindowDays={reopenWindowDays} onClose={() => setLostHelpOpen(false)}/> : null}
   {modal?.kind === 'qualify' ? <QualifyModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(service, timeframe) => run(() => qualifyOpportunityAction(clientId, modal.card.id, { service, timeframe }))}/> : null}
   {modal?.kind === 'lost' ? <LostModal card={modal.card} pending={pending} onClose={() => setModal(null)} onSubmit={(reason, note) => run(() => markOpportunityLostAction(clientId, modal.card.id, { reason, note }))}/> : null}
