@@ -7,7 +7,7 @@ import type { ContactMatch, GuestField } from "@/lib/walkInContact";
 import { priceLabelCOP } from "@/lib/money";
 import { dayShort, fmtTime, siteDayKey, siteLocalToUtc, siteMidnight, todayAtSite } from "@/lib/siteCalendar";
 import { PAST_STATUS_WORD, pastProblemText, type PastConflict } from "@/lib/pastAttendance";
-import { apptCategoryClass, serviceCategory } from "@/lib/agendaCategory";
+import { serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
 import { Button, Field, INPUT } from "../ui/system";
 import { AgAvatar } from "./AgendaChrome";
 import { SidePanel, PanelSection, type SidePanelHandle } from "./SidePanel";
@@ -40,7 +40,7 @@ import { SidePanel, PanelSection, type SidePanelHandle } from "./SidePanel";
  * registro»; changing the date, time, professional, service or client voids that review. It is
  * saved as COMPLETED — the charge stays pending, nothing is sent to anyone.
  */
-interface Svc { id: string; name: string; duration_min: number; category: string | null; price: string | null }
+interface Svc { id: string; name: string; duration_min: number; category: string | null; color?: string; price: string | null }
 interface Slot { start_at: string; service_end_at: string; staff_id: string; available_staff_ids: string[] }
 
 /** What the agenda already knows when the panel opens (a range painted on the grid, or the
@@ -615,7 +615,7 @@ export function WalkInPanel(props: {
                   onClick={() => setServiceId(s.id)}
                   className={`u-focus flex min-h-[56px] items-start gap-2.5 rounded-[10px] px-3 py-2.5 text-left transition-shadow ${on ? "shadow-[inset_0_0_0_1.5px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--subtle)]"}`}
                 >
-                  <span aria-hidden className={`u-appt-service ${apptCategoryClass(serviceCategory(s.name, s.category))} mt-1.5 size-2 shrink-0 rounded-full bg-[var(--appt-rule)]`} />
+                  <span aria-hidden className={`${serviceColorClass(serviceColorOf(s))} u-svc-dot mt-1.5 size-2 shrink-0 rounded-full`} />
                   <span className="min-w-0">
                     <span className="block truncate text-[14px]">{s.name}</span>
                     <span className="block text-[12.5px] tabular-nums text-muted">

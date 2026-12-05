@@ -2,7 +2,7 @@
 
 import { apptClientLabel } from "@/lib/apptClientLabel";
 import { AgAvatar, StateChip } from "./AgendaChrome";
-import { apptCategoryClass, serviceCategory } from "@/lib/agendaCategory";
+import { serviceColorClass } from "@/lib/serviceColor";
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { priceLabelCOP } from "@/lib/money";
@@ -81,7 +81,7 @@ export function AppointmentPreview({
         <span className="u-mono text-[13px] font-semibold">
           {fmtTime(appt.start_at, timezone)} – {fmtTime(appt.service_end_at, timezone)}
         </span>
-        <StateChip status={appt.status} size="sm" toneClass={`u-appt-service ${apptCategoryClass(serviceCategory(appt.service_name, appt.service_category))}`} />
+        <StateChip status={appt.status} size="sm" />
       </div>
       <div className="flex items-center gap-3 px-4 py-3">
         <AgAvatar name={appt.contact_name} size={32} />
@@ -92,7 +92,10 @@ export function AppointmentPreview({
       </div>
       <div className="flex flex-col gap-1.5 border-t border-line px-4 py-3 text-[13px]">
         <p className="flex items-start justify-between gap-3">
-          <span className="min-w-0 font-medium">{appt.service_name}</span>
+          <span className={`${serviceColorClass(appt.service_color)} flex min-w-0 items-center gap-1.5 font-medium`}>
+            <span aria-hidden className="u-svc-dot size-2 shrink-0 rounded-full" />
+            <span className="min-w-0">{appt.service_name}</span>
+          </span>
           <span className="u-mono shrink-0 font-medium">{price ?? "Sin precio"}</span>
         </p>
         <p className="flex items-center justify-between gap-3 text-muted">

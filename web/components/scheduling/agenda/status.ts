@@ -49,3 +49,26 @@ export type AgendaState = AppointmentStatus | "unclosed";
 export function agendaStateOf(appt: { status: string; service_end_at: string }, nowMs: number): AgendaState {
   return isUnclosedAppointment(appt.status, appt.service_end_at, nowMs) ? "unclosed" : (appt.status as AppointmentStatus);
 }
+
+/**
+ * fase-2 A — the STATUS TAG inside an appointment block. The block's colour is its service; the
+ * state is this small tag, in the semantic colours: red for what did not happen (Cancelada, No
+ * asistió), amber for what needs closing (Sin cerrar), neutral for the ordinary ahead states (Sin
+ * confirmar, Confirmada), a subtle success for Completada.
+ */
+export type StateTagTone = "danger" | "warn" | "neutral" | "ok";
+export const STATE_TAG: Record<AgendaState, { label: string; tone: StateTagTone }> = {
+  scheduled: { label: "Sin confirmar", tone: "neutral" },
+  confirmed: { label: "Confirmada", tone: "neutral" },
+  completed: { label: "Completada", tone: "ok" },
+  cancelled: { label: "Cancelada", tone: "danger" },
+  no_show: { label: "No asistió", tone: "danger" },
+  unclosed: { label: UNCLOSED_LABEL, tone: "warn" },
+};
+export function stateTagOf(state: string): { label: string; tone: StateTagTone } {
+  return STATE_TAG[state as AgendaState] ?? STATE_TAG.scheduled;
+}
+
+/** «Agendada por MAI»: the bot or the booking page booked it (src/metrics/state). */
+export { isAutomationOrigin } from "@worker/metrics/state.js";
+export const AUTOMATION_TITLE = "Agendada por MAI";

@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { priceLabelCOP } from "@/lib/money";
-import { apptCategoryClass, type ApptCategory } from "@/lib/agendaCategory";
+import { SERVICE_COLOR_LABEL, serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
 import { activateServiceAction, countUpcomingAppointmentsAction, deactivateServiceAction } from "@/lib/schedulingAdminActions";
 import type { BookingCategory, Service, Site, Staff } from "../AdminPanel";
 import { Menu as ActionMenu, MenuButton, MenuLink, MenuSeparator } from "../ui/Menu";
@@ -14,7 +14,7 @@ import { ListFoot, ListGroup, ListRow, ListTable, MobileGroup, MobileList, Mobil
 import { EmptyState, NoResults } from "@/components/ui/module/States";
 import { ConfirmLayer } from "@/components/ui/module/ConfirmLayer";
 import { useUrlState } from "@/components/ui/module/useUrlState";
-import { CATEGORY_GROUPS, categoryDot, type CategoryGroup } from "./categories";
+import { CATEGORY_GROUPS, type CategoryGroup } from "./categories";
 import { BookingCategoriesPanel } from "./BookingCategoriesPanel";
 import { ServiceEditor } from "./ServiceEditor";
 import { safeAction } from "@/components/ui/module/safeAction";
@@ -50,8 +50,8 @@ const COLUMNS_BASE: ListColumn[] = [
   { key: "staff", label: "Profesionales", className: "w-[8.75rem]" },
 ];
 const COL_SITES: ListColumn = { key: "sites", label: "Sedes", className: "w-[5.75rem]" };
-// The internal category, in the agenda's own colour, right before the price: the list
-// reads by colour like the calendar, and the name keeps its width (no chip beside it).
+// The internal category (a neutral chip) right before the price; the service's colour is the dot
+// beside its name, as on the Agenda.
 const COL_CATEGORY: ListColumn = { key: "cat", label: "Categoría", className: "hidden w-[11.5rem] lg:table-cell" };
 const COL_PRICE: ListColumn = { key: "price", label: "Precio", align: "right", className: "w-[7.375rem]" };
 
@@ -152,7 +152,7 @@ export function ServiceMenu({
       label: "Categorías",
       options: [
         { value: "", label: "Todas las categorías", count: active.length },
-        ...CATEGORY_GROUPS.map((g) => ({ value: catKey(g.value), label: g.label, count: byGroup.get(g.value)?.length ?? 0, dot: categoryDot(g.value) })),
+        ...CATEGORY_GROUPS.map((g) => ({ value: catKey(g.value), label: g.label, count: byGroup.get(g.value)?.length ?? 0 })),
       ],
     },
     { label: "Otros", options: [{ value: "archivados", label: "Archivados", count: archived.length }] },
@@ -188,6 +188,7 @@ export function ServiceMenu({
     const buffers = s.buffer_before_min + s.buffer_after_min;
     return [
       <span key="n" className="flex min-w-0 items-center gap-2">
+        <span aria-hidden title={SERVICE_COLOR_LABEL[serviceColorOf(s)]} className={`${serviceColorClass(serviceColorOf(s))} u-svc-dot size-2.5 shrink-0 rounded-full`} />
         <span className="truncate">{s.name}</span>
         {s.featured ? (
           <span title="Destacado: se ofrece primero" className="shrink-0 text-[0.75rem] text-muted">
@@ -377,7 +378,7 @@ export function ServiceMenu({
                   const list = (byGroup.get(g.value) ?? []).filter(matches);
                   if (list.length === 0) return null;
                   return (
-                    <MobileGroup key={g.value || "none"} title={g.label} dot={categoryDot(g.value)} count={String(list.length)}>
+                    <MobileGroup key={g.value || "none"} title={g.label} count={String(list.length)}>
                       {list.map((s) => (
                         <MobileRow
                           key={s.id}
@@ -445,15 +446,9 @@ export function ServiceMenu({
 /** The category as a soft pill in its agenda colour («Sin categoría» stays neutral). */
 function CategoryChip({ value }: { value: string }) {
   const group = CATEGORY_GROUPS.find((g) => g.value === value) ?? CATEGORY_GROUPS.find((g) => g.value === "");
-  if (!value) {
-    return <span className="inline-flex items-center gap-1.5 rounded-full bg-chip px-2 py-0.5 text-[0.75rem] font-medium text-muted">{group?.label}</span>;
-  }
-  return (
-    <span className={`${apptCategoryClass(value as ApptCategory)} inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-[var(--appt-fill)] px-2 py-0.5 text-[0.75rem] font-medium text-[var(--appt-title)]`}>
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-[var(--appt-rule)]" />
-      <span className="truncate">{group?.label}</span>
-    </span>
-  );
+  // fase-2 A: a category only GROUPS services now; the colour is each service's own (the dot
+  // beside its name), so the chip is neutral.
+  return <span className={`inline-flex max-w-full items-center truncate rounded-full bg-chip px-2 py-0.5 text-[0.75rem] font-medium ${value ? "text-foreground" : "text-muted"}`}>{group?.label}</span>;
 }
 
 function Chevron() {

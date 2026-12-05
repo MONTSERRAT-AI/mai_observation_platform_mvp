@@ -159,6 +159,7 @@ async function loadRoster(
       durationMin: s.duration_min,
       description: s.description,
       category: s.category,
+      color: s.color,
     })),
     members: staff.map((s) => ({
       id: s.id,

@@ -14,6 +14,8 @@ import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js"
 import { listStaff, type StaffRow } from "@worker/db/repositories/scheduling/staff.js";
 import { getRecordedPaymentForAppointment } from "@worker/db/repositories/scheduling/payments.js";
 import { listPaymentMethods } from "@worker/db/repositories/scheduling/paymentMethods.js";
+import { getServiceById } from "@worker/db/repositories/scheduling/services.js";
+import { serviceColorOf } from "@/lib/serviceColor";
 import { formatInternational } from "@/lib/phone";
 import type { TimelineSource } from "@worker/db/repositories/contactTimeline.js";
 import type { AppointmentStatus } from "@/components/scheduling/agenda/status";
@@ -294,7 +296,7 @@ export async function loadAppointmentRaw(
   },
 ): Promise<AppointmentRaw> {
   const wantPayment = viewer.perms.has("payments.view");
-  const [recorded, methods, person] = await Promise.all([
+  const [recorded, methods, person, service] = await Promise.all([
     wantPayment && a.status === "completed" ? getRecordedPaymentForAppointment(tenantId, clientId, a.id) : Promise.resolve(null),
     wantPayment && a.status === "completed" ? listPaymentMethods(tenantId, clientId) : Promise.resolve([]),
     a.contact_id
@@ -306,6 +308,8 @@ export async function loadAppointmentRaw(
           ...(a.source_conversation_id ? { conversationId: a.source_conversation_id } : {}),
         })
       : Promise.resolve(null),
+    // fase-2 A: the live service, only for its colour (archived services keep theirs).
+    getServiceById(tenantId, clientId, a.service_id),
   ]);
   return {
     clientId,
@@ -323,6 +327,7 @@ export async function loadAppointmentRaw(
       // Known only to a viewer who may see payments — the Agenda's lock reads payment_state, which
       // is likewise only loaded with payments.view (the server refuses the change regardless).
       paymentLocked: !!recorded,
+      serviceColor: service ? serviceColorOf(service) : null,
     },
     payment: wantPayment
       ? {

@@ -268,6 +268,9 @@ export interface AppointmentFichaView {
   id: string;
   clientId: string;
   service: string;
+  /** fase-2 A: the service's palette colour — the dot beside the service, the same colour as
+   *  the appointment's block on the Agenda. */
+  serviceColor: string;
   /** «Jue 26 nov · 10:00 – 10:45 · 45 min» (the accessible name; the first row shows it). */
   whenLabel: string;
   /** Under the service in the header: who it is for («Laura Gómez», «Atención sin cita»). */

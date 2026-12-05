@@ -64,6 +64,8 @@ export interface Service {
   /** The colour family the agenda paints this service with; null = unclassified, and
    *  the agenda falls back to guessing from the name. */
   category: string | null;
+  /** fase-2 A: the palette colour of its Agenda blocks (null = never chosen → its family's). */
+  color?: string | null;
   /** Booking-page presentation (migration 1804) — never affects the agenda or the bot. */
   public_category_id?: string | null;
   public_visible?: boolean;

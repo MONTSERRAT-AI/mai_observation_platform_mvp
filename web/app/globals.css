@@ -446,6 +446,100 @@
 }
 
 /*
+ * ── Service colours (fase-2 A) ────────────────────────────────────────────────
+ * The curated palette a service can wear (src/scheduling/serviceColors.ts; no free picker).
+ * Each colour has four slots, designed together for light and dark:
+ *   --svc-<key>-fill  the appointment block's background
+ *   --svc-<key>-edge  its hairline (and the hover mix)
+ *   --svc-<key>-dot   the swatch / dot in lists, the ficha, «Nueva cita», the month markers
+ *   --svc-<key>-ink   the block's text — the darker or the lighter ink, whichever reads best on
+ *                     that fill (test/unit/serviceColors.test.ts checks ≥ 4.5:1 in both themes
+ *                     and that the other ink would not read better).
+ * `.u-svc-<key>` puts one colour on the generic slots (--svc-fill / -edge / -dot / -ink).
+ */
+:root {
+  --svc-ink-dark: #14161a;
+  --svc-ink-light: #f7f7f8;
+  --svc-blue-fill: #bad4fe; --svc-blue-edge: #92b9f8; --svc-blue-dot: #3c72cb; --svc-blue-ink: var(--svc-ink-dark);
+  --svc-orange-fill: #fac6a4; --svc-orange-edge: #e9a679; --svc-orange-dot: #b15900; --svc-orange-ink: var(--svc-ink-dark);
+  --svc-violet-fill: #d5cafe; --svc-violet-edge: #bcabf1; --svc-violet-dot: #7c5ec2; --svc-violet-ink: var(--svc-ink-dark);
+  --svc-green-fill: #b2e0bd; --svc-green-edge: #8bc89b; --svc-green-dot: #1f8a4b; --svc-green-ink: var(--svc-ink-dark);
+  --svc-pink-fill: #fac0d5; --svc-pink-edge: #e89eba; --svc-pink-dot: #b24b79; --svc-pink-ink: var(--svc-ink-dark);
+  --svc-teal-fill: #9ee1de; --svc-teal-edge: #6ccac6; --svc-teal-dot: #008683; --svc-teal-ink: var(--svc-ink-dark);
+  --svc-sand-fill: #e5d1a0; --svc-sand-edge: #cfb473; --svc-sand-dot: #906f00; --svc-sand-ink: var(--svc-ink-dark);
+  --svc-sky-fill: #a4dcf6; --svc-sky-edge: #76c3e5; --svc-sky-dot: #0180a6; --svc-sky-ink: var(--svc-ink-dark);
+  --svc-coral-fill: #fec1bb; --svc-coral-edge: #eea099; --svc-coral-dot: #b94c48; --svc-coral-ink: var(--svc-ink-dark);
+  --svc-lime-fill: #c8dbab; --svc-lime-edge: #aac282; --svc-lime-dot: #628110; --svc-lime-ink: var(--svc-ink-dark);
+  --svc-plum-fill: #ebc3ed; --svc-plum-edge: #d7a3d9; --svc-plum-dot: #9d53a2; --svc-plum-ink: var(--svc-ink-dark);
+  --svc-slate-fill: #c7d4e4; --svc-slate-edge: #a9b9ce; --svc-slate-dot: #607693; --svc-slate-ink: var(--svc-ink-dark);
+  /* The status TAG inside a block: opaque, so it reads the same on every fill. */
+  --tag-neutral-bg: #ffffff; --tag-neutral-fg: #3a3d42;
+  --tag-danger-bg: #fcebeb; --tag-danger-fg: #8e1b21;
+  --tag-warn-bg: #fff4e0; --tag-warn-fg: #7a4a00;
+  --tag-ok-bg: #e5f1e9; --tag-ok-fg: #22573a;
+  /* The disc the static mascot sits on, so MAI's red reads on every fill. */
+  --svc-bot-disc: #ffffff;
+}
+.dark {
+  --svc-blue-fill: #293c5b; --svc-blue-edge: #3d5885; --svc-blue-dot: #7aabfc; --svc-blue-ink: var(--svc-ink-light);
+  --svc-orange-fill: #54331b; --svc-orange-edge: #7a4b29; --svc-orange-dot: #e99355; --svc-orange-ink: var(--svc-ink-light);
+  --svc-violet-fill: #3e3558; --svc-violet-edge: #5b4e80; --svc-violet-dot: #b199f4; --svc-violet-ink: var(--svc-ink-light);
+  --svc-green-fill: #25442e; --svc-green-edge: #376444; --svc-green-dot: #6ec086; --svc-green-ink: var(--svc-ink-light);
+  --svc-pink-fill: #532f3d; --svc-pink-edge: #79455a; --svc-pink-dot: #e789af; --svc-pink-ink: var(--svc-ink-light);
+  --svc-teal-fill: #0f4543; --svc-teal-edge: #166562; --svc-teal-dot: #31c2be; --svc-teal-ink: var(--svc-ink-light);
+  --svc-sand-fill: #483a18; --svc-sand-edge: #695624; --svc-sand-dot: #caa64b; --svc-sand-ink: var(--svc-ink-light);
+  --svc-sky-fill: #184152; --svc-sky-edge: #246078; --svc-sky-dot: #4bb9e5; --svc-sky-ink: var(--svc-ink-light);
+  --svc-coral-fill: #562f2c; --svc-coral-edge: #7d4642; --svc-coral-dot: #ef8a83; --svc-coral-ink: var(--svc-ink-light);
+  --svc-lime-fill: #354120; --svc-lime-edge: #4f5f31; --svc-lime-dot: #9ab863; --svc-lime-ink: var(--svc-ink-light);
+  --svc-plum-fill: #4b314c; --svc-plum-edge: #6d496f; --svc-plum-dot: #d28fd6; --svc-plum-ink: var(--svc-ink-light);
+  --svc-slate-fill: #353d47; --svc-slate-edge: #4e5968; --svc-slate-dot: #98adc8; --svc-slate-ink: var(--svc-ink-light);
+  --tag-neutral-bg: #1c1c1e; --tag-neutral-fg: #d1d1d6;
+  --tag-danger-bg: #3d1f22; --tag-danger-fg: #ffb3b3;
+  --tag-warn-bg: #3a2e17; --tag-warn-fg: #f2c46e;
+  --tag-ok-bg: #1f3327; --tag-ok-fg: #9ad7b0;
+  --svc-bot-disc: #ffffff;
+}
+.u-svc-blue { --svc-fill: var(--svc-blue-fill); --svc-edge: var(--svc-blue-edge); --svc-dot: var(--svc-blue-dot); --svc-ink: var(--svc-blue-ink); }
+.u-svc-orange { --svc-fill: var(--svc-orange-fill); --svc-edge: var(--svc-orange-edge); --svc-dot: var(--svc-orange-dot); --svc-ink: var(--svc-orange-ink); }
+.u-svc-violet { --svc-fill: var(--svc-violet-fill); --svc-edge: var(--svc-violet-edge); --svc-dot: var(--svc-violet-dot); --svc-ink: var(--svc-violet-ink); }
+.u-svc-green { --svc-fill: var(--svc-green-fill); --svc-edge: var(--svc-green-edge); --svc-dot: var(--svc-green-dot); --svc-ink: var(--svc-green-ink); }
+.u-svc-pink { --svc-fill: var(--svc-pink-fill); --svc-edge: var(--svc-pink-edge); --svc-dot: var(--svc-pink-dot); --svc-ink: var(--svc-pink-ink); }
+.u-svc-teal { --svc-fill: var(--svc-teal-fill); --svc-edge: var(--svc-teal-edge); --svc-dot: var(--svc-teal-dot); --svc-ink: var(--svc-teal-ink); }
+.u-svc-sand { --svc-fill: var(--svc-sand-fill); --svc-edge: var(--svc-sand-edge); --svc-dot: var(--svc-sand-dot); --svc-ink: var(--svc-sand-ink); }
+.u-svc-sky { --svc-fill: var(--svc-sky-fill); --svc-edge: var(--svc-sky-edge); --svc-dot: var(--svc-sky-dot); --svc-ink: var(--svc-sky-ink); }
+.u-svc-coral { --svc-fill: var(--svc-coral-fill); --svc-edge: var(--svc-coral-edge); --svc-dot: var(--svc-coral-dot); --svc-ink: var(--svc-coral-ink); }
+.u-svc-lime { --svc-fill: var(--svc-lime-fill); --svc-edge: var(--svc-lime-edge); --svc-dot: var(--svc-lime-dot); --svc-ink: var(--svc-lime-ink); }
+.u-svc-plum { --svc-fill: var(--svc-plum-fill); --svc-edge: var(--svc-plum-edge); --svc-dot: var(--svc-plum-dot); --svc-ink: var(--svc-plum-ink); }
+.u-svc-slate { --svc-fill: var(--svc-slate-fill); --svc-edge: var(--svc-slate-edge); --svc-dot: var(--svc-slate-dot); --svc-ink: var(--svc-slate-ink); }
+/* The phone kit reads --m-dot / --m-fill: a service's colour fills those slots there. */
+.u-m-svc { --m-dot: var(--svc-dot); --m-fill: var(--svc-fill); }
+/* The service dot, wherever a service is listed. */
+.u-svc-dot { background: var(--svc-dot, var(--line-strong)); }
+/* Secondary text on a service fill (service line, time range, professional): the fill's ink, softened. */
+.u-svc-sub { color: color-mix(in srgb, var(--svc-ink, var(--foreground)) 78%, transparent); }
+/*
+ * The STATUS TAG of a block (components/scheduling/agenda/StateTag): words, small, opaque.
+ *   Cancelada · No asistió  red      Sin cerrar  amber
+ *   Sin confirmar · Confirmada  neutral   Completada  subtle success
+ * A tight block keeps the red and amber tags as a dot (the word stays in the label and the
+ * tooltip) and drops the neutral ones first: they are the ordinary case.
+ */
+.u-st-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 16px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; background: var(--tag-neutral-bg); color: var(--tag-neutral-fg); }
+.u-st-tag[data-tone="danger"] { background: var(--tag-danger-bg); color: var(--tag-danger-fg); }
+.u-st-tag[data-tone="warn"] { background: var(--tag-warn-bg); color: var(--tag-warn-fg); }
+.u-st-tag[data-tone="ok"] { background: var(--tag-ok-bg); color: var(--tag-ok-fg); }
+.u-st-tag[data-size="md"] { height: 22px; padding: 0 8px; font-size: 12.5px; }
+.u-st-tag[data-compact] { width: 8px; height: 8px; padding: 0; gap: 0; font-size: 0; box-shadow: 0 0 0 1.5px var(--svc-bot-disc); }
+.u-st-tag[data-compact][data-tone="danger"] { background: var(--tag-danger-fg); }
+.u-st-tag[data-compact][data-tone="warn"] { background: var(--tag-warn-fg); }
+.u-st-tag[data-compact][data-tone="ok"] { background: var(--tag-ok-fg); }
+.u-st-tag[data-compact][data-tone="neutral"] { display: none; }
+/* «Agendada por MAI»: the static mascot on a small light disc in the block's top-right corner,
+   so its red reads on every palette colour in both themes. */
+.u-svc-bot { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; background: var(--svc-bot-disc); box-shadow: 0 0 0 1px var(--svc-edge, var(--line)); }
+.u-svc-bot [data-mai-mascot] svg { filter: none; }
+
+/*
  * ── Agenda: a CLOSED day / column ────────────────────────────────────────────
  * A day the shop doesn't open, or a barber who doesn't work it, is not "empty" —
  * it is unavailable, and must not read as bookable whitespace. It gets a flat
@@ -2037,6 +2131,7 @@ body {
 .u-status-completed { background-color: var(--status-completed-bg); color: var(--status-completed-fg); }
 .u-status-no_show { background-color: var(--status-no_show-bg); color: var(--status-no_show-fg); }
 .u-status-cancelled { background-color: var(--status-cancelled-bg); color: var(--status-cancelled-fg); }
+.u-status-unclosed { background-color: var(--status-unclosed-bg, var(--warn-soft)); color: var(--status-unclosed-fg, var(--warn)); }
 
 /*
  * ── SCHEDULING · MOBILE (reference "M_AI Scheduling Móvil v2") ──────────────────
@@ -2077,16 +2172,17 @@ body {
   --m-neutro: #eef0f3;
   --m-neutro-s: #9ba3b2;
   /* State chips: background / foreground. */
-  --m-st-scheduled-bg: #fcf0da;
-  --m-st-scheduled-fg: #7f520c;
-  --m-st-confirmed-bg: #e1f0e6;
-  --m-st-confirmed-fg: #1c6338;
-  --m-st-completed-bg: #e4e7ec;
-  --m-st-completed-fg: #3a3f47;
+  /* fase-2 A: the block tag's tones — neutral ahead, subtle success done, red not done. */
+  --m-st-scheduled-bg: #eef0f3;
+  --m-st-scheduled-fg: #3a3d44;
+  --m-st-confirmed-bg: #eef0f3;
+  --m-st-confirmed-fg: #3a3d44;
+  --m-st-completed-bg: #e1f0e6;
+  --m-st-completed-fg: #1c6338;
   --m-st-cancelled-bg: #fbe8eb;
   --m-st-cancelled-fg: #9e1a2c;
-  --m-st-no_show-bg: #e6eaf2;
-  --m-st-no_show-fg: #3f4d66;
+  --m-st-no_show-bg: #fbe8eb;
+  --m-st-no_show-fg: #9e1a2c;
 }
 .dark {
   --m-bg: #0e1014;
@@ -2113,16 +2209,16 @@ body {
   --m-lila: #29243b;
   --m-salvia: #1d2c24;
   --m-neutro: #23272f;
-  --m-st-scheduled-bg: #3a2e17;
-  --m-st-scheduled-fg: #f2c46b;
-  --m-st-confirmed-bg: #183021;
-  --m-st-confirmed-fg: #86d9a3;
-  --m-st-completed-bg: #2a2f38;
-  --m-st-completed-fg: #c9cdd4;
+  --m-st-scheduled-bg: #22262e;
+  --m-st-scheduled-fg: #c9cdd4;
+  --m-st-confirmed-bg: #22262e;
+  --m-st-confirmed-fg: #c9cdd4;
+  --m-st-completed-bg: #183021;
+  --m-st-completed-fg: #86d9a3;
   --m-st-cancelled-bg: #3a1d21;
   --m-st-cancelled-fg: #ff9a9a;
-  --m-st-no_show-bg: #232b38;
-  --m-st-no_show-fg: #afc0db;
+  --m-st-no_show-bg: #3a1d21;
+  --m-st-no_show-fg: #ff9a9a;
 }
 @theme inline {
   --color-m-bg: var(--m-bg);
@@ -2163,22 +2259,6 @@ body {
 .u-sch-m .u-noscroll::-webkit-scrollbar {
   display: none;
 }
-/* Category pastel of an appointment card (fill) and its swatch dot. */
-.u-m-cut { --m-fill: var(--m-azul); --m-dot: var(--m-azul-s); }
-.u-m-grooming { --m-fill: var(--m-arena); --m-dot: var(--m-arena-s); }
-.u-m-color { --m-fill: var(--m-lila); --m-dot: var(--m-lila-s); }
-.u-m-feature { --m-fill: var(--m-salvia); --m-dot: var(--m-salvia-s); }
-.u-m-neutral { --m-fill: var(--m-neutro); --m-dot: var(--m-neutro-s); }
-/* The phone AGENDA wears the desktop's service colours (2026-10-24, «unifica los colores de
-   servicio entre escritorio y móvil»): the same four families as .u-ag (--appt-*-rule) for the
-   dot, and the same 16 % / 22 % pastel once completed. Scoped to the agenda so other phone
-   screens keep their own swatches. */
-[data-m-agenda] { --m-svc-cut: #2f5fd0; --m-svc-grooming: #b4561f; --m-svc-color: #8a3db0; --m-svc-feature: #18785d; --m-svc-mix: 16%; }
-.dark [data-m-agenda] { --m-svc-cut: #7fa2f0; --m-svc-grooming: #e59466; --m-svc-color: #c58be3; --m-svc-feature: #5cc4a2; --m-svc-mix: 22%; }
-[data-m-agenda] .u-m-cut { --m-dot: var(--m-svc-cut); --m-fill: color-mix(in srgb, var(--m-svc-cut) var(--m-svc-mix), var(--m-sf)); }
-[data-m-agenda] .u-m-grooming { --m-dot: var(--m-svc-grooming); --m-fill: color-mix(in srgb, var(--m-svc-grooming) var(--m-svc-mix), var(--m-sf)); }
-[data-m-agenda] .u-m-color { --m-dot: var(--m-svc-color); --m-fill: color-mix(in srgb, var(--m-svc-color) var(--m-svc-mix), var(--m-sf)); }
-[data-m-agenda] .u-m-feature { --m-dot: var(--m-svc-feature); --m-fill: color-mix(in srgb, var(--m-svc-feature) var(--m-svc-mix), var(--m-sf)); }
 .u-m-st-scheduled { background-color: var(--m-st-scheduled-bg); color: var(--m-st-scheduled-fg); }
 .u-m-st-confirmed { background-color: var(--m-st-confirmed-bg); color: var(--m-st-confirmed-fg); }
 .u-m-st-completed { background-color: var(--m-st-completed-bg); color: var(--m-st-completed-fg); }
@@ -2323,18 +2403,20 @@ body {
   --appt-grooming-edge: #b4561f;
   --appt-color-edge: #8a3db0;
   --appt-feature-edge: #18785d;
-  /* State chips (stChip): Sin confirmar amber · Confirmada grey · Completada green ·
-     Inasistencia red · Cancelada outlined. */
-  --status-scheduled-bg: #fff4e0;
-  --status-scheduled-fg: #7a4a00;
+  /* State chips (fase-2 A, the block tag's tones): Sin confirmar · Confirmada neutral ·
+     Completada subtle success · No asistió · Cancelada red · Sin cerrar amber. */
+  --status-scheduled-bg: #f1f2f5;
+  --status-scheduled-fg: #3a3d42;
   --status-confirmed-bg: #f1f2f5;
   --status-confirmed-fg: #3a3d42;
   --status-completed-bg: #e5f1e9;
   --status-completed-fg: #22573a;
   --status-no_show-bg: #fcebeb;
   --status-no_show-fg: #8e1b21;
-  --status-cancelled-bg: transparent;
-  --status-cancelled-fg: #5e636b;
+  --status-cancelled-bg: #fcebeb;
+  --status-cancelled-fg: #8e1b21;
+  --status-unclosed-bg: #fff4e0;
+  --status-unclosed-fg: #7a4a00;
   /* Avatars: the reference's four pastels, dark initials. */
   --ag-av-1: #c9d3ee;
   --ag-av-2: #e6d9c3;
@@ -2389,16 +2471,18 @@ body {
   --appt-grooming-edge: #e59466;
   --appt-color-edge: #c58be3;
   --appt-feature-edge: #5cc4a2;
-  --status-scheduled-bg: rgba(245, 180, 70, 0.14);
-  --status-scheduled-fg: #f2c46e;
+  --status-scheduled-bg: #2a2a2c;
+  --status-scheduled-fg: #d1d1d6;
   --status-confirmed-bg: #2a2a2c;
   --status-confirmed-fg: #d1d1d6;
   --status-completed-bg: rgba(110, 190, 140, 0.15);
   --status-completed-fg: #9ad7b0;
   --status-no_show-bg: rgba(229, 72, 77, 0.15);
   --status-no_show-fg: #ffb3b3;
-  --status-cancelled-bg: transparent;
-  --status-cancelled-fg: #a1a1a6;
+  --status-cancelled-bg: rgba(229, 72, 77, 0.15);
+  --status-cancelled-fg: #ffb3b3;
+  --status-unclosed-bg: rgba(245, 180, 70, 0.14);
+  --status-unclosed-fg: #f2c46e;
   --ag-av-1: rgba(255, 255, 255, 0.12);
   --ag-av-2: rgba(255, 255, 255, 0.12);
   --ag-av-3: rgba(255, 255, 255, 0.12);
@@ -2407,7 +2491,6 @@ body {
 }
 /* Times and counts read in the reference's face with tabular figures, not a mono. */
 .u-ag .u-mono { font-family: inherit; font-variant-numeric: tabular-nums; letter-spacing: 0; }
-.u-ag .u-status-cancelled { box-shadow: inset 0 0 0 1px var(--line); }
 /* The reference's avatar: pastel, initials at 36% of the size, weight 500. */
 .u-ag-av { display: inline-flex; flex: none; align-items: center; justify-content: center; font-weight: 500; letter-spacing: 0.02em; color: var(--ag-av-ink); background: var(--ag-av-1); }
 .u-ag-av[data-tint="2"] { background: var(--ag-av-2); }
@@ -2425,32 +2508,16 @@ body {
 .u-ag .u-sch-break { background: repeating-linear-gradient(135deg, var(--ag-hatch-soft) 0 1px, transparent 1px 8px), var(--ag-break); color: var(--muted); }
 .u-ag .u-sch-block { background: repeating-linear-gradient(135deg, var(--ag-hatch) 0 1px, transparent 1px 7px), var(--ag-off); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .u-ag .u-sch-closed { background: repeating-linear-gradient(135deg, var(--ag-hatch) 0 1px, transparent 1px 7px), repeating-linear-gradient(45deg, var(--ag-hatch) 0 1px, transparent 1px 7px), var(--ag-off); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); }
-/* ONE colour model (2026-10-23, «los colores según el tipo de servicio»), drawn as the approved
-   «M_AI Agenda» capture (2026-10-24, the visual reference that wins over any reading of «5a»):
-   a light card with a hairline NEUTRAL ring and a soft shadow; the service lives in the colour
-   dot beside the service name, and in the pastel fill once completed. No side bar.
-     Confirmada    light surface, neutral ring, soft shadow
-     Sin confirmar the same card, the ring dashed
-     Completada    pastel fill of the service (16 %; Grafito 22 %), no visible ring
-     Inasistencia  soft red pastel fill and ring (as in the capture); the dot keeps the service
-     Cancelada     1px dashed field line, struck through
-   The ✓ / ✓✓ / ○ / ⊘ / ✕ glyph sits quietly at the top right: colour is never the only signal.
-   Day cards and week chips share it. There is no «Servicio | Estado» switch any more. */
-.u-ag .u-appt2 { border-radius: 10px; background: var(--surface); border: 1px solid rgba(17, 19, 22, 0.08); box-shadow: 0 1px 3px rgba(17, 19, 22, 0.08); container-type: inline-size; }
-.u-ag .u-appt2[data-status="scheduled"] { border-style: dashed; border-color: var(--line-strong); }
-.u-ag .u-appt2[data-status="cancelled"] { border: 1px dashed var(--line-strong); background: var(--surface); color: var(--muted); box-shadow: none; }
-.u-ag .u-appt2[data-status="no_show"] { background: #fbeded; border-color: #f1c6c8; }
-/* Every card is OPAQUE (audit 23 Oct): a pause or block under it must never read through
-   its text. Grafito's lift is mixed into the surface instead of a translucent white. */
-.dark .u-ag .u-appt2 { background: color-mix(in srgb, #ffffff 3%, var(--surface)); border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
-.dark .u-ag .u-appt2[data-status="scheduled"] { border-color: var(--line-strong); }
-.dark .u-ag .u-appt2[data-status="cancelled"] { background: var(--surface); box-shadow: none; }
-.dark .u-ag .u-appt2[data-status="no_show"] { background: color-mix(in srgb, #e5484d 14%, var(--surface)); border-color: rgba(229, 72, 77, 0.38); }
-.u-ag .u-appt2:where(:not([data-status="cancelled"])):hover { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 6%, var(--surface)); }
-.u-ag .u-appt2[data-status="completed"] { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 16%, var(--surface)); border-color: transparent; }
-.u-ag .u-appt2[data-status="completed"]:hover { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 22%, var(--surface)); }
-.dark .u-ag .u-appt2[data-status="completed"] { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 22%, var(--surface)); border-color: transparent; }
-.dark .u-ag .u-appt2[data-status="completed"]:hover { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 28%, var(--surface)); }
+/* fase-2 A — the block IS its service's colour (operator request 2026-12-05, replacing the
+   light card + dot of the 2026-10-24 capture): the fill, hairline and text come from the service's
+   palette colour (`.u-svc-<key>`), and the text is the ink chosen for that fill. STATE never
+   repaints a block: it is the small tag inside it (.u-st-tag). A cancelled block is faded and
+   struck through. Every block is OPAQUE (audit 23 Oct): a pause or block under it never reads
+   through its text. Day blocks, week chips and the phone list share it. */
+.u-ag .u-appt2 { border-radius: 10px; background: var(--svc-fill, var(--surface)); border: 1px solid var(--svc-edge, var(--line)); color: var(--svc-ink, var(--foreground)); box-shadow: 0 1px 2px rgba(17, 19, 22, 0.06); container-type: inline-size; }
+.dark .u-ag .u-appt2 { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+.u-ag .u-appt2:where(:not([data-status="cancelled"])):hover { background: color-mix(in srgb, var(--svc-edge, var(--line)) 40%, var(--svc-fill, var(--surface))); }
+.u-ag .u-appt2[data-status="cancelled"] { background: color-mix(in srgb, var(--svc-fill, var(--surface)) 38%, var(--surface)); border-style: dashed; color: var(--muted); box-shadow: none; }
 /* The necessary notices stay SMALL and quiet: «!» Requiere revisión (amber), «$» Cobro pendiente
    (neutral). They sit after the name / time and never shrink them. */
 .u-ag .u-ag-mk { display: inline-flex; flex: none; align-items: center; justify-content: center; height: 15px; min-width: 15px; padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 600; line-height: 1; white-space: nowrap; }
@@ -2463,12 +2530,14 @@ body {
    on purpose: Agenda's compact desktop density (text-[14px] → 13px) must not shrink them. */
 .u-ag .u-ag-c-name { font-size: 14px; line-height: 17px; font-weight: 500; }
 .u-ag .u-ag-c-name-sm { font-size: 12.5px; line-height: 15px; }
-.u-ag .u-ag-c-sub { font-size: 12.5px; line-height: 15px; color: var(--ag-ink2); }
-.u-ag .u-ag-c-glyph { flex: none; font-size: 12.5px; line-height: 1; color: var(--ag-ink2); }
-/* A narrow week chip that carries a mark gives the state icon's room to the name: the state
-   still reads from the ring / dash / fill (and the label); a no-show keeps its red ⊘. */
-@container (max-width: 159px) {
-  .u-ag .u-appt2[data-marked] [data-glyph]:not(.u-ag-noshow):not(.u-ag-unclosed) { display: none; }
+.u-ag .u-ag-c-sub { font-size: 12.5px; line-height: 15px; color: color-mix(in srgb, var(--svc-ink, var(--ag-ink2)) 78%, transparent); }
+/* A narrow block gives the ordinary tags' room to the name first: the neutral and «Completada»
+   tags go, a red or amber one shrinks to its dot (the word stays in the label and the tooltip). */
+@container (max-width: 179px) {
+  .u-ag .u-appt2 .u-st-tag:where([data-tone="neutral"], [data-tone="ok"]) { display: none; }
+  .u-ag .u-appt2 .u-st-tag { width: 8px; height: 8px; padding: 0; font-size: 0; box-shadow: 0 0 0 1.5px var(--svc-bot-disc); }
+  .u-ag .u-appt2 .u-st-tag[data-tone="danger"] { background: var(--tag-danger-fg); }
+  .u-ag .u-appt2 .u-st-tag[data-tone="warn"] { background: var(--tag-warn-fg); }
 }
 /* A narrow lane (overlaps): the time range falls first and only the highest-priority mark
    stays (! › $ › state), so the name keeps its room. */
@@ -2484,12 +2553,6 @@ body {
   .u-ag .u-appt2 [data-drop] { display: none; }
   .u-ag .u-appt2 .u-ag-marks > :not(:first-child) { display: none; }
 }
-.u-ag .u-appt2-dot { border-radius: 2px; }
-/* A completed appointment's state chip fills with its service colour (as the card does),
-   never the generic green; with no service in context (legend, filters) it is neutral grey.
-   The ✓✓ and the word stay. */
-.u-ag .u-ag-done-chip { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 18%, var(--surface)); color: var(--foreground); border-color: transparent; }
-.dark .u-ag .u-ag-done-chip { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 28%, transparent); }
 /* Selected: a 2px ink ring that wins over hover (doubled attribute = one notch more specific). */
 .u-ag .u-appt2[data-selected][data-selected] { box-shadow: 0 0 0 2px var(--foreground); }
 .u-ag { --ag-segact-bg: #111316; --ag-segact-fg: #ffffff; --ag-today: #fafbfc; }

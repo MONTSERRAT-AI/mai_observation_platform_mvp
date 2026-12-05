@@ -9,6 +9,7 @@ import { priceLabelCOP } from "@/lib/money";
 import { originColumnAdName, originColumnChip, originColumnDetail, originGroupOf, originKindLabel } from "@/lib/originDisplay";
 import { LOST_REASON_LABEL, STAGE_LABEL, STATUS_LABEL } from "@/lib/pipelineBoard";
 import { siteDayKey } from "@/lib/siteCalendar";
+import { serviceColorOf } from "@/lib/serviceColor";
 import { CANCEL_REASONS, STATUS_NAME, type AppointmentStatus } from "@/components/scheduling/agenda/status";
 import { fichaAgo, fichaDate, fichaDay, fichaDuration, fichaTimeRange } from "./format";
 import type {
@@ -372,6 +373,9 @@ export interface AppointmentRaw {
     canModify: boolean;
     /** A recorded payment locks the service and the professional (void → re-charge). */
     paymentLocked: boolean;
+    /** fase-2 A: the live service's palette colour (lib/serviceColor); absent when the service no
+     *  longer exists — the ficha then uses the family its snapshot name suggests, as the Agenda does. */
+    serviceColor?: string | null;
   };
   payment: { state: "recorded" | "pending" | null; total: string | null; method: string | null; recordedByMe: boolean | null; paidAt: string | null } | null;
   person: PersonRaw | null;
@@ -479,6 +483,7 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
     id: a.id,
     clientId: raw.clientId,
     service: a.serviceName,
+    serviceColor: serviceColorOf({ color: a.serviceColor ?? null, name: a.serviceName }),
     whenLabel: `${fichaDay(a.startAt, tz, now)} · ${range} · ${fichaDuration(a.durationMin)}`,
     subtitle: person ? person.identity.name : (a.guestName?.trim() || (a.origin === "walk_in" ? "Atención sin cita" : "Sin contacto")),
     status: a.status,

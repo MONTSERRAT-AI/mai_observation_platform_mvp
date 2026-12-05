@@ -21,6 +21,8 @@ export interface ServiceFields {
   bufferBeforeMin: number;
   bufferAfterMin: number;
   category: string | null;
+  /** fase-2 A: a palette colour; null on a create = the next unused colour (server). */
+  color?: string | null;
 }
 
 export interface PersistedService {

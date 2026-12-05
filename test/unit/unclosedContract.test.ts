@@ -39,7 +39,7 @@ test('the Agenda SHOWS «Sin cerrar» but keeps the stored status', () => {
   assert.ok(chrome.includes('unclosed: "◷"') && chrome.includes('unclosed: "Sin cerrar"'), 'glyph + words, never colour alone');
   const kit = r('web/components/scheduling/mobile/kit.tsx');
   assert.ok(kit.includes('unclosed: "◷"') && kit.includes('unclosed: "Sin cerrar"'), 'the phone says the same');
-  const view = r('web/components/scheduling/AgendaView.tsx');
+  const view = r('web/components/scheduling/AgendaView.tsx') + r('web/components/scheduling/agenda/ApptCard.tsx');
   assert.ok(view.includes('const shown = agendaStateOf(appt, nowMs);') && view.includes('data-unclosed={shown === "unclosed" ? "" : undefined}'), 'day card');
   assert.ok(view.includes('data-status={appt.status}'), 'the real status stays on the card');
 });
@@ -47,7 +47,7 @@ test('the Agenda SHOWS «Sin cerrar» but keeps the stored status', () => {
 test('the reminder is quiet, once a day, only for who can close, never emails and never closes', () => {
   const panel = r('web/components/scheduling/agenda/UnclosedPanel.tsx');
   const action = r('web/lib/unclosedActions.ts');
-  const view = r('web/components/scheduling/AgendaView.tsx');
+  const view = r('web/components/scheduling/AgendaView.tsx') + r('web/components/scheduling/agenda/ApptCard.tsx');
   assert.ok(action.includes('gateClientModule(clientId, "scheduling", "agenda.book"'), 'agenda.book = can complete / mark no-show');
   assert.ok(action.includes('canAccessSchedulingSite(scope, r.site_id) && canAccessSchedulingStaff(scope, r.staff_id)'), 'inside the login\'s reach');
   assert.ok(view.includes('useUnclosedReminder(props.clientId, props.canOperate,'), 'no list request for a login that cannot close');
