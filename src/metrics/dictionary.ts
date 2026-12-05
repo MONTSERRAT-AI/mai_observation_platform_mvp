@@ -103,7 +103,7 @@ const D: MetricDefinition[] = [
     universe: "appointments.status = 'completed'",
     dateBasis: 'appointment',
     money: '—',
-    screens: ['Ventas', 'Valor de la automatización', 'Ocupación (en minutos)'],
+    screens: ['Ventas', 'Valor de la automatización', 'Ocupación (en minutos)', 'Rendimiento'],
   },
   {
     id: 'no_llegaron',
@@ -158,7 +158,7 @@ const D: MetricDefinition[] = [
     universe: 'líneas de servicio de pagos registrados de las citas del periodo',
     dateBasis: 'appointment',
     money: "payment_lines.line_total (kind = 'service') de pagos con status = 'recorded'",
-    screens: ['Ventas'],
+    screens: ['Ventas', 'Rendimiento'],
   },
   {
     id: 'cobrado_productos',
@@ -180,7 +180,7 @@ const D: MetricDefinition[] = [
     universe: 'citas del periodo con una línea de servicio cobrada',
     dateBasis: 'appointment',
     money: 'cobrado en servicios',
-    screens: ['Ventas'],
+    screens: ['Ventas', 'Rendimiento'],
   },
   {
     id: 'ocupacion',
@@ -191,7 +191,7 @@ const D: MetricDefinition[] = [
     universe: 'turnos de profesionales que reciben reservas × citas no canceladas',
     dateBasis: 'shift_day',
     money: '—',
-    screens: ['Ocupación'],
+    screens: ['Ocupación', 'Rendimiento'],
   },
   {
     id: 'cobrado_servicios_vendedor',

@@ -290,7 +290,7 @@ test('a professional login stays on its own agenda; the review importer is platf
   const w = await world();
   const contact = await seedContact(w.s.tenantId, w.s.clientId);
   as(w.staff);
-  assert.deepEqual(await permsOf(w.staff), ['agenda.book', 'agenda.view']);
+  assert.deepEqual(await permsOf(w.staff), ['agenda.book', 'agenda.view', 'performance.own'], 'the agenda + its OWN performance (fase-4)');
   assert.ok(await refused(() => crm.addNoteAction(w.s.clientId, contact, 'x')), 'no CRM');
   // A custom role can never carry the staff binding (DB CHECK) — the Profesional scope
   // stays on the system role.

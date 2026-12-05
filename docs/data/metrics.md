@@ -27,6 +27,7 @@ automatización, Ventas, Ocupación, el resumen del Pipeline y Campañas.
    - **Mes** (por defecto: el mes en curso, completo, del 1 al último día). «Este mes», «Mes pasado»
      y cada mes con datos (las flechas ‹ › de la barra de filtros pasan de un mes al otro).
    - **Semana**: lunes a domingo («Esta semana»).
+   - **Hoy** (fase-4, solo en Rendimiento): el día local de hoy, comparado con ayer.
    - **Últimos 7 / 30 / 90 días**: N días locales completos que terminan **hoy** y lo incluyen. Nunca
      «ahora − N × 24 h».
    - **Personalizado**: dos fechas locales, ambas incluidas.
@@ -70,15 +71,15 @@ sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
 | Métrica (id) | Línea (en el ⓘ) | Universo | Fecha | Dinero | Excluye | Pantallas |
 |---|---|---|---|---|---|---|
 | **Citas** (`citas`) | Citas {de mes} · todas las fuentes, sin canceladas | citas no canceladas de bot, página, agenda y sin cita previa = atendidas + no llegaron + sin cerrar + próximas | `start_at` | — | canceladas | Ventas |
-| **Atendidas** (`atendidas`) | Citas {de mes} marcadas como atendidas | `status = 'completed'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos) |
+| **Atendidas** (`atendidas`) | Citas {de mes} marcadas como atendidas | `status = 'completed'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos), Rendimiento |
 | **No llegaron** (`no_llegaron`) | Citas {de mes} marcadas como inasistencia | `status = 'no_show'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos) |
 | **Sin cerrar** (`sin_cerrar`) | Citas {de mes} que ya pasaron y nadie cerró | agendadas o confirmadas con `service_end_at ≤ ahora` | `start_at` | precio de lista, solo como referencia | canceladas | Ventas, Valor, Agenda, Pipeline |
 | **Próximas** (`proximas`) | Citas {de mes} que todavía no ocurren | agendadas o confirmadas con `service_end_at > ahora` | `start_at` | — | sin cerrar | Ventas, Valor |
 | **Canceladas** (`canceladas`) | Citas {de mes} canceladas | `status = 'cancelled'`, siempre aparte de «Citas» | `start_at` | — | — | Ventas, Valor |
-| **Cobrado en servicios** (`cobrado_servicios`) | Citas {de mes} · cobrado registrado, sin productos | líneas de servicio de los pagos registrados de las citas del periodo, por el profesional de la cita | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ventas |
+| **Cobrado en servicios** (`cobrado_servicios`) | Citas {de mes} · cobrado registrado, sin productos | líneas de servicio de los pagos registrados de las citas del periodo, por el profesional de la cita | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ventas, Rendimiento |
 | **Cobrado en productos** (`cobrado_productos`) | Citas {de mes} · productos cobrados | líneas de producto de esos pagos, por producto y por vendedor | `start_at` | `payment_lines.line_total` (producto) | anulados | Ventas |
-| **Ticket promedio** (`ticket_promedio`) | Cobrado en servicios ÷ citas cobradas {de mes} | cobrado en servicios ÷ citas con una línea de servicio cobrada | `start_at` | cobrado | productos, citas sin cobro | Ventas |
-| **Ocupación** (`ocupacion`) | Minutos con citas ÷ minutos de horario {de mes} | minutos de servicio de citas no canceladas (sin cerrar incluidas: el tiempo se reservó) dentro del horario ÷ minutos de horario de profesionales que reciben reservas | día local del turno | — | canceladas, preparación | Ocupación |
+| **Ticket promedio** (`ticket_promedio`) | Cobrado en servicios ÷ citas cobradas {de mes} | cobrado en servicios ÷ citas con una línea de servicio cobrada | `start_at` | cobrado | productos, citas sin cobro | Ventas, Rendimiento |
+| **Ocupación** (`ocupacion`) | Minutos con citas ÷ minutos de horario {de mes} | minutos de servicio de citas no canceladas (sin cerrar incluidas: el tiempo se reservó) dentro del horario ÷ minutos de horario de profesionales que reciben reservas | día local del turno | — | canceladas, preparación | Ocupación, Rendimiento |
 | **Cobrado en servicios por quien cobró** (`cobrado_servicios_vendedor`) | Citas {de mes} · cobrado registrado, por quien vendió | lo mismo que «Cobrado en servicios», atribuido a quien vendió cada línea (`payment_lines.staff_id`); el total de la sede es igual | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ocupación |
 | **Cobrado por hora de horario** (`ventas_por_hora`) | Cobrado en servicios ÷ horas de horario {de mes} | cobrado en servicios por quien cobró ÷ horas de horario | día local | cobrado | productos | Ocupación |
 
@@ -140,6 +141,40 @@ independiente (en TypeScript, desde los mensajes) y compara.
 | **Asistieron sin cobro** (`asistieron_sin_cobro`) | Ventas que entraron {en mes} en Asistió · precio de lista | ventas en Asistió cuya cita, dentro del registro de cobros, no tiene pago | inicio de la venta | precio de lista | citas anteriores al registro de cobros | — (fase-1 D: salió del resumen del Pipeline; casi siempre $0) |
 | **Cobrado de las ventas que entraron** (`cobrado_cohorte`) | Ventas que entraron {en mes} · cobrado hasta hoy, con productos | pagos registrados de todas las citas de la cohorte, de cualquier fecha y etapa | inicio de la venta | `payments.total` (incluye productos) | anulados | Pipeline (encabezado de Pagó), Campañas (antes «Ventas») |
 
+### 2.5 Rendimiento por profesional (fase-4)
+
+Pantallas «Mi rendimiento» (el profesional, solo lo suyo) y «Rendimiento por profesional» (Dueño y
+agencia, con selector y la comparación del equipo). **No hay métricas nuevas:** son las mismas del
+§2.1, con el mismo nombre, restringidas a un profesional, y su ⓘ es el mismo.
+
+- **De quién es una cita:** del profesional de la cita (`appointments.staff_id`). El cobrado sigue a
+  la cita, no a quien registró el cobro (eso es «Cobrado en servicios por quien cobró», de Ocupación).
+- **Productos:** no entran. El diccionario atribuye los productos a quien los vendió
+  (`cobrado_productos`, por vendedor), no al profesional de la cita.
+- **Las cuatro cifras:** Cobrado en servicios (`cobrado_servicios`), Atendidas (`atendidas`), Ocupación
+  (`ocupacion`: Σ sus minutos con citas ÷ Σ sus minutos de horario, en todas las sedes) y Ticket
+  promedio (`ticket_promedio`). Cada una con su comparación contra el periodo anterior equivalente.
+- **Periodo:** el mismo resolutor (`resolveMetricsPeriod`). Además de los del §1, **Hoy** (`today`): el
+  día local de hoy, comparado con **ayer**. El menú de esta pantalla es Hoy, Esta semana, Este mes,
+  Mes pasado y Personalizado; sus flechas avanzan un día, una semana o un mes (docs/ux/filters.md).
+  Hoy y esta semana están en curso: muestran la cifra anterior como referencia, nunca un %.
+- **Por tipo de servicio:** atendidas y cobrado en servicios de cada servicio, con su color (fase-2).
+- **Rendimiento (gráfico):** cobrado en servicios o atendidas por día (semana o mes) o por semana
+  lunes–domingo recortada al periodo (mes). Un día no tiene gráfico.
+- **Comisiones:** nunca. Ningún rol las ve en esta pantalla.
+- **Quién ve qué** (`web/lib/performanceAccess.ts`): una cuenta de profesional ve solo su perfil, con
+  `performance.own`, diga lo que diga la URL; el servidor ni siquiera lee las cifras de otros. Ver a
+  cualquier profesional y al equipo pide `analytics.view` (Dueño, agencia). Recepción no tiene acceso.
+
+Invariantes (`test/integration/performance.test.ts`, `src/scripts/performanceCheck.ts`):
+
+1. Σ por servicio = Σ por día = Σ por semana = total del profesional (cobrado en servicios y atendidas).
+2. Σ por profesional = total del negocio (cobrado en servicios, atendidas, citas cobradas).
+3. Ocupación del equipo = Σ minutos con citas ÷ Σ minutos de horario de todos (nunca el promedio
+   de los %).
+4. Cada cifra = un conteo independiente en SQL directo sobre citas, pagos y líneas (y la tabla de
+   ocupación), para dos profesionales y un mes.
+
 **Cuándo un universo distinto es legítimo.** El Pipeline y Campañas miden **cohortes** a propósito:
 sirven para ver la conversión de lo que entró. Por eso dicen siempre «ventas que entraron en
 noviembre» y «cobrado de esas ventas», nunca solo «cobrado». Valor de la automatización mide la
@@ -173,6 +208,8 @@ en `src/scripts/metricsCheck.ts` (contra la copia de staging o producción, sesi
 10. **Conversaciones** (§2.4): las cifras de la pantalla (SQL) = un recálculo independiente en
     TypeScript desde los mensajes, transiciones y citas del bot; conversaciones = sin intervención +
     con intervención; turnos = la suma de sus cinco estados.
+11. **Rendimiento por profesional** (§2.5): Σ por servicio = Σ por día = total del profesional;
+    Σ por profesional = total del negocio; ocupación del equipo = Σ minutos ÷ Σ horario.
 
 Ejecutar la comprobación (solo lectura; se niega a correr si el servidor no confirma la sesión de
 solo lectura; imprime solo agregados):

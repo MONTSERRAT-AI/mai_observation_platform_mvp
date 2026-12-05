@@ -55,3 +55,52 @@ export function stepPeriodKey(
   if (floor && target < floor) return null;
   return monthKey(target, today);
 }
+
+/* ───────────────────────────────────────── fase-4: step by the window itself ── */
+
+/** What an arrow selects: a key, and the two days when it is a custom range. */
+export interface PeriodStep {
+  key: string;
+  from?: string;
+  to?: string;
+}
+
+const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+function shiftDay(day: string, n: number): string {
+  const m = DAY_RE.exec(day);
+  if (!m) throw new Error(`invalid day ${day}`);
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n)).toISOString().slice(0, 10);
+}
+function isoWeekday(day: string): number {
+  const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return wd === 0 ? 7 : wd;
+}
+
+/**
+ * The professional's dashboard (docs/ux/filters.md, fase-4): ‹ › step by the period's OWN length.
+ * A month steps one calendar month (exactly like `stepPeriodKey`); a day steps one day; a week (or
+ * any other window) steps by its number of days. The result is the canonical key when it names one
+ * («Hoy», «Esta semana»), else a custom range. › never selects a window that starts after today;
+ * ‹ never one that ends before the first month with data.
+ */
+export function stepPeriodByWindow(
+  period: Pick<MetricsPeriod, "kind" | "window">,
+  months: PeriodOption[],
+  dir: -1 | 1,
+  today: string,
+): PeriodStep | null {
+  if (period.kind === "month" || !period.window) {
+    const key = stepPeriodKey(period, months, dir, today);
+    return key ? { key } : null;
+  }
+  const n = period.window.days;
+  const from = shiftDay(period.window.fromDay, dir * n);
+  const to = shiftDay(period.window.toDay, dir * n);
+  if (from > today) return null;
+  const floor = floorMonth(months);
+  if (floor && to < `${floor}-01`) return null;
+  if (n === 1 && from === today) return { key: "today" };
+  const monday = shiftDay(today, 1 - isoWeekday(today));
+  if (n === 7 && from === monday) return { key: "this_week" };
+  return { key: "custom", from, to };
+}

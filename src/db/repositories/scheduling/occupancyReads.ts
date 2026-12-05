@@ -21,7 +21,7 @@ export interface StaffOccupancyTotals {
 /** Per-professional totals over [fromDay, toDay] (inclusive). One row per staff that has any rollup
  *  row in the window; a staff with no row is simply absent (the caller adds a zero row for a
  *  professional with no data). */
-export async function occupancyTotalsByStaff(tenantId: string, clientId: string, fromDay: string, toDay: string, siteId?: string): Promise<StaffOccupancyTotals[]> {
+export async function occupancyTotalsByStaff(tenantId: string, clientId: string, fromDay: string, toDay: string, siteId?: string, staffId?: string): Promise<StaffOccupancyTotals[]> {
   const r = await query<StaffOccupancyTotals>(
     `SELECT staff_id,
             SUM(available_min)::int AS available_min,
@@ -33,8 +33,9 @@ export async function occupancyTotalsByStaff(tenantId: string, clientId: string,
        FROM staff_day_occupancy
       WHERE tenant_id=$1 AND client_id=$2 AND day >= $3 AND day <= $4
         AND ($5::uuid IS NULL OR site_id=$5)
+        AND ($6::uuid IS NULL OR staff_id=$6)
       GROUP BY staff_id`,
-    [tenantId, clientId, fromDay, toDay, siteId ?? null],
+    [tenantId, clientId, fromDay, toDay, siteId ?? null, staffId ?? null],
   );
   return r.rows;
 }

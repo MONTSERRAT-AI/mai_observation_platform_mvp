@@ -94,6 +94,18 @@ legend that carries the numbers**:
   the line under the name then says the service and whether it is confirmed), and in Perdidas red
   «No asistió». Tones from tokens (`--warn`, `--danger`, `--chip`).
 
+## The professional's dashboard (fase-4)
+
+«Mi rendimiento» and «Rendimiento por profesional» use the same `PeriodFilter` with two props:
+
+- `options={professionalPeriodMenuOptions()}`: the menu is **Hoy, Esta semana, Este mes, Mes pasado**
+  and Personalizado. A barber thinks in today, this week, this month.
+- `stepBy="window"` (`stepPeriodByWindow`, `web/lib/filterBar.ts`): ‹ › step by the period's own
+  length — a day steps a day («Día anterior»), a week a week, a month a calendar month. The step
+  lands on the canonical key when it names one (today → `today`, this Monday–Sunday →
+  `this_week`), otherwise on a custom range. › never selects a window that starts after today.
+- The owner's view adds one `FilterSelect` («Profesional»). A professional has no selector.
+
 ## Quality floor
 
 - Light and dark from tokens only (`test/unit/themeParity`).
