@@ -45,11 +45,16 @@ import {
 } from "@worker/db/repositories/scheduling/sites.js";
 import {
   activeStaffNameTaken,
+  CLOSING_MARGIN_MAX,
+  CLOSING_MARGIN_MIN,
   createStaff,
   deactivateStaff,
   getStaffById,
   reactivateStaff,
+  setClosingMargin,
+  setSiteClosingMargin,
   updateStaff,
+  type ClosingMargin,
   type EmploymentType,
 } from "@worker/db/repositories/scheduling/staff.js";
 import {
@@ -1143,4 +1148,59 @@ export async function serviceUpcomingAvailabilityAction(
     out.push({ id: site.id, name: site.name, firstDay: z ? `${z.year}-${String(z.month).padStart(2, "0")}-${String(z.day).padStart(2, "0")}` : null });
   }
   return { ok: true, sites: out };
+}
+
+// ── FASE 3 · PR B — closing margin per professional ─────────────────────────────────────────
+
+/** «Margen: N minutos» — a whole number of minutes the CHECK allows. */
+function checkClosingMargin(input: { enabled: boolean; minutes: number }): { ok: true; value: ClosingMargin } | { ok: false; error: string } {
+  const n = Number(input.minutes);
+  if (!Number.isInteger(n) || n < CLOSING_MARGIN_MIN || n > CLOSING_MARGIN_MAX) {
+    return { ok: false, error: `El margen debe estar entre ${CLOSING_MARGIN_MIN} y ${CLOSING_MARGIN_MAX} minutos.` };
+  }
+  return { ok: true, value: { enabled: input.enabled === true, minutes: n } };
+}
+
+/**
+ * «Permitir terminar después de la hora de salida» for ONE professional — the same gate as
+ * editing their hours (team.manage, their site in this client). The engine reads it on every
+ * path (bot, booking page, «Nueva cita», reschedule): a service that starts inside working
+ * time may end up to N minutes past their end of shift.
+ */
+export async function setClosingMarginAction(
+  clientId: string,
+  staffId: string,
+  input: { enabled: boolean; minutes: number },
+): Promise<AdminResult> {
+  const auth = await requireSchedulingAdmin(clientId, "team.manage");
+  if (!auth.ok) return auth;
+  if (!(await staffInClient(auth.tenantId, clientId, staffId))) return { ok: false, error: FOREIGN };
+  const m = checkClosingMargin(input);
+  if (!m.ok) return m;
+  if (!(await setClosingMargin(auth.tenantId, staffId, m.value))) return { ok: false, error: "No encontramos al profesional." };
+  revalidateAdmin(clientId);
+  revalidatePath(`/clients/${clientId}/scheduling/staff`);
+  return { ok: true };
+}
+
+/**
+ * «Aplicar este margen a todos los profesionales» — every ACTIVE professional of the site gets
+ * this margin (on/off + minutes). A site-wide change, so it needs BOTH team.manage and
+ * hours.manage (the Dueño and the agency hold them; Recepción does not).
+ */
+export async function applyClosingMarginToAllAction(
+  clientId: string,
+  siteId: string,
+  input: { enabled: boolean; minutes: number },
+): Promise<AdminResult & { count?: number }> {
+  const auth = await requireSchedulingAdmin(clientId, "team.manage");
+  if (!auth.ok) return auth;
+  if (!canAny(auth.scope, ["hours.manage"], clientId)) return { ok: false, error: NO_PERMISSION };
+  if (!(await siteInClient(auth.tenantId, clientId, siteId))) return { ok: false, error: FOREIGN };
+  const m = checkClosingMargin(input);
+  if (!m.ok) return m;
+  const count = await setSiteClosingMargin(auth.tenantId, siteId, m.value);
+  revalidateAdmin(clientId);
+  revalidatePath(`/clients/${clientId}/scheduling/staff`);
+  return { ok: true, count };
 }

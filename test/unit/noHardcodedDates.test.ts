@@ -142,6 +142,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/attributionParse.test.ts': { max: 3, why: 'trackingStartedAt/firstMsgAt injected and compared to each other' },
   'unit/availability.test.ts': { max: 1, why: 'computeAvailability receives an injected now in the request' },
   'unit/slotGrid.test.ts': { max: 2, why: 'pure engine (computeAvailability / nearestSlots) with an injected now in the request' },
+  'unit/closingMargin.test.ts': { max: 1, why: 'pure engine + reviewReasons/checkPastInterval with an injected now' },
   'unit/availabilityDiagnosis.test.ts': { max: 7, why: 'date/today is an explicit argument to diagnoseDay/nextDateOf' },
   'unit/availabilityExplain.test.ts': { max: 10, why: 'at()/NOW injected via request.now; every min_notice/horizon/past case passes an explicit now' },
   'unit/billingSplit.test.ts': { max: 9, why: 'day labels matched between the billed[] and tokens[] arrays; compared to each other' },

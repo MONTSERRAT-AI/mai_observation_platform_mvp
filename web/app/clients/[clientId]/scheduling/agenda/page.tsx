@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import { can, canAccessSchedulingSite, canAccessSchedulingStaff, isSchedulingStaff } from "@/lib/access";
 import { listSites } from "@worker/db/repositories/scheduling/sites.js";
-import { listStaff } from "@worker/db/repositories/scheduling/staff.js";
+import { effectiveMargin, listClosingMargins, listStaff } from "@worker/db/repositories/scheduling/staff.js";
 import { listServicesForSite } from "@worker/db/repositories/scheduling/services.js";
 import { listAppointments, getAppointmentById } from "@worker/db/repositories/scheduling/appointments.js";
 import { listExceptions } from "@worker/db/repositories/scheduling/exceptions.js";
@@ -163,10 +163,12 @@ export default async function ClientAgendaPage({
     // read the availability engine uses, so the grid draws exactly what is not bookable.
     loadOccurrences({ tenantId, siteId: site.id, timeZone: site.timezone, from: rangeStart, to: rangeEnd, staffIds: null }),
   ]);
+  const margins = await listClosingMargins(tenantId, allStaff.map((s) => s.id));
   const review = reviewByAppointment({
     timeZone: site.timezone,
     siteHours: site.opening_hours,
     staffHours: new Map(allStaff.map((s) => [s.id, s.working_hours])),
+    closingMargins: new Map([...margins].map(([id, m]) => [id, effectiveMargin(m)] as const)),
     appointments: appts,
     blocks: exceptions,
     occurrences,

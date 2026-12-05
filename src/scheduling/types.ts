@@ -70,6 +70,10 @@ export interface StaffAvailabilityInput {
   busy: Array<{ from: Date; until: Date }>;
   /** UTC ranges from staff-specific exceptions. */
   exceptions: Array<{ from: Date; until: Date }>;
+  /** FASE 3 · closing margin (minutes; 0/absent = off): a service that STARTS inside working
+   *  time may END up to this long after the professional's end of shift — even after the site
+   *  closes. See withClosingMargin (availability.ts). */
+  closing_margin_min?: number;
 }
 
 export interface AvailabilityRequest {

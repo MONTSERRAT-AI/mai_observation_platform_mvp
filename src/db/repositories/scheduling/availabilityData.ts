@@ -184,8 +184,9 @@ export async function prepareAvailability(params: LoadAvailabilityParams): Promi
   }
   // staff_services joined with explicit tenant consistency (ss.tenant_id = s.tenant_id)
   // so a cross-tenant staff_services row can never qualify a barber for the service.
-  const staffRows = await query<{ id: string; working_hours: WeeklyHours; staff_duration_override_min: number | null }>(
-    `SELECT s.id, s.working_hours, ss.duration_override_min AS staff_duration_override_min
+  const staffRows = await query<{ id: string; working_hours: WeeklyHours; staff_duration_override_min: number | null; closing_margin_min: number }>(
+    `SELECT s.id, s.working_hours, ss.duration_override_min AS staff_duration_override_min,
+            CASE WHEN s.closing_margin_enabled THEN s.closing_margin_min ELSE 0 END AS closing_margin_min
        FROM staff s
        JOIN staff_services ss
          ON ss.staff_id = s.id AND ss.tenant_id = s.tenant_id AND ss.service_id = $3 AND ss.active = true
@@ -260,6 +261,8 @@ export async function prepareAvailability(params: LoadAvailabilityParams): Promi
       ...excRows.rows.filter((e) => e.staff_id === s.id).map((e) => ({ from: e.starts_at, until: e.ends_at })),
       ...occurrences.filter((o) => o.staff_id === s.id).map((o) => ({ from: o.from, until: o.until })),
     ],
+    // FASE 3 · PR B: the professional's closing margin (0 = off → exactly the old rule).
+    closing_margin_min: s.closing_margin_min,
   }));
 
   const request: AvailabilityRequest = {

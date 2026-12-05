@@ -8,7 +8,7 @@ import { normalizeReason } from "./timeOffValidation";
 import { parsePublicReason } from "./publicAbsenceReason";
 import { withTransaction } from "@worker/db/client.js";
 import { getSiteById } from "@worker/db/repositories/scheduling/sites.js";
-import { getStaffById, listStaff } from "@worker/db/repositories/scheduling/staff.js";
+import { effectiveMargin, getStaffById, listClosingMargins, listStaff } from "@worker/db/repositories/scheduling/staff.js";
 import { listActiveAppointmentsOverlapping } from "@worker/db/repositories/scheduling/appointments.js";
 import { recordSchedulingEvent } from "@worker/db/repositories/scheduling/events.js";
 import { occupancyOnSiteScheduleChanged } from "@worker/occupancy/hooks.js";
@@ -190,7 +190,7 @@ interface ConflictState {
   series: ScheduleSeries[];
   overrides: SeriesOverride[];
   /** Weekly-hours save: the owner's hours in that state (site or professional). */
-  hours?: { site: WeeklyHours; staff: Map<string, WeeklyHours> } | null;
+  hours?: { site: WeeklyHours; staff: Map<string, WeeklyHours>; margins?: Map<string, number> } | null;
 }
 
 /**
@@ -240,6 +240,8 @@ async function conflictsOfChange(params: {
         breaks: occ.filter((o) => o.kind === "break").map((o) => ({ from: o.from, until: o.until })),
         staffBlocks: [],
         siteBlocks: [],
+        // FASE 3 · PR B: an appointment ending inside the professional's closing margin is fine.
+        closingMarginMin: state.hours.margins?.get(a.staff_id) ?? 0,
       });
       for (const x of r) if (x === "outside_hours" || x === "break") reasons.add(x);
     }
@@ -740,6 +742,8 @@ export async function saveWeeklyScheduleAction(input: WeeklyScheduleInput): Prom
   const staffHours = new Map<string, WeeklyHours>();
   const staffRows = await listStaff(g.tenantId, { siteId: g.site.id });
   for (const st of staffRows) staffHours.set(st.id, st.working_hours);
+  const marginRows = await listClosingMargins(g.tenantId, staffRows.map((st) => st.id));
+  const margins = new Map([...marginRows].map(([id, m]) => [id, effectiveMargin(m)] as const));
   if (staffId) staffHours.set(staffId, inherit ? {} : (hours as WeeklyHours));
   const siteBreaks = staffId ? await listSeries(g.tenantId, g.site.id, { kind: "break", siteWide: true }) : [];
   const siteBreakOverrides = await listOverrides(g.tenantId, siteBreaks.map((s) => s.id));
@@ -754,12 +758,12 @@ export async function saveWeeklyScheduleAction(input: WeeklyScheduleInput): Prom
     before: {
       series: [...pre.existing, ...siteBreaks],
       overrides: [...pre.overrides, ...siteBreakOverrides],
-      hours: { site: g.site.opening_hours as WeeklyHours, staff: staffHoursBefore },
+      hours: { site: g.site.opening_hours as WeeklyHours, staff: staffHoursBefore, margins },
     },
     after: {
       series: [...after.series, ...siteBreaks],
       overrides: [...after.overrides, ...siteBreakOverrides],
-      hours: { site: siteHoursAfter, staff: staffHours },
+      hours: { site: siteHoursAfter, staff: staffHours, margins },
     },
     reason: "break",
   });

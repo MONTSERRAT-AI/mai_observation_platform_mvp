@@ -12,7 +12,7 @@
  * closing a dialog or a failed reschedule leave it in place. It is independent of the
  * appointment's status.
  */
-import { hoursToSpans } from './availability.js';
+import { hoursToSpans, startsInside, withClosingMargin } from './availability.js';
 import { intersect, normalize, subtract, type Span } from './intervals.js';
 import { utcToZonedParts, zonedPartsToUtc } from './timezone.js';
 import type { WeeklyHours } from './types.js';
@@ -42,6 +42,9 @@ export interface ScheduleContext {
   staffBlocks: TimeRange[];
   /** Site-wide blocks/closures (dated and recurring). */
   siteBlocks: TimeRange[];
+  /** FASE 3 · the professional's closing margin in minutes (0/absent = off). An appointment
+   *  that starts inside working time and ends within the margin is NOT outside hours. */
+  closingMarginMin?: number;
 }
 
 const toSpans = (xs: TimeRange[]): Span[] => xs.map((x) => ({ start: x.from.getTime(), end: x.until.getTime() }));
@@ -61,13 +64,26 @@ export function workingSpans(ctx: Pick<ScheduleContext, 'timeZone' | 'siteHours'
   return intersect(site, staff);
 }
 
+/** The professional's OWN working spans that day (the site's when they inherit it) — their
+ *  end of shift is the end of the last one. */
+function staffWorkSpans(ctx: Pick<ScheduleContext, 'timeZone' | 'siteHours' | 'staffHours'>, at: Date): Span[] {
+  const { date, weekday } = localDay(at, ctx.timeZone);
+  const own = Object.keys(ctx.staffHours).length > 0;
+  return normalize(hoursToSpans(own ? ctx.staffHours : ctx.siteHours, date, weekday, ctx.timeZone));
+}
+
 /** Why an appointment's service time conflicts with the effective schedule (empty = fine). */
 export function reviewReasons(appt: TimeRange, ctx: ScheduleContext): ReviewReason[] {
   const span: Span[] = [{ start: appt.from.getTime(), end: appt.until.getTime() }];
   if (span[0].end <= span[0].start) return [];
   const reasons: ReviewReason[] = [];
   // A service can run across a day boundary only in theory; read each day it touches.
-  const work = normalize([...workingSpans(ctx, appt.from), ...workingSpans(ctx, new Date(span[0].end - 1))]);
+  let work = normalize([...workingSpans(ctx, appt.from), ...workingSpans(ctx, new Date(span[0].end - 1))]);
+  // Closing margin: started inside working time → it may run up to N min past the end of shift.
+  const margin = ctx.closingMarginMin ?? 0;
+  if (margin > 0 && startsInside(span[0].start, work)) {
+    work = normalize([...work, ...withClosingMargin(workingSpans(ctx, appt.from), staffWorkSpans(ctx, appt.from), margin)]);
+  }
   if (subtract(span, work).length > 0) reasons.push('outside_hours');
   if (intersect(span, toSpans(ctx.breaks)).length > 0) reasons.push('break');
   if (intersect(span, toSpans(ctx.staffBlocks)).length > 0) reasons.push('absence');

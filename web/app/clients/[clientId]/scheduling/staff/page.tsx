@@ -7,7 +7,7 @@ import { listSites } from "@worker/db/repositories/scheduling/sites.js";
 // the roster is the one surface that shows an employee's contact details. Every other
 // reader — public booking, machine API, agenda, availability — keeps the PII-free
 // listStaff. See the header of the staff repository.
-import { listStaffAdmin } from "@worker/db/repositories/scheduling/staff.js";
+import { listClosingMargins, listStaffAdmin } from "@worker/db/repositories/scheduling/staff.js";
 import { listStaffCertifications } from "@worker/db/repositories/scheduling/staffCertifications.js";
 import { listServices, listStaffServiceIds } from "@worker/db/repositories/scheduling/services.js";
 import { listAppointments } from "@worker/db/repositories/scheduling/appointments.js";
@@ -59,6 +59,8 @@ export default async function ClientStaffPage({
   const canViewCommissions = can(scope, "commissions.view", client.id);
   const roster = await loadRoster(scope.tenantId, client.id, sp, canViewCommissions);
   if (roster) roster.staff.canManagePayments = can(scope, "payments.settings", client.id);
+  // FASE 3: the bulk closing margin is a site-wide change (team.manage + hours.manage).
+  if (roster) roster.staff.canApplyClosingMarginAll = can(scope, "team.manage", client.id) && can(scope, "hours.manage", client.id);
   return (
     <StaffWorkspace
       clientId={client.id}
@@ -120,9 +122,10 @@ async function loadRoster(
   // One grouped query each instead of one per barber — the roster is the only place
   // that needs every barber's services and credentials at once.
   const staffIds = staff.map((s) => s.id);
-  const [serviceIds, certifications] = await Promise.all([
+  const [serviceIds, certifications, margins] = await Promise.all([
     listStaffServiceIds(tenantId, staffIds),
     listStaffCertifications(tenantId, staffIds),
+    listClosingMargins(tenantId, staffIds),
   ]);
 
   const openingHours = (site.opening_hours ?? {}) as Record<string, { start: string; end: string }[]>;
@@ -186,6 +189,7 @@ async function loadRoster(
       // READ gate: only ship the rates to a viewer who holds commissions.view (FIX-1 §3).
       commissionPctServices: canViewCommissions ? s.commission_pct_services : "",
       commissionPctProducts: canViewCommissions ? s.commission_pct_products : "",
+      closingMargin: margins.get(s.id) ?? { enabled: false, minutes: 20 },
       certifications: (certifications.get(s.id) ?? []).map((c) => ({
         id: c.id,
         name: c.name,
