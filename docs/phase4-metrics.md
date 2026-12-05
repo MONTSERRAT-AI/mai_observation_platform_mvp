@@ -12,7 +12,7 @@ Branch `phase4-metrics` · migration `1836000000000_campaign-spend` · verificat
 | «Qué se vende» / «Lo que hago» | `/clients/[id]/scheduling/ventas` (Agenda, beside Ocupación) | agenda.view (incl. Staff, own rows only); money: analytics.view |
 
 Reused, not reinvented: the pipeline period (`web/lib/pipelinePeriod.ts`, business-tz boundaries) and its
-control (now the shared `web/components/ui/PeriodControl.tsx`), the cohort rule and the own-origin / test-data
+control (now the shared `web/components/ui/FilterBar.tsx`, docs/ux/filters.md), the cohort rule and the own-origin / test-data
 SQL fragments (`RESOLVED_TOUCH`, `NOT_TEST`, exported from `src/db/repositories/pipeline.ts`), payments + payment
 lines, the money parser (`parseAmount`) and formatter (`priceLabelCOP`), the JP-8 money gate.
 

@@ -16,7 +16,7 @@ automatización, Ventas, Ocupación, el resumen del Pipeline y Campañas.
 | | Decisión | Dónde queda |
 |---|---|---|
 | **D1** | «Valor de la automatización» mide lo **cobrado**, por **fecha de la cita**, igual que Ventas, solo en las citas que creó el bot o la página. «Reservas creadas por automatización» sigue siendo un conteo por fecha de creación, dicho así. El valor de citas futuras es una cifra aparte («Reservado para después»), nunca mezclada con lo cobrado. | `valor_automatizacion`, `reservas_automatizacion`, `reservado_despues` |
-| **D2** | Todas las pantallas abren en el **mes calendario** (zona de la sede), comparado con el mes calendario anterior. «Últimos N días» significa lo mismo en todas: N días locales completos terminando hoy, comparados con los N días anteriores. Un solo componente de periodo y un solo resolutor. | `src/metrics/period.ts`, `web/components/ui/PeriodControl.tsx` |
+| **D2** | Todas las pantallas abren en el **mes calendario** (zona de la sede), comparado con el mes calendario anterior. «Últimos N días» significa lo mismo en todas: N días locales completos terminando hoy, comparados con los N días anteriores. Un solo componente de periodo y un solo resolutor. | `src/metrics/period.ts`, `web/components/ui/FilterBar.tsx` (docs/ux/filters.md) |
 | **D3** | Las citas pasadas que nadie cerró (siguen agendadas o confirmadas después de terminar) son **«Sin cerrar»**: salen de «valor reservado» y de todo lo «próximo», se cuentan aparte, y la Agenda lo recuerda. Nunca se cierran solas. | `sin_cerrar`, `ventas_cita_sin_cerrar`, `appointmentStateSql` |
 
 ## 1. Reglas comunes
@@ -24,16 +24,20 @@ automatización, Ventas, Ocupación, el resumen del Pipeline y Campañas.
 1. **Zona horaria.** La de la sede principal del negocio (la primera creada; America/Bogota para
    Gallery). Todos los cortes son a medianoche local, nunca en UTC.
 2. **Periodo (D2).** Un solo resolutor (`resolveMetricsPeriod`) para todas las pantallas:
-   - **Mes** (por defecto: el mes en curso, completo, del 1 al último día). Opciones: «Este mes»,
-     «Mes pasado» y cada mes con datos.
+   - **Mes** (por defecto: el mes en curso, completo, del 1 al último día). «Este mes», «Mes pasado»
+     y cada mes con datos (las flechas ‹ › de la barra de filtros pasan de un mes al otro).
    - **Semana**: lunes a domingo («Esta semana»).
    - **Últimos 7 / 30 / 90 días**: N días locales completos que terminan **hoy** y lo incluyen. Nunca
      «ahora − N × 24 h».
    - **Personalizado**: dos fechas locales, ambas incluidas.
    - **Todo**: solo en el Pipeline (el tablero de trabajo), sin comparación.
+
+   El menú de la barra (docs/ux/filters.md) ofrece Este mes, Mes pasado, Últimos 7 y 30 días y
+   Personalizado (y Todo en el Pipeline); la semana y los 90 días siguen siendo válidos en un enlace.
 3. **Comparación.** Un mes se compara con el **mes calendario anterior** («Nov 2026 vs Oct 2026»);
    N días con los N días anteriores; una semana con la anterior; un personalizado con el mismo número
-   de días justo antes. La pantalla escribe siempre lo que compara. Si el periodo está **en curso**
+   de días justo antes. Lo que se compara se escribe en cada tarjeta («▲ 12 % vs oct», con la cifra
+   anterior al pasar el puntero), nunca como una línea junto al periodo. Si el periodo está **en curso**
    (el mes de hoy), no se muestra un porcentaje contra un mes cerrado: se muestra la cifra del
    periodo anterior como referencia («Dic 2026 (en curso) vs Nov 2026»).
 4. **Datos de prueba.** Una sola regla (`notTestSql`), en todas las pantallas, Ocupación y Valor

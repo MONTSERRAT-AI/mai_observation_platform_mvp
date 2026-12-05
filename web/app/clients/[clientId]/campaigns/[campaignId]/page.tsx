@@ -60,11 +60,11 @@ export default async function CampaignPage({
               Comparar campañas
             </HeaderLink>
             <ResultsPeriod period={results.period} months={results.periodMonths} defaultKey="this_month" tz={tz} />
-            <ResultsCompare compare={results.compare} />
           </>
         }
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-6">
+        <ResultsCompare compare={results.compare} />
         <DataQualityBanner notice={results.dataQuality} />
         <CampaignResultsSection m={results.total} weeks={results.weeks} canMoney={results.canMoney} period={results.period} />
         {ledger && ledger.ok ? (

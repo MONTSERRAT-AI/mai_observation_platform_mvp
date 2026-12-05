@@ -30,27 +30,7 @@
 .rs-sales button:disabled { cursor: default; }
 .rs-sales svg { flex: none; }
 .rs-sales strong { font-weight: 600; }
-.rs-sales .sales-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; }
-.rs-sales .sales-heading { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.rs-sales h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -.03em; }
-.rs-sales .sales-description { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--k4A4D54,#4A4D54); }
-.rs-sales .sales-description strong { color: var(--k12151B,#12151B); }
-.rs-sales .sales-dot { color: var(--kAEAEB2,#AEAEB2); }
-.rs-sales .sales-controls { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.rs-sales .sales-control-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.rs-sales .sales-control-help { font-size: 11.5px; color: var(--k6E7075,#6E7075); text-align: right; }
-.rs-sales .sales-button, .rs-sales .sales-period > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--kD5D8DE,#D5D8DE); border-radius: 9px; background: var(--kFFFFFF,#FFFFFF); color: var(--k12151B,#12151B); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.rs-sales .sales-filter > span { color: var(--k6E7075,#6E7075); }
-.rs-sales .sales-period { position: relative; display: flex; }
-.rs-sales .sales-period > svg { display: none; }
-.rs-sales .sales-period > button { max-width: none; }
-.rs-sales .sales-period > button::before { content: ""; width: 15px; height: 15px; flex: none; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5.5' width='16' height='14.5' rx='2.5'/%3E%3Cpath d='M4 10h16M8.5 3.5v4M15.5 3.5v4'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
-.rs-sales .sales-period > button > span:first-child { font-weight: 600; }
-.rs-sales .sales-period > button > span:last-child { width: 15px; height: 15px; margin: 0; font-size: 0; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m7 10 5 5 5-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
-.sales-filter-menu { display: flex; flex-direction: column; gap: 3px; }
-.sales-filter-menu button { min-height: 36px; padding: 6px 10px; border-radius: 7px; text-align: left; font-size: 12.5px; }
-.sales-filter-menu button[aria-pressed=true], .sales-filter-menu button:hover { background: var(--subtle); font-weight: 600; }
-.sales-filter-menu button:focus-visible { outline: 2px solid var(--foreground); outline-offset: 1px; }
+.rs-sales .sales-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--kD5D8DE,#D5D8DE); border-radius: 9px; background: var(--kFFFFFF,#FFFFFF); color: var(--k12151B,#12151B); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .rs-sales .sales-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--kDDE0E5,#DDE0E5); overflow-x: auto; overflow-y: hidden; }
 .rs-sales .sales-tabs > button { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 4px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--k6E7075,#6E7075); font-size: 14px; font-weight: 400; white-space: nowrap; }
 .rs-sales .sales-tabs > button[aria-selected=true] { border-bottom-color: var(--sales-mark-edge); color: var(--k12151B,#12151B); font-weight: 600; }
@@ -168,12 +148,7 @@
 @media (max-width: 1100px) { .rs-sales .sales-grid { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 767px) {
   .rs-sales .sales-content { gap: 14px; padding: 16px 12px 32px; }
-  .rs-sales h1 { font-size: 24px; }
-  .rs-sales .sales-controls { width: 100%; }
-  .rs-sales .sales-control-row > * { flex: 1 1 140px; }
-  .rs-sales .sales-control-help { text-align: left; }
-  .rs-sales .sales-button, .rs-sales .sales-period > button { height: 44px; }
-  .rs-sales .sales-period > button { width: 100%; }
+  .rs-sales .sales-button { height: 44px; }
   .rs-sales .sales-tabs { gap: 16px; }
   .rs-sales .sales-tabpanel { gap: 14px; }
   .rs-sales .sales-kpis { grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; }

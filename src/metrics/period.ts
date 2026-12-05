@@ -294,6 +294,16 @@ export function periodPresetOptions(opts: { allowAll?: boolean } = {}): PeriodOp
 }
 
 /**
+ * fase-1 A — the period MENU of the shared filter bar (docs/ux/filters.md): the presets people use;
+ * every month is one ‹ › step away, so the months are not listed. The resolver still accepts every
+ * key above (old links keep working).
+ */
+export function periodMenuOptions(opts: { allowAll?: boolean } = {}): PeriodOption[] {
+  const keep = new Set(['this_month', 'last_month', 'last_7', 'last_30', 'all']);
+  return periodPresetOptions(opts).filter((o) => keep.has(o.key));
+}
+
+/**
  * The month options: the current month back to the first month with data (never stopping short of
  * the previous month, which is always offered), most recent first. Months are local to `tz`.
  */

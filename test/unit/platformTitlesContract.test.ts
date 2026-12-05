@@ -12,7 +12,11 @@ test('ONE page title across the platform: same class, size and band on every scr
   assert.equal(surface.match(/<h1 className="u-page-title /g)?.length, 2, 'Servicios, Productos, Promociones… (SurfaceHeader + SurfaceTop)');
   assert.equal(surface.match(/md:px-\[20px\] md:pt-\[10px\]/g)?.length, 2, "the same band as Agenda's (20px sides, 10px top)");
   assert.ok(r('web/components/ui/PageTitle.tsx').includes('<h1 className="u-page-title '), 'Contactos, Inbox, Automatizaciones, Reuniones (PageHeading)');
-  for (const f of ['web/components/pipeline/PipelinePanel.tsx', 'web/components/scheduling/AdminPanel.tsx', 'web/components/campaigns/AttributionSettingsPanel.tsx']) {
+  // fase-1 A: the results screens (Ventas, Valor, Pipeline, Ocupación) title through ResultsHeader.
+  for (const f of ['web/components/pipeline/PipelinePanel.tsx', 'web/components/scheduling/SalesPanel.tsx', 'web/components/value/ValueDashboard.tsx', 'web/components/scheduling/OccupancyPanel.tsx']) {
+    assert.ok(/<ResultsHeader\b/.test(r(f)), f);
+  }
+  for (const f of ['web/components/ui/FilterBar.tsx', 'web/components/scheduling/AdminPanel.tsx', 'web/components/campaigns/AttributionSettingsPanel.tsx']) {
     assert.ok(r(f).includes('<h1 className="u-page-title '), f);
   }
 });

@@ -9,7 +9,7 @@ import { MetricInfo, MetricLine } from "@/components/ui/MetricInfo";
 
 /** The money each Pipeline step shows, as a dictionary metric (its name, info and definition). */
 const STAGE_MONEY_METRIC: Record<'booked' | 'attended' | 'paid', MetricId> = { booked: 'valor_reservado', attended: 'asistieron_sin_cobro', paid: 'cobrado_cohorte' };
-import { PeriodControl } from "@/components/ui/PeriodControl";
+import { FILTER_BUTTON, FilterBar, FilterSelect, PeriodFilter, ResultsHeader } from "@/components/ui/FilterBar";
 import { PipelineFicha } from "./PipelineFicha";
 import { PipelineBoard } from "./PipelineBoard";
 import type { PipelineColumnScope } from "@/lib/pipelineColumnScope";
@@ -209,6 +209,8 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
     attended: `${METRICS.asistieron_sin_cobro.label} · precio de lista`,
     paid: `${METRICS.cobrado_cohorte.label} ${period.inPhrase}`,
   };
+  // The choices only the «más filtros» sheet holds (origin has its own control in the bar).
+  const moreFilters = [filters.campaign, filters.ad, filters.status].filter(Boolean).length;
   const localFilters = Boolean(filters.q || filters.stage || filters.status || filters.loss || filters.tab !== 'all');
   const chips: Array<{
     label: string;
@@ -264,9 +266,11 @@ export function PipelinePanel({ clientId, cards, initialCard, summary, boardScop
   <div className="flex min-h-0 min-w-0 flex-1" data-pipeline-row>
   <div className="pipeline-compact min-h-0 min-w-0 flex flex-1 flex-col bg-surface">
   <div className="pc-surface">
-   <header className="pc-header"><h1 className="u-page-title text-[1.375rem] font-semibold leading-tight tracking-tight">Pipeline</h1><div className="pc-global"><span>Ventas que entraron en</span><PeriodControl period={period} months={periodMonths} allowAll showCompare tz={timezone} label="Periodo en que entraron las ventas" onPeriod={(key, from, to) => go({ period: key === 'this_month' ? null : key, from: from ?? null, to: to ?? null })}/>
-    <Select label="Origen" value={filters.origin} onChange={value => go({ origin: value, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>
-    <button type="button" className="pc-button pc-filter" onClick={() => setFiltersOpen(true)} aria-label="Más filtros de Pipeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg><span className="sr-only">Filtros</span></button></div></header>
+   <div className="pc-header"><ResultsHeader title="Pipeline" filters={<FilterBar>
+    <PeriodFilter period={period} months={periodMonths} allowAll tz={timezone} label="Periodo en que entraron las ventas" onPeriod={(key, from, to) => go({ period: key === 'this_month' ? null : key, from: from ?? null, to: to ?? null })}/>
+    <FilterSelect label="Origen" className="max-md:hidden" value={filters.origin} onChange={value => go({ origin: value || null, campaign: null, ad: null })} options={[{ value: '', label: 'Todos los orígenes' }, ...ORIGIN_GROUPS.map(g => ({ value: g.key, label: g.label }))]}/>
+    <button type="button" className={`${FILTER_BUTTON} ${moreFilters ? 'border-foreground' : ''}`} onClick={() => setFiltersOpen(true)} aria-label={moreFilters ? `Más filtros de Pipeline: ${moreFilters} activos` : 'Más filtros de Pipeline'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M3 7h8m5 0h5M3 17h3m5 0h10M11 4v6M6 14v6"/></svg>{moreFilters ? <span aria-hidden className="tabular-nums">{moreFilters}</span> : null}</button>
+   </FilterBar>}/></div>
    <section className="pc-overview" aria-label="Resumen de las ventas que entraron en el periodo">
     <div className="pc-conversion" data-kpi="conversion_pago"><div><strong>{rate === null ? '—' : `${rate}%`}</strong><span className="pc-conversion-label">{METRICS.conversion_pago.label.toLocaleLowerCase('es')}<MetricInfo id="conversion_pago" className="pc-metric-info" /></span>{period.key !== 'all' ? <MetricLine id="conversion_pago" period={period} className="pc-metric-line" /> : null}</div><p>{paid} de {cohort.size} ventas que entraron</p>{cohort.compare ? <p data-cohort-compare>{cohort.compare.label}: {cohort.compare.paid} de {cohort.compare.size}{cohort.compare.size ? ` · ${Math.round(100 * cohort.compare.paid / cohort.compare.size)}%` : ''}</p> : null}<p>{summary.open} abiertas · {summary.won} ganadas · {summary.lost} perdidas</p><button type="button" className="pc-help" onClick={() => setHelpOpen(true)}>Hasta hoy ⓘ</button><button type="button" className="pc-mobile-queue pc-attention" onClick={() => setTab('reply')}>{summary.tabs.reply} por responder</button></div>
     <div className="pc-stage-grid" role="group" aria-label="Filtrar ventas por etapa actual">{cohort.steps.map(step => <div className="pc-stage-cell" key={step.stage}><button type="button" className="pc-stage" aria-label={`${step.label}: ${summary.current[step.stage]} aquí ahora; ${step.reached} ${step.stage === 'lead' ? 'iniciaron' : 'llegaron hasta aquí'}. Filtrar ventas`} aria-pressed={filters.stage === step.stage} onClick={() => go({ stage: filters.stage === step.stage ? null : step.stage })}>

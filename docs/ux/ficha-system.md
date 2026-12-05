@@ -4,6 +4,7 @@ One design for every ficha (the docked panel or phone sheet that shows a person 
 Built in ux-2 behind the review page `/dev/fichas`. ux-3 rolls it out to the contact fichas (Contactos, Inbox, Pipeline, the full contact page) and ux-4 to the appointment and «Nueva cita».
 
 **Rollout (ux-3).** Contactos (PR A), the Inbox «Ficha del cliente» (PR B), the Pipeline sale ficha (PR C) and the full contact page (PR D) use it. Each surface hosts the shared `PersonFicha`; none draws a section of its own (`test/unit/fichaSystemContract.test.ts` keeps the list of production users).
+Period and filter controls are not part of a ficha: they follow [the filter bar](filters.md).
 This page is the rulebook. `test/unit/fichaSystemContract.test.ts` enforces the parts a test can check.
 
 ## Where things live
