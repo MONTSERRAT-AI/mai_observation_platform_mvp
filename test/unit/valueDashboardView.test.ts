@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   addBuckets,
@@ -28,7 +29,6 @@ import {
   METRIC_TEXT,
   outOfHoursView,
   qualityRows,
-  qualitySummary,
   reservationNotes,
 } from '../../web/lib/valueDashboardView.js';
 
@@ -37,7 +37,7 @@ test('data-4: no screen text refers to the removed evidence gate; quality never 
   const t = allText(d);
   for (const re of [/evidencia/i, /revisi[oó]n manual/i, /sin evidencia/i, /contraste/i]) assert.ok(!re.test(t), `gate wording ${re}`);
   assert.ok(!qualityRows(d).some((r) => r.label === 'Conversaciones'));
-  assert.equal(qualitySummary(d).label, 'Datos completos', 'conversations never make the data look incomplete');
+  assert.equal(qualityRows(d).find((r) => r.label === 'Reservas')!.status, 'Completas', 'fase-1 C: never a «Medido» tag');
 });
 
 /* ---------------------------------------------------------------- buckets -- */
@@ -164,6 +164,7 @@ function fixture(over: Partial<ValueDashboardData> = {}): ValueDashboardData {
     coverage: null,
     created: emptyLens(),
     dated: emptyLens(),
+    charges: { citas: 0, cobradas: 0 },
     prevCreated: emptyLens(),
     prevDated: emptyLens(),
     daily: [],
@@ -190,7 +191,7 @@ const RES = 0, GEN = 1, LATER = 2, TIME = 3;
 const BANNED = [/ahorr(o|ado)/i, /resuelt/i, /facturad/i, /verificad/i, /Completa el precio del servicio/i, /se habrían perdido(?! sin)/i, /no hay registro de pagos/i, /no hay pagos/i, /Valor de reservas creadas/i];
 function allText(d: ValueDashboardData): string {
   const ev = estimateView(d);
-  const parts: unknown[] = [kpis(d, ev), qualityRows(d), qualitySummary(d), outOfHoursView(d)];
+  const parts: unknown[] = [kpis(d, ev), qualityRows(d), outOfHoursView(d)];
   for (const lens of ['creadas', 'atendidas'] as const)
     for (const mode of ['count', 'value'] as const) parts.push(channelRows(d, lens, mode), reservationNotes(d, lens, mode));
   for (const m of ['res', 'val', 'comp', 'time'] as const) parts.push(detailGroups(d, m, ev));
@@ -296,7 +297,8 @@ test('copy: tracking mid-period and comparison unavailable are stated', () => {
     created: lensFromRows([{ canal: 'n8n', estado: 'attended', count: 1, withPrice: 1, value: 1000 }]),
   });
   const k = kpis(d, estimateView(d));
-  assert.equal(k[RES].delta.text, 'Sin comparación disponible');
+  assert.equal(k[RES].compare, null, 'no comparison: nothing under the value');
+  assert.equal(k[RES].compareNote, 'Sin comparación disponible', 'the reason is said in the ⓘ');
   const q = qualityRows(d);
   assert.ok(q.find((r) => r.label === 'Reservas')!.text.includes('18 de 30 días'));
   assert.ok(q.find((r) => r.label === 'Origen de clientes')!.status.startsWith('Desde'));
@@ -365,4 +367,42 @@ test('D2: the value period is THE shared one — calendar month vs the previous,
   assert.equal(resolveValuePeriod({ period: 'custom', from: '2026-10-01', to: '2026-10-25' }, now, 'America/Bogota').ok, false, 'past today');
   assert.equal(resolveValuePeriod({ period: 'custom', from: '2026-01-01', to: '2026-10-01' }, now, 'America/Bogota').ok, false, '> 92 days');
   assert.deepEqual(valuePeriodParamsFrom({ periodo: '7' }), { period: 'last_7' }, 'an old link still opens its period');
+});
+
+/* ------------------------------------------------------------ fase-1 C -- */
+
+test('fase-1 C: a card is its value and ONLY «▲ n % vs …»; the sentences go to the ⓘ (note)', () => {
+  const created = lensFromRows([
+    { canal: 'n8n', estado: 'attended', count: 3, withPrice: 3, value: 90000 },
+    { canal: 'public', estado: 'attended', count: 1, withPrice: 1, value: 30000 },
+  ]);
+  const prevCreated = lensFromRows([{ canal: 'n8n', estado: 'attended', count: 2, withPrice: 2, value: 60000 }]);
+  const d = fixture({ created, prevCreated, charges: { citas: 5, cobradas: 3 } });
+  const k = kpis(d, estimateView(d));
+  // The fixture is «Últimos 30 días»: N full days against the N before, even today.
+  assert.equal(k[RES].compare!.text.replace(/\u00a0/g, ' '), '▲ 100 % vs 30 días anteriores');
+  assert.equal(k[RES].compare!.title, '30 días anteriores: 2');
+  assert.deepEqual(k[RES].split, { bot: 3, page: 1 }, '«3 bot · 1 página» is drawn, not written');
+  assert.equal(k[RES].note, '3 del bot · 1 de la página', 'the same figures, said in the ⓘ');
+  assert.equal(k[GEN].unit, 'cobrados');
+  assert.deepEqual(k[GEN].charges, { citas: 5, cobradas: 3 }, '«3 de 5 citas cobradas»: the same appointments as the value');
+  // A period still in progress never shows a % against a closed one: the previous value instead.
+  const open = fixture({ created, prevCreated, period: { ...d.period, kind: 'month', inProgress: true } });
+  const ko = kpis(open, estimateView(open));
+  assert.equal(ko[RES].compare!.tone, 'reference');
+  assert.match(ko[RES].compare!.text, /^[a-z]{3}: 2$/);
+  // No automation appointment dated in the period → no meter.
+  const none = fixture({ created, prevCreated, charges: { citas: 0, cobradas: 0 } });
+  assert.equal(kpis(none, estimateView(none))[GEN].charges, undefined);
+});
+
+test('fase-1 C: the header has only «Actualizado» — no quality chip, no «Vista …» tag, no «Medido»', () => {
+  const src = readFileSync(new URL('../../web/components/value/ValueDashboard.tsx', import.meta.url), 'utf8');
+  for (const gone of ['qualitySummary', 'Calidad de los datos', 'Vista agencia', 'Vista dueño', 'Datos del negocio', '<KindTag kind={k.kind}', 'fmtRange(']) assert.ok(!src.includes(gone), `ValueDashboard: ${gone}`);
+  assert.match(src, /updated=\{loading \? "Actualizando…" : updatedLabel\(data\.generatedAt, data\.tz\)\}/);
+  assert.match(src, /<SplitBar /);
+  assert.match(src, /<ChargeMeter /);
+  assert.match(src, /<MaiMascot size=\{14\} \/>/, 'the bot is the small static mascot');
+  const sections = readFileSync(new URL('../../web/components/value/sections.tsx', import.meta.url), 'utf8');
+  assert.ok(!sections.includes('"Medido"'));
 });

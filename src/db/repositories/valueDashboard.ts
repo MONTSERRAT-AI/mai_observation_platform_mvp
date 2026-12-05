@@ -197,6 +197,14 @@ function datedLens(rows: OutcomeRow[]) {
   );
 }
 
+/** fase-1 C — «N de M citas cobradas»: the automation appointments DATED in the period that already
+ * happened (the universe of «Valor generado», docs/data/metrics.md §2.2: no cancelled, no future
+ * ones); how many have a recorded payment. */
+function automationCharges(rows: OutcomeRow[]): { citas: number; cobradas: number } {
+  const auto = rows.filter((r) => (AUTOMATION_ORIGINS as readonly string[]).includes(r.origin ?? ''));
+  return { citas: auto.reduce((n, r) => n + r.attended + r.no_show + r.unclosed, 0), cobradas: auto.reduce((n, r) => n + r.charged_visits, 0) };
+}
+
 export async function loadValueDashboard(
   ctx: ValueDashboardContext,
   period: ValuePeriod,
@@ -348,6 +356,7 @@ export async function loadValueDashboard(
     coverage,
     created: createdLens(createdRows),
     dated: datedLens(datedRows),
+    charges: automationCharges(datedRows),
     prevCreated: createdLens(createdPrevRows),
     prevDated: datedLens(datedPrevRows),
     daily: [...byDay.values()],

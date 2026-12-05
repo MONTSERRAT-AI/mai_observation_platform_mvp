@@ -79,6 +79,9 @@ export interface OutcomeRow {
   collected_products: number;
   /** Appointments charged for a service (the ticket's denominator). */
   paid_visits: number;
+  /** fase-1 C: appointments that already happened (not cancelled, not upcoming) with at least one
+   * recorded payment (any line kind) — «N de M citas cobradas», M = attended + no_show + unclosed. */
+  charged_visits: number;
 }
 
 /** The D3 state of `a`, with the read's `now` bound as $3. */
@@ -149,7 +152,8 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
             COALESCE(SUM(money.collected_total), 0)::text AS collected_total,
             COALESCE(SUM(money.collected_services), 0)::text AS collected_services,
             COALESCE(SUM(money.collected_products), 0)::text AS collected_products,
-            count(*) FILTER (WHERE money.has_service_line)::int AS paid_visits
+            count(*) FILTER (WHERE money.has_service_line)::int AS paid_visits,
+            count(*) FILTER (WHERE ${state} NOT IN ('cancelled', 'upcoming') AND money.collected_total IS NOT NULL)::int AS charged_visits
        FROM appointments a
        ${appointmentTestJoins('a')}
        ${paymentTrackingJoins('a')}
@@ -184,6 +188,7 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
     collected_services: num(x.collected_services),
     collected_products: num(x.collected_products),
     paid_visits: num(x.paid_visits),
+    charged_visits: num(x.charged_visits),
   }));
 }
 
@@ -197,7 +202,7 @@ export const sumOutcomes = (rows: OutcomeRow[]): OutcomeRow => {
   const z: OutcomeRow = {
     booked: 0, attended: 0, no_show: 0, unclosed: 0, upcoming: 0, cancelled: 0, with_cancelled: 0, list_price: 0, with_price: 0,
     unclosed_list_price: 0, upcoming_list_price: 0, upcoming_with_price: 0, attended_untracked: 0, attended_untracked_list_price: 0,
-    collected_total: 0, collected_services: 0, collected_products: 0, paid_visits: 0,
+    collected_total: 0, collected_services: 0, collected_products: 0, paid_visits: 0, charged_visits: 0,
   };
   for (const r of rows) for (const k of Object.keys(z) as Array<keyof OutcomeRow>) (z[k] as number) += r[k] as number;
   return z;

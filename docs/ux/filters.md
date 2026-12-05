@@ -67,6 +67,20 @@ A results card shows its **label with its ⓘ**, its **value**, and **only the c
 - Never an explanatory sentence under a metric. A locked value says «Sin permiso de importes» as
   the value itself; an unavailable one says «Cálculo no disponible».
 
+## Breakdowns are drawn, not written (fase-1 C)
+
+A card never writes «x · y» under its value. A split of the value is a **slim bar with a tiny
+legend that carries the numbers**:
+
+- Valor «Reservas creadas»: a two-part bar, bot (the small static mascot, `MaiMascot` without
+  `animated`) and página (a page icon), «46 bot · 62 página» in the legend.
+- Valor «Valor generado»: the value reads «$6.035.000 cobrados»; under it a mini progress bar
+  «81 de 99 citas cobradas». Both numbers come from **the same universe as the value** (automation
+  appointments dated in the period that already happened, docs/data/metrics.md §2.2), never from
+  the reservations created (another date).
+- No «Medido» tags and no data-quality chip in the header: what a number is lives in its ⓘ. A
+  real estimate keeps its dashed card; the «Estimación» tag stays only where nothing else says it.
+
 ## Quality floor
 
 - Light and dark from tokens only (`test/unit/themeParity`).
