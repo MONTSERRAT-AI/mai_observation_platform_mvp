@@ -51,6 +51,22 @@ button: 44 px on touch widths, 36 px from `lg`.
   What a number compares with is written on the number's own card («▲ 12 % vs oct»); what a number
   means lives behind its ⓘ.
 
+## The cards under the bar (fase-1 B)
+
+A results card shows its **label with its ⓘ**, its **value**, and **only the comparison**:
+
+- `compareTag` (`web/lib/comparison.ts`) + `CompareTag` (`web/components/ui/CompareTag.tsx`):
+  «▲ 84 % vs oct» (green up, neutral down), the previous value in the hover title («Oct 2026:
+  $2.310.000») and said to screen readers. While the period is still in progress (this month), no %
+  against a closed month: the previous value as a reference («nov: $2.310.000»). The same when the
+  previous value is 0.
+- Every other sentence moves into the ⓘ (`MetricInfo id period detail`): the dictionary line for
+  the period («Citas de noviembre · …»), the card's own figures («78 % de las citas · 10 no
+  llegaron · 21 sin cerrar») and then the definition. A card that is not a dictionary metric uses
+  `CardInfo`.
+- Never an explanatory sentence under a metric. A locked value says «Sin permiso de importes» as
+  the value itself; an unavailable one says «Cálculo no disponible».
+
 ## Quality floor
 
 - Light and dark from tokens only (`test/unit/themeParity`).

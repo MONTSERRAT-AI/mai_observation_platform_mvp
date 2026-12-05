@@ -7,7 +7,9 @@ import { fmtMoney } from "@/lib/campaignMetrics";
 import type { SalesView } from "@/lib/salesData";
 import { salesAttendance, salesCsv, salesMetricValue, SALES_BREAKDOWN, salesResultRows, salesRowsSorted, type SalesMetric, type SalesResultRow, type SalesTab } from "@/lib/salesResults";
 import { METRICS, type MetricId, type PeriodPhrases } from "@worker/metrics/dictionary.js";
-import { MetricInfo, MetricLine } from "@/components/ui/MetricInfo";
+import { CardInfo, MetricInfo } from "@/components/ui/MetricInfo";
+import { CompareTag } from "@/components/ui/CompareTag";
+import { compareTag, type CompareTagView } from "@/lib/comparison";
 import "./sales-results.css";
 
 const series = (i: number) => Math.min(i, 3);
@@ -28,14 +30,6 @@ function Icon({ name }: { name: "calendar" | "chevron" | "right" | "lock" | "dow
     {name === "download" ? <path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14" /> : null}
     {name === "alert" ? <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5M12 16v.1" /></> : null}
   </svg>;
-}
-
-function periodText(view: SalesView) {
-  if (view.periodDescription) return view.periodDescription;
-  const { fromIso, toIso } = view.period;
-  const short = (d: string | number, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("es-CO", { timeZone: view.timezone ?? "America/Bogota", ...opts }).format(new Date(d)).replaceAll(".", "");
-  if (fromIso && toIso) return `Citas del ${short(fromIso, { day: "numeric", month: "short" })} al ${short(new Date(toIso).getTime() - 1, { day: "numeric", month: "short", year: "numeric" })}`;
-  return fromIso ? `Citas desde el ${short(fromIso, { day: "numeric", month: "short", year: "numeric" })}` : "Citas de todo el historial disponible";
 }
 
 function periodButton(view: SalesView) {
@@ -71,7 +65,6 @@ export function SalesPanel({ view }: { view: SalesView }) {
   };
   const changeTab = (next: SalesTab) => { setMetric(null); nav({ vista: next === "servicios" ? null : next }); };
   const onPeriod = (key: string, from?: string, to?: string) => nav({ period: key === view.defaultPeriodKey ? null : key, from: key === "custom" ? from ?? null : null, to: key === "custom" ? to ?? null : null });
-  const description = periodText(view);
   const filterLabel = tab === "productos" ? "Vendedor" : "Profesional";
   const updated = view.updatedLabel ?? `Actualizado ${new Intl.DateTimeFormat("es-CO", { timeZone: view.timezone ?? "America/Bogota", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(view.asOf))}`;
   const tabs = [
@@ -118,7 +111,7 @@ export function SalesPanel({ view }: { view: SalesView }) {
             {tab !== "servicios" ? <div className="sales-chart-footer"><span>Escala de 0 a {metricFormat(Math.max(...rows.map((r) => salesMetricValue(r, metric)), 1), metric)}.</span><span>{tab === "productos" ? "El filtro de esta vista es el vendedor registrado, no necesariamente quien hizo la cita." : "Cobrado en servicios y en productos se muestran por separado."}</span></div> : null}
           </section>
           <SalesDetail row={selected} tab={tab} canMoney={view.canMoney} reference={!!view.referenceExample} />
-          <SalesTable rows={rows} selected={selected?.key} onSelect={pick} tab={tab} canMoney={view.canMoney} description={description} reference={!!view.referenceExample} onDownload={download} />
+          <SalesTable rows={rows} selected={selected?.key} onSelect={pick} tab={tab} canMoney={view.canMoney} reference={!!view.referenceExample} onDownload={download} />
         </div>
       </div> : null}
       {downloaded ? <span role="status" className="sales-download-status">CSV descargado{view.referenceExample ? " · datos de ejemplo" : ""}.</span> : null}
@@ -129,32 +122,39 @@ export function SalesPanel({ view }: { view: SalesView }) {
 function SalesUnavailable({ tab, canMoney }: { tab: SalesTab; canMoney: boolean }) {
   const labels = tab === "productos" ? [METRICS.cobrado_productos.label, "Unidades", "Cobros con productos"] : [METRICS.cobrado_servicios.label, METRICS.citas.label, METRICS.atendidas.label, ...(canMoney ? [METRICS.ticket_promedio.label] : [])];
   return <div id="sales-tabpanel" role="tabpanel" aria-labelledby={`sales-tab-${tab}`} className="sales-tabpanel">
-    <div className="sales-kpis">{labels.map((label, i) => <Kpi key={label} label={label} value={!canMoney && i === 0 ? null : "—"} sub={!canMoney && i === 0 ? "Tu permiso no incluye importes." : "Cálculo no disponible"} />)}</div>
+    <div className="sales-kpis">{labels.map((label, i) => <Kpi key={label} label={label} value={!canMoney && i === 0 ? null : "—"} unavailable={canMoney || i > 0} />)}</div>
     <div className="sales-grid"><section className="sales-card sales-chart"><div className="sales-card-heading"><div><h2>{tabTitle(tab)}</h2><span>El gráfico requiere los datos del periodo.</span></div></div><div className="sales-unavailable-chart">Cálculo no disponible</div></section><aside className="sales-card sales-detail"><span className="sales-detail-kicker">DETALLE</span><span>No se pudo consultar el detalle. Usa Reintentar para volver a cargarlo.</span></aside><section className="sales-card sales-table-card"><div className="sales-card-heading"><div><h2>{tabTitle(tab)} · tabla</h2><span>Los datos no están disponibles. No se generará una descarga vacía.</span></div></div></section></div>
   </div>;
 }
 
 function SalesKpis({ view, tab, rows }: { view: SalesView; tab: SalesTab; rows: SalesResultRow[] }) {
   const t = view.servicesTotal, total = rows.reduce((s, r) => s + (r.money?.cobrado ?? 0), 0);
-  const partial = view.state === "partial" ? "Parcial: faltan datos del periodo" : undefined;
-  const c = view.compare, p = view.period;
-  const money = <Kpi metric={tab === "productos" ? "cobrado_productos" : "cobrado_servicios"} period={p} value={view.canMoney ? fmtMoney(tab === "productos" ? total : t.money?.cobrado) : null} sub="Tu permiso no incluye importes." detail={view.canMoney ? partial : undefined} compare={tab !== "productos" && c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.cobrado)}` : undefined} />;
+  const partial = view.state === "partial" ? "Parcial: faltan datos del periodo." : undefined;
+  const c = view.compare?.total, p = view.period;
+  const count = (n: number) => String(n);
+  // fase-1 B: label, value and ONLY the comparison; every other sentence lives in the card's ⓘ.
+  const money = <Kpi metric={tab === "productos" ? "cobrado_productos" : "cobrado_servicios"} period={p} value={view.canMoney ? fmtMoney(tab === "productos" ? total : t.money?.cobrado) : null} detail={view.canMoney ? partial : undefined} compare={tab !== "productos" && view.canMoney ? compareTag(t.money?.cobrado, c?.money?.cobrado, p, (n) => fmtMoney(n)) : null} />;
   return <div className="sales-kpis">{money}{tab === "productos" ? <>
-    <Kpi label="Unidades" value={String(rows.reduce((s, r) => s + r.quantity, 0))} sub={`de ${rows.length} productos`} />
-    <Kpi label="Cobros con productos" value={view.productPaymentCount === null ? "Sin dato" : String(view.productPaymentCount)} sub={view.productPaymentCount === null ? "Un cobro puede incluir varios productos; no se obtiene sumando filas" : "Cobros únicos registrados con al menos un producto"} dashed={view.productPaymentCount === null} />
+    <Kpi label="Unidades" value={String(rows.reduce((s, r) => s + r.quantity, 0))} info={`Unidades vendidas, de ${rows.length} ${rows.length === 1 ? "producto" : "productos"}.`} />
+    <Kpi label="Cobros con productos" value={view.productPaymentCount === null ? "Sin dato" : String(view.productPaymentCount)} info={view.productPaymentCount === null ? "Un cobro puede incluir varios productos; no se obtiene sumando filas." : "Cobros únicos registrados con al menos un producto."} dashed={view.productPaymentCount === null} />
   </> : <>
-    <Kpi metric="citas" period={p} value={String(t.bookings)} compare={c ? `${c.label}: ${c.total.bookings}` : undefined} />
-    <Kpi metric="atendidas" period={p} value={String(t.attended)} detail={`${salesAttendance(t)} de las citas · ${t.noShows} no llegaron · ${t.unclosed} sin cerrar`} compare={c ? `${c.label}: ${c.total.attended}` : undefined} />
-    {view.canMoney ? <Kpi metric="ticket_promedio" period={p} value={fmtMoney(t.money?.ticket)} compare={c?.total.money ? `${c.label}: ${fmtMoney(c.total.money.ticket)}` : undefined} /> : null}
+    <Kpi metric="citas" period={p} value={String(t.bookings)} compare={compareTag(t.bookings, c?.bookings, p, count)} />
+    <Kpi metric="atendidas" period={p} value={String(t.attended)} detail={`${salesAttendance(t)} de las citas · ${t.noShows} no llegaron · ${t.unclosed} sin cerrar`} compare={compareTag(t.attended, c?.attended, p, count)} />
+    {view.canMoney ? <Kpi metric="ticket_promedio" period={p} value={fmtMoney(t.money?.ticket)} compare={compareTag(t.money?.ticket, c?.money?.ticket, p, (n) => fmtMoney(n))} /> : null}
   </>}</div>;
 }
 
-/** A number card. With `metric`, its name, its one line (universe · date basis) and its info button
- *  come from the dictionary (data-2 PR D); `sub` is then only the locked/unavailable sentence. Cards
- *  that are not dictionary metrics (Unidades, Cobros con productos) keep their own `label` + `sub`. */
-function Kpi({ label, metric, period, value, sub, detail, dashed, compare }: { label?: string; metric?: MetricId; period?: PeriodPhrases; value: string | null; sub?: string; detail?: string; dashed?: boolean; compare?: string }) {
-  const name = metric ? METRICS[metric].label : label;
-  return <div className={`sales-card sales-kpi ${dashed ? "sales-dashed" : ""}`} data-kpi={metric}><span className="sales-kpi-label"><span>{name}</span>{metric ? <MetricInfo id={metric} /> : null}</span>{value === null ? <strong className="sales-locked"><Icon name="lock" />Sin permiso de importes</strong> : <strong className="sales-kpi-value">{value}</strong>}{metric && period && value !== null && value !== "—" ? <MetricLine id={metric} period={period} className="sales-kpi-sub" /> : <span className="sales-kpi-sub">{sub}</span>}{detail && value !== null ? <span className="sales-kpi-sub sales-kpi-detail">{detail}</span> : null}{compare && value !== null ? <span className="sales-kpi-sub" data-kpi-compare>{compare}</span> : null}</div>;
+/** A number card: its name and ⓘ, the value, and the comparison — nothing else under the value.
+ *  With `metric` the name, the line (now inside the ⓘ) and the definition come from the dictionary;
+ *  `detail` adds the card's own figures to the ⓘ. Cards that are not dictionary metrics (Unidades,
+ *  Cobros con productos) keep their sentence in `info`. */
+function Kpi({ label, metric, period, value, info, detail, dashed, compare, unavailable }: { label?: string; metric?: MetricId; period?: PeriodPhrases; value: string | null; info?: string; detail?: string; dashed?: boolean; compare?: CompareTagView | null; unavailable?: boolean }) {
+  const name = metric ? METRICS[metric].label : label!;
+  return <div className={`sales-card sales-kpi ${dashed ? "sales-dashed" : ""}`} data-kpi={metric}>
+    <span className="sales-kpi-label"><span>{name}</span>{metric ? <MetricInfo id={metric} period={period} detail={value !== null && !unavailable ? detail : undefined} /> : info ? <CardInfo title={name}>{info}</CardInfo> : null}</span>
+    {value === null ? <strong className="sales-locked"><Icon name="lock" />Sin permiso de importes</strong> : <strong className="sales-kpi-value">{value}</strong>}
+    {unavailable ? <span className="sales-kpi-sub">Cálculo no disponible</span> : value !== null && compare ? <CompareTag view={compare} className="sales-kpi-compare" /> : null}
+  </div>;
 }
 
 function ServiceBlocks({ rows, metric, selected, onSelect }: { rows: SalesResultRow[]; metric: SalesMetric; selected?: string; onSelect: (key: string) => void }) {
@@ -201,7 +201,7 @@ function Fact({ label, value, help }: { label: string; value: ReactNode; help?: 
   return <div className="sales-fact"><span><span>{label}</span><strong>{value}</strong></span>{help ? <small>{help}</small> : null}</div>;
 }
 
-function SalesTable({ rows, selected, onSelect, tab, canMoney, description, reference, onDownload }: { rows: SalesResultRow[]; selected?: string; onSelect: (key: string) => void; tab: SalesTab; canMoney: boolean; description: string; reference: boolean; onDownload: () => void }) {
+function SalesTable({ rows, selected, onSelect, tab, canMoney, reference, onDownload }: { rows: SalesResultRow[]; selected?: string; onSelect: (key: string) => void; tab: SalesTab; canMoney: boolean; reference: boolean; onDownload: () => void }) {
   type Column = { label: string; cell: (r: SalesResultRow) => ReactNode; key: string };
   const cols: Column[] = [{ key: "name", label: tab === "servicios" ? "Servicio" : tab === "productos" ? "Producto" : `Profesional${reference ? " (ejemplo)" : ""}`, cell: (r) => r.name }, ...(tab === "productos" ? [{ key: "quantity", label: "Unidades", cell: (r: SalesResultRow) => r.quantity }] : [
     { key: "bookings", label: METRICS.citas.label, cell: (r: SalesResultRow) => r.bookings }, { key: "attended", label: "Atendidas", cell: (r: SalesResultRow) => r.attended }, { key: "noShows", label: "No llegaron", cell: (r: SalesResultRow) => r.noShows }, ...(tab === "servicios" ? [{ key: "unclosed", label: "Sin cerrar", cell: (r: SalesResultRow) => r.unclosed }, { key: "upcoming", label: "Próximas", cell: (r: SalesResultRow) => r.upcoming }] : []), { key: "percent", label: "% atendidas", cell: salesAttendance },
@@ -209,8 +209,7 @@ function SalesTable({ rows, selected, onSelect, tab, canMoney, description, refe
   const total: SalesResultRow = { key: "total", name: "Total", bookings: 0, attended: 0, noShows: 0, unclosed: 0, upcoming: 0, quantity: 0, sales: null, ...(canMoney ? { money: { cobrado: 0, ticket: null } } : {}) };
   for (const r of rows) { total.bookings += r.bookings; total.attended += r.attended; total.noShows += r.noShows; total.unclosed += r.unclosed; total.upcoming += r.upcoming; total.quantity += r.quantity; if (total.money) total.money.cobrado += r.money?.cobrado ?? 0; }
   const tableStyle = { "--sales-columns": cols.length - 1, ...(tab === "servicios" && canMoney ? { "--sales-template": "var(--sales-first-column) repeat(6,minmax(90px,1fr)) minmax(138px,1.35fr) minmax(122px,1.15fr)" } : {}), minWidth: tab === "servicios" && canMoney ? 950 : 150 + (cols.length - 1) * 96 } as CSSProperties;
-  return <section className="sales-card sales-table-card" aria-label={`${tabTitle(tab)} · tabla`}><div className="sales-card-heading"><div><h2>{tabTitle(tab)} · tabla</h2><span>{description} · {rows.length} filas · toca una fila para ver su detalle</span></div><button className="sales-download" type="button" onClick={onDownload}><Icon name="download" />Descargar CSV</button></div>
+  return <section className="sales-card sales-table-card" aria-label={`${tabTitle(tab)} · tabla`}><div className="sales-card-heading"><div><h2>{tabTitle(tab)} · tabla</h2></div><button className="sales-download" type="button" onClick={onDownload}><Icon name="download" />Descargar CSV</button></div>
     <div className="sales-table-scroll"><table className="sales-table" style={tableStyle} aria-label={tabTitle(tab)}><thead><tr>{cols.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead><tbody>{rows.map((r) => <tr key={r.key} data-selected={r.key === selected} onClick={() => onSelect(r.key)}><th scope="row"><button type="button" aria-pressed={r.key === selected} onClick={() => onSelect(r.key)}>{r.name}</button></th>{cols.slice(1).map((c) => <td key={c.key} className={c.key === "noShows" && r.noShows ? "sales-no-shows" : undefined}>{c.cell(r)}</td>)}</tr>)}</tbody><tfoot><tr>{cols.map((c) => <td key={c.key}>{c.key === "ticket" ? "—" : c.cell(total)}</td>)}</tr></tfoot></table></div>
-    <span className="sales-table-foot">{tab === "productos" ? "Unidades e importes se pueden sumar. Las ventas por producto no: un mismo cobro puede incluir varios productos." : "El ticket promedio no se suma ni se promedia entre filas: es cobrado ÷ citas con servicio cobrado de cada fila."}{!canMoney ? " Sin permiso de importes, la descarga tampoco incluye dinero." : ""}{tab === "servicios" ? " Los bloques pequeños tienen un tamaño mínimo para poder leerlos; los porcentajes muestran la parte exacta del total." : ""}</span>
   </section>;
 }

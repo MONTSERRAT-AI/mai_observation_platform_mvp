@@ -61,13 +61,13 @@ automatización, Ventas, Ocupación, el resumen del Pipeline y Campañas.
 
 ## 2. El diccionario
 
-Cada métrica: nombre tal como lo muestra la pantalla, la línea que va bajo el valor, universo, fecha,
+Cada métrica: nombre tal como lo muestra la pantalla, su línea (va dentro del ⓘ de la tarjeta: bajo el valor solo queda la comparación, fase-1), universo, fecha,
 dinero, exclusiones (además de la regla de prueba, que aplica a todas) y pantallas. «{mes}» se
 sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
 
 ### 2.1 Citas, por fecha de la cita
 
-| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+| Métrica (id) | Línea (en el ⓘ) | Universo | Fecha | Dinero | Excluye | Pantallas |
 |---|---|---|---|---|---|---|
 | **Citas** (`citas`) | Citas {de mes} · todas las fuentes, sin canceladas | citas no canceladas de bot, página, agenda y sin cita previa = atendidas + no llegaron + sin cerrar + próximas | `start_at` | — | canceladas | Ventas |
 | **Atendidas** (`atendidas`) | Citas {de mes} marcadas como atendidas | `status = 'completed'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos) |
@@ -84,7 +84,7 @@ sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
 
 ### 2.2 La automatización (bot de WhatsApp + página de reservas)
 
-| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+| Métrica (id) | Línea (en el ⓘ) | Universo | Fecha | Dinero | Excluye | Pantallas |
 |---|---|---|---|---|---|---|
 | **Reservas creadas por automatización** (`reservas_automatizacion`) | Reservas creadas por el bot o la página {en mes} | citas con `origin` n8n (bot) o public (página), cualquier estado; las canceladas se cuentan e indican aparte («bot · página») | `created_at` | — | creadas por el equipo, reprogramaciones | Valor |
 | **Valor generado por la automatización** (`valor_automatizacion`) — D1 | Citas {de mes} del bot y la página · cobrado registrado | pagos registrados de las citas del bot o la página con fecha en el periodo (servicios + productos) | `start_at` | `payments.total`; antes del registro de cobros, precio de lista marcado «estimado» | anulados, equipo, citas futuras | Valor |
@@ -110,7 +110,7 @@ siempre: no hay ninguna puerta de evidencia ni revisión manual (se quitaron en 
   periodo, o la conversación ya estaba fuera del bot al empezar. Reserva e intervención **se cruzan**:
   una conversación puede tener las dos.
 
-| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+| Métrica (id) | Línea (en el ⓘ) | Universo | Fecha | Dinero | Excluye | Pantallas |
 |---|---|---|---|---|---|---|
 | **Conversaciones** (`conversaciones`) | Conversaciones con mensajes del cliente o reserva del bot {en mes} | conversaciones del periodo, cada una una vez | primer turno / reserva | — | flujo de varios negocios, prueba | Valor |
 | **Sin intervención humana** (`conv_sin_intervencion`) | Conversaciones {de mes} sin mensajes ni paso al equipo | conversaciones del periodo sin intervención humana, con o sin reserva | primer turno / reserva | — | las que ya estaban con el equipo | Valor |
@@ -130,7 +130,7 @@ independiente (en TypeScript, desde los mensajes) y compara.
 
 ### 2.3 Cohorte de ventas (ventas que entraron en el periodo, seguidas hasta hoy)
 
-| Métrica (id) | Línea bajo el valor | Universo | Fecha | Dinero | Excluye | Pantallas |
+| Métrica (id) | Línea (en el ⓘ) | Universo | Fecha | Dinero | Excluye | Pantallas |
 |---|---|---|---|---|---|---|
 | **Ventas que entraron** (`ventas_entraron`) | Ventas que entraron {en mes} · resultado hasta hoy | `opportunities` con `COALESCE(lead_at, created_at)` en el periodo; son ventas, no personas | inicio de la venta | — | — | Pipeline, Campañas |
 | **Llegaron a pago** (`conversion_pago`) | De las ventas que entraron {en mes} · hasta hoy | de la cohorte, las que tienen `paid_at` ÷ ventas que entraron | inicio de la venta | — | — | Pipeline, Campañas |
