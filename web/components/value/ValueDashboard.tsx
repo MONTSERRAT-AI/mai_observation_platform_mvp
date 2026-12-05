@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import s from "./valueDashboard.module.css";
-import { Chip, cx, InfoIcon, KindTag, TipBox, tipAttr, V } from "./bits";
+import { cx, InfoIcon, KindTag, TipBox, tipAttr, V } from "./bits";
+import { MaiMascot } from "@/components/inbox/MaiMascot";
 import { AttentionCard, BotActionsCard, CohortCard, EstimateCard, HealthCard, OutOfHoursCard, ReservationsCard } from "./sections";
 import { AssumptionsDialog } from "./AssumptionsDialog";
 import { buttonClass } from "@/components/ui/controls";
@@ -14,12 +15,10 @@ import {
   detailGroups,
   estimateView,
   fmtDay,
-  fmtRange,
   kpis as buildKpis,
   METRIC_TEXT,
-  qualityRows,
-  qualitySummary,
   updatedLabel,
+  type KpiView,
   type LensKey,
   type MetricId,
   type ModeKey,
@@ -59,10 +58,6 @@ export function ValueDashboard({
   const [mode, setMode] = useState<ModeKey>("count");
   const [detail, setDetail] = useState<{ open: boolean; metric: MetricId }>({ open: false, metric: "res" });
   const [help, setHelp] = useState<MetricId | null>(null);
-  const [pop, setPop] = useState<"quality" | null>(null);
-  // Horizontal shift of the quality popover so it always fits the viewport (on phones its
-  // trigger sits mid-row and a left-anchored 320px card ran off the right edge).
-  const [qualityShift, setQualityShift] = useState(0);
   const [dialog, setDialog] = useState<"assumptions" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [today] = useState(() => localToday(new Date(), initial?.tz ?? "America/Bogota"));
@@ -71,7 +66,6 @@ export function ValueDashboard({
   const seq = useRef(0);
   const ctrl = useRef<AbortController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const popRef = useRef<HTMLDivElement | null>(null);
   const helpRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(
@@ -82,19 +76,14 @@ export function ValueDashboard({
     [],
   );
 
-  // Escape and outside-click close the open popover / help.
+  // Escape and outside-click close the open help.
   useEffect(() => {
-    if (!pop && !help) return;
+    if (!help) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setPop(null);
-        setHelp(null);
-      }
+      if (e.key === "Escape") setHelp(null);
     };
     const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (popRef.current?.contains(t) || helpRef.current?.contains(t)) return;
-      setPop(null);
+      if (helpRef.current?.contains(e.target as Node)) return;
       setHelp(null);
     };
     document.addEventListener("keydown", onKey);
@@ -103,7 +92,7 @@ export function ValueDashboard({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
     };
-  }, [pop, help]);
+  }, [help]);
 
   function flash(msg: string) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -168,7 +157,6 @@ export function ValueDashboard({
   const ev = estimateView(data);
   const kpis = buildKpis(data, ev);
   const vk = `${data.period.fromDay}-${data.period.toDay}-${data.generatedAt}`;
-  const qs = qualitySummary(data);
   const controlPeriod = resolveControlPeriod({ period: sel.key, from: sel.from, to: sel.to }, new Date(), data.tz, VALUE_PERIOD_RULES);
   const periodMonths = periodMonthOptions(data.schedulingSince ? new Date(data.schedulingSince) : null, new Date(), data.tz);
   const automatedCount = kpis[0].value;
@@ -184,65 +172,7 @@ export function ValueDashboard({
       {/* ---------------------------------------------------------- header -- */}
       <ResultsHeader
         title="El valor de tu automatización"
-        updated={
-            <div className={s.meta}>
-              <span>{loading ? "Actualizando…" : updatedLabel(data.generatedAt, data.tz)}</span>
-              <span aria-hidden style={{ color: "var(--faintest)" }}>
-                ·
-              </span>
-              <div style={{ position: "relative" }} ref={pop === "quality" ? popRef : undefined}>
-                <button
-                  type="button"
-                  aria-expanded={pop === "quality"}
-                  aria-haspopup="dialog"
-                  onClick={(e) => {
-                    setHelp(null);
-                    if (pop !== "quality") {
-                      const left = e.currentTarget.getBoundingClientRect().left;
-                      const vw = document.documentElement.clientWidth;
-                      const width = Math.min(320, vw - 32);
-                      setQualityShift(Math.min(0, vw - 16 - width - left));
-                    }
-                    setPop(pop === "quality" ? null : "quality");
-                  }}
-                  className={cx(s.qualityBtn, "u-focus")}
-                >
-                  <span className={cx(s.dot, qs.tone === "ok" ? s.dotOk : s.dotWarn)} aria-hidden />
-                  {qs.label}
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                    <path d="M4 6l4 4 4-4" />
-                  </svg>
-                </button>
-                {pop === "quality" ? (
-                  <div role="dialog" aria-label="Calidad de los datos" className={s.popover} style={{ top: 50, left: qualityShift, width: "min(320px, calc(100vw - 32px))" }}>
-                    <span style={{ fontSize: 14, fontWeight: 600 }}>Calidad de los datos</span>
-                    {qualityRows(data).map((q) => (
-                      <div key={q.label} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span className={s.secondary} style={{ flex: 1 }}>
-                          {q.label}
-                        </span>
-                        <Chip tone={q.tone}>{q.status}</Chip>
-                      </div>
-                    ))}
-                    <span className={s.note} style={{ lineHeight: 1.45 }}>
-                      Si falta un dato lo indicamos en su sección, nunca con un cero.
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-              <span className={s.metaTag}>{data.viewer === "agency" ? "Vista agencia" : "Vista dueño"}</span>
-              <span
-                className={s.metaChip}
-                title="Las conversaciones no se pueden atribuir a una sede, por eso el resumen usa datos del negocio."
-              >
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-                  <path d="M2.5 13.5V6l5.5-3.5L13.5 6v7.5z" />
-                  <path d="M6.5 13.5v-4h3v4" />
-                </svg>
-                Datos del negocio · {data.sites.length === 1 ? "1 sede" : `${data.sites.length} sedes`}
-              </span>
-            </div>
-        }
+        updated={loading ? "Actualizando…" : updatedLabel(data.generatedAt, data.tz)}
         filters={
           <FilterBar>
             <PeriodFilter period={controlPeriod} months={periodMonths} onPeriod={pickPeriod} label="Periodo" customRules={VALUE_PERIOD_RULES} tz={data.tz} />
@@ -301,7 +231,6 @@ export function ValueDashboard({
                       aria-label={`Qué mide: ${k.label}`}
                       aria-expanded={help === k.id}
                       onClick={() => {
-                        setPop(null);
                         if (narrow) openMetric(k.id);
                         else setHelp(help === k.id ? null : k.id);
                       }}
@@ -313,22 +242,28 @@ export function ValueDashboard({
                     <span className="sr-only">Ver desglose de </span>
                     <V loading={loading} k={vk} w="6ch" className={cx(s.kpiValue, k.small && s.kpiValueSmall)}>
                       {k.value}
+                      {k.unit ? <span className={s.kpiUnit}> {k.unit}</span> : null}
                     </V>
-                    <V loading={loading} k={vk} w="14ch" className={cx(s.delta, s[k.delta.tone])}>
-                      {k.delta.text}
-                    </V>
+                    <KpiCompare k={k} loading={loading} vk={vk} />
                   </button>
-                  <span className={s.kpiLine} data-metric-line={k.id}>
-                    {metricLineOf(k.id, data.period)}
-                  </span>
-                  <div className={s.kpiFoot}>
-                    <KindTag kind={k.kind} />
-                    <V loading={loading} k={vk} w="10ch" className={s.note}>
-                      {k.note}
-                    </V>
-                  </div>
+                  {k.split ? <SplitBar {...k.split} loading={loading} /> : null}
+                  {k.charges ? <ChargeMeter {...k.charges} loading={loading} /> : null}
+                  {k.id === "time" ? (
+                    <>
+                      {/* «Tiempo liberado» is unchanged (fase-1 C): its line and its note stay; only the chips went. */}
+                      <span className={s.kpiLine} data-metric-line={k.id}>
+                        {metricLineOf(k.id, data.period)}
+                      </span>
+                      <div className={s.kpiFoot}>
+                        <V loading={loading} k={vk} w="10ch" className={s.note}>
+                          {k.note}
+                        </V>
+                      </div>
+                    </>
+                  ) : null}
                   {help === k.id && !narrow ? (
                     <div role="dialog" aria-label={`Qué mide: ${k.label}`} className={s.popover} style={{ top: 44, left: 12, right: 12, minWidth: 280 }}>
+                      <InPeriod k={k} data={data} />
                       <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                         <span style={{ fontSize: 12, fontWeight: 600 }}>Qué cuenta</span>
                         <span className={s.secondary}>{t.cuenta}</span>
@@ -341,10 +276,7 @@ export function ValueDashboard({
                         <span style={{ fontSize: 12, fontWeight: 600 }}>Fecha que usa</span>
                         <span className={s.secondary}>{t.fecha}</span>
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <KindTag kind={k.kind} />
-                        <span className={s.tertiary}>{t.tipo}</span>
-                      </div>
+                      <span className={s.tertiary}>{t.tipo}</span>
                       <button type="button" onClick={() => openMetric(k.id)} className={buttonClass({ variant: "secondary", size: "sm" })} style={{ alignSelf: "flex-start" }}>
                         Ver desglose
                       </button>
@@ -364,10 +296,7 @@ export function ValueDashboard({
                     <h2 id="vd-dt" className={s.h2}>
                       {METRIC_TEXT[detail.metric].label}
                     </h2>
-                    <KindTag kind={dk.kind} />
-                    <span className={s.tertiary} style={{ fontSize: 13 }}>
-                      {fmtRange(data.period.fromDay, data.period.toDay)}
-                    </span>
+                    {dk.kind === "estimate" ? <KindTag kind="estimate" /> : null}
                   </div>
                   <button type="button" onClick={() => setDetail((d) => ({ ...d, open: false }))} className={buttonClass({ variant: "secondary", size: "sm" })} aria-label="Ocultar desglose">
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
@@ -387,10 +316,9 @@ export function ValueDashboard({
                       >
                         {dk.value}
                       </V>
-                      <V loading={loading} k={`${vk}-${detail.metric}`} w="14ch" className={cx(s.delta, s[dk.delta.tone])} style={{ fontSize: 14 }}>
-                        {dk.delta.text}
-                      </V>
+                      <KpiCompare k={dk} loading={loading} vk={`${vk}-${detail.metric}`} style={{ fontSize: 14 }} />
                     </div>
+                    <InPeriod k={dk} data={data} size={13.5} />
                     <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                       <span style={{ fontSize: 12.5, fontWeight: 600 }}>Qué cuenta</span>
                       <span className={s.secondary} style={{ fontSize: 13.5, lineHeight: 1.5 }}>
@@ -515,6 +443,94 @@ function WarnIcon() {
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden style={{ flex: "none", marginTop: 2 }}>
       <circle cx="8" cy="8" r="6.2" />
       <path d="M8 4.8v3.8M8 11v.2" />
+    </svg>
+  );
+}
+
+const TONE = { up: "up", down: "down", flat: "flat", reference: "muted" } as const;
+
+/** The ONE line under a value: «▲ 43 % vs oct», the previous value in the hover title. Without a
+ *  comparison nothing is written here (the reason is in the ⓘ) — except on «Tiempo liberado»,
+ *  which keeps its reasons visible. */
+function KpiCompare({ k, loading, vk, style }: { k: KpiView; loading: boolean; vk: string; style?: React.CSSProperties }) {
+  if (k.compare) {
+    return (
+      <V loading={loading} k={vk} w="14ch" className={cx(s.delta, s[TONE[k.compare.tone]])} style={style}>
+        <span title={k.compare.title} data-compare={k.compare.tone}>
+          {k.compare.text}
+          <span className="sr-only"> ({k.compare.title})</span>
+        </span>
+      </V>
+    );
+  }
+  if (k.id === "time" && k.compareNote) {
+    return (
+      <V loading={loading} k={vk} w="14ch" className={cx(s.delta, s.muted)} style={style}>
+        {k.compareNote}
+      </V>
+    );
+  }
+  return null;
+}
+
+/** «En este periodo» inside the ⓘ and the breakdown: the dictionary line, the card's figures, and
+ *  why there is no comparison — the sentences that used to sit under the value. */
+function InPeriod({ k, data, size = 12 }: { k: KpiView; data: ValueDashboardData; size?: number }) {
+  const lines = [metricLineOf(k.id, data.period), k.note, k.id !== "time" ? k.compareNote : null].filter(Boolean) as string[];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 3 }} data-metric-detail={k.id}>
+      <span style={{ fontSize: size === 12 ? 12 : 12.5, fontWeight: 600 }}>En este periodo</span>
+      {lines.map((l, i) => (
+        <span key={l} className={s.secondary} style={size === 12 ? undefined : { fontSize: size, lineHeight: 1.5 }} data-metric-line={i === 0 ? k.id : undefined}>
+          {l}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** «Reservas creadas» by channel: one slim two-part bar and a tiny legend with the numbers. */
+function SplitBar({ bot, page, loading }: { bot: number; page: number; loading: boolean }) {
+  return (
+    <div className={s.split} data-split style={loading ? { visibility: "hidden" } : undefined}>
+      <div className={s.splitBar} aria-hidden>
+        {bot > 0 ? <span className={s.splitBot} style={{ flexGrow: bot }} /> : null}
+        {page > 0 ? <span className={s.splitPage} style={{ flexGrow: page }} /> : null}
+      </div>
+      <div className={s.splitLegend}>
+        <span className={s.splitItem}>
+          <MaiMascot size={14} />
+          <strong>{bot.toLocaleString("es-CO")}</strong> bot
+        </span>
+        <span className={s.splitItem}>
+          <PageIcon />
+          <strong>{page.toLocaleString("es-CO")}</strong> página
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** «Valor generado»: of the same appointments, how many have a recorded payment. */
+function ChargeMeter({ cobradas, citas, loading }: { cobradas: number; citas: number; loading: boolean }) {
+  const pct = citas > 0 ? Math.min(100, (cobradas / citas) * 100) : 0;
+  return (
+    <div className={s.charge} data-charges style={loading ? { visibility: "hidden" } : undefined}>
+      <div className={s.chargeTrack} aria-hidden>
+        <span className={s.chargeFill} style={{ width: `${pct}%` }} />
+      </div>
+      <span className={s.chargeText}>
+        <strong>{cobradas.toLocaleString("es-CO")}</strong> de {citas.toLocaleString("es-CO")} {citas === 1 ? "cita cobrada" : "citas cobradas"}
+      </span>
+    </div>
+  );
+}
+
+function PageIcon() {
+  return (
+    <svg className={s.pageIcon} width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="M2.5 5.75h11M5 8.5h6M5 10.75h4" />
     </svg>
   );
 }

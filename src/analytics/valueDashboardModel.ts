@@ -1,5 +1,5 @@
 import { utcToZonedParts, zonedPartsToUtc } from '../scheduling/timezone.js';
-import { customRangeError, localToday as metricsLocalToday, resolveMetricsPeriod, type MetricsPeriod, type ResolveOptions } from '../metrics/period.js';
+import { customRangeError, localToday as metricsLocalToday, resolveMetricsPeriod, type MetricsPeriod, type PeriodKind, type ResolveOptions } from '../metrics/period.js';
 
 /**
  * VALUE DASHBOARD — the pure model (spec v3.1, docs/value-dashboard/ESPECIFICACION.md).
@@ -121,6 +121,8 @@ export function resolvePeriod(input: PeriodInput, now: Date, tz: string): Period
  */
 export interface ValuePeriod extends Omit<Period, 'key'> {
   key: string;
+  /** month · week · rolling · custom (never «all» here): how a card names the comparison. */
+  kind: PeriodKind;
   /** Days of the comparison window (a calendar month differs from the previous one). */
   prevDays: number;
   /** «Nov 2026» · «Últimos 30 días» · «3–9 nov». */
@@ -144,6 +146,7 @@ export function valuePeriodOf(p: MetricsPeriod): ValuePeriod {
   const c = p.compare!;
   return {
     key: p.key,
+    kind: p.kind,
     fromDay: w.fromDay,
     toDay: w.toDay,
     days: w.days,
@@ -567,6 +570,10 @@ export interface ValueDashboardData {
   /** By APPOINTMENT date: count = appointments; value = cobrado (recorded payments, the metrics
    * module) + the «estimado» list price of visits before payment tracking (bucket.estimated). */
   dated: Lens;
+  /** fase-1 C: the automation appointments of `dated` that already happened (not cancelled, not
+   * upcoming) and how many have a recorded payment — «81 de 95 citas cobradas». Never mixed with
+   * `created` (creation date). */
+  charges: { citas: number; cobradas: number };
   prevCreated: Lens;
   prevDated: Lens;
   /** Per local day: reservations created (count) and their «reservado para después» (list price, by

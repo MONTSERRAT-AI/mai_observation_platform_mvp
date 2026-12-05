@@ -152,58 +152,6 @@
   color: var(--vd-tertiary);
 }
 
-/* --------------------------------------------------------------- header -- */
-
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 8px 10px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--vd-tertiary);
-}
-.metaChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
-  background: var(--vd-info-bg);
-  color: var(--vd-info);
-  font-size: 13px;
-}
-.metaTag {
-  font-size: 12px;
-  color: var(--vd-info);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 2px 7px;
-}
-.qualityBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--sch-radius-control);
-  background: var(--surface);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-.qualityBtn:hover {
-  background: var(--subtle);
-}
-@media (min-width: 1100px) {
-  .qualityBtn,
-  .metaChip {
-    min-height: 32px;
-  }
-}
 .dot {
   width: 8px;
   height: 8px;
@@ -380,6 +328,96 @@
 .muted {
   color: var(--vd-tertiary);
 }
+/* fase-1 C: a muted word after the value («$6.035.000 cobrados»). */
+.kpiUnit {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--vd-tertiary);
+}
+@media (min-width: 1100px) {
+  .kpiUnit {
+    font-size: 14px;
+  }
+}
+
+/* fase-1 C: «Reservas creadas» by channel — one slim two-part bar + a tiny legend. */
+.split,
+.charge {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+}
+.splitBar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--vd-track);
+}
+.splitBar > span {
+  min-width: 3px;
+}
+.splitBot {
+  background: var(--vd-bot);
+}
+.splitPage {
+  background: var(--vd-page);
+}
+.splitLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--vd-tertiary);
+}
+.splitItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.splitItem strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.pageIcon {
+  flex: none;
+  color: var(--vd-page);
+}
+
+/* fase-1 C: «81 de 95 citas cobradas» — the same appointments as the value above it. */
+.chargeTrack {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--vd-track);
+}
+.chargeFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--vd-ok-dot);
+  transition: width 260ms var(--vd-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chargeFill {
+    transition: none;
+  }
+}
+.chargeText {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--vd-tertiary);
+}
+.chargeText strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
 /* data-2 PR D: the dictionary line — universe · date basis — under the value. */
 .kpiLine {
   font-size: 12px;

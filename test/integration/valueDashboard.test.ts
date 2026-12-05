@@ -59,13 +59,14 @@ async function appt(s: { tenantId: string; siteId: string; staffA: string; servi
 }) {
   const start = new Date(o.startAt);
   const end = new Date(start.getTime() + 30 * 60000);
-  await query(
+  const r = await query<{ id: string }>(
     `INSERT INTO appointments (tenant_id, client_id, site_id, staff_id, service_id, source_conversation_id, start_at, service_end_at, blocked_from, blocked_until,
        service_name_snapshot, duration_min_snapshot, price_snapshot, buffer_before_min_snapshot, buffer_after_min_snapshot, status, origin, created_by_type, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$8,'Corte',30,$9,0,0,$10,$11,$12,$13)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$8,'Corte',30,$9,0,0,$10,$11,$12,$13) RETURNING id`,
     [s.tenantId, clientId, s.siteId, s.staffA, s.serviceHaircut, o.conv ?? null, start, end, o.price === undefined ? '50000' : o.price, o.status ?? 'scheduled',
       o.origin, o.origin === 'n8n' ? 'n8n' : o.origin === 'public' ? 'public' : 'agent', iso(o.createdAt)],
   );
+  return r.rows[0].id;
 }
 
 /* ------------------------------------------------------------------ access -- */
@@ -169,6 +170,47 @@ test('metrics: channels, unknown vs $0, other client/tenant excluded', async () 
   } finally {
     await cleanupTenant(s.tenantId);
     await cleanupTenant(other.tenantId);
+  }
+});
+
+// fase-1 C — «81 de 95 citas cobradas»: the SAME appointments as «Valor generado» (automation,
+// dated in the period, already happened); cobradas = with a recorded (not voided) payment.
+test('charges: N de M citas cobradas counts automation appointments by appointment date only', async () => {
+  const s = await seedScenario();
+  try {
+    const agency = await seedMember(s.tenantId, { role: 'owner' });
+    const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+    const pay = (id: string, voided = false) =>
+      voided
+        ? query(`INSERT INTO payments (tenant_id, client_id, appointment_id, method_key, total, recorded_by, status, voided_at, voided_by, void_reason) VALUES ($1,$2,$3,'efectivo','50000','seed','voided',now(),'seed','error')`, [s.tenantId, s.clientId, id])
+        : query(`INSERT INTO payments (tenant_id, client_id, appointment_id, method_key, total, recorded_by) VALUES ($1,$2,$3,'efectivo','50000','seed')`, [s.tenantId, s.clientId, id]);
+    const paid = await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(9), startAt: ago(5), status: 'completed' });
+    await pay(paid);
+    const voided = await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(9), startAt: ago(4), status: 'completed' });
+    await pay(voided, true);
+    await appt(s, s.clientId, { origin: 'public', createdAt: ago(8), startAt: ago(3), status: 'no_show' });
+    // Created BEFORE the period but dated in it: in this universe (appointment date).
+    const old = await appt(s, s.clientId, { origin: 'public', createdAt: ago(40), startAt: ago(2), status: 'completed' });
+    await pay(old);
+    // Out: cancelled (even with a payment), the team's, a future one later today (even prepaid), and
+    // one created in the period but dated after it.
+    const later = await appt(s, s.clientId, { origin: 'public', createdAt: ago(1), startAt: new Date(NOW.getTime() + 3 * 3_600_000).toISOString() });
+    await pay(later);
+    const cancelled = await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(9), startAt: ago(6), status: 'cancelled' });
+    await pay(cancelled);
+    const team = await appt(s, s.clientId, { origin: 'internal', createdAt: ago(9), startAt: ago(6), status: 'completed' });
+    await pay(team);
+    await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(2), startAt: ago(-5) });
+
+    asUser(agency);
+    const r = await buildValueDashboard(s.clientId, P30, NOW);
+    assert.ok(r.ok);
+    assert.deepEqual(r.data.charges, { citas: 4, cobradas: 2 });
+    assert.equal(r.data.dated.public.upcoming.count, 1, 'the one later today is dated in the period…');
+    const happened = ['n8n', 'public'].reduce((n, c) => n + (['completed', 'no_show', 'unclosed'] as const).reduce((m, o) => m + r.data.dated[c as 'n8n' | 'public'][o].count, 0), 0);
+    assert.equal(r.data.charges.citas, happened, '…but not in «citas»: only the ones that already happened, cancelled aside');
+  } finally {
+    await cleanupTenant(s.tenantId);
   }
 });
 

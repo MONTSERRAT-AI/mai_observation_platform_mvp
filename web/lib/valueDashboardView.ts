@@ -21,6 +21,7 @@ import {
   type ValueDashboardData,
 } from "@worker/analytics/valueDashboardModel.js";
 import { METRICS, metricHelp, metricLine } from "@worker/metrics/dictionary.js";
+import { compareTag, type CompareTagView } from "./comparison";
 
 /**
  * VALUE DASHBOARD — the presentation model. Pure (no React, no DB): every text, state and
@@ -132,13 +133,6 @@ export function metricLineOf(id: MetricId, period: { ofPhrase: string; inPhrase:
 
 /* ------------------------------------------------------------------ deltas -- */
 
-export function deltaText(d: Delta): { text: string; tone: "up" | "down" | "flat" | "muted" } {
-  if (d.kind === "unavailable") return { text: d.reason, tone: "muted" };
-  if (d.kind === "no_prev_activity") return { text: `Sin actividad en el periodo anterior (${d.prevLabel})`, tone: "muted" };
-  if (d.pct === 0) return { text: `= 0% vs ${d.prevLabel}`, tone: "flat" };
-  return d.pct > 0 ? { text: `▲ ${d.pct}% vs ${d.prevLabel}`, tone: "up" } : { text: `▼ ${Math.abs(d.pct)}% vs ${d.prevLabel}`, tone: "down" };
-}
-
 const exact = (b: Bucket) => ({ value: b.value, exact: b.count === b.withPrice });
 
 /* ---------------------------------------------------------------- estimate -- */
@@ -165,16 +159,37 @@ export interface KpiView {
   id: MetricId;
   label: string;
   value: string;
+  /** A muted word after the value («cobrados»). */
+  unit?: string;
   /** A sentence instead of a number (unknown / not configured): rendered smaller. */
   small: boolean;
-  delta: { text: string; tone: "up" | "down" | "flat" | "muted" };
+  /** fase-1 C: the ONLY line under the value — «▲ 43 % vs oct» (docs/ux/filters.md). */
+  compare: CompareTagView | null;
+  /** Why there is no comparison («Sin comparación exacta: faltan precios») — said in the ⓘ. */
+  compareNote: string | null;
+  /** The card's figures for the period — said in the ⓘ, never under the value. */
   note: string;
   kind: "measured" | "estimate";
+  /** «Reservas creadas»: the two automated channels, drawn as a two-part bar. */
+  split?: { bot: number; page: number };
+  /** «Valor generado»: of the SAME appointments (dated in the period, already happened: no
+   *  cancelled, no future ones), how many have a recorded payment — «81 de 95 citas cobradas». */
+  charges?: { cobradas: number; citas: number };
 }
 
 /** What the period is compared with, as the shared resolver names it («Oct 2026»). */
 export function prevLabel(data: ValueDashboardData): string {
   return data.period.compareLabel;
+}
+
+/** A card's comparison in the shared format (web/lib/comparison.ts): «▲ 43 % vs oct»; while the
+ *  period is in progress, the previous value as a reference («nov: 95»). `deltaOf` still decides
+ *  whether the two values are comparable at all (unknown or partial prices never compare). */
+function compareOf(data: ValueDashboardData, d: Delta, cur: number | null, prev: number | null, fmt: (n: number) => string): Pick<KpiView, "compare" | "compareNote"> {
+  if (d.kind === "unavailable") return { compare: null, compareNote: d.reason };
+  const p = data.period;
+  const view = compareTag(cur, prev, { kind: p.kind, inProgress: p.inProgress, compare: { label: p.compareLabel, fromDay: p.prevFromDay }, window: { fromDay: p.fromDay } }, fmt);
+  return { compare: view, compareNote: view ? null : "Sin comparación disponible" };
 }
 
 export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
@@ -198,9 +213,10 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
     ...pick("res"),
     value: fmtN(created.count),
     small: false,
-    delta: deltaText(deltaOf({ value: created.count, exact: true }, { value: createdPrev.count, exact: true }, pl, cmp)),
-    note: created.count === 0 ? "Sin reservas automatizadas en el periodo" : `${fmtN(bot)} bot · ${fmtN(page)} página`,
+    ...compareOf(data, deltaOf({ value: created.count, exact: true }, { value: createdPrev.count, exact: true }, pl, cmp), created.count, createdPrev.count, fmtN),
+    note: created.count === 0 ? "Sin reservas automatizadas en el periodo" : `${fmtN(bot)} del bot · ${fmtN(page)} de la página`,
     kind: "measured",
+    split: created.count > 0 ? { bot, page } : undefined,
   };
 
   const rs = bucketState(reserved);
@@ -209,7 +225,13 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
     ...pick("val"),
     value: rs === "unknown" ? "Valor desconocido" : fmtCOP(reserved.value ?? 0),
     small: rs === "unknown",
-    delta: deltaText(rs === "zero" && reservedPrev.count === 0 ? deltaOf({ value: 0, exact: true }, { value: 0, exact: true }, pl, cmp) : deltaOf(exact(reserved), exact(reservedPrev), pl, cmp)),
+    ...compareOf(
+      data,
+      rs === "zero" && reservedPrev.count === 0 ? deltaOf({ value: 0, exact: true }, { value: 0, exact: true }, pl, cmp) : deltaOf(exact(reserved), exact(reservedPrev), pl, cmp),
+      reserved.value ?? 0,
+      reservedPrev.value ?? 0,
+      fmtCOP,
+    ),
     note:
       rs === "zero"
         ? "Ninguna reserva del periodo está por ocurrir"
@@ -227,8 +249,9 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
     id: "comp",
     ...pick("comp"),
     value: fmtCOP(gv),
+    unit: "cobrados",
     small: false,
-    delta: deltaText(deltaOf({ value: gv, exact: true }, { value: generatedPrev.value ?? 0, exact: true }, pl, cmp)),
+    ...compareOf(data, deltaOf({ value: gv, exact: true }, { value: generatedPrev.value ?? 0, exact: true }, pl, cmp), gv, generatedPrev.value ?? 0, fmtCOP),
     note:
       generated.count === 0
         ? "Ninguna cita automatizada con fecha en el periodo"
@@ -236,22 +259,24 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
           ? `Incluye ${fmtCOP(est)} estimado con precio de lista (antes del registro de cobros)`
           : `Cobrado en ${plural(attended.count, "cita atendida", "citas atendidas")} del bot y la página`,
     kind: est > 0 ? "estimate" : "measured",
+    charges: data.charges && data.charges.citas > 0 ? data.charges : undefined,
   };
 
   const e = ev.estimate;
   const ok = e.state === "confirmed";
-  let timeDelta: KpiView["delta"];
-  if (!ok) timeDelta = { text: "No mostramos un tiempo liberado sin supuestos confirmados", tone: "muted" };
-  else if (e.publicOnly) timeDelta = { text: "Sin comparación: cobertura parcial", tone: "muted" };
+  // «Tiempo liberado» keeps its own reasons visible (unchanged card); a real comparison uses the shared format.
+  let timeCompare: Pick<KpiView, "compare" | "compareNote">;
+  if (!ok) timeCompare = { compare: null, compareNote: "No mostramos un tiempo liberado sin supuestos confirmados" };
+  else if (e.publicOnly) timeCompare = { compare: null, compareNote: "Sin comparación: cobertura parcial" };
   else if (!ev.prev || ev.prev.state !== "confirmed" || ev.prev.coveredDays < ev.prev.totalDays || e.coveredDays < e.totalDays)
-    timeDelta = { text: "Sin comparación: los supuestos no cubren ambos periodos", tone: "muted" };
-  else timeDelta = deltaText(deltaOf({ value: e.minutes, exact: true }, { value: ev.prev.minutes, exact: true }, pl, cmp));
+    timeCompare = { compare: null, compareNote: "Sin comparación: los supuestos no cubren ambos periodos" };
+  else timeCompare = compareOf(data, deltaOf({ value: e.minutes, exact: true }, { value: ev.prev.minutes, exact: true }, pl, cmp), e.minutes, ev.prev.minutes, (m) => fmtHours(m ?? 0));
   const time: KpiView = {
     id: "time",
     ...pick("time"),
     value: ok ? fmtHours(e.minutes ?? 0) : e.state === "proposed" ? "Pendiente de confirmar" : e.state === "not_in_effect" ? "Aún no aplica" : "Configura tu estimación",
     small: !ok,
-    delta: timeDelta,
+    ...timeCompare,
     note: ok
       ? e.publicOnly
         ? "Estimación parcial: solo página de reservas"
@@ -469,8 +494,8 @@ export function qualityRows(data: ValueDashboardData): QualityRow[] {
   return [
     {
       label: "Reservas",
-      status: data.coverage ? `Desde ${fmtDay(data.coverage.since, true)}` : "Medido",
-      tone: data.coverage ? "warn" : "info",
+      status: data.coverage ? `Desde ${fmtDay(data.coverage.since, true)}` : "Completas",
+      tone: data.coverage ? "warn" : "ok",
       text: data.coverage
         ? `La agenda registra citas desde el ${fmtDay(data.coverage.since, true)}: el periodo cubre ${data.coverage.coveredDays} de ${data.period.days} días.`
         : "Contamos cada cita creada por el bot, por la página de reservas o por el equipo, desde el registro de citas.",
@@ -508,13 +533,6 @@ export function qualityRows(data: ValueDashboardData): QualityRow[] {
           : `${errWf.map((w) => w.name ?? w.id).slice(0, 3).join(", ")} ${errWf.length === 1 ? "tuvo" : "tuvieron"} ejecuciones con error. No cambia tus reservas ni la estimación.`,
     },
   ];
-}
-
-export function qualitySummary(data: ValueDashboardData): { label: string; tone: Tone } {
-  const ps = bucketState(automatedTotal(data.created, LATER_OUTCOMES));
-  if (ps === "unknown") return { label: "Faltan precios", tone: "warn" };
-  if (ps === "partial" || data.coverage || data.cohort.tracking?.partial) return { label: "Datos parciales", tone: "warn" };
-  return { label: "Datos completos", tone: "ok" };
 }
 
 export function localDayOf(iso: string, tz: string): string {
