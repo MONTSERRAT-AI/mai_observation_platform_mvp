@@ -55,6 +55,7 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   { pattern: /^\/clients\/([^/]+)\/pipeline(?:\/|$)/, label: "Pipeline" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/ocupacion(?:\/|$)/, label: "Ocupación" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/ventas(?:\/|$)/, label: "Ventas" },
+  { pattern: /^\/clients\/([^/]+)\/scheduling\/rendimiento(?:\/|$)/, label: "Rendimiento" },
   { pattern: /^\/clients\/([^/]+)\/scheduling\/payment-methods(?:\/|$)/, label: "Métodos de pago" },
   { pattern: /^\/clients\/([^/]+)\/costos-ia(?:\/|$)/, label: "Costos" },
   // Outbound webhooks (hooks-2), incl. …/webhooks/nueva and …/webhooks/editar/<id>. Same name as the rail.
