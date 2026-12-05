@@ -100,7 +100,8 @@ test('both detail surfaces decide from the shared plan — no separate visual ru
   assert.ok(!ficha.includes('appointmentActionPlan('), 'the shared ficha does not decide on its own');
   assert.ok(host.includes('plan.readActivity ? <ActivitySection'), 'no activity read the server would refuse');
   const page = read('web/app/clients/[clientId]/scheduling/agenda/page.tsx');
-  assert.ok(page.includes('listAppointments(tenantId, { siteId: site.id, from: rangeStart, to: rangeEnd, clientId: client.id })'), 'the same site-wide read');
+  // fase-2 B: one read of the visible window; a professional login reads only its own column.
+  assert.ok(page.includes('listAgendaRange(tenantId, { siteId: site.id, from: rangeStart, to: rangeEnd, clientId: client.id, ...ownOnly })'), 'the same read, own column for a professional');
 });
 
 test('the review link is offered ONLY for a completed appointment this login may act on', () => {

@@ -411,6 +411,30 @@ export async function listAppointments(
   tenantId: string,
   filters: ListAppointmentsFilters = {},
 ): Promise<AppointmentListItem[]> {
+  return listAppointmentsCapped(tenantId, filters, 500, 1000);
+}
+
+/** fase-2 B: the most rows the Agenda reads for one visible window (a month at one site). */
+export const AGENDA_RANGE_LIMIT = 5000;
+
+/**
+ * The Agenda's read of ONE visible window (Día / Semana / Mes) at one site — the same query as
+ * `listAppointments`, with a cap sized for a month (the general list keeps 500 / 1000, which a
+ * busy site's month passes and would silently cut the month's counts).
+ */
+export async function listAgendaRange(
+  tenantId: string,
+  filters: Omit<ListAppointmentsFilters, 'limit'> & { siteId: string; from: Date; to: Date },
+): Promise<AppointmentListItem[]> {
+  return listAppointmentsCapped(tenantId, filters, AGENDA_RANGE_LIMIT, AGENDA_RANGE_LIMIT);
+}
+
+async function listAppointmentsCapped(
+  tenantId: string,
+  filters: ListAppointmentsFilters,
+  defaultLimit: number,
+  maxLimit: number,
+): Promise<AppointmentListItem[]> {
   const params: unknown[] = [tenantId];
   const where = ['a.tenant_id = $1'];
   const add = (frag: (i: number) => string, val: unknown) => {
@@ -439,7 +463,7 @@ export async function listAppointments(
   }
   if (filters.from) add((i) => `a.start_at >= $${i}`, filters.from);
   if (filters.to) add((i) => `a.start_at < $${i}`, filters.to);
-  params.push(Math.min(filters.limit ?? 500, 1000));
+  params.push(Math.min(filters.limit ?? defaultLimit, maxLimit));
   const r = await query<AppointmentListItem>(
     `SELECT a.id, a.public_reference, a.tenant_id, a.client_id, a.site_id,
             ct.id AS contact_id,

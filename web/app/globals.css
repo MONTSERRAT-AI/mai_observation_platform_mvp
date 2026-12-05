@@ -2508,6 +2508,9 @@ body {
 .u-ag .u-sch-break { background: repeating-linear-gradient(135deg, var(--ag-hatch-soft) 0 1px, transparent 1px 8px), var(--ag-break); color: var(--muted); }
 .u-ag .u-sch-block { background: repeating-linear-gradient(135deg, var(--ag-hatch) 0 1px, transparent 1px 7px), var(--ag-off); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .u-ag .u-sch-closed { background: repeating-linear-gradient(135deg, var(--ag-hatch) 0 1px, transparent 1px 7px), repeating-linear-gradient(45deg, var(--ag-hatch) 0 1px, transparent 1px 7px), var(--ag-off); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* fase-2 B — a month day the site is closed or the professional in view is off: the Day grid's
+   own hatch for unavailable time, without a frame (the cell's hairlines are the frame). */
+.u-ag .u-mo-off { background: repeating-linear-gradient(135deg, var(--ag-hatch) 0 1px, transparent 1px 7px), var(--ag-off); }
 /* fase-2 A — the block IS its service's colour (operator request 2026-12-05, replacing the
    light card + dot of the 2026-10-24 capture): the fill, hairline and text come from the service's
    palette colour (`.u-svc-<key>`), and the text is the ink chosen for that fill. STATE never
