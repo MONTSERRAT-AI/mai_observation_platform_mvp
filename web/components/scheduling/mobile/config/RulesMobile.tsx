@@ -119,7 +119,7 @@ export function RulesScreen({ nav, clientId, sites, toast, canSites = false }: {
               <span className="text-[18px] font-semibold">{RULE_TITLE[edit.key]}</span>
               <span className="text-[14px] text-m-tx3">{RULE_DESC[edit.key]}</span>
             </div>
-            <div role="radiogroup" aria-label={RULE_TITLE[edit.key]} className="grid grid-cols-3 gap-[8px]">
+            <div role="radiogroup" aria-label={RULE_TITLE[edit.key]} className={`grid gap-[8px] ${ruleOptions(edit.key, cfg[edit.key]).length === 4 ? "grid-cols-2" : "grid-cols-3"}`}>
               {ruleOptions(edit.key, cfg[edit.key]).map((v) => {
                 const sel = edit.value === v;
                 return (

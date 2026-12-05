@@ -148,7 +148,7 @@ export function HoursScreen(props: {
               <div className="min-w-0 flex-1">
                 <h2 id="site-hours" className="text-[15px] font-semibold">Horario habitual de la sede</h2>
                 <p className="text-[13px] text-muted">
-                  {site.name} · reservas cada {site.scheduling_config.slot_interval_min} min. Es la base para quien no tiene horario propio.
+                  {site.name} · bot y página: horarios cada {site.scheduling_config.slot_interval_min} min. Es la base para quien no tiene horario propio.
                 </p>
               </div>
               {!editingSite ? <Button onClick={() => setEditingSite(true)}>Editar horario</Button> : null}

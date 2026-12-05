@@ -8,7 +8,7 @@ import type { BookingError } from "@worker/scheduling/booking.js";
 import { resolveMachineSchedulingScope } from "@worker/scheduling/machineScope.js";
 import { parseWorkflowRef } from "@worker/scheduling/workflowRef.js";
 import { getSiteById, type SiteRow } from "@worker/db/repositories/scheduling/sites.js";
-import { getStaffById } from "@worker/db/repositories/scheduling/staff.js";
+import { getStaffById, listStaff } from "@worker/db/repositories/scheduling/staff.js";
 import { getContactCardById } from "@worker/db/repositories/contactIdentities.js";
 
 /**
@@ -41,6 +41,18 @@ export type SchedAuthResult = { ok: true; auth: SchedulingAuth } | { ok: false; 
 /** The one error-body shape: { error: { code, message } }. */
 export function schedulingError(status: number, code: string, message: string): Response {
   return Response.json({ error: { code, message } }, { status });
+}
+
+/** A refused booking / reschedule: the usual `{ error: { code, message } }` (unchanged) plus,
+ *  ADDITIVELY, the nearest valid starts on the booking grid (FASE 3 · bookingAlternatives). */
+export function slotRefusal(status: number, code: string, message: string, alternatives: unknown | null): Response {
+  return Response.json({ error: { code, message }, ...(alternatives ? { alternatives } : {}) }, { status });
+}
+
+/** id → name for every staff of a site (incl. inactive), for read-aloud staff names. */
+export async function staffNameMap(tenantId: string, siteId: string): Promise<Map<string, string | null>> {
+  const rows = await listStaff(tenantId, { siteId, includeInactive: true });
+  return new Map(rows.map((r) => [r.id, r.name] as const));
 }
 
 /**

@@ -148,7 +148,7 @@ function RulesForm({ clientId, site, onDirtyChange }: { clientId: string; site: 
     return d.toLocaleDateString("es-CO", { day: "numeric", month: "long" });
   })();
   const exampleHorizon = horizon === null ? "—" : `Hoy se puede reservar hasta el ${until}.`;
-  const exampleSlot = slot === null ? "—" : `Horarios de inicio: 10:00, ${clock(600 + slot)}, ${clock(600 + slot * 2)}…`;
+  const exampleSlot = slot === null ? "—" : `Bot y página: 10:00, ${clock(600 + slot)}, ${clock(600 + slot * 2)}… En la agenda, el equipo agenda a cualquier hora.`;
 
   const summary: SummaryError[] = attempted ? RULE_KEYS.filter((k) => errors[k]).map((k) => ({ target: `rule-${k}`, message: `${RULE_TITLE[k]}: ${errors[k]}` })) : [];
   const examples: Record<RuleKey, string> = { min_notice_min: exampleNotice, booking_horizon_days: exampleHorizon, slot_interval_min: exampleSlot };
@@ -188,10 +188,13 @@ function RulesForm({ clientId, site, onDirtyChange }: { clientId: string; site: 
                 </button>
               ))}
             </div>
-            <label className="flex max-w-[16rem] flex-col gap-1">
-              <span className="text-xs text-muted">Otro valor</span>
-              <AffixInput id={`rule-${k}`} inputMode="numeric" value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} aria-invalid={Boolean(show(k))} suffix={LIMITS[k].unit} />
-            </label>
+            {/* «Intervalo de horarios» is a fixed choice (15 · 20 · 30 · 60) — no free value. */}
+            {k === "slot_interval_min" ? null : (
+              <label className="flex max-w-[16rem] flex-col gap-1">
+                <span className="text-xs text-muted">Otro valor</span>
+                <AffixInput id={`rule-${k}`} inputMode="numeric" value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} aria-invalid={Boolean(show(k))} suffix={LIMITS[k].unit} />
+              </label>
+            )}
             <p className="rounded-sch-control bg-subtle px-3.5 py-2.5 text-[0.8125rem] text-foreground">
               <span className="font-medium">Ejemplo: </span>
               {examples[k]}
@@ -202,7 +205,7 @@ function RulesForm({ clientId, site, onDirtyChange }: { clientId: string; site: 
           <ul className="flex list-disc flex-col gap-1 pl-5 text-[0.8438rem]">
             <li>{notice === null ? "Anticipación mínima por revisar." : notice === 0 ? "Puede reservar sin anticipación mínima." : `Debe reservar con al menos ${ruleLabel("min_notice_min", notice)} de anticipación.`}</li>
             <li>{horizon === null ? "Horizonte por revisar." : `Puede reservar hasta ${ruleLabel("booking_horizon_days", horizon)} hacia adelante (hoy: hasta el ${until}).`}</li>
-            <li>{slot === null ? "Intervalo por revisar." : `Ve horarios de inicio cada ${slot} min, dentro del horario de la sede y de cada profesional.`}</li>
+            <li>{slot === null ? "Intervalo por revisar." : `Ve horarios de inicio cada ${slot} min (bot y página de reservas), dentro del horario de la sede y de cada profesional.`}</li>
           </ul>
           <p className="text-xs text-muted">No hay reglas de cancelación ni de confirmación en la agenda: solo estas tres.</p>
         </EditorSection>

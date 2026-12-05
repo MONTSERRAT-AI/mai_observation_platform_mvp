@@ -4,7 +4,8 @@ import { computeFreeBlocks, computeHasAvailability } from "@/lib/availabilityVie
 import { computeStartWindows } from "@/lib/startWindows";
 import { localClock24, localDay, localTimeFields, timeLabel } from "@/lib/localTime";
 import { prepareAvailability } from "@worker/db/repositories/scheduling/availabilityData.js";
-import { computeAvailability } from "@worker/scheduling/availability.js";
+import { computeAvailability, isOnGrid, nearestSlots } from "@worker/scheduling/availability.js";
+import { projectAlternatives, type AlternativeStart } from "@/lib/bookingAlternatives";
 import { buildExplanation } from "@/lib/availabilityExplainBuild";
 import { EXPLANATION_VERSION } from "@/lib/availabilityExplanation";
 import { listStaff, listStaffForService } from "@worker/db/repositories/scheduling/staff.js";
@@ -35,6 +36,11 @@ import { localDaysInWindow, utcToZonedParts, zonedPartsToUtc } from "@worker/sch
  * flags the defensive cap. `?at=HH:MM` (resolved against from's local day) adds `exact_time`
  * {can_start, staff[]} — the same membership test booking uses, so the check and booking agree.
  * See docs/machine-api-v1.md §1.12a.
+ *
+ * FASE 3 (ADDITIVE): slots are on the site's «Intervalo de horarios» (scheduling_config
+ * .slot_interval_min). `exact_time` also carries `on_grid`, `step_minutes` and
+ * `alternatives: {before, after}` — the nearest valid starts that day around `at`, for the
+ * requested professional or any (null when none). Existing fields are unchanged.
  *
  * `?explain=true` (ADDITIVE, opt-in) adds an `explanation` block — WHY each requested
  * professional has or lacks slots per local day (site closed, off shift, a block with its
@@ -198,6 +204,7 @@ export async function GET(req: Request): Promise<Response> {
   let exactTime: {
     at: string; at_label: string; at_start_at: string; can_start: boolean;
     staff: Array<{ id: string; name: string | null }>;
+    on_grid: boolean; step_minutes: number; alternatives: { before: AlternativeStart | null; after: AlternativeStart | null };
   } | undefined;
   if (atRaw) {
     const [hh, mm] = atRaw.split(":").map(Number);
@@ -223,12 +230,24 @@ export async function GET(req: Request): Promise<Response> {
       : stf.value
         ? [{ id: stf.value, name: nameById.get(stf.value) ?? null }]
         : match.available_staff_ids.map((id) => ({ id, name: nameById.get(id) ?? null }));
+    // FASE 3 (ADDITIVE): is `at` on the site's «Intervalo de horarios», and the nearest valid
+    // starts before / after it that day (this professional, or any) — from the same slots.
+    const gridMin = owned.site.scheduling_config.slot_interval_min;
+    const near = nearestSlots(atSlots, atInstant, result.site.timezone);
+    const alt = projectAlternatives(
+      { onGrid: isOnGrid(atInstant, result.site.timezone, gridMin), stepMin: gridMin, timezone: result.site.timezone, before: near.before, after: near.after },
+      atInstant,
+      { staffId: stf.value, nameById, tz, locale: labels.locale },
+    );
     exactTime = {
       at: atRaw,
       at_label: timeLabel(atInstant, tz, labels.locale),
       at_start_at: atInstant.toISOString(),
       can_start: Boolean(match),
       staff,
+      on_grid: alt.on_grid,
+      step_minutes: alt.step_minutes,
+      alternatives: { before: alt.before, after: alt.after },
     };
   }
 

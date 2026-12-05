@@ -366,17 +366,19 @@ export const RULE_KEYS: RuleKey[] = ["min_notice_min", "booking_horizon_days", "
 export const RULE_TITLE: Record<RuleKey, string> = {
   min_notice_min: "Anticipación mínima",
   booking_horizon_days: "Reservar con hasta",
-  slot_interval_min: "Intervalo entre horarios",
+  slot_interval_min: "Intervalo de horarios",
 };
 export const RULE_DESC: Record<RuleKey, string> = {
   min_notice_min: "Cuánto antes debe hacerse una reserva.",
   booking_horizon_days: "Hasta qué fecha futura se puede reservar.",
-  slot_interval_min: "Cada cuánto se ofrecen horarios.",
+  slot_interval_min: "Cada cuánto empiezan las citas del bot y la página de reservas.",
 };
 const RULE_PRESETS: Record<RuleKey, number[]> = {
   min_notice_min: [0, 30, 60, 120, 240, 1440],
   booking_horizon_days: [7, 14, 30, 60, 90, 180],
-  slot_interval_min: [10, 15, 20, 30, 45, 60],
+  // FASE 3 · «Intervalo de horarios»: exactly src/scheduling/types.ts SLOT_INTERVAL_OPTIONS
+  // (kept literal — this file imports nothing; a unit test pins the two together).
+  slot_interval_min: [15, 20, 30, 60],
 };
 
 /** The preset values, plus the stored one when it is not a preset (never hidden). */

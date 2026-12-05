@@ -440,6 +440,41 @@ GET /api/scheduling/v1/availability?site_id=…&service_id=…&staff=Falla&at=14
 An off-grid or taken time returns `"can_start":false, "staff":[]`, and booking refuses that same
 start. A bad `at` (not `HH:MM`, e.g. `25:00` or `9am`) → `400 invalid_request`.
 
+### 1.12b Booking grid + nearest alternatives (FASE 3, additive)
+
+The site's **«Intervalo de horarios»** (`sites.scheduling_config.slot_interval_min`: 15, 20, 30 or 60;
+30 for a new site) is the grid of start times the bot and the public booking page offer AND accept,
+counted from local midnight (14:00, 14:30…). `slots`, `free_blocks`, `start_windows` already follow it.
+The team in the Agenda is not held to it (its starts are checked at the exact minute).
+
+- **`exact_time`** (with `?at=`) keeps every field above and adds `on_grid` (is `at` a grid tick),
+  `step_minutes` (the grid) and `alternatives: { before, after }` — the nearest valid starts that day
+  strictly before / after `at`, for the `staff` asked for or any professional. Each is
+  `{ start_at, day, time, start_label, staff:[{id,name}] }` or `null` when there is none that day.
+  They come from the same engine, so each passed every rule (hours, breaks, time off, appointments,
+  buffers, minimum notice, horizon, service duration, closing margin).
+- **A refused booking / reschedule** (`409 unavailable | no_staff | conflict_slot` — same codes,
+  same `error` object) now also carries a top-level `alternatives` block:
+  `{ requested:{day,time,start_label}, on_grid, step_minutes, before, after }`. An off-grid start is
+  `unavailable` with the message `That time is not on the booking grid: appointments start every N
+  minutes. Nearest valid times: HH:MM and HH:MM.` For a reschedule the alternatives are computed for
+  THAT move (the appointment's own time is free for it, its booked duration must fit).
+
+```
+POST /api/scheduling/v1/appointments  { …, "staff":"Falla", "day":"2026-11-16", "time":"14:15" }
+→ 409 {
+  "error": { "code":"unavailable", "message":"That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 14:00 and 14:30. Other times available with Falla that day: …" },
+  "alternatives": {
+    "requested": { "day":"2026-11-16", "time":"14:15", "start_label":"2:15 p. m." },
+    "on_grid": false, "step_minutes": 30,
+    "before": { "start_at":"2026-11-16T19:00:00.000Z", "day":"2026-11-16", "time":"14:00", "start_label":"2:00 p. m.", "staff":[{"id":"…","name":"Falla"}] },
+    "after":  { "start_at":"2026-11-16T19:30:00.000Z", "day":"2026-11-16", "time":"14:30", "start_label":"2:30 p. m.", "staff":[{"id":"…","name":"Falla"}] }
+  }
+}
+```
+
+The public page's refusal (`409 slot_taken`) carries the same `alternatives` with times only (no staff).
+
 ### 1.13 Compact responses + labels for conversational callers (E-4, additive)
 
 The SAFE trims from the output catalog (`docs/machine-api-output-catalog.md`). All additive —

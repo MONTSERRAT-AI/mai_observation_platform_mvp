@@ -11,6 +11,10 @@ export type WeeklyHours = Partial<Record<Weekday, HoursRange[]>>;
 
 /** Per-site scheduling parameters (stored in sites.scheduling_config). */
 export interface SchedulingConfig {
+  /** «Intervalo de horarios» — the BOOKING GRID: the start times the bot (machine API,
+   *  native assistant) and the public booking page offer and accept (14:00, 14:30…), aligned
+   *  to local midnight. The team in the Agenda is NOT held to it (see teamStepMin and the
+   *  exact-start check in src/scheduling/booking.ts). */
   slot_interval_min: number;
   min_notice_min: number;
   booking_horizon_days: number;
@@ -19,12 +23,26 @@ export interface SchedulingConfig {
 }
 
 export const DEFAULT_SCHEDULING_CONFIG: SchedulingConfig = {
-  slot_interval_min: 15,
+  slot_interval_min: 30,
   min_notice_min: 120,
   booking_horizon_days: 30,
   default_buffer_before_min: 0,
   default_buffer_after_min: 0,
 };
+
+/** The «Intervalo de horarios» choices offered in the site settings. A site that already
+ * stores another value keeps it (it is shown, never silently changed). */
+export const SLOT_INTERVAL_OPTIONS = [15, 20, 30, 60] as const;
+
+/** The finest step the Agenda lists start times on. The team may book ANY minute (the booking
+ * check is exact), so its lists are never coarser than this, whatever the booking grid is. */
+export const TEAM_SLOT_STEP_MIN = 15;
+
+/** The step the Agenda's start lists use for a site: its booking grid when finer, else 15 min. */
+export function teamStepMin(cfg: Pick<SchedulingConfig, 'slot_interval_min'>): number {
+  const g = Number.isFinite(cfg.slot_interval_min) && cfg.slot_interval_min > 0 ? cfg.slot_interval_min : TEAM_SLOT_STEP_MIN;
+  return Math.min(g, TEAM_SLOT_STEP_MIN);
+}
 
 /** The site facts the availability engine needs (no DB types leak in). */
 export interface SiteAvailabilityInput {
@@ -63,6 +81,10 @@ export interface AvailabilityRequest {
   to: Date;
   /** "Now" for min-notice/horizon filtering (injected for testability). */
   now: Date;
+  /** EXACT-START mode: test ONLY these starts (any minute) instead of the slot grid. Every
+   *  other rule is identical. Used to validate a team booking/reschedule at the exact time
+   *  the operator chose; the bot and the public page never set it. */
+  exactStarts?: Date[] | null;
 }
 
 /** A per-staff candidate for a start time (its service window depends on its own

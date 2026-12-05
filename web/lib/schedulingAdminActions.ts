@@ -7,7 +7,7 @@ import { resolveClientModuleContext, type PermissionRequirement } from "./client
 import { normalizeServiceDescription } from "./serviceDescription";
 import { checkPublicTitle, publicProfileMessage } from "./staffPublicProfile";
 import { deleteLogo, isR2Configured, uploadServiceImage, uploadStaffPhoto } from "./r2";
-import { DEFAULT_SCHEDULING_CONFIG, type SchedulingConfig, type WeeklyHours } from "@worker/scheduling/types.js";
+import { DEFAULT_SCHEDULING_CONFIG, SLOT_INTERVAL_OPTIONS, type SchedulingConfig, type WeeklyHours } from "@worker/scheduling/types.js";
 import { localWallClockToUtc, utcToZonedParts } from "@worker/scheduling/timezone.js";
 import { loadAvailability } from "@worker/db/repositories/scheduling/availabilityData.js";
 import { dialingRegionForTimezone, normalizeE164 } from "@worker/scheduling/phone.js";
@@ -251,6 +251,14 @@ export async function updateSiteAction(
   if (patch.schedulingConfig) {
     const cfg = sanitizeSchedulingConfig(patch.schedulingConfig);
     if (!cfg.ok) return { ok: false, error: cfg.error };
+    // FASE 3 · «Intervalo de horarios» is one of the offered values — or the one the site
+    // already stores (an older value is kept, never forced; it just can't be newly chosen).
+    if (!(SLOT_INTERVAL_OPTIONS as readonly number[]).includes(cfg.value.slot_interval_min)) {
+      const stored = (await getSiteById(auth.tenantId, id))?.scheduling_config.slot_interval_min;
+      if (cfg.value.slot_interval_min !== stored) {
+        return { ok: false, error: `El intervalo de horarios debe ser ${SLOT_INTERVAL_OPTIONS.join(", ")} min.` };
+      }
+    }
     patch = { ...patch, schedulingConfig: cfg.value };
   }
   const row = await updateSite(auth.tenantId, id, {

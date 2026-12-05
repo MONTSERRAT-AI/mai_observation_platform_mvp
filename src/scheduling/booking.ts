@@ -31,6 +31,7 @@ import {
 } from '../db/repositories/scheduling/appointments.js';
 import { recordSchedulingEvent } from '../db/repositories/scheduling/events.js';
 import { isImmediateStart } from './immediate.js';
+import { isOnGrid } from './availability.js';
 import { checkPastInterval, type PastProblem } from './pastAttendance.js';
 import { isSchedulingBookable, isSchedulingEnabledForUpdate } from '../db/repositories/clientModules.js';
 import { pipelineOnAppointmentStatusChanged, pipelineOnBookingCreated } from '../pipeline/hooks.js';
@@ -87,6 +88,8 @@ export type BookingResult<T> =
       problems?: PastProblem[];
       /** invalid_transition from a status change: the status the appointment is in. */
       from?: AppointmentStatus;
+      /** unavailable only (bot / public page): the start is not on the site's booking grid. */
+      offGrid?: true;
     };
 
 export interface CreateAppointmentInput {
@@ -161,6 +164,29 @@ export interface CreateAppointmentInput {
    * actions, seed) resolves and passes it — there is no scope-less path. */
   scopeClientId: string;
   now?: Date;
+}
+
+/** FASE 3 · «Intervalo de horarios»: the booking grid binds AUTOMATION and the PUBLIC page —
+ * the bot (n8n / machine API) and the booking page offer and accept only its ticks (14:00,
+ * 14:30…). The team in the Agenda («Nueva cita», walk-in, drag / reschedule) may book any
+ * minute: their start is checked exactly, under every other rule. */
+export function bookingGridApplies(origin: AppointmentOrigin | ActorType): boolean {
+  return origin === 'n8n' || origin === 'public';
+}
+
+/** The booking grid of the site an appointment is at (for the off-grid message). */
+async function bookingGridFor(tenantId: string, appointmentId: string): Promise<number> {
+  const r = await query<{ step: number | null }>(
+    `SELECT (si.scheduling_config->>'slot_interval_min')::int AS step
+       FROM appointments a JOIN sites si ON si.id = a.site_id AND si.tenant_id = a.tenant_id
+      WHERE a.tenant_id = $1 AND a.id = $2`,
+    [tenantId, appointmentId],
+  );
+  return r.rows[0]?.step ?? 0;
+}
+
+function offGridMessage(stepMin: number): string {
+  return `That time is not on the booking grid: appointments start every ${stepMin} minutes.`;
 }
 
 /** Two prices as the customer would read them: equal amounts ("60000" = "60000.00"), or
@@ -280,13 +306,21 @@ export async function createAppointment(
       to: new Date(input.startAt.getTime() + 24 * 60 * MS_PER_MIN),
       now,
       ignoreMinNotice: input.immediateWalkIn === true,
+      // FASE 3 · the bot and the public page book only on the site's «Intervalo de horarios»;
+      // the team (agenda, walk-in) books the EXACT minute it chose, under every other rule.
+      exactStart: bookingGridApplies(input.origin) ? null : input.startAt,
     });
     if (!avail) return { ok: false, error: 'not_found', message: 'Service is not offered at this site.' };
     if (input.immediateWalkIn && !isImmediateStart(input.startAt, now, avail.slotIntervalMin)) {
       return { ok: false, error: 'not_immediate', message: 'An immediate walk-in must start now.' };
     }
     const slot = avail.slots.find((s) => s.start_at.getTime() === input.startAt.getTime());
-    if (!slot) return { ok: false, error: 'unavailable', message: 'That time is no longer available.' };
+    if (!slot) {
+      if (bookingGridApplies(input.origin) && !isOnGrid(input.startAt, avail.site.timezone, avail.bookingGridMin)) {
+        return { ok: false, error: 'unavailable', offGrid: true, message: offGridMessage(avail.bookingGridMin) };
+      }
+      return { ok: false, error: 'unavailable', message: 'That time is no longer available.' };
+    }
     const candidate = slot.candidates.find((c) => c.staff_id === (input.staffId ?? slot.staff_id));
     if (!candidate) {
       return { ok: false, error: 'no_staff', message: 'The requested staff is not available for that time.' };
@@ -985,6 +1019,8 @@ export async function rescheduleAppointment(input: RescheduleInput): Promise<Boo
           startAt: input.startAt,
           now,
           excludeAppointmentId: input.appointmentId,
+          // The bot moves only onto the booking grid; the team moves to the exact minute.
+          exact: !bookingGridApplies(input.actorType),
           // The SNAPSHOT, not the service's current timing: the check must test the very
           // interval moveInterval writes below (it used to test the current duration).
           timingOverride: {
@@ -1003,7 +1039,7 @@ export async function rescheduleAppointment(input: RescheduleInput): Promise<Boo
       const blockedUntil = new Date(serviceEnd.getTime() + bAfter * MS_PER_MIN);
 
       if (!check.available) {
-        return { kind: 'unavailable' as const };
+        return { kind: 'unavailable' as const, offGrid: check.offGrid === true };
       }
 
       const moved = await moveInterval(client, input.tenantId, input.appointmentId, {
@@ -1046,6 +1082,10 @@ export async function rescheduleAppointment(input: RescheduleInput): Promise<Boo
       return { ok: false, error: 'invalid_transition', message: `Cannot reschedule a ${outcome.from} appointment.` };
     }
     if (outcome.kind === 'unavailable') {
+      if (outcome.offGrid) {
+        const grid = await bookingGridFor(input.tenantId, input.appointmentId);
+        return { ok: false, error: 'unavailable', offGrid: true, message: offGridMessage(grid) };
+      }
       return { ok: false, error: 'unavailable', message: 'The new time is not available.' };
     }
     if (outcome.kind === 'stale') {
