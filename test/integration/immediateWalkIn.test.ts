@@ -79,6 +79,11 @@ async function scenario() {
 
 type S = Awaited<ReturnType<typeof scenario>>;
 
+/** FASE 3: the agenda lists «ahora» on its own 15-min step, but the bot and the public page book
+ *  only on the site's 30-min grid — round a control start up to it (whole-hour zone offsets, so
+ *  epoch alignment = local-midnight alignment). */
+const onBookingGrid = (d: Date): Date => new Date(Math.ceil(d.getTime() / (INTERVAL_MIN * 60_000)) * INTERVAL_MIN * 60_000);
+
 /** Starts the internal (agenda) availability route offers for a professional, from now. */
 async function internalStarts(s: S, staffId: string, immediate: boolean): Promise<Date[]> {
   const p = new URLSearchParams({
@@ -221,7 +226,7 @@ test('the BOT API keeps the notice near now — even if the body claims a walk-i
   assert.ok(claimed.status >= 400, `a crafted body is refused (got ${claimed.status})`);
   assert.equal(await countAt(s, nowStart), 0, 'the bot booked nothing near now');
   // The control: the same token books fine past the notice (so the refusal above IS the notice).
-  const ok = await send({ start_at: new Date(nowStart.getTime() + 3 * 3_600_000).toISOString() });
+  const ok = await send({ start_at: onBookingGrid(new Date(nowStart.getTime() + 3 * 3_600_000)).toISOString() });
   assert.equal(ok.status, 201, await ok.clone().text());
 });
 
@@ -250,7 +255,7 @@ test('the PUBLIC booking page keeps the notice near now — even if the body cla
   assert.equal(await countAt(s, nowStart), 0, 'the public page booked nothing near now');
 
   // The control: the same page books fine past the notice (so the refusal above IS the notice).
-  const later = new Date(nowStart.getTime() + 3 * 3_600_000);
+  const later = onBookingGrid(new Date(nowStart.getTime() + 3 * 3_600_000));
   const ok = await send({ start_at: later.toISOString() });
   assert.equal(ok.status, 201, await ok.clone().text());
 });
