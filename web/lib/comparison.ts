@@ -9,10 +9,10 @@
  *  - The previous value is 0 (a % would be infinite): the same reference, «oct: $0».
  *  - No comparison window («Todo») or no value: nothing.
  */
-import { MES_ABBR } from "@worker/metrics/period.js";
+import { MES_ABBR, type PeriodKind } from "@worker/metrics/period.js";
 
 export interface ComparablePeriod {
-  kind: "month" | "week" | "rolling" | "custom" | "all";
+  kind: PeriodKind;
   inProgress: boolean;
   compare: { label: string; fromDay: string } | null;
   /** The current window, to tell whether the comparison is in another year. */

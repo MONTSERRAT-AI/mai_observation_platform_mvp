@@ -29,7 +29,7 @@ export const PERIOD_MAX_CUSTOM_DAYS = 366;
 /** Leads opened within this many days can still advance (the Pipeline's «en curso» note). */
 export const PERIOD_SETTLING_DAYS = 14;
 
-export type PeriodKind = 'month' | 'week' | 'rolling' | 'custom' | 'all';
+export type PeriodKind = 'day' | 'month' | 'week' | 'rolling' | 'custom' | 'all';
 
 /** A resolved window: local days (both included) + the UTC instants [fromIso, toIso). */
 export interface PeriodWindow {
@@ -45,7 +45,7 @@ export interface PeriodWindow {
 }
 
 export interface MetricsPeriod {
-  /** The canonical URL value: "this_month" | "last_month" | "YYYY-MM" | "this_week" | "last_7|30|90" | "custom" | "all". */
+  /** The canonical URL value: "today" | "this_month" |"last_month" | "YYYY-MM" | "this_week" | "last_7|30|90" | "custom" | "all". */
   key: string;
   kind: PeriodKind;
   /** Null only for «Todo». */
@@ -248,6 +248,12 @@ function tryResolve(
     return done(key, 'month', monthWindow(y, m, tz), monthWindow(py, pm, tz), monthPhrases(y, m));
   }
 
+  // fase-4: «Hoy» — today's local day, compared with yesterday (the previous equivalent period).
+  if (key === 'today') {
+    const yesterday = addDays(today, -1);
+    return done(key, 'day', windowOf(today, today, tz, 'Hoy'), windowOf(yesterday, yesterday, tz, 'Ayer'), { of: 'de hoy', in: 'hoy' });
+  }
+
   if (key === 'this_week') {
     const mon = addDays(today, 1 - isoWeekday(today));
     const prevMon = addDays(mon, -7);
@@ -301,6 +307,17 @@ export function periodPresetOptions(opts: { allowAll?: boolean } = {}): PeriodOp
 export function periodMenuOptions(opts: { allowAll?: boolean } = {}): PeriodOption[] {
   const keep = new Set(['this_month', 'last_month', 'last_7', 'last_30', 'all']);
   return periodPresetOptions(opts).filter((o) => keep.has(o.key));
+}
+
+/**
+ * fase-4 — the period menu of the professional's dashboard («Mi rendimiento», «Rendimiento por
+ * profesional»): a barber thinks in today, this week and this month (docs/ux/filters.md). Same
+ * resolver, same keys; only the menu differs.
+ */
+export function professionalPeriodMenuOptions(): PeriodOption[] {
+  // «Hoy» is offered only here; the shared presets (every other screen's menu) stay as they were.
+  const all = [{ key: 'today', label: 'Hoy', group: 'preset' as const }, ...periodPresetOptions()];
+  return ['today', 'this_week', 'this_month', 'last_month'].map((k) => all.find((o) => o.key === k)!);
 }
 
 /**

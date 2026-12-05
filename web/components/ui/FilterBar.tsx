@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Popover } from "@/components/ui/Popover";
 import type { Period, PeriodOption, ResolveOptions } from "@/lib/pipelinePeriod";
-import { stepPeriodKey } from "@/lib/filterBar";
+import { stepPeriodByWindow, stepPeriodKey } from "@/lib/filterBar";
 import { customRangeError, localToday, periodMenuOptions } from "@worker/metrics/period.js";
 
 /**
@@ -98,6 +98,8 @@ export function PeriodFilter({
   customRules,
   tz = "America/Bogota",
   disabled = false,
+  options,
+  stepBy = "month",
 }: {
   period: Period;
   months: PeriodOption[];
@@ -108,20 +110,32 @@ export function PeriodFilter({
   customRules?: ResolveOptions;
   tz?: string;
   disabled?: boolean;
+  /** The menu's presets when a screen has its own (fase-4: Hoy, Esta semana, Este mes, Mes pasado). */
+  options?: PeriodOption[];
+  /** "month" (every results screen): ‹ › step a calendar month. "window" (fase-4): a day steps a
+   *  day, a week a week, a month a month. */
+  stepBy?: "month" | "window";
 }) {
   const today = localToday(new Date(), tz);
-  const prev = stepPeriodKey(period, months, -1, today);
-  const next = stepPeriodKey(period, months, 1, today);
+  const step = (dir: -1 | 1) => {
+    if (stepBy === "window") return stepPeriodByWindow(period, months, dir, today);
+    const key = stepPeriodKey(period, months, dir, today);
+    return key ? { key } : null;
+  };
+  const prev = step(-1);
+  const next = step(1);
+  const days = period.window?.days ?? 0;
+  const unit = stepBy !== "window" || period.kind === "month" ? "Mes" : days === 1 ? "Día" : days === 7 ? "Semana" : "Periodo";
   return (
     <StepperFilter
       label={label}
       value={period.controlLabel}
-      prev={prev ? () => onPeriod(prev) : null}
-      next={next ? () => onPeriod(next) : null}
-      prevLabel="Mes anterior"
-      nextLabel="Mes siguiente"
+      prev={prev ? () => onPeriod(prev.key, prev.from, prev.to) : null}
+      next={next ? () => onPeriod(next.key, next.from, next.to) : null}
+      prevLabel={`${unit} anterior`}
+      nextLabel={`${unit} siguiente`}
       disabled={disabled}
-      menu={({ close }) => <PeriodMenu period={period} allowAll={allowAll} onPeriod={onPeriod} close={close} rules={customRules} today={today} />}
+      menu={({ close }) => <PeriodMenu period={period} allowAll={allowAll} options={options} onPeriod={onPeriod} close={close} rules={customRules} today={today} />}
     />
   );
 }
@@ -198,9 +212,10 @@ export function MenuDivider() {
 
 const FIELD = "h-[40px] w-full rounded-lg border border-line-strong bg-surface px-2.5 text-[13px] text-foreground outline-none transition focus:border-foreground lg:h-[34px]";
 
-function PeriodMenu({ period, allowAll, onPeriod, close, rules, today }: {
+function PeriodMenu({ period, allowAll, options, onPeriod, close, rules, today }: {
   period: Period;
   allowAll: boolean;
+  options?: PeriodOption[];
   onPeriod: (key: string, from?: string, to?: string) => void;
   close: () => void;
   rules?: ResolveOptions;
@@ -220,7 +235,7 @@ function PeriodMenu({ period, allowAll, onPeriod, close, rules, today }: {
   const active = activeKey === lastMonth ? "last_month" : activeKey;
   return (
     <div className="flex flex-col gap-0.5" data-period-menu>
-      {periodMenuOptions({ allowAll }).map((o) => (
+      {(options ?? periodMenuOptions({ allowAll })).map((o) => (
         <MenuItem key={o.key} active={active === o.key} onClick={() => { onPeriod(o.key); close(); }}>
           {o.label}
         </MenuItem>

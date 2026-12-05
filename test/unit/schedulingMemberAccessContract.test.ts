@@ -47,8 +47,8 @@ test('access.ts: the deny-by-default predicates encode the role matrix', () => {
   assert.match(access, /export function isClientOwner[\s\S]*scope\.clientRole === "owner" && scope\.memberClientId === clientId/);
   // Fail closed: a member MUST carry a valid client role (system or a resolvable custom one).
   assert.match(access, /return \{ ok: false \}; \/\/ unknown \/ absent client role → deny/);
-  // The Profesional role is the agenda only — what a staff login could do before.
-  assert.deepEqual([...SYSTEM_ROLE_PERMISSIONS.staff].sort(), ['agenda.book', 'agenda.view']);
+  // The Profesional role is the agenda (what a staff login could do before) + its OWN performance (fase-4).
+  assert.deepEqual([...SYSTEM_ROLE_PERMISSIONS.staff].sort(), ['agenda.book', 'agenda.view', 'performance.own']);
 });
 
 test('scheduling actions: staff book their OWN column only; every write re-checks it', () => {

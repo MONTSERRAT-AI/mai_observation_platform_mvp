@@ -124,6 +124,10 @@ export const PERMISSIONS = [
   { key: "analytics.view", area: "results", module: null, requires: [], label: "Ver resultados", help: "Ver el Dashboard de valor y las analíticas técnicas." },
   { key: "analytics.assumptions", area: "results", module: null, requires: ["analytics.view"], label: "Proponer supuestos de valor", help: "Proponer el ticket medio y demás supuestos con los que se calcula el valor." },
   { key: "analytics.assumptions.confirm", area: "results", module: null, requires: ["analytics.view"], sensitive: true, label: "Confirmar supuestos de valor", help: "Confirmar en nombre del negocio los supuestos con los que se calcula el valor." },
+  // fase-4: «Mi rendimiento». Only a professional login (bound to its own staff profile) uses it,
+  // and the server reads ONLY that profile's numbers (web/lib/performanceAccess.ts). Never another
+  // professional's, never commissions. Seeing every professional is analytics.view.
+  { key: "performance.own", area: "results", module: "scheduling", requires: ["agenda.view"], label: "Ver su rendimiento", help: "Una cuenta de profesional ve lo que cobró por sus servicios, cuántos hizo y su ocupación. Solo lo suyo." },
   // ── Configuración ──────────────────────────────────────────────────────────────
   { key: "settings.sites", area: "settings", module: "scheduling", requires: [], label: "Sedes", help: "Crear, editar, activar y desactivar sedes." },
   { key: "settings.rules", area: "settings", module: "scheduling", requires: [], label: "Reglas de reserva", help: "Antelación mínima, ventana de reserva y demás reglas de la agenda." },
@@ -255,7 +259,8 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleKey, ReadonlySet<Permissi
     "products.stock",
     "campaigns.view",
   ]),
-  staff: new Set<PermissionKey>(["agenda.view", "agenda.book"]),
+  // fase-4: + performance.own — the professional's own «Mi rendimiento» (own numbers only).
+  staff: new Set<PermissionKey>(["agenda.view", "agenda.book", "performance.own"]),
 };
 
 /**

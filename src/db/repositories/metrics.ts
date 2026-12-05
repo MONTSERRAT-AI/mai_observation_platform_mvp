@@ -48,6 +48,9 @@ export interface OutcomeFilter {
 export interface OutcomeRow {
   service_id?: string;
   service_name?: string | null;
+  /** fase-4: the service's colour key (services.color) and family, for the colour resolver. */
+  service_color?: string | null;
+  service_category?: string | null;
   staff_id?: string;
   staff_name?: string | null;
   origin?: string;
@@ -89,7 +92,7 @@ const STATE = appointmentStateSql('a', '$3');
 
 const GROUP_COLS: Record<OutcomeGroup, { select: (tzParam: string, basisCol: string) => string; group: (basisCol: string, tzParam: string) => string }> = {
   service: {
-    select: () => `a.service_id, COALESCE(max(sv.name), max(a.service_name_snapshot)) AS service_name`,
+    select: () => `a.service_id, COALESCE(max(sv.name), max(a.service_name_snapshot)) AS service_name, max(sv.color) AS service_color, max(sv.category) AS service_category`,
     group: () => 'a.service_id',
   },
   staff: { select: () => `a.staff_id, max(st.name) AS staff_name`, group: () => 'a.staff_id' },
@@ -165,7 +168,14 @@ export async function appointmentOutcomes(tenantId: string, clientId: string, w:
     params,
   );
   return r.rows.map((x) => ({
-    ...(groups.includes('service') ? { service_id: x.service_id as string, service_name: (x.service_name as string | null) ?? null } : {}),
+    ...(groups.includes('service')
+      ? {
+          service_id: x.service_id as string,
+          service_name: (x.service_name as string | null) ?? null,
+          service_color: (x.service_color as string | null) ?? null,
+          service_category: (x.service_category as string | null) ?? null,
+        }
+      : {}),
     ...(groups.includes('staff') ? { staff_id: x.staff_id as string, staff_name: (x.staff_name as string | null) ?? null } : {}),
     ...(groups.includes('origin') ? { origin: x.origin as string } : {}),
     ...(groups.includes('day') ? { day: x.day as string } : {}),

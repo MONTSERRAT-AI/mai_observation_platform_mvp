@@ -76,8 +76,10 @@ test('system roles translate the previous behaviour exactly (no permission added
     'agenda.block', 'agenda.book', 'agenda.view', 'campaigns.view', 'contacts.edit', 'contacts.export', 'contacts.view',
     'inbox.reply', 'inbox.view', 'payments.record', 'payments.view', 'pipeline.edit', 'pipeline.view', 'products.stock', 'products.view',
   ]);
-  // Profesional: the agenda only.
-  assert.deepEqual([...SYSTEM_ROLE_PERMISSIONS.staff].sort(), ['agenda.book', 'agenda.view']);
+  // Profesional: the agenda, and (fase-4) its OWN performance — never results of anyone else.
+  assert.deepEqual([...SYSTEM_ROLE_PERMISSIONS.staff].sort(), ['agenda.book', 'agenda.view', 'performance.own']);
+  assert.ok(!SYSTEM_ROLE_PERMISSIONS.staff.has('analytics.view') && !SYSTEM_ROLE_PERMISSIONS.staff.has('commissions.view'), 'a professional never sees the team or commissions');
+  assert.ok(!SYSTEM_ROLE_PERMISSIONS.setter.has('performance.own') && !SYSTEM_ROLE_PERMISSIONS.setter.has('analytics.view'), 'Recepción has no performance screen');
   // Agency: everything but the business-only confirmation.
   assert.ok(!AGENCY_PERMISSIONS.has('analytics.assumptions.confirm'));
   assert.equal(AGENCY_PERMISSIONS.size, ALL_PERMISSION_KEYS.length - 1);
