@@ -15,6 +15,8 @@ mock.module(url('next/cache'),{namedExports:{revalidatePath:()=>{},revalidateTag
 // Only the read side fails. Permission, client/module/site/staff scoping and the
 // availability engine below still run against the isolated test database.
 mock.module('../../src/db/repositories/scheduling/occupancyReads.ts',{namedExports:{
+  occupancyDays:async()=>{throw new Error('read connection lost');},
+  sumOccupancyByStaff:()=>[],
   occupancyTotalsByStaff:async()=>{throw new Error('read connection lost');},
   freeMinutesByStaff:async()=>{throw new Error('read connection lost');},
   occupancySeriesByStaff:async()=>{throw new Error('read connection lost');},
