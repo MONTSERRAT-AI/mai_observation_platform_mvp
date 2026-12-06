@@ -71,12 +71,12 @@ sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
 | Métrica (id) | Línea (en el ⓘ) | Universo | Fecha | Dinero | Excluye | Pantallas |
 |---|---|---|---|---|---|---|
 | **Citas** (`citas`) | Citas {de mes} · todas las fuentes, sin canceladas | citas no canceladas de bot, página, agenda y sin cita previa = atendidas + no llegaron + sin cerrar + próximas | `start_at` | — | canceladas | Ventas |
-| **Atendidas** (`atendidas`) | Citas {de mes} marcadas como atendidas | `status = 'completed'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos), Rendimiento |
+| **Atendidas** (`atendidas`) | Citas {de mes} marcadas como atendidas | `status = 'completed'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos), Rendimiento, Mi día |
 | **No llegaron** (`no_llegaron`) | Citas {de mes} marcadas como inasistencia | `status = 'no_show'` | `start_at` | — | — | Ventas, Valor, Ocupación (minutos) |
 | **Sin cerrar** (`sin_cerrar`) | Citas {de mes} que ya pasaron y nadie cerró | agendadas o confirmadas con `service_end_at ≤ ahora` | `start_at` | precio de lista, solo como referencia | canceladas | Ventas, Valor, Agenda, Pipeline |
-| **Próximas** (`proximas`) | Citas {de mes} que todavía no ocurren | agendadas o confirmadas con `service_end_at > ahora` | `start_at` | — | sin cerrar | Ventas, Valor |
+| **Próximas** (`proximas`) | Citas {de mes} que todavía no ocurren | agendadas o confirmadas con `service_end_at > ahora` | `start_at` | — | sin cerrar | Ventas, Valor, Mi día |
 | **Canceladas** (`canceladas`) | Citas {de mes} canceladas | `status = 'cancelled'`, siempre aparte de «Citas» | `start_at` | — | — | Ventas, Valor |
-| **Cobrado en servicios** (`cobrado_servicios`) | Citas {de mes} · cobrado registrado, sin productos | líneas de servicio de los pagos registrados de las citas del periodo, por el profesional de la cita | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ventas, Rendimiento |
+| **Cobrado en servicios** (`cobrado_servicios`) | Citas {de mes} · cobrado registrado, sin productos | líneas de servicio de los pagos registrados de las citas del periodo, por el profesional de la cita | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ventas, Rendimiento, Mi día |
 | **Cobrado en productos** (`cobrado_productos`) | Citas {de mes} · productos cobrados | líneas de producto de esos pagos, por producto y por vendedor | `start_at` | `payment_lines.line_total` (producto) | anulados | Ventas |
 | **Ticket promedio** (`ticket_promedio`) | Cobrado en servicios ÷ citas cobradas {de mes} | cobrado en servicios ÷ citas con una línea de servicio cobrada | `start_at` | cobrado | productos, citas sin cobro | Ventas, Rendimiento |
 | **Ocupación** (`ocupacion`) | Minutos con citas ÷ minutos de horario {de mes} | minutos de servicio de citas no canceladas (sin cerrar incluidas: el tiempo se reservó) dentro del horario ÷ minutos de horario de profesionales que reciben reservas | día local del turno | — | canceladas, preparación | Ocupación, Rendimiento |
@@ -175,6 +175,25 @@ Invariantes (`test/integration/performance.test.ts`, `src/scripts/performanceChe
    de los %).
 4. Cada cifra = un conteo independiente en SQL directo sobre citas, pagos y líneas (y la tabla de
    ocupación), para dos profesionales y un mes.
+
+### 2.6 Mi día (fase-4b)
+
+El inicio del profesional (docs/ux/my-day.md): **hoy**, siempre, en la zona horaria de su sede.
+**No hay métricas nuevas:** tres del §2.1 con su nombre de siempre, restringidas a sus citas de hoy.
+
+- **Las tres cifras:** Cobrado en servicios (`cobrado_servicios`), Atendidas (`atendidas`) y Próximas
+  (`proximas`: sus citas de hoy agendadas o confirmadas que aún no terminan, la que está en curso
+  incluida). Solo el valor; la referencia va en el ⓘ.
+- **Referencia:** el **mismo día de la semana pasada** (un viernes con el viernes anterior), no ayer:
+  los días de una barbería no se parecen entre sí. Hoy está en curso, así que es una cifra de
+  referencia, nunca un % (§1.3). `myDayPeriod` en `src/metrics/period.ts`.
+- **La lista del día** no es una métrica: es la Agenda de hoy (su columna), con las mismas citas que
+  ve en ella, de prueba incluidas. «Sin cerrar» (D3) va primero.
+- **Quién la ve:** solo una cuenta de profesional con `performance.own` (y `agenda.view`); el
+  servidor lee únicamente su propio perfil. El Dueño sigue en «Rendimiento por profesional».
+
+Invariantes (`test/integration/myDay.test.ts`): cada cifra de hoy = un conteo independiente en SQL
+directo; atendidas + no llegaron + sin cerrar + próximas = citas; nada de otro profesional entra.
 
 **Cuándo un universo distinto es legítimo.** El Pipeline y Campañas miden **cohortes** a propósito:
 sirven para ver la conversión de lo que entró. Por eso dicen siempre «ventas que entraron en

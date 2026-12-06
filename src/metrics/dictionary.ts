@@ -103,7 +103,7 @@ const D: MetricDefinition[] = [
     universe: "appointments.status = 'completed'",
     dateBasis: 'appointment',
     money: '—',
-    screens: ['Ventas', 'Valor de la automatización', 'Ocupación (en minutos)', 'Rendimiento'],
+    screens: ['Ventas', 'Valor de la automatización', 'Ocupación (en minutos)', 'Rendimiento', 'Mi día'],
   },
   {
     id: 'no_llegaron',
@@ -136,7 +136,7 @@ const D: MetricDefinition[] = [
     universe: "appointments.status IN ('scheduled','confirmed') AND service_end_at > ahora",
     dateBasis: 'appointment',
     money: '—',
-    screens: ['Ventas', 'Valor de la automatización'],
+    screens: ['Ventas', 'Valor de la automatización', 'Mi día'],
   },
   {
     id: 'canceladas',
@@ -158,7 +158,7 @@ const D: MetricDefinition[] = [
     universe: 'líneas de servicio de pagos registrados de las citas del periodo',
     dateBasis: 'appointment',
     money: "payment_lines.line_total (kind = 'service') de pagos con status = 'recorded'",
-    screens: ['Ventas', 'Rendimiento'],
+    screens: ['Ventas', 'Rendimiento', 'Mi día'],
   },
   {
     id: 'cobrado_productos',

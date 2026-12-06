@@ -69,3 +69,29 @@ export async function performanceReads(i: PerformanceReadInput): Promise<Perform
     team: teamOutcomes && teamOcc ? { outcomes: teamOutcomes, occupancy: teamOcc } : null,
   };
 }
+
+/* ──────────────────────────────────────────────────────────── «Mi día» ── */
+
+export interface MyDayReadInput {
+  tenantId: string;
+  clientId: string;
+  now: Date;
+  /** Today and the same weekday a week before (src/metrics/period.ts myDayPeriod). */
+  today: PerformanceWindow;
+  lastWeek: PerformanceWindow;
+  /** The professional — always the login's own (web/lib/myDayData.ts). */
+  staffId: string;
+}
+
+/**
+ * fase-4b — the tiles of «Mi día» (docs/data/metrics.md §2.6): the same dictionary metrics as the
+ * dashboard (`appointmentTotals`, filtered by `staffId` in SQL), over today and over the same weekday
+ * last week. Nothing about anyone else is read.
+ */
+export async function myDayTotals(i: MyDayReadInput): Promise<{ today: OutcomeRow; lastWeek: OutcomeRow }> {
+  const [today, lastWeek] = await Promise.all([
+    appointmentTotals(i.tenantId, i.clientId, i.today, i.now, { basis: 'start', staffId: i.staffId }),
+    appointmentTotals(i.tenantId, i.clientId, i.lastWeek, i.now, { basis: 'start', staffId: i.staffId }),
+  ]);
+  return { today, lastWeek };
+}

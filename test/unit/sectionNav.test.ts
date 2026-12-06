@@ -181,11 +181,11 @@ test('setter (reception): operations only — no settings, roster, results or au
   assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Clientes', 'Agenda', 'Productos', 'Campañas', 'Resultados']);
 });
 
-test('staff: «Mi rendimiento» first, then their own agenda + occupancy + sales, and nothing else; never on another client', () => {
-  assert.deepEqual(shape(member('staff', ALL)), { results: ['performance'], agenda: ['calendar', 'occupancy', 'sales'] });
-  assert.deepEqual(rail(member('staff', ALL)), ['Mi rendimiento', 'Agenda']);
+test('staff: «Mi día» first (its month one tap away), then their own agenda + occupancy + sales, and nothing else; never on another client', () => {
+  assert.deepEqual(shape(member('staff', ALL)), { results: ['my-day', 'performance'], agenda: ['calendar', 'occupancy', 'sales'] });
+  assert.deepEqual(rail(member('staff', ALL)), ['Mi día', 'Agenda']);
   const [perf, agenda] = buildSections(member('staff', ALL));
-  assert.deepEqual([perf.kind, perf.href, perf.block], ['link', `/clients/${A}/scheduling/rendimiento`, 1]);
+  assert.deepEqual([perf.kind, perf.href, perf.block], ['link', `/clients/${A}/scheduling/mi-dia`, 1]);
   assert.deepEqual(agenda.pages.map((p) => p.label), ['Mi agenda', 'Mi ocupación', 'Mi actividad'], 'the simplified professional view');
   // Without performance.own (e.g. an agency override of the role) the professional keeps the agenda only.
   assert.deepEqual(shape(member('staff', ALL, { permissions: ['agenda.view', 'agenda.book'] })), { agenda: ['calendar', 'occupancy', 'sales'] });
@@ -245,6 +245,7 @@ test('locate marks section + page on a direct link, including the legacy routes'
   assert.deepEqual(at('/scheduling/ocupacion'), { section: 'results', page: 'occupancy' });
   assert.deepEqual(at('/scheduling/ventas'), { section: 'results', page: 'sales' });
   assert.deepEqual(at('/scheduling/rendimiento'), { section: 'results', page: 'performance' });
+  assert.deepEqual(at('/scheduling/mi-dia'), { section: 'results', page: 'my-day' });
   assert.deepEqual(at('/costos-ia'), { section: 'results', page: 'ai-costs' });
   assert.deepEqual(at('/pipeline'), { section: 'contacts', page: 'pipeline' });
   assert.deepEqual(at('/webhooks'), { section: 'tools', page: 'webhooks' });
@@ -283,9 +284,9 @@ test('booking-page: old ?tab= links become section anchors; only known tabs map'
   assert.equal(schedulingHref('a b', 'rules'), '/clients/a%20b/scheduling/rules');
 });
 
-test('landing: staff → «Mi rendimiento», setter → inbox, owner → value dashboard', () => {
+test('landing: staff → «Mi día», setter → inbox, owner → value dashboard', () => {
   const land = (r: SystemRoleKey) => memberLandingPath(A, { permissions: SYSTEM_ROLE_PERMISSIONS[r], staffBound: r === 'staff' });
-  assert.equal(land('staff'), `/clients/${A}/scheduling/rendimiento`);
+  assert.equal(land('staff'), `/clients/${A}/scheduling/mi-dia`);
   assert.equal(memberLandingPath(A, { permissions: ['agenda.view', 'agenda.book'], staffBound: true }), `/clients/${A}/scheduling/agenda`, 'without performance.own: the agenda');
   assert.equal(memberLandingPath(A, { permissions: ['agenda.view', 'performance.own'], staffBound: false }), `/clients/${A}/scheduling/agenda`, 'performance.own lands only a bound login');
   assert.equal(land('setter'), `/clients/${A}/inbox`);

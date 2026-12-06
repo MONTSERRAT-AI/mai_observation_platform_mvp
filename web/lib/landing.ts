@@ -4,7 +4,7 @@
  * It reads WHAT THE LOGIN MAY DO (its permissions), never the role's name:
  *
  *   results (analytics.view)            → the client's Dashboard de valor  (Dueño)
- *   a professional login (performance.own) → «Mi rendimiento»             (Profesional, fase-4)
+ *   a professional login (performance.own) → «Mi día», today          (Profesional, fase-4b)
  *   a professional login (agenda.view)  → their agenda
  *   inbox.view                          → the client inbox                 (Recepción)
  *   then contacts → agenda → products → campaigns → users, whichever the role has;
@@ -25,8 +25,8 @@ export function memberLandingPath(memberClientId: string, access: LandingAccess)
     access.permissions instanceof Set ? access.permissions.has(k) : (access.permissions as readonly string[]).includes(k);
   const c = (p: string) => `/clients/${memberClientId}${p}`;
   if (has("analytics.view")) return c("/analytics");
-  // fase-4: a professional's home is «Mi rendimiento» (its own numbers); without it, its agenda.
-  if (access.staffBound && has("agenda.view") && has("performance.own")) return c("/scheduling/rendimiento");
+  // fase-4b: a professional's home is «Mi día» (today, its own); without performance.own, its agenda.
+  if (access.staffBound && has("agenda.view") && has("performance.own")) return c("/scheduling/mi-dia");
   if (access.staffBound && has("agenda.view")) return c("/scheduling/agenda");
   if (has("inbox.view")) return c("/inbox");
   if (has("contacts.view")) return c("/contacts");

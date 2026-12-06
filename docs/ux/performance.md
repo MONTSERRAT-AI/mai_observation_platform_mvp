@@ -8,7 +8,7 @@ docs/ux/filters.md.
 
 | Who | Screen | Route |
 | --- | --- | --- |
-| Profesional (`performance.own`, bound to its staff profile) | «Mi rendimiento», **his home** (landing + first rail link) | `/clients/:id/scheduling/rendimiento` |
+| Profesional (`performance.own`, bound to its staff profile) | «Mi rendimiento», his month: one tap from his home «Mi día» («Ver mi mes», docs/ux/my-day.md); opens on Este mes | `/clients/:id/scheduling/rendimiento` |
 | Dueño, agency (`analytics.view`) | Resultados → «Rendimiento por profesional» | same route, `?pro=<staff id>` |
 | Recepción | no access (neither key) | 404 |
 
@@ -43,4 +43,4 @@ No explanatory sentences anywhere. Empty states are a word or two («Sin servici
 - Desktop (`lg`): four tiles in one row; the chart (2/3) beside the services (1/3), top-aligned; the
   team in full width.
 - `test/unit/performanceLayout.test.ts` checks all of this in Chrome, at 390 px and 1280 px, in light
-  and dark, and on the professional's «Hoy» home.
+  and dark, and on the professional's own «Hoy».

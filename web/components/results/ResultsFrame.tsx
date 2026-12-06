@@ -15,6 +15,8 @@ export async function ResultsFrame({clientId,current,children}:{clientId:string;
   ]);
   const [crm,scheduling]=modules.map(r=>r.status==='fulfilled'&&r.value);
   const pages:ResultsPage[]=[];
+  // fase-4b: a professional's home first (web/lib/myDayData.ts: bound + performance.own + agenda.view).
+  if(scheduling&&scope.schedulingStaffId&&can(scope,'performance.own',clientId)&&can(scope,'agenda.view',clientId)) pages.push('my-day');
   if(crm&&can(scope,'pipeline.view',clientId)) pages.push('pipeline');
   if(scheduling&&can(scope,'agenda.view',clientId)) pages.push('occupancy','sales');
   // fase-4: the same rule as web/lib/performanceAccess.ts (a bound professional: performance.own).
