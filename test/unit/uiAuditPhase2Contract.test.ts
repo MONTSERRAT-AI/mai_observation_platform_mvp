@@ -14,7 +14,7 @@ const SCREENS: Array<[string, string]> = [
   ['components/scheduling/staff/StaffWorkspace.tsx', 'Equipo'],
   ['components/scheduling/schedule/HoursScreen.tsx', 'Horarios'],
   ['components/scheduling/settings/RulesScreen.tsx', 'Reglas'],
-  ['components/scheduling/OccupancyPanel.tsx', 'Ocupación'],
+  ['components/scheduling/OccupancyScreen.tsx', 'Ocupación'],
   ['components/scheduling/settings/BookingPageScreen.tsx', 'Página de reservas'],
 ];
 
@@ -48,17 +48,15 @@ test('the permission comes from the server, per page', () => {
     assert.ok(read(`app/clients/[clientId]/scheduling/${page}/page.tsx`).includes('can(scope, "settings.sites", client.id)'), page);
   }
   assert.ok(read('app/clients/[clientId]/scheduling/agenda/page.tsx').includes('canManageSites={can(scope, "settings.sites", client.id)}'));
-  assert.equal((read('lib/occupancyData.ts').match(/canSites: can\(scope, "settings\.sites", client\.id\)/g) ?? []).length, 2, 'both occupancy results');
+  assert.equal((read('lib/occupancyScreen.ts').match(/canSites: can\(scope, "settings\.sites", client\.id\)/g) ?? []).length, 1, 'the occupancy scope');
 });
 
 test('no controls for a frame that cannot fill', () => {
-  const occ = read('components/scheduling/OccupancyPanel.tsx');
-  // The reference layout places controls inside the data branch rather than a
-  // SurfaceHeader action slot. Keep the functional no-site rule, not that slot.
-  const noSitesBranch = occ.slice(occ.indexOf('{noSites?<section'), occ.indexOf(":state==='loading'?"));
-  assert.ok(noSitesBranch.includes('<NoSitesState') && noSitesBranch.includes('canManageSites={canSites}'), 'Ocupación uses the shared permission-aware no-site state');
-  assert.ok(!/occ-chart-controls|occ-period|<Segments|<select/.test(noSitesBranch), 'Ocupación offers no period, map or site controls without a site');
-  assert.ok(occ.includes('filters={noSites?null:<FilterBar'), 'the period and site controls exist only with a site (fase-1 A: they live in the header bar)');
+  const occ = read('components/scheduling/OccupancyScreen.tsx');
+  const noSitesBranch = occ.slice(occ.indexOf('view.state === "no_sites" ? ('), occ.indexOf(') : view.state === "error"'));
+  assert.ok(noSitesBranch.includes('<NoSitesState') && noSitesBranch.includes('canManageSites={view.canSites}'), 'Ocupación uses the shared permission-aware no-site state');
+  assert.ok(!/<FilterBar|<select|<Tabs/.test(noSitesBranch), 'Ocupación offers no period, filter or tab without a site');
+  assert.ok(occ.includes('view.state === "no_sites" ? null : ('), 'the bar exists only with a site (fase-1 A: it lives in the header)');
   const bp = read('components/scheduling/settings/BookingPageScreen.tsx');
   assert.match(bp, /\{preview \? \(\s*<button[\s\S]*?Ocultar vista previa/, 'no preview toggle without a preview');
 });

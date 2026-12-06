@@ -82,6 +82,7 @@ sustituye por el periodo («de noviembre», «en los últimos 30 días»…).
 | **Ocupación** (`ocupacion`) | Minutos con citas ÷ minutos de horario {de mes} | minutos de servicio de citas no canceladas (sin cerrar incluidas: el tiempo se reservó) dentro del horario ÷ minutos de horario de profesionales que reciben reservas | día local del turno | — | canceladas, preparación | Ocupación, Rendimiento |
 | **Cobrado en servicios por quien cobró** (`cobrado_servicios_vendedor`) | Citas {de mes} · cobrado registrado, por quien vendió | lo mismo que «Cobrado en servicios», atribuido a quien vendió cada línea (`payment_lines.staff_id`); el total de la sede es igual | `start_at` | `payment_lines.line_total` (servicio) | anulados, productos | Ocupación |
 | **Cobrado por hora de horario** (`ventas_por_hora`) | Cobrado en servicios ÷ horas de horario {de mes} | cobrado en servicios por quien cobró ÷ horas de horario | día local | cobrado | productos | Ocupación |
+| **Horas libres próximos 7 días** (`horas_libres`) | Horario sin citas desde ahora hasta el final del séptimo día | horario de profesionales que reciben reservas desde ahora hasta el final de hoy + 6 días − minutos de servicio de citas no canceladas (unión, recortada al horario) | ahora → fin del día local hoy + 6 | — | canceladas, lo ya pasado de hoy, preparación | Ocupación (Avanzada) |
 
 ### 2.2 La automatización (bot de WhatsApp + página de reservas)
 
@@ -213,6 +214,11 @@ lo demás (el total del profesional, la sede, el calendario, la serie) es una su
   creó su perfil (los días anteriores no se inventan). Un día ya guardado para un profesional en
   cualquier sede no se vuelve a calcular (quien cambió de sede nunca cuenta dos veces).
 - **Sin backfill.** Como los huecos se calculan al leer, no hace falta escribir en producción.
+- **La pantalla (fase-5 B, docs/ux/occupancy.md).** Las tarjetas, el calendario y «Avanzada» son
+  sumas de esos mismos días (`web/lib/occupancyScreen.ts`). El mapa día × hora cubre exactamente los
+  (profesional, día) que cuentan los totales (Σ celdas = el periodo). El detalle de un día muestra
+  los minutos del calendario y la línea del día (`src/occupancy/timeline.ts`). «Horas libres
+  próximos 7 días» (`horas_libres`) se calcula desde ahora con los mismos insumos.
 
 Invariantes (`test/integration/occupancyComplete.test.ts`, `src/scripts/occupancyCheck.ts`):
 

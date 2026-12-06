@@ -26,7 +26,9 @@ const METRICS_SCREEN_FILES = [
   'src/outbound/snapshot.ts',
   // the screen loaders
   'web/lib/salesData.ts',
-  'web/lib/occupancyData.ts',
+  'web/lib/occupancyScreen.ts',
+  'src/db/repositories/scheduling/occupancyReads.ts',
+  'src/occupancy/timeline.ts',
   'web/lib/valueDashboard.ts',
   'web/lib/campaignResultsData.ts',
   'web/lib/pipelinePeriod.ts',

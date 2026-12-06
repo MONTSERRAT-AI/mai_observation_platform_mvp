@@ -41,7 +41,7 @@ test('MetricLine is the dictionary line for the period, nothing else', async () 
 
 const SCREENS: Array<{ file: string; ids: string[] }> = [
   { file: 'web/components/scheduling/SalesPanel.tsx', ids: ['citas', 'atendidas', 'ticket_promedio', 'cobrado_servicios', 'cobrado_productos'] },
-  { file: 'web/components/scheduling/OccupancyPanel.tsx', ids: ['ocupacion'] },
+  { file: 'web/components/scheduling/OccupancyScreen.tsx', ids: ['ocupacion'] },
   // fase-1 D: the always-$0 list-price lines (valor_reservado, asistieron_sin_cobro) left the summary.
   { file: 'web/components/pipeline/PipelinePanel.tsx', ids: ['conversion_pago', 'cobrado_cohorte', 'ventas_cita_sin_cerrar'] },
   { file: 'web/components/campaigns/CampaignResults.tsx', ids: ['cobrado_cohorte', 'ventas_entraron'] },
@@ -66,7 +66,7 @@ test('same metric, same name: the old labels are gone from the results screens',
   const banned: Array<[string, RegExp]> = [
     ['web/components/scheduling/SalesPanel.tsx', /label="Reservas"|"Reservas"|reservas no canceladas|de las reservas/],
     ['web/lib/salesResults.ts', /"Reservas"/],
-    ['web/components/scheduling/OccupancyPanel.tsx', /'Servicios cobrados'/],
+    ['web/components/scheduling/OccupancyScreen.tsx', /'Servicios cobrados'/],
     ['web/components/pipeline/PipelinePanel.tsx', /<span>llegaron a pago<\/span>|ventas iniciadas/],
     ['web/components/campaigns/CampaignResults.tsx', /label="Ventas"|>Ventas<|"Ventas"\)/],
     ['web/components/value/ValueDashboard.tsx', /Qué excluye/],
