@@ -23,6 +23,7 @@ export type MetricId =
   | 'ocupacion'
   | 'cobrado_servicios_vendedor'
   | 'ventas_por_hora'
+  | 'horas_libres'
   // the automation (bot + booking page)
   | 'reservas_automatizacion'
   | 'valor_automatizacion'
@@ -213,6 +214,17 @@ const D: MetricDefinition[] = [
     universe: 'cobrado en servicios por quien cobró ÷ horas de horario',
     dateBasis: 'shift_day',
     money: 'cobrado en servicios',
+    screens: ['Ocupación'],
+  },
+  {
+    id: 'horas_libres',
+    label: 'Horas libres próximos 7 días',
+    line: () => 'Horario sin citas desde ahora hasta el final del séptimo día',
+    counts: 'El horario de cada profesional desde este momento hasta el final del sexto día después de hoy que ninguna cita ocupa (el tiempo de servicio de las citas agendadas, confirmadas, atendidas o con inasistencia). Es lo que todavía se puede reservar esta semana.',
+    excludes: `Canceladas (liberan su tiempo), el tiempo ya pasado de hoy, tiempos de preparación y ${TEST_NOTE}.`,
+    universe: 'turnos de profesionales que reciben reservas − minutos de servicio de citas no canceladas',
+    dateBasis: 'shift_day',
+    money: '—',
     screens: ['Ocupación'],
   },
   {

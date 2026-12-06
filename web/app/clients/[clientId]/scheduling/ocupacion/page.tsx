@@ -1,16 +1,14 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { loadOccupancyView } from "@/lib/occupancyData";
+import { loadOccupancyScreen } from "@/lib/occupancyScreen";
 import { OccupancyPanel } from "@/components/scheduling/OccupancyPanel";
-import { ResultsFrame } from '@/components/results/ResultsFrame';
-import { resultsQaEnabled, resultsQaState } from '@/lib/resultsQa';
-import { makeOccupancyReferenceFixture } from '@/lib/occupancyReference';
+import { ResultsFrame } from "@/components/results/ResultsFrame";
 
 /**
- * JP-8 §3 — the Ocupación screen (client level, in the Agenda area). Gating + the whole payload come
- * from `loadOccupancyView`: `agenda.view` under the scheduling module (indistinguishable 404 on
- * failure), a staff login sees only its own site + row, and money is attached only for a viewer with
- * `analytics.view`. Every number traces to the rollup, which traces to the availability engine.
+ * fase-5 B — the Ocupación screen (docs/ux/occupancy.md). Gating and the whole payload come from
+ * `loadOccupancyScreen`: `agenda.view` under the scheduling module (an indistinguishable 404 on
+ * failure), a professional login sees only itself, money only with `analytics.view`. Every number
+ * is a sum of the metrics module's day rows (docs/data/metrics.md §2.7).
  */
 export default async function OcupacionPage({
   params,
@@ -22,14 +20,11 @@ export default async function OcupacionPage({
   await connection();
   const { clientId } = await params;
   const sp = await searchParams;
-  const qa=resultsQaEnabled();
-  const res = await loadOccupancyView(clientId, { vista:sp.vista,month:sp.mes,g: sp.g, d: sp.d, site: sp.site, staff: sp.staff, hideMoney:qa&&sp.qaMoney==='0' });
+  const res = await loadOccupancyScreen(clientId, { period: sp.period, from: sp.from, to: sp.to, site: sp.site, pro: sp.pro, tab: sp.tab });
   if (!res.ok) notFound();
-  // The fixture comes after the real client/module/site/professional gate. It
-  // never expands an account's access, and is unavailable outside explicit QA.
-  const view=qa&&sp.qaData!=='real'?makeOccupancyReferenceFixture(resultsQaState(sp),res.view.canMoney,{
-    isStaff:res.view.isStaff,staffId:res.view.isStaff?res.view.heatmapStaffId??res.view.rows[0]?.staffId:sp.staff,
-    anchor:sp.d,siteId:res.view.selectedSiteId??undefined,vista:sp.vista,g:sp.g,month:sp.mes,
-  }):res.view;
-  return <ResultsFrame clientId={res.clientId} current="occupancy"><OccupancyPanel clientId={res.clientId} clientName={res.clientName} canSites={res.canSites} view={view} /></ResultsFrame>;
+  return (
+    <ResultsFrame clientId={res.view.clientId} current="occupancy">
+      <OccupancyPanel view={res.view} />
+    </ResultsFrame>
+  );
 }

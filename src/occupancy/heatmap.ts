@@ -46,8 +46,11 @@ export async function buildOccupancyHeatmap(params: {
   staffIds: string[];
   fromDay: string;
   toDay: string;
+  /** fase-5 B: only these days per professional (the days `occupancyDays` counts), so Σ cells =
+   *  the period's totals. Absent = every day of the range. */
+  daysByStaff?: Map<string, Set<string>>;
 }): Promise<OccupancyHeatmap> {
-  const { tenantId, clientId, siteId, staffIds, fromDay, toDay } = params;
+  const { tenantId, clientId, siteId, staffIds, fromDay, toDay, daysByStaff } = params;
   const grid = emptyGrid();
   const site = await getSiteById(tenantId, siteId);
   if (!site || staffIds.length === 0) return { grid, fromDay, toDay };
@@ -77,9 +80,11 @@ export async function buildOccupancyHeatmap(params: {
   };
 
   for (const staffId of staffIds) {
-    const load = await loadStaffDays(tenantId, clientId, siteId, staffId, days);
+    const mine = daysByStaff ? days.filter((d) => daysByStaff.get(staffId)?.has(d)) : days;
+    if (mine.length === 0) continue;
+    const load = await loadStaffDays(tenantId, clientId, siteId, staffId, mine);
     if (!load) continue;
-    for (const day of days) {
+    for (const day of mine) {
       const shift = normalize(load.shiftByDay.get(day) ?? []);
       if (shift.length > 0) addSpans(shift, day, 'availableMin');
       const appts = load.apptsByDay.get(day) ?? [];

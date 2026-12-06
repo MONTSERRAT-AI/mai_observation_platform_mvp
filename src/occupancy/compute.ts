@@ -154,6 +154,46 @@ export async function loadStaffDays(
   return { tz, shiftByDay, apptsByDay };
 }
 
+/** The per-day figures of one professional over a set of local days, computed straight from the
+ *  source (the availability engine for the schedule, the appointments, the recorded service money).
+ *  Shared by the rollup writer (`recomputeStaffDays`) and the read path that fills a day the rollup
+ *  does not have (`occupancyDayRows`), so both produce the very same numbers. `null` when the source
+ *  is gone (site/staff deleted, or the staff moved sites). */
+export async function computeStaffDays(
+  tenantId: string,
+  clientId: string,
+  siteId: string,
+  staffId: string,
+  days: string[],
+): Promise<Map<string, OccupancyMetrics> | null> {
+  const out = new Map<string, OccupancyMetrics>();
+  if (days.length === 0) return out;
+  const uniqueDays = [...new Set(days)].sort();
+  const load = await loadStaffDays(tenantId, clientId, siteId, staffId, uniqueDays);
+  if (!load) return null;
+  const { tz, shiftByDay, apptsByDay } = load;
+  const from = localMidnight(uniqueDays[0], tz);
+  const to = localMidnightAfter(uniqueDays[uniqueDays.length - 1], tz);
+  const collected = await collectedServiceBySellerDay(tenantId, clientId, staffId, from, to, tz);
+  for (const day of uniqueDays) {
+    const minutes = occupancyMinutesForDay(shiftByDay.get(day) ?? [], apptsByDay.get(day) ?? []);
+    out.set(day, { ...minutes, collectedAmount: collected.get(day) ?? '0' });
+  }
+  return out;
+}
+
+/** A day with nothing at all (no schedule, no appointment, no money): the rollup stores no row. */
+export function isEmptyOccupancyDay(m: OccupancyMetrics): boolean {
+  return (
+    m.availableMin === 0 &&
+    m.bookedMin === 0 &&
+    m.attendedMin === 0 &&
+    m.noShowMin === 0 &&
+    m.outsideHoursMin === 0 &&
+    Number(m.collectedAmount) === 0
+  );
+}
+
 /**
  * Recompute the rollup for one professional on a specific set of local days. Reuses the availability
  * engine (`loadExplainExceptions` + `explainStaffStatus`) for capacity, so the numbers can never
@@ -168,30 +208,15 @@ export async function recomputeStaffDays(
 ): Promise<void> {
   if (days.length === 0) return;
   const uniqueDays = [...new Set(days)].sort();
-
-  const load = await loadStaffDays(tenantId, clientId, siteId, staffId, uniqueDays);
+  const computed = await computeStaffDays(tenantId, clientId, siteId, staffId, uniqueDays);
   // Source gone (site/staff deleted, or staff moved sites): the day has no capacity here — clear it.
-  if (!load) {
+  if (!computed) {
     for (const day of uniqueDays) await deleteStaffDayOccupancy({ tenantId, clientId, siteId, staffId, day });
     return;
   }
-  const { tz, shiftByDay, apptsByDay } = load;
-  const from = localMidnight(uniqueDays[0], tz);
-  const to = localMidnightAfter(uniqueDays[uniqueDays.length - 1], tz);
-  const collected = await collectedServiceBySellerDay(tenantId, clientId, staffId, from, to, tz);
-
   for (const day of uniqueDays) {
-    const minutes = occupancyMinutesForDay(shiftByDay.get(day) ?? [], apptsByDay.get(day) ?? []);
-    const collectedAmount = collected.get(day) ?? '0';
-    const metrics: OccupancyMetrics = { ...minutes, collectedAmount };
-    const empty =
-      minutes.availableMin === 0 &&
-      minutes.bookedMin === 0 &&
-      minutes.attendedMin === 0 &&
-      minutes.noShowMin === 0 &&
-      minutes.outsideHoursMin === 0 &&
-      Number(collectedAmount) === 0;
-    if (empty) await deleteStaffDayOccupancy({ tenantId, clientId, siteId, staffId, day });
+    const metrics = computed.get(day)!;
+    if (isEmptyOccupancyDay(metrics)) await deleteStaffDayOccupancy({ tenantId, clientId, siteId, staffId, day });
     else await upsertStaffDayOccupancy({ tenantId, clientId, siteId, staffId, day }, metrics);
   }
 }

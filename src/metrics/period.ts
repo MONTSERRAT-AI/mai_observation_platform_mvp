@@ -320,7 +320,16 @@ export function professionalPeriodMenuOptions(): PeriodOption[] {
   return ['today', 'this_week', 'this_month', 'last_month'].map((k) => all.find((o) => o.key === k)!);
 }
 
-const WEEKDAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+/**
+ * fase-5 — the period menu of Ocupación: a month (its calendar), a week (one row), the last 30 days
+ * and Personalizado. Same resolver, same keys; ‹ › step by the period's own length.
+ */
+export function occupancyPeriodMenuOptions(): PeriodOption[] {
+  const all = periodPresetOptions();
+  return ['this_month', 'last_month', 'this_week', 'last_30'].map((k) => all.find((o) => o.key === k)!);
+}
+
+const WEEKDAY_NAMES =['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 
 /**
  * fase-4b — «Mi día»: today's local day, compared with the SAME WEEKDAY one week before (a Friday
