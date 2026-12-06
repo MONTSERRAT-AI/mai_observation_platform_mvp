@@ -39,6 +39,7 @@ export type PageId =
   | "calendar"
   | "occupancy"
   | "sales"
+  | "my-day"
   | "performance"
   | "team"
   | "hours"
@@ -150,19 +151,23 @@ export function buildSections(ctx: NavContext): NavSection[] {
   /** May this login use `key` on the client in view? (A member, only on its own.) */
   const p = (key: string) => forOwnClient && permissions.includes(key);
 
-  // A PROFESSIONAL login: their own performance (fase-4, their home) and their own agenda.
+  // A PROFESSIONAL login: «Mi día» (fase-4b, their home — today; «Mi rendimiento», the month, is one
+  // tap away from it and marks the same item) and their own agenda.
   if (staffBound) {
     if (!(forOwnClient && has("scheduling") && p("agenda.view"))) return [];
     const performance: NavSection[] = p("performance.own")
       ? [{
           id: "results",
-          label: "Mi rendimiento",
+          label: "Mi día",
           block: 1,
-          href: c("/scheduling/rendimiento"),
+          href: c("/scheduling/mi-dia"),
           kind: "link",
-          aliases: ["Rendimiento", "Lo que cobré"],
+          aliases: ["Hoy", "Mi rendimiento", "Rendimiento", "Lo que cobré"],
           homeHref: null,
-          pages: [{ id: "performance", label: "Mi rendimiento", href: c("/scheduling/rendimiento") }],
+          pages: [
+            { id: "my-day", label: "Mi día", href: c("/scheduling/mi-dia") },
+            { id: "performance", label: "Mi rendimiento", href: c("/scheduling/rendimiento") },
+          ],
         }]
       : [];
     return [
@@ -284,6 +289,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/scheduling\/ocupacion(?:\/|$)/, section: "results", page: "occupancy" },
   { re: /^\/scheduling\/ventas(?:\/|$)/, section: "results", page: "sales" },
   { re: /^\/scheduling\/rendimiento(?:\/|$)/, section: "results", page: "performance" },
+  { re: /^\/scheduling\/mi-dia(?:\/|$)/, section: "results", page: "my-day" },
   { re: /^\/scheduling\/agenda(?:\/|$)/, section: "agenda", page: "calendar" },
   { re: /^\/scheduling\/staff(?:\/|$)/, section: "agenda", page: "team" },
   { re: /^\/scheduling\/(?:hours|exceptions|availability)(?:\/|$)/, section: "agenda", page: "hours" },

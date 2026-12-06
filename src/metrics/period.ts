@@ -320,6 +320,36 @@ export function professionalPeriodMenuOptions(): PeriodOption[] {
   return ['today', 'this_week', 'this_month', 'last_month'].map((k) => all.find((o) => o.key === k)!);
 }
 
+const WEEKDAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+
+/**
+ * fase-4b — «Mi día»: today's local day, compared with the SAME WEEKDAY one week before (a Friday
+ * with the previous Friday; a barber's days are not alike, yesterday is no reference). Not a menu
+ * option: «Mi día» is always today. Today is in progress until midnight, so the comparison is shown
+ * as a reference figure, never as a percentage (§1.3).
+ */
+export function myDayPeriod(now: Date, tz: string): MetricsPeriod {
+  const today = localToday(now, tz);
+  const prev = addDays(today, -7);
+  const w = windowOf(today, today, tz, 'Hoy');
+  const c = windowOf(prev, prev, tz, `El ${WEEKDAY_NAMES[isoWeekday(prev) - 1]} pasado`);
+  const inProgress = Date.parse(w.toIso) > now.getTime();
+  return {
+    key: 'today',
+    kind: 'day',
+    window: w,
+    compare: c,
+    inProgress,
+    label: 'Hoy',
+    compareLine: `Hoy${inProgress ? ' (en curso)' : ''} vs ${c.label.toLowerCase()}`,
+    ofPhrase: 'de hoy',
+    inPhrase: 'hoy',
+    customFrom: '',
+    customTo: '',
+    fellBack: false,
+  };
+}
+
 /**
  * The month options: the current month back to the first month with data (never stopping short of
  * the previous month, which is always offered), most recent first. Months are local to `tz`.
