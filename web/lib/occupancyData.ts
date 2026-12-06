@@ -4,9 +4,12 @@ import { listSites } from "@worker/db/repositories/scheduling/sites.js";
 import { listStaff } from "@worker/db/repositories/scheduling/staff.js";
 import {
   freeMinutesByStaff,
+  occupancyDays,
   occupancySeriesByStaff,
   occupancyTotalsByStaff,
   occupancyCalculatedAt,
+  sumOccupancyByStaff,
+  type OccupancyDays,
 } from "@worker/db/repositories/scheduling/occupancyReads.js";
 import { buildOccupancyHeatmap, type OccupancyHeatmap } from "@worker/occupancy/heatmap.js";
 import { localDayKey } from "@worker/occupancy/compute.js";
@@ -22,7 +25,7 @@ import {
   type RawTotals,
 } from "./occupancyView";
 import { occupancyBusyDays, occupancyBusyHours, occupancyDailyFromHeatmap, occupancyHoursForDay, type OccupancyResultsData, occupancyHistoryBuckets } from './occupancyResults';
-import {resolveOccupancyNavigation,occupancyMonthWeekBuckets,occupancyYearMonthStarts,occupancyHasMissingDays} from './occupancyNavigation';
+import {resolveOccupancyNavigation,occupancyMonthWeekBuckets,occupancyYearMonthStarts} from './occupancyNavigation';
 import { resolveMetricsPeriod } from "@worker/metrics/period.js";
 import { occupancyPct } from "./occupancyView";
 
@@ -136,14 +139,16 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
   // Keep historical buckets separate from the chosen period and next-seven-day
   // window. A missing historical calculation must not become a fabricated zero.
   const reads = await Promise.allSettled([
-    occupancyTotalsByStaff(tenantId, client.id, period.from, period.to, selectedSite.id),
+    occupancyDays(tenantId, client.id, period.from, period.to, { siteId: selectedSite.id }),
     freeMinutesByStaff(tenantId, client.id, today, freeTo, selectedSite.id),
     occupancySeriesByStaff(tenantId, client.id, trendStarts[0] ?? period.from, period.to, granularity==='year'?'month':granularity, selectedSite.id),
     occupancySeriesByStaff(tenantId, client.id, yearScope.from, yearScope.to, 'day', selectedSite.id),
     occupancyCalculatedAt(tenantId, client.id, selectedSite.id, staffList.map(s=>s.id), period.from, period.to),
     prevMonth ? occupancyTotalsByStaff(tenantId, client.id, prevMonth.fromDay, prevMonth.toDay, selectedSite.id) : Promise.resolve(null),
   ]);
-  const totals = reads[0].status === 'fulfilled' ? reads[0].value as RawTotals[] : [];
+  // fase-5 A: the period is complete (the rollup, filled from the source where it has no row).
+  const periodDays = reads[0].status === 'fulfilled' ? reads[0].value as OccupancyDays : null;
+  const totals: RawTotals[] = periodDays ? sumOccupancyByStaff(periodDays.rows) : [];
   const free = reads[1].status === 'fulfilled' ? reads[1].value as Array<{staff_id:string;free_min:number}> : [];
   const buckets = reads[2].status === 'fulfilled' ? reads[2].value as RawBucket[] : [];
   const historical = reads[3].status === 'fulfilled' ? reads[3].value as RawBucket[] : [];
@@ -184,16 +189,14 @@ export async function loadOccupancyView(clientId: string, params: OccupancyParam
       : null;
   } catch { heatmapFailed = true; }
   const scopedHistory = historical.filter(b=>allowedIds.has(b.staff_id) && (!heatmapStaffId || b.staff_id===heatmapStaffId));
-  const missingStaffIds = staffList.filter(s=>!totalsMap.has(s.id)).map(s=>s.id);
-  const nextMissingStaffIds = staffList.filter(s=>!freeMap.has(s.id)).map(s=>s.id);
+  // Only a day that could not be computed at all is missing; a closed day is 0 minutes of schedule.
+  const missingStaffIds = periodDays ? [...new Set(periodDays.unavailable.map(u=>u.staff_id))].filter(id=>allowedIds.has(id)) : staffList.map(s=>s.id);
+  const nextMissingStaffIds = reads[1].status === 'rejected' ? staffList.map(s=>s.id) : [];
   const failed = reads.some(r=>r.status==='rejected') || heatmapFailed;
   const weeks = occupancyMonthWeekBuckets(scopedHistory, monthAnchor);
   const months = occupancyHistoryBuckets(scopedHistory, monthStarts, 'month');
+  // fase-5 A: no «Datos incompletos» banner — the data is complete; an uncomputable day is a neutral empty day.
   const notes: string[] = [];
-  if(missingStaffIds.length) notes.push('Falta el cálculo guardado de '+missingStaffIds.length+' profesional(es) en el periodo; sus cifras aparecen sin dato.');
-  if((navigation.level==='weeks'&&weeks.some(w=>w.missing))||(navigation.level==='months'&&months.some(m=>m.missing))) notes.push('Hay periodos sin cálculo guardado. Sus cifras aparecen sin dato; no significan 0 %.');
-  if((navigation.level==='weeks'||navigation.level==='months')&&occupancyHasMissingDays(historical,staffList.map(s=>s.id),period.from,period.to)) notes.push('El resumen y el histórico usan sólo los días con cálculo guardado; no cubren todo el periodo. El mapa consulta los horarios y citas del periodo seleccionado.');
-  if(nextMissingStaffIds.length) notes.push('El cálculo de los próximos siete días está incompleto; el tiempo mostrado incluye solo los cálculos disponibles.');
   // Changing only the map's focus must not empty an otherwise populated site.
   const noCapacity = !failed && (staffList.length===0 || (rows.every(r=>r.availableMin===0) && !!heatmap && heatmap.grid.every(row=>row.every(c=>c.availableMin===0))));
   const results: OccupancyResultsData = {

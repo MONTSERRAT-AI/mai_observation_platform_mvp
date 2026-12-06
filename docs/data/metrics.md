@@ -195,6 +195,38 @@ El inicio del profesional (docs/ux/my-day.md): **hoy**, siempre, en la zona hora
 Invariantes (`test/integration/myDay.test.ts`): cada cifra de hoy = un conteo independiente en SQL
 directo; atendidas + no llegaron + sin cerrar + próximas = citas; nada de otro profesional entra.
 
+### 2.7 Ocupación: completa y una sola (fase-5)
+
+`ocupacion` (§2.1) es la misma cifra en Ocupación y en Rendimiento: las dos pantallas leen
+`occupancyDays` (`src/db/repositories/scheduling/occupancyReads.ts`), un día por profesional, y todo
+lo demás (el total del profesional, la sede, el calendario, la serie) es una suma de esos días.
+
+- **Completa.** La tabla diaria guardada (`staff_day_occupancy`) es el camino rápido, pero no guarda
+  fila para un día sin nada (un día cerrado) y solo mantiene fresca la ventana −35 / +30 días. Cada
+  día del periodo que la tabla no tiene, para un profesional que recibe reservas, se calcula en el
+  momento desde la fuente, con el mismo código que escribe la tabla (`computeStaffDays`); no se
+  escribe nada. Por eso un periodo normal no tiene «Sin dato»: **un día cerrado es un día con 0
+  minutos de horario**. Un día es «no disponible» solo si ese cálculo falla; se muestra vacío, neutro,
+  nunca como 0 % ni con un aviso.
+- **Quién cuenta.** Cada profesional con días guardados en el periodo (quien ya se fue conserva su
+  historia), más cada profesional activo que recibe reservas en una sede activa, desde el día en que se
+  creó su perfil (los días anteriores no se inventan). Un día ya guardado para un profesional en
+  cualquier sede no se vuelve a calcular (quien cambió de sede nunca cuenta dos veces).
+- **Sin backfill.** Como los huecos se calculan al leer, no hace falta escribir en producción.
+
+Invariantes (`test/integration/occupancyComplete.test.ts`, `src/scripts/occupancyCheck.ts`):
+
+1. Cada profesional que recibe reservas tiene cada día del periodo; ningún día dos veces.
+2. Un día calculado = el mismo día guardado después de recalcularlo.
+3. Σ días = el periodo (por profesional y para la sede); sede = Σ minutos de los profesionales.
+4. Minutos con citas + fuera de horario = los minutos de servicio de sus citas no canceladas ni de
+   prueba, contados aparte en SQL.
+5. Rendimiento (`performanceReads`) = Ocupación, por profesional y para el equipo.
+
+```
+DATABASE_URL=… npx tsx src/scripts/occupancyCheck.ts --tenant <uuid> --client <uuid> --period 2026-11
+```
+
 **Cuándo un universo distinto es legítimo.** El Pipeline y Campañas miden **cohortes** a propósito:
 sirven para ver la conversión de lo que entró. Por eso dicen siempre «ventas que entraron en
 noviembre» y «cobrado de esas ventas», nunca solo «cobrado». Valor de la automatización mide la

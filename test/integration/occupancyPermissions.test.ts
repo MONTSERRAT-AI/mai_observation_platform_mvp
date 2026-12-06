@@ -153,7 +153,8 @@ test('calendar drill-down keeps totals, charts and month-boundary day scope alig
   const year=await loadOccupancyView(s.clientId,{vista:'meses',d:days[0]});assert.ok(year.ok);if(!year.ok)return;
   assert.equal(year.view.results?.level,'months');assert.equal(year.view.period.from,'2020-01-01');assert.equal(year.view.period.to,'2020-12-31');
   assert.equal(year.view.siteTotal?.bookedMin,360);assert.equal(year.view.results?.months.find(m=>m.key==='2020-11-01')?.bookedMin,60);assert.equal(year.view.results?.months.find(m=>m.key==='2020-12-01')?.bookedMin,300);
-  assert.equal(year.view.results?.state,'partial');assert.ok(year.view.results?.notes.some(n=>n.includes('no cubren todo el periodo')),'a few known days cannot be presented as a complete year');
+  // fase-5 A: no «Datos incompletos» banner. Days before the professionals existed are not data.
+  assert.equal(year.view.results?.state,'normal');assert.deepEqual(year.view.results?.notes,[]);
   const month=await loadOccupancyView(s.clientId,{vista:'semanas',d:days[0]});assert.ok(month.ok);if(!month.ok)return;
   assert.equal(month.view.siteTotal?.bookedMin,60);assert.equal(month.view.results?.weeks.reduce((n,w)=>n+(w.bookedMin??0),0),60);
   const week=await loadOccupancyView(s.clientId,{vista:'semana',d:days[0],month:'2020-11'});assert.ok(week.ok);if(!week.ok)return;
