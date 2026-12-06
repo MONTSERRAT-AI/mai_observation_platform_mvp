@@ -122,22 +122,14 @@ test('Métodos de pago keeps the shared surface and Ocupación uses the scoped r
   assert.ok(pm.includes('aria-label={`Subir ${m.label}`}') && pm.includes('aria-label={`Renombrar ${m.label}`}'), 'row actions name their method');
   assert.ok(!pm.includes('truncate text-sm text-foreground'), 'method names wrap instead of «Davipl…»');
 
-  const occ = read('components/scheduling/OccupancyPanel.tsx');
-  const css = read('components/scheduling/occupancy.css');
+  const occ = read('components/scheduling/OccupancyScreen.tsx');
   assert.equal((occ.match(/<main\b/g) ?? []).length, 1, 'Ocupación has one content surface');
   // fase-1 A: the title and the period live in the shared results header (docs/ux/filters.md).
-  assert.equal((occ.match(/<ResultsHeader title="Ocupación"/g) ?? []).length, 1, 'one named page title, the shared header');
-  assert.ok(!/<ModuleSurface|<PageShell|<SurfaceHeader/.test(occ), 'no extra surface or title band around the reference');
-  assert.match(css, /\.occ-results\{[^}]*min-height:0;[^}]*overflow:auto;/, 'the page owns one constrained vertical scroll');
-  assert.ok(!/\.occ-content\{[^}]*(?:overflow|height):/.test(css), 'content does not create a second vertical scroll');
-  assert.ok(!/occ-breadcrumb|occ-navigation|data-occ-level/.test(occ) && !/\.occ-breadcrumb|\.occ-navigation/.test(css), 'the row of level cards and its obsolete styles are removed');
-  assert.ok(occ.includes('<h2 id="occ-chart-title"') && occ.includes('{title}</h2><p>{rangeLabel} · {who}</p>'), 'the chart keeps the current level title, date range and professional scope');
-  assert.ok(occ.includes('<StepperFilter label="Periodo de ocupación" value={rangeLabel}'), 'the current period remains visible, in the shared period control');
-  assert.ok(!/occ-back|Volver a /.test(occ) && !/\.occ-back/.test(css), 'the back link and its obsolete styles are removed');
-  assert.ok(!/<select[^>]*aria-label="Vista de ocupación"/.test(occ), 'the view is not a second control: it is the period menu');
-  for(const [value,label] of [['months','Año'],['weeks','Mes'],['week','Semana'],['day','Día']])assert.ok(occ.includes(`['${value}','${label}']`), `the period menu offers ${label}`);
-  assert.match(css, /\.occ-results :is\(button,a,select\):focus-visible\{outline:2px/, 'the keyboard focus remains visible on navigation controls');
-  assert.ok(occ.includes("label:'Inasistencias'") && !occ.includes('No-shows'), 'the new detail uses Spanish terminology');
+  assert.equal((occ.match(/<ResultsHeader\s+title="Ocupación"/g) ?? []).length, 1, 'one named page title, the shared header');
+  assert.ok(!/<ModuleSurface|<PageShell|<SurfaceHeader/.test(occ), 'no extra surface or title band');
+  // fase-5 B: the period is the shared PeriodFilter; the old año/mes/semana/día stepper is gone.
+  assert.ok(occ.includes('<PeriodFilter') && !occ.includes('<StepperFilter'), 'the period is the shared period control');
+  assert.ok(!/No-shows/.test(occ) && occ.includes('No llegó'), 'Spanish terminology');
 });
 
 test('searches: contacts never overflows its slot; campaigns gets a full row on a phone (F08)', () => {

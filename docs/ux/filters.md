@@ -41,8 +41,9 @@ button: 44 px on touch widths, 36 px from `lg`.
     listed. Old links with other keys (esta semana, últimos 90 días, a month) keep working.
   - The window is always resolved on the server (`resolveMetricsPeriod`): the control only picks a
     key. Default: the current calendar month; comparison: the previous one (D2).
-  - A screen with its own calendar (Ocupación: año / mes / semana / día) uses `StepperFilter`, the
-    same control with its own steps and menu.
+  - Ocupación (fase-5, docs/ux/occupancy.md) uses `PeriodFilter` with its own menu
+    (`occupancyPeriodMenuOptions()`: Este mes, Mes pasado, Esta semana, Últimos 30 días,
+    Personalizado) and `stepBy="window"`. `StepperFilter` stays for a screen with its own steps.
 - **Other filters** (`FilterSelect`): compact dropdowns («Profesional», «Origen», «Sede»).
   - At the default the control shows the filter's name, quietly.
   - With a choice it shows the choice («Andrés») with an ink border. Nothing else is written.

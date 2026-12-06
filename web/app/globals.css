@@ -2833,3 +2833,61 @@ textarea.c5-field { height: auto; padding: 10px 12px; line-height: 1.4; font-var
 @media (prefers-reduced-motion: reduce) {
   [data-mai-mascot] [data-mai-body], [data-mai-mascot] [data-mai-eye], [data-mai-mascot] [data-mai-eyes] { animation: none !important; transition: none; transform: none !important; }
 }
+
+/*
+ * fase-5 B — the Ocupación scale (docs/ux/occupancy.md). ONE sequential hue, five steps, light to
+ * dark: 0–19, 20–39, 40–59, 60–79, 80+ %. The same steps paint the team cards' bars, the calendar
+ * days and the «Avanzada» heatmap, so a colour means the same thing everywhere on the screen. Every
+ * coloured cell also prints its %, so colour is never the only carrier. Dark mode has its own steps
+ * (low = close to the surface, high = bright), not an automatic flip. Only tokens change per theme.
+ */
+.occ-scale {
+  --occ-1: #e6f5ef;
+  --occ-2: #a8dcc8;
+  --occ-3: #5bb898;
+  --occ-4: #17806a;
+  --occ-5: #0b5a47;
+  --occ-1-ink: #12151b;
+  --occ-2-ink: #12151b;
+  --occ-3-ink: #12151b;
+  --occ-4-ink: #ffffff;
+  --occ-5-ink: #ffffff;
+  --occ-hatch-a: #f4f5f7;
+  --occ-hatch-b: #e6e8ec;
+  --occ-free: #dfe3e8;
+}
+.dark .occ-scale {
+  --occ-1: #1b2b26;
+  --occ-2: #1d4a3d;
+  --occ-3: #1f6f58;
+  --occ-4: #2aa384;
+  --occ-5: #5fd4ae;
+  --occ-1-ink: #ededed;
+  --occ-2-ink: #ededed;
+  --occ-3-ink: #ededed;
+  --occ-4-ink: #101012;
+  --occ-5-ink: #101012;
+  --occ-hatch-a: #1d1d20;
+  --occ-hatch-b: #2a2a2e;
+  --occ-free: #2c2c31;
+}
+
+.occ-step-1 { background-color: var(--occ-1); color: var(--occ-1-ink); }
+.occ-step-2 { background-color: var(--occ-2); color: var(--occ-2-ink); }
+.occ-step-3 { background-color: var(--occ-3); color: var(--occ-3-ink); }
+.occ-step-4 { background-color: var(--occ-4); color: var(--occ-4-ink); }
+.occ-step-5 { background-color: var(--occ-5); color: var(--occ-5-ink); }
+.occ-fill-1 { background-color: var(--occ-1); }
+.occ-fill-2 { background-color: var(--occ-2); }
+.occ-fill-3 { background-color: var(--occ-3); }
+.occ-fill-4 { background-color: var(--occ-4); }
+.occ-fill-5 { background-color: var(--occ-5); }
+/* The lightest step sits on white: a hairline keeps it a shape. */
+.occ-step-1, .occ-fill-1 { box-shadow: inset 0 0 0 1px var(--line); }
+
+/* A closed day / an hour with no schedule: hatched, never a colour of the scale. */
+.occ-closed {
+  background-image: repeating-linear-gradient(135deg, var(--occ-hatch-a) 0 4px, var(--occ-hatch-b) 4px 8px);
+  color: var(--muted);
+}
+.occ-free { background-color: var(--occ-free); }

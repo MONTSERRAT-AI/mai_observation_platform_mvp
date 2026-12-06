@@ -116,7 +116,7 @@ const SCREENS = [
   'web/components/scheduling/SalesPanel.tsx',
   'web/components/value/ValueDashboard.tsx',
   'web/components/pipeline/PipelinePanel.tsx',
-  'web/components/scheduling/OccupancyPanel.tsx',
+  'web/components/scheduling/OccupancyScreen.tsx',
   'web/components/campaigns/CampaignResults.tsx',
 ];
 
