@@ -587,6 +587,7 @@ erDiagram
         integer buffer_after_min
         boolean featured "las 2-3 estrella del agente IA"
         text category "CHECK color|grooming|cut|feature"
+        text color "fase-2 A: CHECK 12 claves de paleta; NULL = el de su familia"
         boolean active
     }
     site_services {

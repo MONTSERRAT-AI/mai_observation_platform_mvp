@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { dataQualityNotice, fmtMoney, fmtPct, fmtRoas, lastClosedMonthKey, metricsRow, safeDiv, sumRows } from '../../web/lib/campaignMetrics.js';
+import { dataQualityNotice, fmtMoney, fmtPct, fmtRoas, metricsRow, safeDiv, sumRows } from '../../web/lib/campaignMetrics.js';
 import { zonedPartsToUtc } from '../../src/scheduling/timezone.js';
 
 const TZ = 'America/Bogota';
@@ -34,12 +34,6 @@ test('totals recompute ratios from sums (never average the ratios)', () => {
   const b = metricsRow(cohort({ leads: 9, paid: 0, ventas: '0' }), 900, true); // roas 0
   assert.equal(sumRows([a, b], true).money?.roas, 0.3);
   assert.equal(sumRows([a, b], true).money?.costPerLead, 100);
-});
-
-test('default period: the last closed month in the business timezone', () => {
-  assert.equal(lastClosedMonthKey(new Date('2026-11-11T12:00:00Z'), TZ), '2026-10');
-  assert.equal(lastClosedMonthKey(new Date('2027-01-01T03:00:00Z'), TZ), '2026-11', '31 Dec 22:00 Bogotá is still December');
-  assert.equal(lastClosedMonthKey(new Date('2027-01-15T12:00:00Z'), TZ), '2026-12');
 });
 
 test('instrumentation banner: the latest incomplete signal names the date; none after it', () => {

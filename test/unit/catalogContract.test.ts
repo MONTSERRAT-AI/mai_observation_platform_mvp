@@ -68,8 +68,8 @@ test('machine route + wrapper: catalog.read capability, module gate, identical r
 test('sidebar shows Productos only when the module is on, to general-access roles (not Staff)', () => {
   const model = read('web/lib/sectionNav.ts');
   assert.match(model, /p\("products\.view"\) && has\("catalog"\) && \{ id: "products", label: "Productos", href: c\("\/catalog"\) \}/);
-  // Staff never reach it (their branch returns only their agenda).
-  assert.match(model, /if \(staffBound\) \{\s*return forOwnClient && has\("scheduling"\)/);
+  // Staff never reach it (their branch returns only their performance + agenda).
+  assert.match(model, /if \(staffBound\) \{\s*if \(!\(forOwnClient && has\("scheduling"\) && p\("agenda\.view"\)\)\) return \[\];/);
   const src = read('web/components/AppSidebar.tsx');
   assert.match(src, /may\("products\.view"\) && memberModules\.includes\("catalog"\)/);
 });

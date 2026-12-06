@@ -46,6 +46,15 @@ function toSpans(ranges: Array<{ from: Date; until: Date }>): Span[] {
  * (so service + buffers never cross a closure, break, or exception). Finally
  * filter by min_notice and booking_horizon.
  *
+ * CLOSING MARGIN (per professional, `closing_margin_min`): the free time extends past the end
+ * of shift by the margin (withClosingMargin) while the START must stay inside working time — a
+ * 50-min service at 18:30 with a 19:00 shift and a 20-min margin ends 19:20 and is offered; at
+ * 18:40 it would end 19:30 and is not.
+ *
+ * EXACT-START mode (`exactStarts`): instead of the grid, only the given starts are tested,
+ * with the very same fit / notice / horizon rules — a team booking at 14:07 is valid iff it
+ * would be valid on a 1-minute grid.
+ *
  * "Any staff": a slot offered by multiple staff is returned ONCE, its staff_id
  * chosen deterministically — fewest active appointments that local day, then
  * lowest id (never "always the first row") — with available_staff_ids listing all.
@@ -61,6 +70,7 @@ export function computeAvailability(req: AvailabilityRequest): Slot[] {
   const maxStart = now.getTime() + cfg.booking_horizon_days * 24 * 60 * MS_PER_MIN;
 
   const dates = localDatesInRange(req.from, req.to, site.timezone);
+  const exact = req.exactStarts ? req.exactStarts.map((d) => d.getTime()) : null;
   const siteExc = toSpans(req.siteExceptions);
 
   // Precompute per-staff active-appointment count PER local day for the tie-break.
@@ -100,21 +110,33 @@ export function computeAvailability(req: AvailabilityRequest): Slot[] {
         ? normalize(hoursToSpans(st.working_hours, date, weekday, site.timezone))
         : siteOpen;
 
-      let free = intersect(siteOpen, staffWork);
+      // Working time: a start must fall inside it. With a closing margin, the service may run
+      // past the end of shift (and past the site's closing) — `free` grows, the starts don't.
+      const work = intersect(siteOpen, staffWork);
+      const margin = st.closing_margin_min ?? 0;
+      let free = withClosingMargin(work, staffWork, margin);
       free = subtract(free, siteExc);
       free = subtract(free, toSpans(st.exceptions));
       free = subtract(free, toSpans(st.busy));
 
       for (const span of free) {
-        const firstStart = span.start + bufBeforeMs; // earliest S so blocked_from ≥ span.start
-        // Snap up to the next slot-grid tick ≥ firstStart (grid aligned to midnight).
-        const offset = firstStart - midnight;
-        const aligned = midnight + Math.ceil(offset / slotMs) * slotMs;
+        let starts: number[];
+        if (exact) {
+          starts = exact.filter((s) => s >= span.start && s < span.end);
+        } else {
+          starts = [];
+          const firstStart = span.start + bufBeforeMs; // earliest S so blocked_from ≥ span.start
+          // Snap up to the next slot-grid tick ≥ firstStart (grid aligned to midnight).
+          const offset = firstStart - midnight;
+          const aligned = midnight + Math.ceil(offset / slotMs) * slotMs;
+          for (let s = aligned; s + durMs + bufAfterMs <= span.end; s += slotMs) starts.push(s);
+        }
 
-        for (let s = aligned; s + durMs + bufAfterMs <= span.end; s += slotMs) {
+        for (const s of starts) {
           const blockedFrom = s - bufBeforeMs;
           const blockedUntil = s + durMs + bufAfterMs;
           if (blockedFrom < span.start || blockedUntil > span.end) continue; // must fit fully
+          if (margin > 0 && !startsInside(s, work)) continue; // the margin never adds a START
           if (s < rangeStart || s + durMs > rangeEnd) continue; // within requested window
           if (s < minStart || s > maxStart) continue; // min-notice + horizon
           const entry = byStart.get(s) ?? new Map<string, number>();
@@ -160,3 +182,58 @@ function chooseStaff(
 }
 
 export type { StaffAvailabilityInput };
+
+/**
+ * FASE 3 · CLOSING MARGIN — the time a professional's service may OCCUPY on a day: their working
+ * time (site ∩ professional) plus, when the margin is on, the tail from the end of the last
+ * working span to `marginMin` after THEIR end of shift (the end of their last range that day —
+ * «hora de salida»; the site's last range when they inherit it). The tail ignores the site's
+ * closing time on purpose (the professional stays to finish); breaks, time off, closures and
+ * appointments are subtracted from it afterwards like from any other time. A margin of 0, or a
+ * day with no working time, returns `work` unchanged — exactly today's behaviour.
+ * A START must still fall inside `work` (startsInside).
+ */
+export function withClosingMargin(work: Span[], staffWork: Span[], marginMin: number): Span[] {
+  if (!(marginMin > 0) || work.length === 0 || staffWork.length === 0) return work;
+  const shiftEnd = staffWork[staffWork.length - 1].end;
+  const lastWorkEnd = work[work.length - 1].end;
+  const tailEnd = shiftEnd + marginMin * MS_PER_MIN;
+  if (tailEnd <= lastWorkEnd) return work;
+  return normalize([...work, { start: lastWorkEnd, end: tailEnd }]);
+}
+
+/** Does a service starting at `t` start inside working time (half-open spans)? */
+export function startsInside(t: number, work: Span[]): boolean {
+  return work.some((w) => t >= w.start && t < w.end);
+}
+
+/** Local-midnight epoch ms of the day containing `at` in `timeZone`. */
+function localMidnight(at: Date, timeZone: string): number {
+  const p = utcToZonedParts(at, timeZone);
+  return zonedPartsToUtc(p.year, p.month, p.day, 0, 0, timeZone).getTime();
+}
+
+/** Is `at` a tick of the booking grid (every `stepMin` minutes from LOCAL midnight — the very
+ * grid computeAvailability generates)? 14:15 is off a 30-minute grid; 14:30 is on it. */
+export function isOnGrid(at: Date, timeZone: string, stepMin: number): boolean {
+  if (!(stepMin > 0)) return true;
+  const off = at.getTime() - localMidnight(at, timeZone);
+  return off % (stepMin * MS_PER_MIN) === 0;
+}
+
+/** The nearest bookable starts strictly BEFORE and AFTER `at` on `at`'s local day, from slots
+ * the engine computed (so each one already passed every rule: hours, breaks, time off,
+ * appointments, buffers, notice, horizon, the service's duration and the closing margin). */
+export function nearestSlots(slots: Slot[], at: Date, timeZone: string): { before: Slot | null; after: Slot | null } {
+  const day = localMidnight(at, timeZone);
+  const t = at.getTime();
+  let before: Slot | null = null;
+  let after: Slot | null = null;
+  for (const s of slots) {
+    const st = s.start_at.getTime();
+    if (localMidnight(s.start_at, timeZone) !== day) continue;
+    if (st < t && (!before || st > before.start_at.getTime())) before = s;
+    if (st > t && (!after || st < after.start_at.getTime())) after = s;
+  }
+  return { before, after };
+}

@@ -1,3 +1,5 @@
+-- HISTÓRICO: copia de la entrega v3.1. data-4 (v4) retiró Q1, Q1b y Q9 del dashboard; el texto
+-- vigente es src/db/repositories/valueDashboardSql.ts (docs/value-dashboard/ESPECIFICACION.md, v4).
 -- Dashboard de valor — consultas de referencia v3 (PostgreSQL, solo lectura).
 -- Parámetros (psql -v):
 --   :'tenant' :'client'      ids

@@ -128,7 +128,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'integration/staffFields.test.ts': { max: 1, why: 'certification expiresOn compared only for ordering and a CHECK vs the other literal, never real now' },
   'integration/thirdPartyBooking.test.ts': { max: 2, why: 'book() passes now:NOW0; identity/phone assertions are clock-independent' },
   'integration/timeOff.test.ts': { max: 14, why: 'loadAvailability/createAppointment are given an injected now; the availability engine has no bare new Date(); exceptions do no now-gating' },
-  'integration/valueDashboard.test.ts': { max: 33, why: 'NOW injected into buildValueDashboard/resolvePeriod and Q2 params; all literals bucketed vs the injected-NOW period' },
+  'integration/valueDashboard.test.ts': { max: 38, why: 'NOW injected into buildValueDashboard/resolvePeriod and Q2 params; all literals bucketed vs the injected-NOW period' },
 
   'unit/outboundScheduled.test.ts': { max: 32, why: 'pure schedule/quiet-hours/template rules; every decision is given an explicit now, never real now' },
   'unit/accessInputs.test.ts': { max: 4, why: 'now is injected into the session/auth helpers' },
@@ -141,6 +141,8 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/appointmentEdit.test.ts': { max: 1, why: 'instants compared among themselves and against an explicitly-passed now' },
   'unit/attributionParse.test.ts': { max: 3, why: 'trackingStartedAt/firstMsgAt injected and compared to each other' },
   'unit/availability.test.ts': { max: 1, why: 'computeAvailability receives an injected now in the request' },
+  'unit/slotGrid.test.ts': { max: 2, why: 'pure engine (computeAvailability / nearestSlots) with an injected now in the request' },
+  'unit/closingMargin.test.ts': { max: 1, why: 'pure engine + reviewReasons/checkPastInterval with an injected now' },
   'unit/availabilityDiagnosis.test.ts': { max: 7, why: 'date/today is an explicit argument to diagnoseDay/nextDateOf' },
   'unit/availabilityExplain.test.ts': { max: 10, why: 'at()/NOW injected via request.now; every min_notice/horizon/past case passes an explicit now' },
   'unit/billingSplit.test.ts': { max: 9, why: 'day labels matched between the billed[] and tokens[] arrays; compared to each other' },
@@ -182,6 +184,7 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/pipelineBoard.test.ts': { max: 8, why: 'now injected into toBoardCard/cardUrgency/reminderText; the rest are source-text/inter-literal' },
   'unit/pipelineFilters.test.ts': { max: 1, why: 'filter-state values for a state<->params round-trip; no now compare' },
   'unit/pipelinePeriod.test.ts': { max: 21, why: 'NOW injected into resolvePeriod; windows/badges computed vs the injected NOW' },
+  'unit/metricsPeriod.test.ts': { max: 21, why: 'NOW injected into resolveMetricsPeriod; windows/labels computed vs the injected NOW' },
   'unit/platformUiConsistency.test.ts': { max: 6, why: 'formatting literals; formatDayLabelEs passes new Date() as both value and reference (always Hoy/Ayer)' },
   'unit/promotions.test.ts': { max: 3, why: 'checkEligibility/isOnOffer take now explicitly; appointmentReasons classifies the appointment own date vs the rule with explicit TZ' },
   'unit/publicAvailability.test.ts': { max: 33, why: 'ctx.today + explicit date args drive pure functions; no real now' },
@@ -201,16 +204,16 @@ const ALLOWLIST: Record<string, { max: number; why: string }> = {
   'unit/timeOffValidation.test.ts': { max: 18, why: 'normalizeTimeOff is pure shape normalization; it does not read now' },
   'unit/timezone.test.ts': { max: 7, why: 'pure wall-clock->UTC conversion against fixed inputs' },
   'unit/uiAuditPhase1Contract.test.ts': { max: 1, why: 'dates appear in route-path strings; buildDocumentTitle/pageForTitle are pure' },
-  'unit/valueDashboardView.test.ts': { max: 32, why: 'resolvePeriod takes an injected now; computeEstimate compares effectiveFrom to a fixed unit-day array' },
+  'unit/valueDashboardView.test.ts': { max: 39, why: 'resolvePeriod / resolveValuePeriod (data-2) take an injected now; computeEstimate compares effectiveFrom to a fixed unit-day array' },
 
   // Phase 2 §2/§4 (PR #76) — audited 2026-11-11, all deterministic.
   'integration/phase2BookingData.test.ts': { max: 2, why: 'NOW = zonedPartsToUtc(2026,8,1) injected into createAppointment(now:NOW); the fixed wed() slots are relative to it' },
   'unit/contactReachability.test.ts': { max: 2, why: 'dataAuthorizationLabel over fixed ISO inputs; pure label formatting, no real-now compare' },
   // Phase 4 metrics (PR #77) — audited 2026-11-11, all deterministic.
   'unit/metricsWeeks.test.ts': { max: 28, why: 'pure Monday–Sunday calendar/label math on fixed date-string inputs with fixed expected outputs; no clock' },
-  'unit/campaignMetrics.test.ts': { max: 3, why: 'lastClosedMonthKey/dataQualityNotice take the reference "now" as an explicit argument; pure period math' },
   'integration/campaignMetrics.test.ts': { max: 40, why: 'NOW + explicit OCT window injected into the metrics queries; the real-clock uses are relative offsets / void markers, never compared to a hardcoded date' },
   'integration/salesByService.test.ts': { max: 1, why: 'NOW injected into loadSalesView(clientId, OCT, NOW); explicit period 2026-10, no real-now compare' },
+  'integration/metricsInvariants.test.ts': { max: 1, why: 'NOW injected into appointmentOutcomes (the sin cerrar / próximas cut); fixed months 2026-10/11, no real-now compare' },
 };
 
 test('tests carry no new hard-coded current/future-year dates (time-bomb guard)', () => {

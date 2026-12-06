@@ -5,9 +5,12 @@ import { connection } from "next/server";
 import { requireClientModulePage } from "@/lib/clientModuleAccess";
 import { can, canAccessSchedulingSite, canAccessSchedulingStaff, isSchedulingStaff } from "@/lib/access";
 import { listSites } from "@worker/db/repositories/scheduling/sites.js";
-import { listStaff } from "@worker/db/repositories/scheduling/staff.js";
-import { listServicesForSite } from "@worker/db/repositories/scheduling/services.js";
-import { listAppointments, getAppointmentById } from "@worker/db/repositories/scheduling/appointments.js";
+import { effectiveMargin, listClosingMargins, listStaff } from "@worker/db/repositories/scheduling/staff.js";
+import { listServices, listServicesForSite } from "@worker/db/repositories/scheduling/services.js";
+import { serviceColorOf } from "@/lib/serviceColor";
+import { listAgendaRange, getAppointmentById } from "@worker/db/repositories/scheduling/appointments.js";
+import { cookies } from "next/headers";
+import { agendaViewCookieName, monthWindow, resolveAgendaView, stepMonth } from "@/lib/agendaMonth";
 import { listExceptions } from "@worker/db/repositories/scheduling/exceptions.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
 import { getContactById } from "@worker/db/repositories/contacts.js";
@@ -115,29 +118,44 @@ export default async function ClientAgendaPage({
   const dayStart = zonedPartsToUtc(y, m, d, 0, 0, site.timezone);
   const dayEnd = zonedPartsToUtc(y, m, d + 1, 0, 0, site.timezone);
 
-  // View mode. `week` widens ONLY the range handed to listAppointments — same query,
-  // same repository, same client scoping. Month is not implemented (see the TODO in
-  // AgendaView) so anything else falls back to `day`.
-  const view = sp.view === "week" ? "week" : "day";
+  // View mode (fase-2 B): ?view= wins; without it, the view THIS user used last (a cookie
+  // named after the user, written by the view switch); a deep link to one appointment or a
+  // booking lands on Día. `week` / `month` widen ONLY the range handed to the one read below —
+  // same query, same repository, same client scoping.
+  const viewCookie = agendaViewCookieName(scope.userId);
+  const view = resolveAgendaView({
+    param: sp.view,
+    remembered: (await cookies()).get(viewCookie)?.value,
+    deepLink: Boolean(sp.appt || sp.reschedule || sp.book),
+  });
   // Week starts Monday, in the SITE's timezone (never the server's).
   const weekdayOfDate = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun
   const mondayOffset = weekdayOfDate === 0 ? -6 : 1 - weekdayOfDate;
-  const rangeStart = view === "week" ? zonedPartsToUtc(y, m, d + mondayOffset, 0, 0, site.timezone) : dayStart;
-  const rangeEnd = view === "week" ? zonedPartsToUtc(y, m, d + mondayOffset + 7, 0, 0, site.timezone) : dayEnd;
+  const month = monthWindow(dateStr, site.timezone);
+  const rangeStart = view === "month" ? month.from : view === "week" ? zonedPartsToUtc(y, m, d + mondayOffset, 0, 0, site.timezone) : dayStart;
+  const rangeEnd = view === "month" ? month.to : view === "week" ? zonedPartsToUtc(y, m, d + mondayOffset + 7, 0, 0, site.timezone) : dayEnd;
 
   // PREVIOUS equivalent window, for the KPI deltas. Same query, same client scoping,
   // just shifted back by the range's own length — so "vs last week" compares like
-  // with like (a 7-day week against the prior 7 days, a day against the day before).
+  // with like (a 7-day week against the prior 7 days, a day against the day before);
+  // a month against the previous CALENDAR month.
   // The phone agenda's day strip shows which days of THIS week have appointments, even
   // in the day view — so the week window is always known.
   const weekStart = zonedPartsToUtc(y, m, d + mondayOffset, 0, 0, site.timezone);
   const weekEnd = zonedPartsToUtc(y, m, d + mondayOffset + 7, 0, 0, site.timezone);
 
   const rangeMs = rangeEnd.getTime() - rangeStart.getTime();
-  const prevStart = new Date(rangeStart.getTime() - rangeMs);
+  const prevStart = view === "month" ? monthWindow(stepMonth(dateStr, -1), site.timezone).from : new Date(rangeStart.getTime() - rangeMs);
   const prevEnd = new Date(rangeStart.getTime());
 
-  const [allStaff, services, appts, prevAppts, crmEnabled, inboxEnabled, exceptions, weekAppts, occurrences] = await Promise.all([
+  // fase-2 B: a PROFESSIONAL login sees only its own appointments, in every view — filtered in
+  // the query itself, so another professional's appointments never reach this login's browser.
+  // Owner, Recepción and agency read the whole site (the professional filter narrows on screen).
+  const isStaff = isSchedulingStaff(scope);
+  const myStaffId = scope.schedulingStaffId;
+  const ownOnly = isStaff && myStaffId ? { staffId: myStaffId } : {};
+
+  const [allStaff, services, catalogue, appts, prevAppts, crmEnabled, inboxEnabled, exceptions, weekAppts, occurrences] = await Promise.all([
     // includeInactive: a deactivated barber must still get a lane IF they have
     // appointments in the VISIBLE RANGE — otherwise their (intact) appointments have
     // nowhere to render and disappear. Note the range is now day OR week, so this
@@ -145,11 +163,13 @@ export default async function ClientAgendaPage({
     // staff only (AgendaView).
     listStaff(tenantId, { siteId: site.id, clientId: client.id, includeInactive: true }),
     listServicesForSite(tenantId, site.id),
-    // A staff login SEES the whole site (all columns) for context — the site is already
-    // pinned to their one site by canAccessSchedulingSite (the `sites` filter above), and
-    // their WRITE is restricted to their own column by the scheduling actions.
-    listAppointments(tenantId, { siteId: site.id, from: rangeStart, to: rangeEnd, clientId: client.id }),
-    listAppointments(tenantId, { siteId: site.id, from: prevStart, to: prevEnd, clientId: client.id }),
+    // fase-2 A: the whole catalogue (archived too), only for the COLOUR of each appointment's
+    // service — a service later archived or taken off this site keeps its colour on its history.
+    listServices(tenantId, client.id, true),
+    // ONE read of the visible window (a whole month included). A professional login reads only
+    // its own column (`ownOnly`); the site is already pinned by canAccessSchedulingSite.
+    listAgendaRange(tenantId, { siteId: site.id, from: rangeStart, to: rangeEnd, clientId: client.id, ...ownOnly }),
+    listAgendaRange(tenantId, { siteId: site.id, from: prevStart, to: prevEnd, clientId: client.id, ...ownOnly }),
     // CRM/inbox drawer links are for owner/setter (they can open contacts/conversations);
     // a staff login never sees contacts or the inbox, so those links are withheld.
     isSchedulingStaff(scope) ? Promise.resolve(false) : isClientModuleEnabled(tenantId, client.id, "crm"),
@@ -158,15 +178,17 @@ export default async function ClientAgendaPage({
     // only — drawn on the board so a blocked hour never reads as bookable whitespace.
     listExceptions(tenantId, { siteId: site.id, from: rangeStart, to: rangeEnd }),
     // Same query, same scoping, over the week — only COUNTED (per site-local day).
-    view === "week" ? Promise.resolve(null) : listAppointments(tenantId, { siteId: site.id, from: weekStart, to: weekEnd, clientId: client.id }),
+    view === "day" ? listAgendaRange(tenantId, { siteId: site.id, from: weekStart, to: weekEnd, clientId: client.id, ...ownOnly }) : Promise.resolve(null),
     // Usual breaks + recurring blocks (migration 1818) over the visible range — the same
     // read the availability engine uses, so the grid draws exactly what is not bookable.
     loadOccurrences({ tenantId, siteId: site.id, timeZone: site.timezone, from: rangeStart, to: rangeEnd, staffIds: null }),
   ]);
+  const margins = await listClosingMargins(tenantId, allStaff.map((s) => s.id));
   const review = reviewByAppointment({
     timeZone: site.timezone,
     siteHours: site.opening_hours,
     staffHours: new Map(allStaff.map((s) => [s.id, s.working_hours])),
+    closingMargins: new Map([...margins].map(([id, m]) => [id, effectiveMargin(m)] as const)),
     appointments: appts,
     blocks: exceptions,
     occurrences,
@@ -184,10 +206,9 @@ export default async function ClientAgendaPage({
   // this window. Deactivation is forward-looking: it stops new bookings, never hides the
   // history that already points at that resource.
   const apptStaffIds = new Set(appts.map((a) => a.staff_id));
-  // Lanes = active staff + anyone with an appointment in range. A staff login sees the
-  // whole site's lanes (decision: "see whole site, book own column"); it is scoped to a
-  // single site by the `sites` filter above.
-  const staff = allStaff.filter((s) => s.active || apptStaffIds.has(s.id));
+  // Lanes = active staff + anyone with an appointment in range. fase-2 B: a professional
+  // login sees only its OWN lane, in every view (it reads only its own appointments above).
+  const staff = allStaff.filter((s) => (isStaff ? s.id === myStaffId : s.active || apptStaffIds.has(s.id)));
 
   /** The same four metrics the view shows, computed over an arbitrary window. */
   const summarise = (rows: typeof appts) => {
@@ -221,15 +242,14 @@ export default async function ClientAgendaPage({
   const initialStaffId = sp.staff && isUuid(sp.staff) && staff.some((s) => s.id === sp.staff) ? sp.staff : null;
   const initialApptId = sp.appt && isUuid(sp.appt) && appts.some((a) => a.id === sp.appt) ? sp.appt : null;
 
-  // serviceId → stored category, built once for the whole board.
-  const serviceCategoryById = new Map(services.map((s) => [s.id, s.category]));
+  // serviceId → stored category and palette colour, built once for the whole board.
+  const serviceCategoryById = new Map(catalogue.map((s) => [s.id, s.category]));
+  const serviceColorById = new Map(catalogue.map((s) => [s.id, serviceColorOf(s)]));
 
   // TIME OFF blocks in the visible window (site-wide + per-staff). A STAFF login sees only
   // its OWN blocks and site closures (matrix: "own only"); everyone else sees them all. The
   // reason is internal — it's withheld from a staff login for anyone else's block (here, that
   // case is already filtered out, so every block it does see carries its reason).
-  const isStaff = isSchedulingStaff(scope);
-  const myStaffId = scope.schedulingStaffId;
   const rawBlocks = exceptions;
   const blocks = rawBlocks
     .filter((b) => !isStaff || b.staff_id === null || b.staff_id === myStaffId)
@@ -309,8 +329,9 @@ export default async function ClientAgendaPage({
       // query. They only drive the "closed" hatching of a day / barber lane.
       openingHours={site.opening_hours}
       staff={staff.map((s) => ({ id: s.id, name: s.name, active: s.active, workingHours: s.working_hours, photoUrl: s.public_photo_url }))}
-      services={services.map((s) => ({ id: s.id, name: s.name, duration_min: s.effective_duration_min, category: s.category, price: s.effective_price }))}
+      services={services.map((s) => ({ id: s.id, name: s.name, duration_min: s.effective_duration_min, category: s.category, color: serviceColorOf(s), price: s.effective_price }))}
       view={view}
+      viewCookie={viewCookie}
       kpis={summarise(appts)}
       previousKpis={summarise(prevAppts)}
       rangeStartIso={rangeStart.toISOString()}
@@ -329,6 +350,9 @@ export default async function ClientAgendaPage({
         // removed from the site yields undefined → the card falls back to inferring
         // the family from the snapshot name, exactly as before this column existed.
         service_category: serviceCategoryById.get(a.service_id) ?? null,
+        // fase-2 A: the block's colour — the live service's palette colour; a service that no
+        // longer exists falls back to the family its snapshot name suggests (as before).
+        service_color: serviceColorById.get(a.service_id) ?? serviceColorOf({ name: a.service_name_snapshot }),
         duration_min: a.duration_min_snapshot,
         price: a.price_snapshot,
         status: a.status,

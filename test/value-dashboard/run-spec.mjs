@@ -1,5 +1,5 @@
-// Runs the spec suite (consultas.test.mjs: 14 synthetic scenarios) against the SQL text the
-// dashboard actually ships (src/db/repositories/valueDashboardSql.ts), then the 20 mutations:
+// Runs the spec suite (consultas.test.mjs: 9 synthetic scenarios) against the SQL text the
+// dashboard actually ships (src/db/repositories/valueDashboardSql.ts), then the 14 mutations:
 // each one reintroduces a bug found in review and MUST make at least one scenario fail.
 //
 //   TEST_DATABASE_URL=postgres://…@127.0.0.1:…/algo_test node --import tsx test/value-dashboard/run-spec.mjs
@@ -31,7 +31,7 @@ function suite(sqlFile) {
 
 const base = suite(shipped);
 console.log(`shipped SQL: pass ${base.pass}, fail ${base.fail}`);
-if (base.fail !== 0 || base.pass !== 14) {
+if (base.fail !== 0 || base.pass !== 9) {
   console.log(base.out);
   process.exit(1);
 }

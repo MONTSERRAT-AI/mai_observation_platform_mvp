@@ -27,27 +27,8 @@
   opacity:.45
 }
 .pc-header {
-  display:flex;
-  align-items:center;
-  gap:16px;
-  flex-wrap:wrap;
   padding:10px 20px 12px;
   border-bottom:1px solid var(--line)
-}
-.pc-header h1 {
-  font-weight:600;
-  letter-spacing:-.6px
-}
-.pc-global {
-  display:flex;
-  align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-  margin-left:auto
-}
-.pc-global>span {
-  font-size:11px;
-  color:var(--muted)
 }
 .pc-input,.pc-button {
   min-height:34px;
@@ -77,26 +58,12 @@
   background:var(--foreground);
   opacity:.9
 }
-.pc-filter {
-  font-size:19px;
-  min-width:34px
-}
 .pc-select {
   display:flex;
   flex-direction:column;
   gap:5px;
   font-size:11px;
   color:var(--muted)
-}
-.pc-global .pc-select>span {
-  position:absolute;
-  width:1px;
-  height:1px;
-  overflow:hidden;
-  clip-path:inset(50%)
-}
-.pc-global .pc-input {
-  max-width:180px
 }
 .pc-overview {
   display:grid;
@@ -115,6 +82,7 @@
 }
 .pc-conversion>div {
   display:flex;
+  flex-wrap:wrap;
   align-items:baseline;
   gap:7px;
   color:var(--foreground)
@@ -127,6 +95,12 @@
 }
 .pc-conversion>div>span {
   font-size:12px
+}
+/* The name and its info button wrap together, never apart. */
+.pc-conversion-label {
+  display:inline-flex;
+  align-items:center;
+  gap:2px
 }
 .pc-help {
   margin-top:4px;
@@ -149,8 +123,49 @@
   min-height:168px;
   border-right:1px solid var(--line)
 }
-.pc-stage:last-child {
+/* data-2 PR D: a step is a CELL — the filter button, then its money (with the dictionary's info
+   button, which cannot live inside another button), then the bar. The cell owns the divider. */
+.pc-stage-cell {
+  display:flex;
+  flex-direction:column;
+  min-height:168px;
+  border-right:1px solid var(--line)
+}
+.pc-stage-cell:last-child {
   border:0
+}
+.pc-stage-cell:has(.pc-stage:hover),.pc-stage-cell:has(.pc-stage[aria-pressed=true]) {
+  background:var(--subtle)
+}
+.pc-stage-cell:has(.pc-stage[aria-pressed=true]) {
+  box-shadow:inset 0 -2px 0 var(--foreground)
+}
+.pc-stage-cell>.pc-stage {
+  flex:1;
+  min-height:0;
+  border-right:0
+}
+.pc-stage-cell>.pc-stage:hover,.pc-stage-cell>.pc-stage[aria-pressed=true] {
+  background:transparent;
+  box-shadow:none
+}
+.pc-stage-cell>.pc-stage-money {
+  margin:0;
+  padding:0 12px 10px
+}
+.pc-stage-money-label {
+  display:flex;
+  align-items:center;
+  gap:2px
+}
+.pc-metric-info {
+  margin-right:-6px
+}
+.pc-metric-line {
+  flex-basis:100%;
+  font-size:11px!important;
+  line-height:1.35;
+  color:var(--muted)
 }
 .pc-stage:hover {
   background:var(--subtle)
@@ -209,6 +224,55 @@
   font-size:10px;
   color:var(--muted)
 }
+/* D3 / fase-1 D: Reservó sales whose appointment is «sin cerrar» — a compact amber chip beside the
+   step (never inside its button), the amount in its ⓘ. */
+.pc-stage-unclosed {
+  display:flex;
+  align-items:center;
+  gap:2px;
+  padding:0 12px 8px
+}
+/* fase-1 D: a sale's one tag — amber «Sin cerrar», neutral «Próxima · …», red «No asistió». */
+.pc-tag {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+  max-width:100%;
+  padding:2px 7px;
+  border-radius:999px;
+  font-size:11px;
+  line-height:1.35;
+  font-weight:500;
+  background:var(--chip);
+  color:var(--muted)
+}
+.pc-tag>span {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap
+}
+.pc-tag>i {
+  flex:none;
+  width:7px;
+  height:7px;
+  border-radius:999px;
+  background:currentColor
+}
+.pc-tag-warn {
+  background:var(--warn-soft);
+  color:var(--warn)
+}
+.pc-tag-warn>i {
+  background:var(--warn-rule)
+}
+.pc-tag-danger {
+  background:color-mix(in srgb, var(--danger) 12%, transparent);
+  color:var(--danger)
+}
+.pc-conversion-compare {
+  font-size:12px
+}
 .pc-track {
   height:3px;
   width:100%;
@@ -220,18 +284,11 @@
   height:100%;
   background:var(--foreground)
 }
-.pc-stage:last-child .pc-track>span {
+.pc-stage-cell:last-child .pc-track>span {
   background:var(--success)
 }
 .pc-collected {
   color:var(--success)
-}
-.pc-caption {
-  grid-column:1/-1;
-  border-top:1px solid var(--line);
-  padding:6px 14px;
-  font-size:11px;
-  color:var(--muted)
 }
 .pc-mobile-stage,.pc-mobile-queue {
   display:none!important
@@ -748,6 +805,9 @@
   .pc-stage {
     padding:12px 8px
   }
+  .pc-stage-cell>.pc-stage-money {
+    padding:0 8px 10px
+  }
   .pc-stage-title {
     flex-wrap:wrap;
     margin-bottom:4px;
@@ -819,23 +879,7 @@
 }
 @media(max-width:767px) {
   .pc-header {
-    padding:13px 14px;
-    gap:10px
-  }
-  .pc-global {
-    width:100%;
-    gap:8px;
-    align-items:center
-  }
-  .pc-global>span {
-    width:100%
-  }
-  .pc-global>.pc-select {
-    display:none
-  }
-  .pc-global .pc-filter {
-    margin-left:auto;
-    min-width:40px
+    padding:13px 14px
   }
   .pc-overview {
     display:block
@@ -855,19 +899,9 @@
     grid-row:1;
     flex-wrap:wrap
   }
-  .pc-conversion>p {
-    grid-column:1/-1
-  }
-  .pc-conversion>p:nth-child(2) {
+  .pc-conversion>.pc-conversion-compare {
+    grid-column:1;
     grid-row:2
-  }
-  .pc-conversion>p:nth-child(3) {
-    grid-row:3
-  }
-  .pc-conversion .pc-help {
-    grid-row:2;
-    grid-column:2;
-    justify-self:end
   }
   .pc-conversion .pc-mobile-queue {
     display:block!important;
@@ -896,11 +930,6 @@
     margin-top:9px;
     font-size:12px;
     color:var(--muted)
-  }
-  .pc-caption {
-    padding:7px 14px;
-    font-size:10px;
-    border-top:1px solid var(--line)
   }
   .pc-tabs,.pc-view-toggle {
     display:none

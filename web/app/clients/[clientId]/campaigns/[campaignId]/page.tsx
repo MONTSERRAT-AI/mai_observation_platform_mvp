@@ -12,9 +12,8 @@ import { MONEY_PERMISSION, RESULTS_READ } from "@/lib/campaignMetricsAccess";
 import { ModuleSurface, SurfaceHeader } from "@/components/ui/module/ModuleSurface";
 import { HeaderLink } from "@/components/campaigns/HeaderLink";
 import { CampaignSpendSection } from "@/components/campaigns/CampaignSpendSection";
-import { CampaignResultsSection, DataQualityBanner, ResultsPeriod } from "@/components/campaigns/CampaignResults";
+import { CampaignResultsSection, DataQualityBanner, ResultsCompare, ResultsPeriod } from "@/components/campaigns/CampaignResults";
 import { loadCampaignResults } from "@/lib/campaignResultsData";
-import { lastClosedMonthKey } from "@/lib/campaignMetrics";
 
 /**
  * PHASE 4 — one campaign: «Resultados» for the chosen period (§2, default the last closed month) and
@@ -60,13 +59,14 @@ export default async function CampaignPage({
             <HeaderLink href={`/clients/${client.id}/campaigns/resultados`}>
               Comparar campañas
             </HeaderLink>
-            <ResultsPeriod period={results.period} months={results.periodMonths} defaultKey={lastClosedMonthKey(now, tz)} />
+            <ResultsPeriod period={results.period} months={results.periodMonths} defaultKey="this_month" tz={tz} />
           </>
         }
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-6">
+        <ResultsCompare compare={results.compare} />
         <DataQualityBanner notice={results.dataQuality} />
-        <CampaignResultsSection m={results.total} weeks={results.weeks} canMoney={results.canMoney} />
+        <CampaignResultsSection m={results.total} weeks={results.weeks} canMoney={results.canMoney} period={results.period} />
         {ledger && ledger.ok ? (
           <CampaignSpendSection
             clientId={client.id}

@@ -105,6 +105,7 @@ function ConfigScreen({ nav, toast, ...p }: ConfigMobileProps & { nav: ConfigNav
           clientId={p.clientId}
           service={service}
           newCategory={nav.param("cat")}
+          allServices={p.services}
           sites={p.sites}
           staff={p.staff}
           siteServiceMap={p.siteServiceMap}

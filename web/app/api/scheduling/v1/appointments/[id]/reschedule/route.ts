@@ -6,7 +6,10 @@ import {
   projectSingleAppointment,
   resolveLabelParams,
   schedulingError,
+  slotRefusal,
+  staffNameMap,
 } from "@/lib/schedulingApi";
+import { buildAlternatives, offGridHint } from "@/lib/bookingAlternatives";
 import { nearestTimesHint, resolveAppointmentTarget, resolveStaffParam, resolveStartParam } from "@/lib/semanticParams";
 import { rescheduleAppointment } from "@worker/scheduling/booking.js";
 import { getSiteById } from "@worker/db/repositories/scheduling/sites.js";
@@ -85,7 +88,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!result.ok) {
     if (result.error === "unavailable" || result.error === "no_staff" || result.error === "conflict_slot") {
       const hint = await nearestTimesHint(auth.auth, appt.site_id, appt.service_id, stf.value, start.value, siteTz, labels.locale);
-      return schedulingError(bookingErrorStatus(result.error), result.error, result.message + hint);
+      // FASE 3 (ADDITIVE): nearest valid starts on the booking grid for THIS move — the
+      // appointment's own time is free for it and its booked duration is what must fit.
+      const alternatives = await buildAlternatives({
+        tenantId: auth.auth.tenantId, siteId: appt.site_id, serviceId: appt.service_id, staffId: stf.value ?? appt.staff_id, at: start.value,
+        excludeAppointmentId: appt.id,
+        timingOverride: { durationMin: appt.duration_min_snapshot, bufferBeforeMin: appt.buffer_before_min_snapshot, bufferAfterMin: appt.buffer_after_min_snapshot },
+        nameById: await staffNameMap(auth.auth.tenantId, appt.site_id), tz: labels.tzOverride ?? siteTz, locale: labels.locale,
+      });
+      return slotRefusal(bookingErrorStatus(result.error), result.error, result.message + offGridHint(alternatives) + hint, alternatives);
     }
     return appointmentErrorResponse(result);
   }

@@ -1,3 +1,4 @@
+import { MESES, rangeLabel as sharedRangeLabel } from '@worker/metrics/period.js';
 import { occupancyPct, periodRange, weekdayMon0, type OccupancyRow, type RawBucket } from './occupancyView';
 import type { OccupancyHeatmap } from '@worker/occupancy/heatmap.js';
 
@@ -23,6 +24,9 @@ export interface OccupancyResultsData {
   nextFrom: string;
   nextTo: string;
   isExample?: boolean;
+  /** data-2 / D2: month level only — the shared resolver's comparison («Nov 2026 vs Oct 2026») and
+   * the previous month's «Ocupación» (null = no saved calculation then, never 0 %). */
+  compare?: { line: string; label: string; percent: number | null };
 }
 const MONTHS = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 export const OCC_DAYS = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
@@ -83,3 +87,16 @@ export function occupancyBusyDays(raw: RawBucket[], from: string, to: string): O
   return [...days].map(([day,r])=>({key:String(day),label:OCC_DAY_NAMES[day],...r,percent:occupancyPct(r.bookedMin,r.availableMin)})).filter(x=>x.percent!==null).sort((a,b)=>(b.percent??0)-(a.percent??0)||Number(a.key)-Number(b.key));
 }
 export function occupancyFreeInPeriod(row: OccupancyRow): number { return Math.max(0,row.availableMin-row.bookedMin); }
+
+/** data-2 PR D — the dictionary line's phrases for the level Ocupación shows («de noviembre», «de
+ *  2026», «del 16 – 22 nov 2026»), the same wording the shared period resolver uses for months. */
+export function occupancyPhrases(level: 'months' | 'weeks' | 'week' | 'day', from: string, to: string, today: string): { ofPhrase: string; inPhrase: string } {
+  const year = from.slice(0, 4);
+  if (level === 'months') return { ofPhrase: `de ${year}`, inPhrase: `en ${year}` };
+  if (level === 'weeks') {
+    const month = MESES[Number(from.slice(5, 7)) - 1] + (year === today.slice(0, 4) ? '' : ` de ${year}`);
+    return { ofPhrase: `de ${month}`, inPhrase: `en ${month}` };
+  }
+  const range = sharedRangeLabel(from, level === 'day' ? from : to);
+  return { ofPhrase: `del ${range}`, inPhrase: level === 'day' ? `el ${range}` : `del ${range}` };
+}

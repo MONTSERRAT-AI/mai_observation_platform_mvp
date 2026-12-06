@@ -7,13 +7,13 @@ import {
   channelRows,
   CHANNEL_LABEL,
   cohortValue,
-  evidenceCopy,
   fmtCOP,
   fmtDay,
   fmtHours,
   fmtN,
   fmtSeconds,
   ORIGIN_LABEL,
+  OUTCOME_LABEL,
   outOfHoursView,
   qualityRows,
   reservationNotes,
@@ -22,11 +22,13 @@ import {
   type ModeKey,
 } from "@/lib/valueDashboardView";
 import type { ValueDashboardData } from "@worker/analytics/valueDashboardModel.js";
+import { METRICS, metricLine } from "@worker/metrics/dictionary.js";
 
 type Common = { data: ValueDashboardData; loading: boolean; vk: string };
 
+/** Atendidas = the channel's colour, próximas = its light shade; the other states their own. */
 const segTone = (channel: string, key: string): string =>
-  key === "completed" || key === "pending" ? s[`c-${channel}-${key}`] : s[`c-${key}`];
+  key === "completed" ? s[`c-${channel}-completed`] : key === "upcoming" ? s[`c-${channel}-pending`] : s[`c-${key}`];
 
 /* ------------------------------------------------------- reservas y valor -- */
 
@@ -52,13 +54,17 @@ export function ReservationsCard({
           </h2>
           <p className={s.sub}>
             {lens === "creadas"
-              ? "Citas creadas en el periodo, sin importar cuándo se atienden."
-              : "Citas con fecha de atención en el periodo, sin importar cuándo se crearon."}
+              ? mode === "value"
+                ? "Reservas creadas en el periodo que todavía no ocurren · precio de lista, no cobrado."
+                : "Citas creadas en el periodo, sin importar cuándo se atienden."
+              : mode === "value"
+                ? "Citas con fecha en el periodo · cobrado registrado, igual que en Ventas."
+                : "Citas con fecha de atención en el periodo, sin importar cuándo se crearon."}
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Seg label="Qué fechas usar" value={lens} onChange={onLens} options={[["creadas", "Creadas"], ["atendidas", "Atendidas"]]} />
-          <Seg label="Medida" value={mode} onChange={onMode} options={[["count", "Reservas"], ["value", "Valor"]]} />
+          <Seg label="Qué fechas usar" value={lens} onChange={onLens} options={[["creadas", "Por creación"], ["atendidas", "Por fecha de la cita"]]} />
+          <Seg label="Medida" value={mode} onChange={onMode} options={[["count", "Citas"], ["value", lens === "creadas" ? "Reservado" : "Cobrado"]]} />
         </div>
       </div>
       <TipBox style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -101,10 +107,17 @@ export function ReservationsCard({
         })}
       </TipBox>
       <div className={s.legend}>
-        <LegendItem cls={s.swCompleted} label="Completadas" />
-        <LegendItem cls={s.swPending} label="Pendientes" />
-        <LegendItem cls={s["c-no_show"]} label="No asistió" />
-        {mode === "count" ? <LegendItem cls={s["c-cancelled"]} label="Canceladas" /> : null}
+        {mode === "value" && lens === "creadas" ? (
+          <LegendItem cls={s.swPending} label={`${OUTCOME_LABEL.upcoming} · precio de lista`} />
+        ) : (
+          <>
+            <LegendItem cls={s.swCompleted} label={OUTCOME_LABEL.completed} />
+            <LegendItem cls={s["c-no_show"]} label={OUTCOME_LABEL.no_show} />
+            <LegendItem cls={s["c-unclosed"]} label={OUTCOME_LABEL.unclosed} />
+            <LegendItem cls={s.swPending} label={OUTCOME_LABEL.upcoming} />
+            {mode === "count" ? <LegendItem cls={s["c-cancelled"]} label={OUTCOME_LABEL.cancelled} /> : null}
+          </>
+        )}
       </div>
       {loading ? null : <NoteList notes={notes} />}
     </section>
@@ -196,16 +209,12 @@ export function OutOfHoursCard({ data, loading, vk, style }: Common & { style?: 
 
 /* --------------------------------------------------- atención automatizada -- */
 
-export function AttentionCard({
-  data,
-  loading,
-  vk,
-  onOpenQuality,
-  style,
-}: Common & { onOpenQuality: () => void; style?: React.CSSProperties }) {
-  const c = data.conversations;
-  const enabled = data.evidence.enabled && c !== null;
-  const copy = evidenceCopy(data);
+/** Name and line of a conversation metric, from THE dictionary (docs/data/metrics.md §2.4). */
+const M = (id: keyof typeof METRICS) => METRICS[id].label;
+
+export function AttentionCard({ data, loading, vk, style }: Common & { style?: React.CSSProperties }) {
+  const k = data.conversations.classes;
+  const total = k.conIntervencionHumana + k.u2CitaBot + k.enCurso + k.u1RespondidaPorBot + k.conTurnosSinRespuesta;
   return (
     <section aria-labelledby="vd-att" className={cx(s.card, s.gC, s.enter)} style={style}>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -213,54 +222,18 @@ export function AttentionCard({
           Atención automatizada
         </h2>
         <p className={s.sub}>
-          {enabled ? (
-            <V loading={loading} k={vk} w="24ch">
-              {fmtN(totalConv(c))} conversaciones con mensajes del cliente en el periodo.
-            </V>
-          ) : (
-            "Conversaciones del bot, solo con evidencia de que el registro de mensajes está completo."
-          )}
+          <V loading={loading} k={vk} w="24ch">
+            {fmtN(total)} {total === 1 ? "conversación" : "conversaciones"} · {metricLine("conversaciones", data.period)}.
+          </V>
         </p>
       </div>
-      {!enabled ? (
-        <div role="status" className={s.evidenceBox}>
-          <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 600 }}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-              <circle cx="8" cy="8" r="6.2" />
-              <path d="M8 4.8v3.8M8 11v.2" />
-            </svg>
-            {copy.title}
-          </span>
-          <span className={s.secondary} style={{ fontSize: 13.5, lineHeight: 1.5, maxWidth: 520 }}>
-            {copy.text}
-          </span>
-          {data.viewer === "agency" && copy.agencyHint ? (
-            <span className={s.secondary} style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 520 }}>
-              {copy.agencyHint}
-            </span>
-          ) : null}
-          <span className={s.note}>Las reservas no dependen de esto y aparecen arriba.</span>
-          {data.viewer === "agency" ? (
-            <button type="button" onClick={onOpenQuality} className={buttonClass({ variant: "secondary", size: "sm" })} style={{ marginTop: 4 }}>
-              Ver estado por workflow
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <ConversationFacts data={data} loading={loading} vk={vk} />
-      )}
+      <ConversationFacts data={data} loading={loading} vk={vk} />
     </section>
   );
 }
 
-function totalConv(c: ValueDashboardData["conversations"]): number {
-  if (!c) return 0;
-  const k = c.classes;
-  return k.conIntervencionHumana + k.u2CitaBot + k.enCurso + k.u1RespondidaPorBot + k.conTurnosSinRespuesta;
-}
-
 function ConversationFacts({ data, loading, vk }: Common) {
-  const { classes: k, turns: t } = data.conversations!;
+  const { classes: k, turns: t } = data.conversations;
   const a = k.u2CitaBot;
   const b = k.u1RespondidaPorBot + k.enCurso + k.conTurnosSinRespuesta;
   const cI = k.conIntervencionHumanaYCitaBot;
@@ -270,40 +243,39 @@ function ConversationFacts({ data, loading, vk }: Common) {
   const tot = sinInt + conInt;
   const pct = (n: number) => (tot > 0 ? ` · ${Math.round((n / tot) * 100)}%` : "");
   const tipSin = {
-    title: "Sin intervención humana",
-    lines: [`${fmtN(sinInt)} conversaciones${pct(sinInt)}`, `${fmtN(a)} con reserva del bot · ${fmtN(k.u1RespondidaPorBot)} respondidas por el bot`, `${fmtN(k.enCurso)} en curso · ${fmtN(k.conTurnosSinRespuesta)} con turnos sin respuesta o tardíos`],
+    title: M("conv_sin_intervencion"),
+    lines: [`${fmtN(sinInt)} conversaciones${pct(sinInt)}`, `${fmtN(a)} ${M("conv_reserva_bot").toLowerCase()} · ${fmtN(k.u1RespondidaPorBot)} ${M("conv_respondidas_bot").toLowerCase()}`, `${fmtN(k.enCurso)} en curso · ${fmtN(k.conTurnosSinRespuesta)} con turnos sin respuesta o tardíos`],
   };
   const tipCon = {
-    title: "Con intervención del equipo",
-    lines: [`${fmtN(conInt)} conversaciones${pct(conInt)}`, `${fmtN(cI)} también con reserva del bot`],
+    title: M("conv_con_intervencion"),
+    lines: [`${fmtN(conInt)} conversaciones${pct(conInt)}`, `${fmtN(cI)} también ${M("conv_reserva_bot").toLowerCase()}`],
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <TipBox style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <span className={s.overline}>INTERVENCIÓN</span>
-        <div role="img" aria-label={`${fmtN(sinInt)} sin intervención humana, ${fmtN(conInt)} con intervención del equipo`} className={s.stack}>
+        <div role="img" aria-label={`${fmtN(sinInt)} ${M("conv_sin_intervencion").toLowerCase()}, ${fmtN(conInt)} ${M("conv_con_intervencion").toLowerCase()}`} className={s.stack}>
           <div className={s.stackInner} style={{ width: loading || tot === 0 ? "0%" : "100%" }}>
             {sinInt > 0 ? <span {...tipAttr(tipSin, loading)} className={cx(s.seg, s["t-n8n"])} style={{ flexGrow: sinInt, flexBasis: 0 }} /> : null}
             {conInt > 0 ? <span {...tipAttr(tipCon, loading)} className={cx(s.seg, s["c-team-pending"])} style={{ flexGrow: conInt, flexBasis: 0 }} /> : null}
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "8px 16px", fontSize: 13.5 }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className={cx(s.sw, s["t-n8n"])} style={{ width: 10 }} aria-hidden />
-            <span style={{ flex: 1 }}>Sin intervención humana</span>
-            <V loading={loading} k={vk} w="5ch" style={{ fontWeight: 600 }}>
-              {fmtN(sinInt)}
-              {pct(sinInt)}
-            </V>
-          </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className={cx(s.sw, s["c-team-pending"])} style={{ width: 10 }} aria-hidden />
-            <span style={{ flex: 1 }}>Con intervención del equipo</span>
-            <V loading={loading} k={vk} w="5ch" style={{ fontWeight: 600 }}>
-              {fmtN(conInt)}
-              {pct(conInt)}
-            </V>
-          </span>
+          {(
+            [
+              ["conv_sin_intervencion", s["t-n8n"], sinInt],
+              ["conv_con_intervencion", s["c-team-pending"], conInt],
+            ] as const
+          ).map(([id, tone, n]) => (
+            <span key={id} style={{ display: "flex", alignItems: "center", gap: 8 }} title={metricLine(id, data.period)}>
+              <span className={cx(s.sw, tone)} style={{ width: 10 }} aria-hidden />
+              <span style={{ flex: 1 }}>{M(id)}</span>
+              <V loading={loading} k={vk} w="5ch" style={{ fontWeight: 600 }}>
+                {fmtN(n)}
+                {pct(n)}
+              </V>
+            </span>
+          ))}
         </div>
       </TipBox>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -312,50 +284,42 @@ function ConversationFacts({ data, loading, vk }: Common) {
           <div role="row" style={{ display: "contents" }}>
             <span role="columnheader" className={s.mHead} />
             <span role="columnheader" className={cx(s.mHead, s.mHeadL)}>
-              Con reserva del bot
+              {M("conv_reserva_bot")}
             </span>
             <span role="columnheader" className={cx(s.mHead, s.mHeadL)}>
               Sin reserva
             </span>
           </div>
-          <div role="row" style={{ display: "contents" }}>
-            <span role="rowheader" className={s.mRow}>
-              Sin intervención
-            </span>
-            <span role="cell" className={cx(s.mCell, s.mCellHi)}>
-              <V loading={loading} k={vk} w="3ch">
-                {fmtN(a)}
-              </V>
-            </span>
-            <span role="cell" className={s.mCell}>
-              <V loading={loading} k={vk} w="3ch">
-                {fmtN(b)}
-              </V>
-            </span>
-          </div>
-          <div role="row" style={{ display: "contents" }}>
-            <span role="rowheader" className={s.mRow}>
-              Con intervención
-            </span>
-            <span role="cell" className={cx(s.mCell, s.mCellHi)}>
-              <V loading={loading} k={vk} w="3ch">
-                {fmtN(cI)}
-              </V>
-            </span>
-            <span role="cell" className={s.mCell}>
-              <V loading={loading} k={vk} w="3ch">
-                {fmtN(d)}
-              </V>
-            </span>
-          </div>
+          {(
+            [
+              ["Sin intervención", a, b],
+              ["Con intervención", cI, d],
+            ] as const
+          ).map(([row, withRes, noRes]) => (
+            <div key={row} role="row" style={{ display: "contents" }}>
+              <span role="rowheader" className={s.mRow}>
+                {row}
+              </span>
+              <span role="cell" className={cx(s.mCell, s.mCellHi)}>
+                <V loading={loading} k={vk} w="3ch">
+                  {fmtN(withRes)}
+                </V>
+              </span>
+              <span role="cell" className={s.mCell}>
+                <V loading={loading} k={vk} w="3ch">
+                  {fmtN(noRes)}
+                </V>
+              </span>
+            </div>
+          ))}
         </div>
         <span className={s.note} style={{ lineHeight: 1.5 }}>
-          De las {fmtN(b)} sin reserva ni intervención: {fmtN(k.u1RespondidaPorBot)} respondidas por el bot en todos sus turnos, {fmtN(k.enCurso)} en curso y{" "}
+          De las {fmtN(b)} sin reserva ni intervención: {fmtN(k.u1RespondidaPorBot)} {M("conv_respondidas_bot").toLowerCase()} en todos sus turnos, {fmtN(k.enCurso)} en curso y{" "}
           {fmtN(k.conTurnosSinRespuesta)} con turnos sin respuesta o tardíos. «Con reserva» y «con intervención» se cruzan en lugar de sumarse.
         </span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid var(--line-soft)", paddingTop: 14 }}>
-        <span className={s.overline}>PRIMERA RESPUESTA DEL BOT</span>
+        <span className={s.overline}>{M("primera_respuesta_bot").toUpperCase()}</span>
         <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
           <V loading={loading} k={vk} w="4ch" className={s.mid}>
             {t.medianaBotS === null ? "—" : fmtSeconds(t.medianaBotS)}
@@ -369,27 +333,27 @@ function ConversationFacts({ data, loading, vk }: Common) {
         <div className={s.facts}>
           {(
             [
-              [t.respuestaTardia, "respuestas tardías (más de 30 min)"],
-              [t.sinRespuestaObservable, "turnos sin respuesta registrada"],
-              [t.enCurso, "turnos todavía en curso, sin medir"],
-            ] as Array<[number, string]>
-          ).map(([n, label]) => (
-            <div key={label} className={s.fact}>
+              ["respuestas_tardias", t.respuestaTardia],
+              ["turnos_sin_respuesta", t.sinRespuestaObservable],
+              ["turnos_en_curso", t.enCurso],
+            ] as const
+          ).map(([id, n]) => (
+            <div key={id} className={s.fact} title={metricLine(id, data.period)}>
               <V loading={loading} k={vk} w="2ch" style={{ fontSize: 16, fontWeight: 600 }}>
                 {fmtN(n)}
               </V>
               <span className={s.secondary} style={{ fontSize: 12.5, lineHeight: 1.35 }}>
-                {label}
+                {M(id)}
               </span>
             </div>
           ))}
         </div>
         <span className={s.note}>
-          Base: {fmtN(t.turnos)} turnos del cliente en el periodo; {fmtN(t.respondidosPorPersona)} los respondió primero una persona.
+          Base: {fmtN(t.turnos)} {M("turnos_cliente").toLowerCase()} en el periodo; {fmtN(t.respondidosPorPersona)} {M("turnos_persona").toLowerCase()}. Ventana de respuesta: 30 minutos.
         </span>
       </div>
       <span className={s.note} style={{ lineHeight: 1.5 }}>
-        «Respondida por el bot» no significa «resuelta»: solo indica que el bot respondió y no hubo intervención humana.
+        Medido con los mensajes que MAI guarda de cada conversación. «Respondida por el bot» no significa «resuelta»: solo indica que el bot respondió y no hubo intervención humana.
       </span>
     </div>
   );
@@ -479,7 +443,7 @@ export function EstimateCard({
             ))}
             {e.publicOnly ? (
               <div className={s.estRow}>
-                <span className={s.secondary}>Conversaciones del bot · sin evidencia suficiente, no incluidas</span>
+                <span className={s.secondary}>Conversaciones del bot · todavía no suman a esta estimación</span>
                 <span style={{ fontWeight: 600 }}>—</span>
               </div>
             ) : null}
@@ -495,8 +459,8 @@ export function EstimateCard({
           ) : null}
           <span className={s.note} style={{ lineHeight: 1.5 }}>
             {e.publicOnly
-              ? "Solo incluye reservas hechas en la página. Las conversaciones se sumarán cuando haya evidencia de que el registro de mensajes está completo. No es una reducción de nómina."
-              : `Cada conversación cuenta una sola vez: si terminó en reserva usa solo los minutos de reserva. Excluye ${fmtN(data.conversations?.classes.conIntervencionHumana ?? 0)} conversaciones con intervención. No es una reducción de nómina.`}
+              ? "Solo incluye reservas hechas en la página; las conversaciones del bot se ven en «Atención automatizada» y no suman aquí. No es una reducción de nómina."
+              : `Cada conversación cuenta una sola vez: si terminó en reserva usa solo los minutos de reserva. Excluye ${fmtN(data.conversations.classes.conIntervencionHumana)} conversaciones con intervención. No es una reducción de nómina.`}
           </span>
         </div>
       ) : (
@@ -677,7 +641,7 @@ export function HealthCard({ data, loading, vk, style }: Common & { style?: Reac
         </div>
         <div className={s.inset} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <span className={s.secondary} style={{ fontSize: 12.5 }}>
-            Instrumentación
+            Calidad de los datos
           </span>
           {rows.map((r) => (
             <div key={r.label} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>

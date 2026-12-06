@@ -7,6 +7,7 @@ import {
   STALE_QUALIFIED_HOURS,
   apptLineOf,
   apptWhenLine,
+  saleTagOf,
   cardUrgency,
   cohortFunnelSteps,
   cohortTopLoss,
@@ -239,11 +240,15 @@ test('JP-7 stageTotals sums per stage and is 0 without payments.view', () => {
     mkRow({ id: '3', contact_id: 'c', status: 'won', stage: 'paid', paid_total: '60000' }),
   ];
   const t = stageTotals(rows.map((r) => toBoardCard(r, true)));
-  assert.deepEqual(t, { bookedExpected: 90000, attendedPending: 45000, paidCollected: 60000 });
+  assert.deepEqual(t, { bookedExpected: 90000, bookedUnclosed: 0, attendedPending: 45000, paidCollected: 60000 });
+  // D3: a Reservó sale whose appointment is «sin cerrar» leaves «valor reservado» and is counted apart.
+  const unclosed = toBoardCard(mkRow({ id: '4', contact_id: 'd', status: 'open', stage: 'booked', appt_list_price: '30000', appt_unclosed: true }), true);
+  assert.equal(unclosed.apptUnclosed, true);
+  assert.deepEqual(stageTotals([...rows.map((r) => toBoardCard(r, true)), unclosed]), { bookedExpected: 90000, bookedUnclosed: 30000, attendedPending: 45000, paidCollected: 60000 });
   // Without payments.view the per-card amounts are null → totals collapse to 0 (and the page never
   // even builds totals for a Setter — see the revenue-gate test below).
   const hidden = stageTotals(rows.map((r) => toBoardCard(r, false)));
-  assert.deepEqual(hidden, { bookedExpected: 0, attendedPending: 0, paidCollected: 0 });
+  assert.deepEqual(hidden, { bookedExpected: 0, bookedUnclosed: 0, attendedPending: 0, paidCollected: 0 });
   // §5 follow-up: a PRE-TRACKING attended visit (appt_payment_tracked=false) is not "pending to
   // collect" — it must not inflate the attendedPending total (nothing is owed on a historical visit).
   const withPreTracking = [...rows, mkRow({ id: '4', contact_id: 'd', status: 'won', stage: 'attended', appt_list_price: '99999', appt_payment_tracked: false })];
@@ -379,4 +384,16 @@ test('ux-3 C: the drawer loader gates on pipeline.view, builds for the viewer, a
   // Every write still refuses without pipeline.edit, whatever the UI shows.
   assert.ok(/requirePipelineActor[\s\S]*?resolveClientModuleContext\(clientId, "crm", "pipeline\.edit"\)/.test(ACTIONS), 'the actions need pipeline.edit');
   assert.ok(!/commission/i.test(ACTIONS) && !/comisi[oó]n/i.test(ACTIONS), 'the drawer never reads commission');
+});
+
+// fase-1 D — the one tag of a sale card.
+test('saleTagOf: Sin cerrar (passed, not closed) · Próxima with day and time · No asistió in Perdidas', () => {
+  const now = new Date('2024-12-04T15:00:00.000Z');
+  const booked = (over: Partial<BoardCard>) => mkCard({ stage: 'booked', apptTz: 'America/Bogota', ...over });
+  assert.deepEqual(saleTagOf(booked({ apptStartAt: '2024-12-06T21:00:00.000Z' }), now), { tone: 'neutral', text: 'Próxima · vie 6 dic, 4:00 p. m.' });
+  assert.deepEqual(saleTagOf(booked({ apptStartAt: '2024-12-03T21:00:00.000Z' }), now), { tone: 'warn', text: 'Sin cerrar' }, 'passed and nobody closed it');
+  assert.deepEqual(saleTagOf(booked({ apptStartAt: '2024-12-06T21:00:00.000Z', apptUnclosed: true }), now)?.tone, 'warn', 'the server\'s D3 flag wins');
+  assert.deepEqual(saleTagOf(booked({ status: 'lost', lostReason: 'no_asistio' }), now), { tone: 'danger', text: 'No asistió' });
+  assert.equal(saleTagOf(booked({ status: 'lost', lostReason: 'precio' }), now), null);
+  assert.equal(saleTagOf(mkCard({ stage: 'attended', apptStartAt: '2024-12-03T21:00:00.000Z' }), now), null, 'only Reservó carries the appointment tag');
 });

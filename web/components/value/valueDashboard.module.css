@@ -20,6 +20,7 @@
   --vd-team-l: #d5d8dd;
   --vd-ns: #e9c47a;
   --vd-canc: #e1e3e8;
+  --vd-unclosed: #df8a76;
   --vd-track: #f4f5f7;
   --vd-track-2: #f1f2f4;
   --vd-inset: #f7f8fa;
@@ -59,6 +60,7 @@
   --vd-team-l: #454a52;
   --vd-ns: #c9a24f;
   --vd-canc: #3a3d44;
+  --vd-unclosed: #b8604f;
   --vd-track: rgba(255, 255, 255, 0.06);
   --vd-track-2: rgba(255, 255, 255, 0.08);
   --vd-inset: rgba(255, 255, 255, 0.04);
@@ -150,98 +152,6 @@
   color: var(--vd-tertiary);
 }
 
-/* --------------------------------------------------------------- header -- */
-
-.h1 {
-  margin: 0;
-  font-size: 24px;
-  line-height: 1.15;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-@media (min-width: 1100px) {
-  .h1 {
-    font-size: 28px;
-  }
-}
-.headRow {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-@media (min-width: 1100px) {
-  .headRow {
-    flex-direction: row;
-    align-items: flex-end;
-    gap: 16px;
-  }
-}
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 8px 10px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--vd-tertiary);
-}
-.periodBox {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-@media (min-width: 1100px) {
-  .periodBox {
-    align-items: flex-end;
-  }
-}
-.rangeLine {
-  font-size: 12.5px;
-  color: var(--vd-tertiary);
-  transition: opacity 160ms ease;
-}
-.metaChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
-  background: var(--vd-info-bg);
-  color: var(--vd-info);
-  font-size: 13px;
-}
-.metaTag {
-  font-size: 12px;
-  color: var(--vd-info);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 2px 7px;
-}
-.qualityBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--sch-radius-control);
-  background: var(--surface);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-.qualityBtn:hover {
-  background: var(--subtle);
-}
-@media (min-width: 1100px) {
-  .qualityBtn,
-  .metaChip {
-    min-height: 32px;
-  }
-}
 .dot {
   width: 8px;
   height: 8px;
@@ -418,6 +328,103 @@
 .muted {
   color: var(--vd-tertiary);
 }
+/* fase-1 C: a muted word after the value («$6.035.000 cobrados»). */
+.kpiUnit {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--vd-tertiary);
+}
+@media (min-width: 1100px) {
+  .kpiUnit {
+    font-size: 14px;
+  }
+}
+
+/* fase-1 C: «Reservas creadas» by channel — one slim two-part bar + a tiny legend. */
+.split,
+.charge {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+}
+.splitBar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--vd-track);
+}
+.splitBar > span {
+  min-width: 3px;
+}
+.splitBot {
+  background: var(--vd-bot);
+}
+.splitPage {
+  background: var(--vd-page);
+}
+.splitLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--vd-tertiary);
+}
+.splitItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.splitItem strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.pageIcon {
+  flex: none;
+  color: var(--vd-page);
+}
+
+/* fase-1 C: «81 de 95 citas cobradas» — the same appointments as the value above it. */
+.chargeTrack {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--vd-track);
+}
+.chargeFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--vd-ok-dot);
+  transition: width 260ms var(--vd-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chargeFill {
+    transition: none;
+  }
+}
+.chargeText {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--vd-tertiary);
+}
+.chargeText strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+/* data-2 PR D: the dictionary line — universe · date basis — under the value. */
+.kpiLine {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--vd-secondary);
+}
+
 .kpiFoot {
   margin-top: auto;
   display: flex;
@@ -664,6 +671,7 @@
 .c-team-pending { background: var(--vd-team-l); }
 .c-no_show { background: var(--vd-ns); }
 .c-cancelled { background: var(--vd-canc); }
+.c-unclosed { background: var(--vd-unclosed); }
 .t-n8n { background: var(--vd-bot); }
 .t-public { background: var(--vd-page); }
 .t-team { background: var(--vd-team); }
@@ -671,6 +679,8 @@
 .t-pending { background: var(--vd-tertiary); }
 .t-no_show { background: var(--vd-ns); }
 .t-cancelled { background: var(--vd-canc); }
+.t-unclosed { background: var(--vd-unclosed); }
+.t-upcoming { background: var(--vd-tertiary); }
 .t-time { background: var(--vd-est-bar); }
 .t-out { background: var(--vd-bot); }
 
@@ -891,16 +901,6 @@
 
 /* --------------------------------------------------------- conversations -- */
 
-.evidenceBox {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-  background: var(--vd-inset);
-  border: 1px dashed var(--line-strong);
-  border-radius: 14px;
-  padding: 20px;
-}
 .matrix {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -1049,9 +1049,6 @@
     box-shadow: var(--shadow-float);
     overflow: hidden;
     animation: vdDialog 240ms var(--vd-ease) both;
-  }
-  .dialogWide {
-    width: min(920px, calc(100vw - 48px));
   }
 }
 @keyframes vdDialog {

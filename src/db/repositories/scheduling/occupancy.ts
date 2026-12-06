@@ -1,5 +1,6 @@
 import { query } from '../../client.js';
 import type { AppointmentStatus } from './appointments.js';
+import { appointmentNotTestWhere } from '../../../metrics/sql.js';
 
 /**
  * JP-8 §1 — the data layer for the staff-occupancy rollup: the rollup upsert/delete, the recompute
@@ -77,7 +78,8 @@ export interface OccupancyApptRow {
 }
 
 /** The staff's non-cancelled appointments overlapping [from, to) — the occupied-minutes source.
- *  Cancelled never counts (it reserved nothing), so it is excluded here. */
+ *  Cancelled never counts (it reserved nothing), so it is excluded here; test appointments neither
+ *  (data-2 / BUG-2: the one test rule, src/metrics/sql.ts). */
 export async function listAppointmentsForOccupancy(
   tenantId: string,
   clientId: string,
@@ -86,40 +88,15 @@ export async function listAppointmentsForOccupancy(
   to: Date,
 ): Promise<OccupancyApptRow[]> {
   const r = await query<OccupancyApptRow>(
-    `SELECT start_at, service_end_at, status
-       FROM appointments
-      WHERE tenant_id=$1 AND client_id=$2 AND staff_id=$3 AND status <> 'cancelled'
-        AND start_at >= $4 AND start_at < $5
-      ORDER BY start_at`,
+    `SELECT a.start_at, a.service_end_at, a.status
+       FROM appointments a
+      WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.staff_id=$3 AND a.status <> 'cancelled'
+        AND a.start_at >= $4 AND a.start_at < $5
+        AND ${appointmentNotTestWhere('a')}
+      ORDER BY a.start_at`,
     [tenantId, clientId, staffId, from, to],
   );
   return r.rows;
-}
-
-/** Recorded SERVICE revenue attributed to this staff per site-local day in [from, to). Product
- *  lines and commission are excluded: we sum `payment_lines.line_total` for `kind='service'` on
- *  this staff's lines of RECORDED payments, bucketed by the appointment's local day. */
-export async function collectedServiceByDay(
-  tenantId: string,
-  clientId: string,
-  staffId: string,
-  from: Date,
-  to: Date,
-  timeZone: string,
-): Promise<Map<string, string>> {
-  const r = await query<{ day: string; collected: string }>(
-    `SELECT to_char((a.start_at AT TIME ZONE $6)::date, 'YYYY-MM-DD') AS day,
-            COALESCE(SUM(pl.line_total), 0)::text AS collected
-       FROM payment_lines pl
-       JOIN payments p ON p.id = pl.payment_id AND p.tenant_id = pl.tenant_id
-       JOIN appointments a ON a.id = p.appointment_id AND a.tenant_id = p.tenant_id
-      WHERE pl.tenant_id=$1 AND pl.client_id=$2 AND pl.kind='service' AND pl.staff_id=$3
-        AND p.status='recorded'
-        AND a.start_at >= $4 AND a.start_at < $5
-      GROUP BY 1`,
-    [tenantId, clientId, staffId, from, to, timeZone],
-  );
-  return new Map(r.rows.map((x) => [x.day, x.collected]));
 }
 
 // ── Dirty queue ───────────────────────────────────────────────────────────────────

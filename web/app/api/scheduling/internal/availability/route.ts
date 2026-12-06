@@ -109,6 +109,8 @@ export async function GET(req: Request): Promise<Response> {
     excludeAppointmentId: moving?.id ?? null,
     timingOverride: moving?.timing ?? null,
     ignoreMinNotice: immediate,
+    // FASE 3: the team's lists are not held to the bot/public «Intervalo de horarios».
+    grid: "team",
   });
   // The gate has passed (this login may book at this site of this client). A service the
   // site does not offer — removed or deactivated after the appointment was booked, or simply
@@ -118,7 +120,7 @@ export async function GET(req: Request): Promise<Response> {
   if (!prepared) {
     return Response.json({ site: { id: site.id, timezone: site.timezone }, slots: [], unavailable: "service_not_offered" });
   }
-  const windowEnd = now.getTime() + immediateWindowMin(prepared.slotIntervalMin) * 60_000;
+  const windowEnd = now.getTime() + immediateWindowMin(prepared.bookingGridMin) * 60_000; // same window the server checks (booking.ts)
   const computed = prepared.request ? computeAvailability(prepared.request) : [];
   const result = {
     site: prepared.site,

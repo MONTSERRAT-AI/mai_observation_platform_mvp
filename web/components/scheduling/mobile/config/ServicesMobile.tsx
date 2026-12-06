@@ -1,5 +1,7 @@
 "use client";
 
+import { serviceColorClass, serviceColorOf } from "@/lib/serviceColor";
+import { ServiceColorPicker } from "../../services/ServiceColorPicker";
 import { SERVICE_DESCRIPTION_MAX } from "@/lib/serviceDescription";
 
 import { useMemo, useRef, useState, useTransition } from "react";
@@ -31,12 +33,12 @@ import {
   type ConfigNav,
 } from "./ui";
 
-/** Stored category → the mobile pastel class (the agenda's colour family). */
-export const CATEGORY_CLASS: Record<string, string> = { cut: "u-m-cut", grooming: "u-m-grooming", color: "u-m-color", feature: "u-m-feature", "": "u-m-neutral" };
 const DURATIONS = [15, 30, 45, 60, 75, 90, 120];
+const NO_SERVICES: Service[] = [];
 
-function Dot({ category, size = 12 }: { category: string; size?: number }) {
-  return <span aria-hidden className={`${CATEGORY_CLASS[category] ?? "u-m-neutral"} flex-none rounded-full`} style={{ width: size, height: size, background: "var(--m-dot)" }} />;
+/** fase-2 A: a service's own palette colour (the colour of its Agenda blocks). */
+function Dot({ service, size = 12 }: { service: Service; size?: number }) {
+  return <span aria-hidden className={`${serviceColorClass(serviceColorOf(service))} u-svc-dot flex-none rounded-full`} style={{ width: size, height: size }} />;
 }
 
 // ── 4.7 Servicios ────────────────────────────────────────────────────────────────
@@ -117,7 +119,6 @@ export function ServicesList({
       {groups.map((g) => (
         <section key={g.value || "none"} className="flex flex-col gap-[8px]">
           <div className="flex items-center gap-[8px]">
-            <Dot category={g.value} />
             <h2 className={H2_M}>{g.label}</h2>
             <span className="text-[13px] text-m-tx3">{g.items.length}</span>
           </div>
@@ -126,6 +127,7 @@ export function ServicesList({
               const pros = activeStaff.filter((p) => p.serviceIds.includes(s.id)).length;
               return (
                 <button key={s.id} type="button" onClick={() => nav.go("servicio", s.id)} className={`${ROW_M} min-h-[68px]`}>
+                  <Dot service={s} />
                   <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
                     <span className="text-[16px] leading-[1.3] [overflow-wrap:anywhere]">{s.name}</span>
                     <span className="text-[13px] text-m-tx3">
@@ -164,6 +166,7 @@ export function ServiceEditorMobile({
   clientId,
   service,
   newCategory,
+  allServices = NO_SERVICES,
   sites,
   staff,
   siteServiceMap,
@@ -174,6 +177,8 @@ export function ServiceEditorMobile({
   /** null = a new service. */
   service: Service | null;
   newCategory: string | null;
+  /** Every service of the client, for «the next unused colour» of a new one. */
+  allServices?: Service[];
   sites: Site[];
   staff: Staff[];
   siteServiceMap: Record<string, string[]>;
@@ -183,7 +188,7 @@ export function ServiceEditorMobile({
   const activeSites = useMemo(() => sites.filter((s) => s.active), [sites]);
   const activeStaff = useMemo(() => staff.filter((p) => p.active), [staff]);
   const mode = useMemo<Mode>(() => (service ? { kind: "edit", service } : { kind: "new", category: newCategory }), [service, newCategory]);
-  const initial = useMemo(() => initialForm(mode, activeSites, activeStaff, siteServiceMap), [mode, activeSites, activeStaff, siteServiceMap]);
+  const initial = useMemo(() => initialForm(mode, activeSites, activeStaff, siteServiceMap, allServices), [mode, activeSites, activeStaff, siteServiceMap, allServices]);
 
   const [form, setForm] = useState<FormState>(initial);
   const [priceMode, setPriceMode] = useState<"fijo" | "consultar">(initial.price === "" ? "consultar" : "fijo");
@@ -319,11 +324,15 @@ export function ServiceEditorMobile({
         />
       </Field>
 
+      <fieldset className="m-0 flex min-w-0 flex-col gap-[8px] border-0 p-0">
+        <legend className={`mb-[8px] p-0 ${LABEL_M}`}>Color</legend>
+        <ServiceColorPicker name="sv-color" value={form.color} onChange={(v) => set("color", v)} />
+      </fieldset>
       <section className="flex flex-col gap-[8px]">
         <h2 className={`m-0 ${LABEL_M}`}>Categoría</h2>
         <div role="radiogroup" aria-label="Categoría" className="flex flex-wrap gap-[8px]">
           {[...CATEGORY_CHOICES.slice(1), CATEGORY_CHOICES[0]].map((c) => (
-            <MPill key={c.value || "none"} role="radio" selected={form.category === c.value} onClick={() => set("category", c.value)} dot={CATEGORY_CLASS[c.value]}>
+            <MPill key={c.value || "none"} role="radio" selected={form.category === c.value} onClick={() => set("category", c.value)}>
               {c.label}
             </MPill>
           ))}

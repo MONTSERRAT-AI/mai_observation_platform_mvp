@@ -403,3 +403,52 @@ export async function reactivateStaff(tenantId: string, id: string): Promise<boo
   );
   return (r.rowCount ?? 0) > 0;
 }
+
+// ── FASE 3 · PR B — closing margin per professional (migration 1851100000000) ─────────────
+// Kept OUT of STAFF_COLS on purpose: no machine/public projection changes shape. Read by the
+// availability loader (its own SELECT), the agenda's «Requiere revisión» and the Equipo ficha.
+
+export interface ClosingMargin {
+  /** «Permitir terminar después de la hora de salida». */
+  enabled: boolean;
+  /** «Margen: N minutos» — remembered while off. */
+  minutes: number;
+}
+
+export const CLOSING_MARGIN_MIN = 5;
+export const CLOSING_MARGIN_MAX = 120;
+
+/** Each professional's margin, by id. Missing ids are simply absent. */
+export async function listClosingMargins(tenantId: string, staffIds: string[]): Promise<Map<string, ClosingMargin>> {
+  if (staffIds.length === 0) return new Map();
+  const r = await query<{ id: string; closing_margin_enabled: boolean; closing_margin_min: number }>(
+    `SELECT id, closing_margin_enabled, closing_margin_min FROM staff WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+    [tenantId, staffIds],
+  );
+  return new Map(r.rows.map((x) => [x.id, { enabled: x.closing_margin_enabled, minutes: x.closing_margin_min }] as const));
+}
+
+/** The minutes the engine applies (0 when off) — the shape effectiveSchedule/agenda read. */
+export function effectiveMargin(m: ClosingMargin | undefined): number {
+  return m && m.enabled ? m.minutes : 0;
+}
+
+/** Set ONE professional's margin. Returns false when the professional is not in the tenant. */
+export async function setClosingMargin(tenantId: string, staffId: string, m: ClosingMargin): Promise<boolean> {
+  const r = await query(
+    `UPDATE staff SET closing_margin_enabled = $3, closing_margin_min = $4, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, staffId, m.enabled, m.minutes],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
+/** «Aplicar este margen a todos los profesionales» — every ACTIVE professional of the site.
+ *  Returns how many rows changed. */
+export async function setSiteClosingMargin(tenantId: string, siteId: string, m: ClosingMargin): Promise<number> {
+  const r = await query(
+    `UPDATE staff SET closing_margin_enabled = $3, closing_margin_min = $4, updated_at = now()
+      WHERE tenant_id = $1 AND site_id = $2 AND active = true`,
+    [tenantId, siteId, m.enabled, m.minutes],
+  );
+  return r.rowCount ?? 0;
+}

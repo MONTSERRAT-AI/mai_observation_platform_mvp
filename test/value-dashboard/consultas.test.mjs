@@ -1,4 +1,5 @@
-// Pruebas de las consultas del dashboard de valor (consultas.sql v3.1), con escenarios
+// Pruebas de las consultas del dashboard de valor (consultas.sql v3.1, sin la puerta de
+// evidencia Q1/Q1b/Q9 que data-4 quitó), con escenarios
 // sintéticos dentro de una transacción que se deshace (ROLLBACK): nada queda escrito.
 // Copia de entrega-dashboard-valor/pruebas/consultas.test.mjs; solo cambian la cabecera
 // (el paquete pg sale de este repositorio y se acepta cualquier base LOCAL cuyo nombre
@@ -75,11 +76,12 @@ async function withScenario(fn) {
       async conv(ref, mode = "bot", wf = "wf-1") {
         return (await q(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref, mode) VALUES ($1, $4, $2, $3) RETURNING id`, [ids.tenant, ref, mode, wf])).rows[0].id;
       },
-      async msg(conv, sender, at) {
-        await q(
-          `INSERT INTO handoff_messages (tenant_id, conversation_id, sender, agent_user_id, text, status, occurred_at) VALUES ($1, $2, $3, NULL, 'x', $4, $5)`,
-          [ids.tenant, conv, sender, sender === "user" ? "received" : "sent", at],
-        );
+      async msg(conv, sender, at, ext = null) {
+        return (await q(
+          `INSERT INTO handoff_messages (tenant_id, conversation_id, sender, agent_user_id, text, status, occurred_at, created_at, external_message_id)
+           VALUES ($1, $2, $3, NULL, 'x', $4, $5, $5, $6) RETURNING id`,
+          [ids.tenant, conv, sender, sender === "user" ? "received" : "sent", at, ext],
+        )).rows[0].id;
       },
       async transition(conv, from, to, at) {
         await q(`INSERT INTO conversation_mode_transitions (tenant_id, conversation_id, from_mode, to_mode, source, created_at) VALUES ($1, $2, $3, $4, 'workflow', $5)`, [ids.tenant, conv, from, to, at]);
@@ -107,17 +109,8 @@ async function withScenario(fn) {
           [tenant, ids.conn, randomUUID(), wf, at],
         )).rows[0].id;
       },
-      async turn(ref, at, ai, wf = "wf-1") {
-        await q(
-          `INSERT INTO conversation_turns (tenant_id, n8n_workflow_id, execution_id, conversation_id, user_message, ai_response, turn_timestamp) VALUES ($1, $2, $3, $4, 'hola', $5, $6)`,
-          [ids.tenant, wf, await s.exec(wf, at), ref, ai, at],
-        );
-      },
-      async mapping(wf, role) {
-        await q(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, $2, 'conversation', $3, 'Webhook', $4)`, [ids.tenant, wf, role, `$.${role}`]);
-      },
       params(extra = {}) {
-        return { tenant: ids.tenant, client: ids.client, from: FROM, to: TO, now: "2026-11-10T00:00:00Z", ventana: "30 minutes", tolerancia: "2 minutes", umbral: "0.95", minimo: "3", ...extra };
+        return { tenant: ids.tenant, client: ids.client, from: FROM, to: TO, now: "2026-11-10T00:00:00Z", ventana: "30 minutes", ...extra };
       },
       run: (tag, params) => run(client, tag, params),
     };
@@ -257,146 +250,31 @@ test("Q7: respeta tracking_started_at, suma solo el periodo y distingue 0 de des
   });
 });
 
-// ── 5. Contraste uno a uno (sin emparejamiento múltiple) ────────────────────────────
-test("Q1: un mismo mensaje no sirve de evidencia para dos turnos", async () => {
+// ── 5. data-4: las conversaciones de prueba no cuentan; Q8 filtra el tenant ──────────
+test("Q3/Q2: una conversación de un contacto «TEST» no cuenta (regla única de prueba)", async () => {
   await withScenario(async (s) => {
-    const A = await s.conv("ref-A");
-    await s.msg(A, "user", ts("2026-10-05T15:00:00Z"));
-    await s.msg(A, "bot", ts("2026-10-05T15:00:10Z"));
-    const B = await s.conv("ref-B");
-    await s.msg(B, "user", ts("2026-10-06T15:00:00Z"));
-    await s.turn("ref-A", ts("2026-10-05T15:00:01Z"), "hola!");
-    await s.turn("ref-A", ts("2026-10-05T15:00:40Z"), "¿algo más?"); // 2.º turno de ejecución: sin mensajes propios registrados
-    await s.turn("ref-B", ts("2026-10-06T15:00:01Z"), "precio…");    // falta la respuesta del bot
-    await s.turn("ref-zzz", ts("2026-10-07T15:00:00Z"), "ok");        // conversación nunca reportada
-
-    const [c] = await s.run("Q1", s.params());
-    assert.equal(n(c.turnos_en_ejecuciones), 4);
-    assert.equal(n(c.con_conversacion_registrada), 3);
-    assert.equal(n(c.con_mensaje_cliente_registrado), 2, "A (una vez) y B — el mensaje de A no cuenta para su 2.º turno");
-    assert.equal(n(c.con_respuesta_en_ejecucion), 4);
-    assert.equal(n(c.con_respuesta_bot_registrada), 1, "solo el primer turno de A");
+    const real = await s.conv("real");
+    await s.msg(real, "user", ts("2026-10-05T15:00:00Z"));
+    await s.msg(real, "bot", ts("2026-10-05T15:00:10Z"));
+    const tester = await s.contact(" Test ", ts("2026-09-01T00:00:00Z"));
+    const fake = await s.conv("fake");
+    await s.q(`UPDATE conversations SET contact_id = $1 WHERE id = $2`, [tester, fake]);
+    await s.msg(fake, "user", ts("2026-10-06T15:00:00Z"));
+    await s.msg(fake, "bot", ts("2026-10-06T15:00:10Z"));
+    const [t] = await s.run("Q3", s.params());
+    assert.equal(n(t.turnos), 1, "solo el turno de la conversación real");
+    const [c] = await s.run("Q2", s.params());
+    assert.equal(n(c.u1_respondida_por_bot), 1);
   });
 });
 
-// ── 6. Q1b distingue los dos motivos; filtro explícito de tenant ────────────────────
-test("Q1b: «sin mapeos configurados» ≠ «mapeos sin turnos»; ejecuciones de otro tenant no cuentan", async () => {
+test("Q8: las ejecuciones de otro tenant en la misma conexión no cuentan", async () => {
   await withScenario(async (s) => {
-    await s.turn("ref-A", ts("2026-10-05T15:00:01Z"), "hola!");   // wf-1 tiene turnos: no aparece
-    await s.exec("wf-2", ts("2026-10-08T15:00:00Z"));             // sin mapeos
-    await s.mapping("wf-3", "conversation_id");
-    await s.mapping("wf-3", "user_message");
-    await s.exec("wf-3", ts("2026-10-08T16:00:00Z"));             // mapeos completos, sin turnos
-    await s.mapping("wf-4", "conversation_id");                   // falta user_message
-    await s.exec("wf-4", ts("2026-10-08T17:00:00Z"));
+    await s.exec("wf-2", ts("2026-10-08T15:00:00Z"));
+    await s.exec("wf-3", ts("2026-10-08T16:00:00Z"));
     await s.exec("wf-2", ts("2026-10-09T15:00:00Z"), s.ids.foreignTenant); // misma conexión, OTRO tenant
-
-    const rows = Object.fromEntries((await s.run("Q1b", s.params())).map((x) => [x.n8n_workflow_id, x]));
-    assert.deepEqual(Object.keys(rows).sort(), ["wf-2", "wf-3", "wf-4"]);
-    assert.equal(rows["wf-2"].motivo, "sin_mapeos_configurados");
-    assert.equal(n(rows["wf-2"].ejecuciones), 1, "la ejecución de otro tenant no se suma");
-    assert.equal(rows["wf-3"].motivo, "mapeos_sin_turnos");
-    assert.equal(rows["wf-4"].motivo, "sin_mapeos_configurados", "mapeo incompleto = sin mapeos utilizables");
-    assert.deepEqual(rows["wf-4"].roles_configurados, ["conversation_id"]);
     const [h] = await s.run("Q8", s.params());
-    assert.equal(n(h.ejecuciones), 4, "Q8 tampoco cuenta la ejecución de otro tenant");
-  });
-});
-
-// ── 7. Puerta de evidencia: sin evidencia, nada se habilita y nada es 0 % ───────────
-test("Q9: sin contraste suficiente las métricas conversacionales quedan deshabilitadas", async () => {
-  await withScenario(async (s) => {
-    for (const wf of ["wf-1"]) {
-      await s.mapping(wf, "conversation_id");
-      await s.mapping(wf, "user_message");
-    }
-    // wf-1: 3 turnos de ejecución con todo registrado → contraste_suficiente (mínimo 3).
-    for (const [ref, at] of [["r1", "2026-10-05T15:00:00Z"], ["r2", "2026-10-06T15:00:00Z"], ["r3", "2026-10-07T15:00:00Z"]]) {
-      const c = await s.conv(ref);
-      await s.msg(c, "user", ts(at));
-      await s.msg(c, "bot", plus(ts(at), 8));
-      await s.turn(ref, plus(ts(at), 1), "respuesta");
-    }
-    let rows = Object.fromEntries((await s.run("Q9", s.params())).map((x) => [x.n8n_workflow_id, x]));
-    assert.equal(rows["wf-1"].estado, "contraste_suficiente");
-    assert.equal(rows["wf-1"].habilitable, true);
-
-    // Un workflow de MANTENIMIENTO (solo ejecuciones, sin mapeos ni mensajes) no bloquea.
-    await s.exec("wf-3", ts("2026-10-08T14:00:00Z"));
-    rows = Object.fromEntries((await s.run("Q9", s.params())).map((x) => [x.n8n_workflow_id, x]));
-    assert.equal(rows["wf-3"].estado, "no_conversacional");
-    assert.equal(rows["wf-3"].conversacional, false);
-    assert.equal(rows["wf-1"].habilitable, true, "el de mantenimiento no cuenta para la decisión");
-
-    // Un workflow CONVERSACIONAL (reporta mensajes) sin mapeos sí bloquea.
-    const c2 = await s.conv("x2", "bot", "wf-2");
-    await s.msg(c2, "user", ts("2026-10-08T15:00:00Z"));
-    await s.exec("wf-2", ts("2026-10-08T15:00:01Z"));
-    rows = Object.fromEntries((await s.run("Q9", s.params())).map((x) => [x.n8n_workflow_id, x]));
-    assert.equal(rows["wf-2"].estado, "sin_mapeos_configurados");
-    assert.equal(rows["wf-2"].p_respuesta_bot, null, "sin turnos: proporción desconocida, nunca 0 %");
-    assert.equal(rows["wf-1"].habilitable, false);
-
-    // Muestra pequeña y respuesta no registrada.
-    rows = Object.fromEntries((await s.run("Q9", s.params({ minimo: "10" }))).map((x) => [x.n8n_workflow_id, x]));
-    assert.equal(rows["wf-1"].estado, "muestra_insuficiente");
-  });
-});
-
-test("Q9: un workflow cuyas respuestas no quedan registradas está por debajo del umbral", async () => {
-  await withScenario(async (s) => {
-    await s.mapping("wf-1", "conversation_id");
-    await s.mapping("wf-1", "user_message");
-    for (const [ref, at] of [["r1", "2026-10-05T15:00:00Z"], ["r2", "2026-10-06T15:00:00Z"], ["r3", "2026-10-07T15:00:00Z"]]) {
-      const c = await s.conv(ref);
-      await s.msg(c, "user", ts(at));
-      await s.turn(ref, plus(ts(at), 1), "respuesta"); // la ejecución respondió; el mensaje del bot no se reportó
-    }
-    const [r] = await s.run("Q9", s.params());
-    assert.equal(r.estado, "por_debajo_del_umbral");
-    assert.equal(n(r.p_respuesta_bot), 0, "medido: 0 de 3 (aquí 0 sí es un dato)");
-    assert.equal(r.habilitable, false);
-  });
-});
-
-test("Q9: si las ejecuciones no capturan la respuesta, su proporción es desconocida (no 0 %) y no se habilita", async () => {
-  await withScenario(async (s) => {
-    await s.mapping("wf-1", "conversation_id");
-    await s.mapping("wf-1", "user_message"); // sin mapeo ai_response
-    for (const [ref, at] of [["r1", "2026-10-05T15:00:00Z"], ["r2", "2026-10-06T15:00:00Z"], ["r3", "2026-10-07T15:00:00Z"]]) {
-      const c = await s.conv(ref);
-      await s.msg(c, "user", ts(at));
-      await s.msg(c, "bot", plus(ts(at), 8));
-      await s.turn(ref, plus(ts(at), 1), null);
-    }
-    const [r] = await s.run("Q9", s.params());
-    assert.equal(r.p_respuesta_bot, null, "no hay respuestas en las ejecuciones con qué contrastar");
-    assert.equal(n(r.p_mensaje_cliente), 1);
-    assert.equal(r.estado, "por_debajo_del_umbral", "evidencia incompleta: no se habilita");
-    assert.equal(r.habilitable, false);
-  });
-});
-
-test("Q9: un cliente sin ejecuciones ni mensajes no es habilitable (no hay filas que lo respalden)", async () => {
-  await withScenario(async (s) => {
-    assert.deepEqual(await s.run("Q9", s.params()), []);
-  });
-});
-
-test("Q9: mensajes reportados sin ejecuciones que contrastar bloquean; solo mantenimiento no habilita", async () => {
-  await withScenario(async (s) => {
-    const c = await s.conv("solo-mensajes");
-    await s.msg(c, "user", ts("2026-10-05T15:00:00Z"));
-    await s.msg(c, "bot", ts("2026-10-05T15:00:05Z"));
-    let [r] = await s.run("Q9", s.params());
-    assert.equal(r.estado, "sin_ejecuciones_para_contrastar");
-    assert.equal(r.habilitable, false);
-  });
-  await withScenario(async (s) => {
-    await s.exec("wf-3", ts("2026-10-08T14:00:00Z")); // solo mantenimiento
-    const [r] = await s.run("Q9", s.params());
-    assert.equal(r.estado, "no_conversacional");
-    assert.equal(r.habilitable, false, "sin ningún workflow conversacional no hay nada que habilitar");
+    assert.equal(n(h.ejecuciones), 2, "Q8 no cuenta la ejecución de otro tenant");
   });
 });
 

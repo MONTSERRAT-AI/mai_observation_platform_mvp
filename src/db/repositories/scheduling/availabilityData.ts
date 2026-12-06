@@ -1,7 +1,8 @@
 import type { PoolClient } from 'pg';
 import { query } from '../../client.js';
-import { computeAvailability } from '../../../scheduling/availability.js';
-import type { AvailabilityRequest, SchedulingConfig, Slot, WeeklyHours } from '../../../scheduling/types.js';
+import { computeAvailability, isOnGrid, nearestSlots } from '../../../scheduling/availability.js';
+import { utcToZonedParts, zonedPartsToUtc } from '../../../scheduling/timezone.js';
+import { teamStepMin, type AvailabilityRequest, type SchedulingConfig, type Slot, type WeeklyHours } from '../../../scheduling/types.js';
 import type { ExplainException, PublicAbsenceReason } from '../../../scheduling/availabilityExplain.js';
 import { loadOccurrences } from './series.js';
 
@@ -43,14 +44,24 @@ export interface LoadAvailabilityParams {
    *  Every other rule stays. Only the agenda's walk-in path sets it — never the bot or the
    *  public page. */
   ignoreMinNotice?: boolean;
+  /** Which start grid: 'booking' (DEFAULT) = the site's «Intervalo de horarios», what the bot
+   *  and the public page offer and accept; 'team' = the Agenda's lists (teamStepMin — never
+   *  coarser than 15 min). Every other rule is identical. */
+  grid?: 'booking' | 'team';
+  /** Test ONLY this start, at any minute (team booking/reschedule — see AvailabilityRequest
+   *  .exactStarts). Overrides `grid`. */
+  exactStart?: Date | null;
 }
 
 export interface AvailabilityResult {
   site: { id: string; tenant_id: string; client_id: string; timezone: string; slug: string; name: string };
   /** Buffers applied to every staff (service-level / site defaults). */
   buffers: { before_min: number; after_min: number };
-  /** The site's slot grid (minutes) — the immediate walk-in window is derived from it. */
+  /** The step (minutes) the slots were computed on — the immediate walk-in window is derived
+   *  from it. Equals bookingGridMin unless grid='team'. */
   slotIntervalMin: number;
+  /** The site's «Intervalo de horarios» (the bot / public booking grid), whatever grid ran. */
+  bookingGridMin: number;
   slots: Slot[];
 }
 
@@ -138,6 +149,7 @@ export interface PreparedAvailability {
   site: AvailabilityResult['site'];
   buffers: AvailabilityResult['buffers'];
   slotIntervalMin: number;
+  bookingGridMin: number;
   request: AvailabilityRequest | null;
 }
 
@@ -146,7 +158,7 @@ export async function loadAvailability(params: LoadAvailabilityParams): Promise<
   const prepared = await prepareAvailability(params);
   if (!prepared) return null;
   const slots = prepared.request ? computeAvailability(prepared.request) : [];
-  return { site: prepared.site, buffers: prepared.buffers, slotIntervalMin: prepared.slotIntervalMin, slots };
+  return { site: prepared.site, buffers: prepared.buffers, slotIntervalMin: prepared.slotIntervalMin, bookingGridMin: prepared.bookingGridMin, slots };
 }
 
 /**
@@ -172,8 +184,9 @@ export async function prepareAvailability(params: LoadAvailabilityParams): Promi
   }
   // staff_services joined with explicit tenant consistency (ss.tenant_id = s.tenant_id)
   // so a cross-tenant staff_services row can never qualify a barber for the service.
-  const staffRows = await query<{ id: string; working_hours: WeeklyHours; staff_duration_override_min: number | null }>(
-    `SELECT s.id, s.working_hours, ss.duration_override_min AS staff_duration_override_min
+  const staffRows = await query<{ id: string; working_hours: WeeklyHours; staff_duration_override_min: number | null; closing_margin_min: number }>(
+    `SELECT s.id, s.working_hours, ss.duration_override_min AS staff_duration_override_min,
+            CASE WHEN s.closing_margin_enabled THEN s.closing_margin_min ELSE 0 END AS closing_margin_min
        FROM staff s
        JOIN staff_services ss
          ON ss.staff_id = s.id AND ss.tenant_id = s.tenant_id AND ss.service_id = $3 AND ss.active = true
@@ -189,8 +202,9 @@ export async function prepareAvailability(params: LoadAvailabilityParams): Promi
     slug: site.slug,
     name: site.name,
   };
-  const slotIntervalMin = site.scheduling_config.slot_interval_min;
-  if (staffRows.rows.length === 0) return { site: resultSite, buffers, slotIntervalMin, request: null };
+  const bookingGridMin = site.scheduling_config.slot_interval_min;
+  const slotIntervalMin = params.grid === 'team' ? teamStepMin(site.scheduling_config) : bookingGridMin;
+  if (staffRows.rows.length === 0) return { site: resultSite, buffers, slotIntervalMin, bookingGridMin, request: null };
   const staffIds = staffRows.rows.map((s) => s.id);
 
   const busyRows = await query<{ staff_id: string; blocked_from: Date; blocked_until: Date }>(
@@ -247,6 +261,8 @@ export async function prepareAvailability(params: LoadAvailabilityParams): Promi
       ...excRows.rows.filter((e) => e.staff_id === s.id).map((e) => ({ from: e.starts_at, until: e.ends_at })),
       ...occurrences.filter((o) => o.staff_id === s.id).map((o) => ({ from: o.from, until: o.until })),
     ],
+    // FASE 3 · PR B: the professional's closing margin (0 = off → exactly the old rule).
+    closing_margin_min: s.closing_margin_min,
   }));
 
   const request: AvailabilityRequest = {
@@ -254,15 +270,20 @@ export async function prepareAvailability(params: LoadAvailabilityParams): Promi
       id: site.id,
       timezone: site.timezone,
       opening_hours: site.opening_hours,
-      scheduling_config: params.ignoreMinNotice ? { ...site.scheduling_config, min_notice_min: 0 } : site.scheduling_config,
+      scheduling_config: {
+        ...site.scheduling_config,
+        slot_interval_min: slotIntervalMin,
+        ...(params.ignoreMinNotice ? { min_notice_min: 0 } : {}),
+      },
     },
     staff,
     siteExceptions,
     from: params.from,
     to: params.to,
     now: params.now,
+    exactStarts: params.exactStart ? [params.exactStart] : null,
   };
-  return { site: resultSite, buffers, slotIntervalMin, request };
+  return { site: resultSite, buffers, slotIntervalMin, bookingGridMin, request };
 }
 
 /**
@@ -342,9 +363,12 @@ export async function isSlotAvailable(
     excludeAppointmentId?: string | null;
     /** The appointment's own snapshot timing (reschedule). */
     timingOverride?: LoadAvailabilityParams["timingOverride"];
+    /** true = check this exact minute (a team reschedule); false/absent = the booking grid
+     *  (the bot): an off-grid start is never available. */
+    exact?: boolean;
   },
   client?: PoolClient,
-): Promise<{ available: boolean; serviceEndAt: Date | null; buffers: { before_min: number; after_min: number } | null }> {
+): Promise<{ available: boolean; serviceEndAt: Date | null; buffers: { before_min: number; after_min: number } | null; offGrid?: true }> {
   void client; // availability reads use the pool; the insert (next step) holds the txn
   const windowStart = new Date(params.startAt.getTime() - 60 * 60 * 1000);
   // 24h upper bound (was 6h): availability.ts filters a candidate when
@@ -362,9 +386,80 @@ export async function isSlotAvailable(
     now: params.now,
     excludeAppointmentId: params.excludeAppointmentId ?? null,
     timingOverride: params.timingOverride ?? null,
+    exactStart: params.exact ? params.startAt : null,
   });
   if (!avail) return { available: false, serviceEndAt: null, buffers: null };
   const slot = avail.slots.find((s) => s.start_at.getTime() === params.startAt.getTime());
   const candidate = slot?.candidates.find((c) => c.staff_id === params.staffId);
-  return { available: Boolean(candidate), serviceEndAt: candidate?.service_end_at ?? null, buffers: avail.buffers };
+  const offGrid = !candidate && !params.exact && !isOnGrid(params.startAt, avail.site.timezone, avail.bookingGridMin);
+  return {
+    available: Boolean(candidate),
+    serviceEndAt: candidate?.service_end_at ?? null,
+    buffers: avail.buffers,
+    ...(offGrid ? { offGrid: true as const } : {}),
+  };
+}
+
+/** The nearest bookable alternatives to a requested start, on the BOOKING grid. */
+export interface NearestAlternatives {
+  /** Whether the requested start is a tick of the booking grid. */
+  onGrid: boolean;
+  /** The site's «Intervalo de horarios» (minutes). */
+  stepMin: number;
+  timezone: string;
+  /** Latest valid start strictly before the requested one, that local day (null = none). */
+  before: Slot | null;
+  /** Earliest valid start strictly after it, that local day (null = none). */
+  after: Slot | null;
+}
+
+/**
+ * The nearest valid starts on the booking grid around `at`, before and after, on at's local
+ * day — for `staffId` when given, else any professional. Computed by the SAME engine over the
+ * whole local day, so each alternative passed every rule (hours, breaks, time off,
+ * appointments, buffers, notice, horizon, duration, closing margin). For a reschedule, pass the
+ * appointment (excluded from busy) and its snapshot timing, exactly as the move is checked.
+ * Returns null when the site/service does not resolve.
+ */
+export async function loadNearestAlternatives(params: {
+  tenantId: string;
+  siteId: string;
+  serviceId: string;
+  staffId?: string | null;
+  at: Date;
+  now: Date;
+  excludeAppointmentId?: string | null;
+  timingOverride?: LoadAvailabilityParams['timingOverride'];
+}): Promise<NearestAlternatives | null> {
+  const tzRow = await query<{ timezone: string }>(`SELECT timezone FROM sites WHERE tenant_id = $1 AND id = $2`, [
+    params.tenantId,
+    params.siteId,
+  ]);
+  const tz = tzRow.rows[0]?.timezone;
+  if (!tz) return null;
+  const p = utcToZonedParts(params.at, tz);
+  const dayStart = zonedPartsToUtc(p.year, p.month, p.day, 0, 0, tz);
+  const dayEnd = zonedPartsToUtc(p.year, p.month, p.day + 1, 0, 0, tz);
+  const avail = await loadAvailability({
+    tenantId: params.tenantId,
+    siteId: params.siteId,
+    serviceId: params.serviceId,
+    staffId: params.staffId ?? null,
+    from: dayStart,
+    // A service that starts late may end after midnight; the engine needs the whole service
+    // inside [from, to], so read a few hours past the day (starts stay on that day).
+    to: new Date(dayEnd.getTime() + 6 * 60 * 60 * 1000),
+    now: params.now,
+    excludeAppointmentId: params.excludeAppointmentId ?? null,
+    timingOverride: params.timingOverride ?? null,
+  });
+  if (!avail) return null;
+  const near = nearestSlots(avail.slots, params.at, tz);
+  return {
+    onGrid: isOnGrid(params.at, tz, avail.bookingGridMin),
+    stepMin: avail.bookingGridMin,
+    timezone: tz,
+    before: near.before,
+    after: near.after,
+  };
 }

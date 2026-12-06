@@ -23,7 +23,10 @@ function exampleCells(staff:'a'|'b',day:string) {
 /** Coherent synthetic calendar for drill-down: children sum to the selected parent.
  * This remains behind the existing local QA guard, never a production data source. */
 export function makeOccupancyReferenceFixture(state:OccupancyResultState,canMoney:boolean, options:{staffId?:string;isStaff?:boolean;anchor?:string;siteId?:string;vista?:string;g?:string;month?:string}={}):OccupancyView {
-  const today='2026-11-19',navigation=resolveOccupancyNavigation({vista:options.vista,g:options.g,d:options.anchor,month:options.month},today),{period}=navigation;
+  // The reference is a synthetic WEEK calendar: it asks for the week explicitly (the screen's own
+  // default is the calendar month since data-2 / D2).
+  const vista=options.vista??(options.g?undefined:'semana');
+  const today='2026-11-19',navigation=resolveOccupancyNavigation({vista,g:options.g,d:options.anchor,month:options.month},today),{period}=navigation;
   const people=options.isStaff?[{id:options.staffId??'a',name:'Martín',source:'a' as const}]:[{id:'a',name:'Martín',source:'a' as const},{id:'b',name:'Lucas',source:'b' as const}];
   const year=periodRange('year',period.anchor),raw:RawBucket[]=[];
   const calendarFrom=period.from<year.from?period.from:year.from,calendarTo=period.to>year.to?period.to:year.to;

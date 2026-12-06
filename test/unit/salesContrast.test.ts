@@ -49,7 +49,7 @@ test('ranking, distribution and detail marks remain distinct from their real lig
     const vars = variables(block(css, prefix + '.rs-sales'));
     const themeSurfaces = variables(block(surfaces, prefix + '.rs-surface'));
     const card = color(themeSurfaces, '--kFFFFFF'), track = color(themeSurfaces, '--kF1F2F4');
-    for (const key of ['--sales-plot-0', '--sales-plot-1', '--sales-plot-2', '--sales-plot-3', '--sales-rank-active', '--sales-rank-rest', '--sales-attended', '--sales-no-show', '--sales-other-state']) {
+    for (const key of ['--sales-plot-0', '--sales-plot-1', '--sales-plot-2', '--sales-plot-3', '--sales-rank-active', '--sales-rank-rest', '--sales-attended', '--sales-no-show', '--sales-other-state', '--sales-unclosed']) {
       for (const surface of [card, track]) {
         const contrast = Math.max(ratio(color(vars, key), surface), ratio(color(vars, '--sales-mark-edge'), surface));
         assert.ok(contrast >= 3, `${prefix}${key} fill or actual boundary contrast against chart surface`);

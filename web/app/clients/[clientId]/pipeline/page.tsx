@@ -66,7 +66,8 @@ export default async function PipelinePage({
   // JP-9b §1: ONE period control. This single choice ("Entraron: …") is the opened-in window for the
   // board/list, the cohort strip, the tab counts and the column totals — everything, from one state.
   const now = new Date();
-  const period = resolvePeriod({ period: sp.period, from: sp.from, to: sp.to }, now, tz);
+  // data-2 / D2: THE shared resolver; default = this calendar month, «Todo» allowed on the board.
+  const period = resolvePeriod({ period: sp.period, from: sp.from, to: sp.to }, now, tz, { allowAll: true });
   const openedFrom = period.fromIso;
   const openedTo = period.toIso;
 
@@ -78,9 +79,11 @@ export default async function PipelinePage({
   const lossReason = ["precio","horario","no_respondio","no_asistio","otro"].includes(sp.loss ?? "") ? sp.loss as LostReason : undefined;
   const page = /^\d{1,7}$/.test(sp.page ?? "") ? Number(sp.page) : 1;
   const openOppId = sp.opp && isUuid(sp.opp) ? sp.opp : undefined;
-  const [result, cohortRaw, earliestMonth, detail] = await Promise.all([
+  const [result, cohortRaw, compareRaw, earliestMonth, detail] = await Promise.all([
     readPipelinePage(scope.tenantId, client.id, { ...filters, status: statusFilter, stage, tab, lossReason, page }, canViewRevenue),
     getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, includeTest }, period.fromIso, period.toIso),
+    // D2: the same cohort for the comparison window (previous calendar month / previous N days).
+    period.compare ? getCohortFunnel(scope.tenantId, client.id, { originKinds, campaignId, adId, includeTest }, period.compare.fromIso, period.compare.toIso) : null,
     getEarliestCohortMonth(scope.tenantId, client.id),
     openOppId ? getPipelineBoardDetail(scope.tenantId, client.id, openOppId) : null,
   ]);
@@ -89,6 +92,7 @@ export default async function PipelinePage({
     size: cohortRaw.cohort,
     lost: cohortRaw.lost,
     topLoss: cohortTopLoss(cohortRaw),
+    compare: compareRaw && period.compare ? { label: period.compare.label, size: compareRaw.cohort, paid: compareRaw.reached_paid } : null,
   };
   const periodMonths = periodMonthOptions(earliestMonth, now, tz);
 
@@ -112,6 +116,7 @@ export default async function PipelinePage({
       pagination={{ page: result.page, pageSize: result.pageSize, total: result.total }}
       period={period}
       periodMonths={periodMonths}
+      timezone={tz}
       cohort={cohort}
       reopenWindowDays={reopenWindowDays}
       canEdit={can(scope, "pipeline.edit", client.id)}

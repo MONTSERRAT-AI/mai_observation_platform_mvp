@@ -15,14 +15,15 @@ const { AppointmentFicha } = await import('../../web/components/ficha/Appointmen
 after(() => d.cleanup());
 afterEach(() => d.cleanup());
 
-test('the time-passed notice is one line with Completada · Inasistencia; Inasistencia asks first', async () => {
+test('the «Sin cerrar» notice (D3) is one line with Completar y cobrar · Inasistencia; Inasistencia asks first', async () => {
   const view = buildAppointmentFicha(appointmentRaw({ startAt: hoursFromNow(-3), endAt: hoursFromNow(-2) }), AGENCY_VIEWER, NOW);
   const got: unknown[] = [];
   await d.render(d.h(AppointmentFicha, { view, presentation: 'embedded', onIntent: (i: unknown) => got.push(i) }));
   const notice = document.querySelector('[data-ficha-notice]')!;
-  assert.ok(d.textOf(notice).startsWith('Ya pasó la hora y sigue sin confirmar. Marca qué pasó.'));
-  assert.deepEqual(d.all('button', notice).map((b) => d.textOf(b)), ['Completada', 'Inasistencia']);
-  await d.click(d.getButton('Completada', notice));
+  assert.ok(d.textOf(notice).startsWith('Sin cerrar: ya terminó y nadie marcó qué pasó.'));
+  assert.equal(d.textOf(document.querySelector('[data-ficha-chip="appt-status"]')!), 'Sin cerrar', 'the header chip says it');
+  assert.deepEqual(d.all('button', notice).map((b) => d.textOf(b)), ['Completar y cobrar', 'Inasistencia']);
+  await d.click(d.getButton('Completar y cobrar', notice));
   assert.deepEqual(got, [{ type: 'appointment', action: 'status', value: 'completed' }]);
   await d.click(d.getButton('Inasistencia', notice));
   const dialog = document.querySelector('[role="alertdialog"]')!;

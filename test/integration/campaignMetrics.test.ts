@@ -212,9 +212,13 @@ test('§2 loader (owner): ROI math, "—" on division by zero, weekly table, ban
   assert.equal(cmp.dataQuality?.title, 'Datos incompletos antes del 23 oct');
   assert.equal(cmp.dataQuality?.items.length, 3, 'attribution (17 oct), bot qualification (5 oct) and payments (23 oct) all start inside October');
 
-  // Default period = the last closed month (October, seen on 11 Nov).
+  // data-2 / D2: default period = the CURRENT calendar month (November, seen on 11 Nov), compared
+  // with the previous one — whose total is exactly October's.
   const def = await loadCampaignComparison(fx.clientId, {}, NOW);
-  assert.ok(def.ok && def.period.key === '2026-10' && def.period.fromIso === OCT.fromIso);
+  assert.ok(def.ok && def.period.key === 'this_month' && def.period.fromIso === OCT.toIso);
+  assert.equal(def.ok && def.compare?.label, 'Oct 2026');
+  assert.equal(def.ok && def.compare?.total.leads, cmp.total.leads, 'the comparison is the October cohort');
+  assert.equal(def.ok && def.compare?.total.money?.roas, cmp.total.money?.roas);
 
   // A period that starts after the instrumentation was complete has no banner.
   const late = await loadCampaignComparison(fx.clientId, { period: 'custom', from: '2026-10-23', to: '2026-10-31' }, NOW);

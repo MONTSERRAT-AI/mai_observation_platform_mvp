@@ -1,5 +1,6 @@
 "use client";
 
+import { serviceColorClass } from "@/lib/serviceColor";
 import { useState, type ReactNode } from "react";
 import type { AppointmentFichaView, ApptOverflowAction, StateOptionKey } from "@/lib/ficha/model";
 import { StaffLabel } from "./Avatars";
@@ -100,11 +101,12 @@ export function AppointmentFicha({
       onClose={onClose}
       header={
         <div className={onClose ? "pr-9" : ""}>
-          <div className="flex min-w-0 items-center gap-2">
+          <div className={`${serviceColorClass(view.serviceColor)} flex min-w-0 items-center gap-2`}>
+            <span aria-hidden data-service-dot={view.serviceColor} className="u-svc-dot size-2.5 shrink-0 rounded-full" />
             <h2 className="truncate text-[1rem] font-semibold leading-6" title={view.service}>
               {view.service}
             </h2>
-            <ApptStatusChip status={view.status} label={view.statusLabel} />
+            <ApptStatusChip status={view.status} label={view.statusLabel} unclosed={view.unclosed} />
           </div>
           <p className="truncate text-[0.8125rem] leading-5 text-muted" title={view.subtitle}>
             {view.subtitle}
@@ -155,7 +157,7 @@ export function AppointmentFicha({
                     onClick={() => (a === "completed" ? emit({ type: "appointment", action: "status", value: "completed" }) : noShow ? setConfirming(noShow) : undefined)}
                     className={`${SECTION_ACTION_CLS} mr-0 font-semibold disabled:opacity-50`}
                   >
-                    {a === "completed" ? "Completada" : "Inasistencia"}
+                    {a === "completed" ? view.notice!.completeLabel : "Inasistencia"}
                   </button>
                 </span>
               ))}
@@ -176,7 +178,8 @@ export function AppointmentFicha({
           </FichaRow>
           {editor?.row === "when" ? editor.node : null}
           <FichaRow label="Servicio" onEdit={service?.onEdit} editLabel={service?.label}>
-            <span className="truncate" title={r.service.price ? `${r.service.name} · ${r.service.price}` : r.service.name}>
+            <span className={`${serviceColorClass(view.serviceColor)} truncate`} title={r.service.price ? `${r.service.name} · ${r.service.price}` : r.service.name}>
+              <span aria-hidden className="u-svc-dot mr-1.5 inline-block size-2 rounded-full align-[0.05em]" />
               {r.service.name}
               {r.service.price ? <span className="text-muted tabular-nums"> · {r.service.price}</span> : null}
             </span>

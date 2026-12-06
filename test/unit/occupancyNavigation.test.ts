@@ -83,3 +83,10 @@ test('local calendar fixture remains coherent down to a day and never exposes mo
   assert.equal(yearEnd.results?.daily.reduce((n,d)=>n+(d.bookedMin??0),0),yearEnd.siteTotal?.bookedMin);
   assert.equal(JSON.stringify(year).includes('collectedAmount'),false);
 });
+
+test('data-2 / D2: with no params the screen opens on the whole calendar month of today, like every results screen',()=>{
+  const today='2020-03-18';
+  const r=resolveOccupancyNavigation({},today);
+  assert.equal(r.level,'weeks');assert.equal(r.period.from,'2020-03-01');assert.equal(r.period.to,'2020-03-31');assert.equal(r.contextMonth,'2020-03');
+  assert.equal(resolveOccupancyNavigation({g:'semana'},today).level,'week','the legacy week param still opens a week');
+});

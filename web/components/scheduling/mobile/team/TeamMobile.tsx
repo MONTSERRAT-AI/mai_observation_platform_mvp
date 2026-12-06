@@ -112,6 +112,7 @@ export function TeamMobile({ clientId, staff, extras }: { clientId: string; staf
           tz={tz}
           now={now}
           openingHours={staff.openingHours}
+          canApplyClosingMarginAll={staff.canApplyClosingMarginAll ?? false}
           timeOff={staff.timeOff.filter((t) => t.staffId === selected.member.id)}
           windowAppointments={staff.windowAppointments.filter((a) => a.staffId === selected.member.id)}
           color={colors.get(selected.member.id)}

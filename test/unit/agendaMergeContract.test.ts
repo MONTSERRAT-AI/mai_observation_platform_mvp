@@ -23,6 +23,8 @@ const SYSTEM = (): string => {
 };
 
 const VIEW = 'web/components/scheduling/AgendaView.tsx';
+/** fase-2 A: the Day block, moved out of AgendaView (the real-layout test renders it). */
+const CARD = 'web/components/scheduling/agenda/ApptCard.tsx';
 /** ux-4 B: the appointment detail is the shared AppointmentFicha, hosted by the Agenda and docked
  *  beside it (FichaDock) — the old side panel + card + phone sheet are gone. */
 const HOST = 'web/components/scheduling/agenda/AgendaAppointmentFicha.tsx';
@@ -41,8 +43,8 @@ test('an INACTIVE barber still gets a lane when they have appointments in range'
   assert.ok(page.includes('includeInactive: true'), 'staff are loaded including inactive');
   assert.ok(page.includes('const apptStaffIds = new Set(appts.map((a) => a.staff_id))'), 'ids of booked staff');
   assert.ok(
-    page.includes('allStaff.filter((s) => s.active || apptStaffIds.has(s.id))'),
-    'lanes = active OR has an appointment in range',
+    page.includes('allStaff.filter((s) => (isStaff ? s.id === myStaffId : s.active || apptStaffIds.has(s.id)))'),
+    'lanes = active OR has an appointment in range (a professional login: its own lane only, fase-2 B)',
   );
   // The lane set is derived from `appts` — the VISIBLE range — so a barber
   // deactivated mid-week still appears on the week that contains their bookings.
@@ -108,7 +110,7 @@ test('the redesigned CALENDAR survived — main\'s horizontal card list did not'
 
 test('Day/Week survived the merge; the reference draws no KPI strip', () => {
   const page = read(PAGE);
-  assert.ok(page.includes('const view = sp.view === "week" ? "week" : "day"'), 'the day/week switch');
+  assert.ok(page.includes('const view = resolveAgendaView({'), 'the Día / Semana / Mes switch (fase-2 B: ?view=, else the remembered one)');
   assert.ok(page.includes('const rangeStart =') && page.includes('const rangeEnd ='), 'the visible range');
   const src = read(VIEW);
   // The strip was already hidden; the approved calendar has none, so the view does not
@@ -198,7 +200,7 @@ test('the TODOs explaining still-missing backend were not dropped', () => {
 // ─────────────── the UX consolidation pass (Senior Frontend Engineer) ───────────────
 
 test('selecting an appointment opens the shared ficha, docked beside the calendar', () => {
-  const view = read(VIEW);
+  const view = read(VIEW) + read(CARD);
   const host = read(HOST);
   const ficha = read(FICHA);
   const frame = read('web/components/scheduling/agenda/SidePanel.tsx');
@@ -228,7 +230,7 @@ test('selecting an appointment opens the shared ficha, docked beside the calenda
 });
 
 test('hovering an appointment shows an informational, viewport-clamped preview', () => {
-  const view = read(VIEW);
+  const view = read(VIEW) + read(CARD);
   const preview = read(PREVIEW);
   assert.ok(view.includes('e.pointerType !== "mouse"'), 'touch never depends on hover — a tap opens the detail');
   assert.ok(view.includes(':focus-visible'), 'keyboard focus is the hover alternative');
@@ -277,8 +279,8 @@ test('manual booking is a three-step operator flow with one rich final confirmat
   assert.ok(src.includes('const stepName = step === 1 ? "Cliente y servicio" : step === 2 ? "Profesional, fecha y hora" : "Confirmar";'), 'three explicit steps');
   assert.ok(!src.includes('label: "Detalles"'), 'the low-value details screen is removed');
   assert.ok(src.includes('"Nada se guarda hasta que confirmes"'), 'the final confirmation explains commit timing');
-  // The colour preview uses the SERVICE'S STORED CATEGORY, not a fresh guess from its name.
-  assert.ok(src.includes('serviceCategory(selectedService.name, selectedService.category)'), 'the colour preview reads the stored category');
+  // fase-2 A: the booking previews its SERVICE's own colour (not its category's).
+  assert.ok(src.includes('const heroColor = selectedService ? serviceColorClass(selectedService.color) : "";'), 'the colour preview is the service colour');
   assert.ok(src.includes('"Crear cita"'), 'the final action names its outcome');
   assert.ok(src.includes('visibleSlots'), 'any-professional availability collapses duplicate clock times');
   // «Sin cita · ahora» hands over to the one-step walk-in panel — with what was already chosen.
@@ -353,7 +355,7 @@ test('blocked time shows in EVERY agenda layout, not only the day columns', () =
 });
 
 test('drag selections go down to 15 minutes: grid range, working span and pauses', () => {
-  const agenda = readFileSync(fileURLToPath(new URL('../../web/components/scheduling/AgendaView.tsx', import.meta.url)), 'utf8');
+  const agenda = read(VIEW) + read(CARD);
   assert.ok(agenda.includes('const minuteAt = (el: HTMLElement, clientY: number, nearest = false) => {'), 'the dragged edge snaps to the nearest quarter hour');
   assert.ok(agenda.includes('m < d.anchor ? d.anchor + 15 : Math.max(d.anchor + 15, exact)'), 'never shorter than the 15 minutes pressed');
   const editor = readFileSync(fileURLToPath(new URL('../../web/components/scheduling/schedule/WeeklyScheduleEditor.tsx', import.meta.url)), 'utf8');
@@ -370,8 +372,8 @@ test('the agenda title is THE page title: same class and size on Calendario, Equ
 });
 
 test('calendar: the grid sits in its own frame; a click marks 15 min; the slot menu takes focus, not its item', () => {
-  const src = readFileSync(fileURLToPath(new URL('../../web/components/scheduling/AgendaView.tsx', import.meta.url)), 'utf8');
-  assert.ok(src.includes('relative mx-2 mb-2 flex min-h-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${isWeek ? "" : "overflow-hidden"}'), 'framed grid; Semana does not clip');
+  const src = read(VIEW) + read(CARD);
+  assert.ok(src.includes('relative mx-2 mb-2 flex min-h-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${isWeek || isMonth ? "" : "overflow-hidden"}'), 'framed grid; Semana and Mes do not clip');
   assert.ok(!src.includes('relative flex min-h-0 flex-1 border-t border-[var(--line)]'), 'no rule under the bar');
   assert.ok(src.includes('setSlotPop((cur) => (cur ? { ...cur, dragging: false, dragged: d.moved, at } : cur));') && !src.includes('to: from + 60'), 'a click keeps the 15 minutes pressed');
   assert.ok(src.includes('if (!props.dragging) menu.current?.focus({ preventScroll: true });') && src.includes('tabIndex={-1}\n          data-slot-menu=""'), 'no focus ring after a pointer click; ↓/↑ reach the items');
@@ -379,26 +381,26 @@ test('calendar: the grid sits in its own frame; a click marks 15 min; the slot m
   assert.ok(chrome.includes('export const AG_HEAD = "flex shrink-0 flex-wrap items-start gap-2 px-5 py-2.5";'), 'the bar: 10px above and below, 20px at the sides');
 });
 
-test('ONE colour model: the service colours the card; contour = confirmada, dashed = sin confirmar, filled = completada', () => {
+test('ONE colour model: the service colours the block; the state is the tag inside it', () => {
   const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
   const css = r('web/app/globals.css');
-  // Drawn as the approved capture (2026-10-24): light card, hairline NEUTRAL ring, soft shadow, no
-  // side bar; the service lives in the dot and, once completed, in the pastel fill.
-  assert.ok(css.includes('.u-ag .u-appt2 { border-radius: 10px; background: var(--surface); border: 1px solid rgba(17, 19, 22, 0.08); box-shadow: 0 1px 3px rgba(17, 19, 22, 0.08);'), 'confirmed: light card, neutral ring, soft shadow');
-  assert.ok(css.includes('.u-ag .u-appt2[data-status="scheduled"] { border-style: dashed; border-color: var(--line-strong); }'), 'unconfirmed: the same card, dashed');
-  assert.ok(css.includes('.u-ag .u-appt2[data-status="completed"] { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 16%, var(--surface)); border-color: transparent; }'), 'completed: filled with the service colour');
+  // fase-2 A (2026-12-05): the block's fill is its SERVICE's palette colour in every state; the
+  // state is the small tag (agenda/StateTag) — never a dashed, filled or red block.
+  assert.ok(css.includes('.u-ag .u-appt2 { border-radius: 10px; background: var(--svc-fill, var(--surface)); border: 1px solid var(--svc-edge, var(--line)); color: var(--svc-ink, var(--foreground));'), 'the service colour is the block');
+  assert.ok(!css.includes('.u-ag .u-appt2[data-status="scheduled"]'), 'unconfirmed is a tag, not a dashed block');
+  assert.ok(!css.includes('.u-ag .u-appt2[data-status="completed"]'), 'completed is a tag, not a fill');
   assert.ok(!css.includes('.u-appt2-bar'), 'no side bar');
   assert.ok(css.includes('.u-ag .u-appt2[data-selected][data-selected] { box-shadow: 0 0 0 2px var(--foreground); }'), 'selection beats hover');
   assert.ok(!css.includes('data-mode='), 'no «Estado» colouring left');
-  const view = r('web/components/scheduling/AgendaView.tsx');
+  const view = r('web/components/scheduling/AgendaView.tsx') + r(CARD);
   assert.ok(!/colorBy|COLOR_BY_KEY|data-mode/.test(view), 'no Servicio | Estado switch, no stored preference');
   assert.equal(view.match(/data-selected=\{/g)?.length, 2, 'day cards and week chips mark selection');
   const chrome = r('web/components/scheduling/agenda/AgendaChrome.tsx');
   assert.ok(!/colorBy|aria-label="Color de las citas"/.test(chrome), 'the filters have no colour switch');
-  assert.ok(chrome.includes('Contorno: confirmada · punteado: sin confirmar · relleno: completada'), 'the legend says how a state looks');
+  assert.ok(chrome.includes('aria-label="Colores de los servicios"') && !chrome.includes('Contorno: confirmada'), 'the legend lists the services by colour, no explanatory sentence');
   const phone = r('web/components/scheduling/mobile/MobileAgenda.tsx');
   assert.ok(!/colorBy|onColorBy|MSegmented\s+label="Color de las citas"/.test(phone), 'the phone has no switch either');
-  assert.ok(phone.includes('? "border-transparent bg-[var(--m-fill)] shadow-[0_1px_3px_rgba(17,19,22,0.08)]"') && phone.includes('${a.status === "scheduled" ? "border-dashed !border-m-tx3/50" : ""}'), 'the phone cards follow the same model');
+  assert.ok(phone.includes('"border-[var(--svc-edge)] bg-[var(--svc-fill)] text-[var(--svc-ink)] shadow-[0_1px_3px_rgba(17,19,22,0.08)]"') && !phone.includes('border-dashed !border-m-tx3/50'), 'the phone blocks follow the same model');
 });
 
 test('Claro rail: graphite tokens on the default rail; Light keeps Light; dark mode untouched', () => {
@@ -410,20 +412,23 @@ test('Claro rail: graphite tokens on the default rail; Light keeps Light; dark m
   assert.ok(css.includes("html:not(.dark)[data-sidebar-theme='black'] [data-collapsed] {\n  --focus-edge: #2f6be4;"), 'the focus ring on the rail');
 });
 
-test('completion FILLS with the service colour — no generic green on a completed appointment', () => {
+test('completion is a subtle success tag — the state never borrows the service colour (fase-2 A)', () => {
   const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
   // ux-4 B: the appointment ficha's state is the shared read-only chip in its header.
-  assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('<ApptStatusChip status={view.status} label={view.statusLabel} />'), 'the ficha header chip');
-  assert.ok(r('web/components/scheduling/agenda/AgendaChrome.tsx').includes('const done = status === "completed" ? `${toneClass ?? ""} u-ag-done-chip` : "";'), 'one chip rule: never green');
-  assert.ok(r('web/app/globals.css').includes('.u-ag .u-ag-done-chip { background: color-mix(in srgb, var(--appt-rule, #8a8f98) 18%, var(--surface)); color: var(--foreground);'), 'filled with the service colour');
-  assert.ok(r('web/components/scheduling/agenda/AppointmentPreview.tsx').includes('<StateChip status={appt.status} size="sm" toneClass='), 'hover preview');
-  assert.ok(r('web/components/scheduling/staff/StaffTab.tsx').includes('<StateChip status={x.status} size="sm" toneClass='), 'ficha · Resumen');
-  assert.ok(r('web/components/scheduling/AgendaView.tsx').includes('<StateChip status={appt.status} size="sm" toneClass={appointmentToneClass(appt)} />'), 'week «+N citas» list');
+  assert.ok(r('web/components/ficha/AppointmentFicha.tsx').includes('<ApptStatusChip status={view.status} label={view.statusLabel} unclosed={view.unclosed} />'), 'the ficha header chip');
+  const chrome = r('web/components/scheduling/agenda/AgendaChrome.tsx');
+  assert.ok(!chrome.includes('u-ag-done-chip') && !chrome.includes('toneClass'), 'one chip rule: the semantic tones, never the service colour');
+  const css = r('web/app/globals.css');
+  assert.ok(!css.includes('.u-ag-done-chip'), 'no service-coloured completed chip');
+  assert.ok(css.includes('--status-scheduled-bg: #f1f2f5;') && css.includes('--status-cancelled-bg: #fcebeb;'), 'Sin confirmar neutral, Cancelada red');
+  assert.ok(r('web/components/scheduling/agenda/AppointmentPreview.tsx').includes('<StateChip status={appt.status} size="sm" />'), 'hover preview');
+  assert.ok(r('web/components/scheduling/staff/StaffTab.tsx').includes('<StateChip status={x.status} size="sm" />'), 'ficha · Resumen');
+  assert.ok(r('web/components/scheduling/AgendaView.tsx').includes('<StateTag state={appt.status} size="md" />'), 'week «+N citas» list');
 });
 
 test('audit 23 Oct: tile labels avoid cards, cards are opaque, the brush gates painting', () => {
   const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
-  const view = r('web/components/scheduling/AgendaView.tsx');
+  const view = r('web/components/scheduling/AgendaView.tsx') + r(CARD);
   assert.ok(view.includes('function tileLabel(top: number, height: number, cards: Array<[number, number]>)'), 'a pause/block label moves to the first stretch no card covers');
   assert.ok(!view.includes('TileFranja'), 'no franja: the hatch itself marks unavailable time');
   const hatch = r('web/app/globals.css');
@@ -433,15 +438,16 @@ test('audit 23 Oct: tile labels avoid cards, cards are opaque, the brush gates p
   // and it is first in priority, so even a 15-min card keeps it without losing the name.
   assert.ok(view.includes('...(rev') && view.includes('title="Requiere revisión" data-kind="rev" className="u-ag-mk"'), 'a one-line card keeps the review mark, small, and room for the name');
   const css = r('web/app/globals.css');
-  assert.ok(css.includes('.dark .u-ag .u-appt2 { background: color-mix(in srgb, #ffffff 3%, var(--surface));') && !css.includes('.dark .u-ag .u-appt2 { background: rgba(255, 255, 255, 0.03); }'), 'Grafito cards are opaque');
-  assert.ok(css.includes('.u-ag .u-appt2[data-status="cancelled"] { border: 1px dashed var(--line-strong); background: var(--surface);'), 'a cancelled card is opaque too');
+  // Every block is opaque: the service fill is an opaque token in both themes (serviceColors.test).
+  assert.ok(css.includes('background: var(--svc-fill, var(--surface));') && !css.includes('.dark .u-ag .u-appt2 { background: rgba(255, 255, 255, 0.03); }'), 'Grafito blocks are opaque');
+  assert.ok(css.includes('.u-ag .u-appt2[data-status="cancelled"] { background: color-mix(in srgb, var(--svc-fill, var(--surface)) 38%, var(--surface));'), 'a cancelled block is opaque too (mixed into the surface, not transparent)');
   assert.ok(view.includes('if (e.button !== 0 || !painting || !canSlotMenu(col.key)'), 'only the brush starts a painted range');
   assert.ok(view.includes('aria-pressed={paint}') && view.includes('window.addEventListener("keydown", onKey, true);'), 'a toggle; Esc closes the menu first, then the brush');
 });
 
 test('feedback: highlight only after the server confirms; recalculating is said in words; menus open briefly', () => {
   const r = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
-  const view = r('web/components/scheduling/AgendaView.tsx');
+  const view = r('web/components/scheduling/AgendaView.tsx') + r(CARD);
   assert.ok(view.includes('createdId = r.id;') && view.includes('props.onDone(siteDayKey(slotStart, props.timezone), createdId);'), 'a new booking is highlighted once saved');
   assert.ok(!view.includes('animate-pulse motion-reduce:animate-none') && view.includes('${flash ? "u-ag-flash" : ""}'), 'a fading halo, not a blink');
   const css = r('web/app/globals.css');

@@ -139,9 +139,13 @@ test('§3 per service: bookings / attended / no-shows / cobrado / ticket (owner)
   assert.equal(onlyBeto.ok && onlyBeto.productSummary[0].quantity, 1);
   assert.equal(onlyBeto.ok && onlyBeto.productPaymentCount, 1);
 
-  // Default = the last closed month.
+  // data-2 / D2: default = the CURRENT calendar month, compared with the previous one — whose
+  // totals are exactly the October figures above.
   const def = await loadSalesView(fx.clientId, {}, NOW);
-  assert.ok(def.ok && def.period.key === '2026-10');
+  assert.ok(def.ok && def.period.key === 'this_month');
+  assert.equal(def.ok && def.compare?.label, 'Oct 2026');
+  assert.equal(def.ok && def.compare?.total.bookings, v.servicesTotal.bookings);
+  assert.equal(def.ok && def.compare?.total.money?.cobrado, v.servicesTotal.money?.cobrado);
 });
 
 test('product payment counts are distinct at product and overall grain, even with multiple products and sellers in one payment', async () => {

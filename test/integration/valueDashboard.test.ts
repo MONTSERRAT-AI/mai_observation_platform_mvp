@@ -6,8 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { after, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedSiteForClient, seedWorkflow } from './fixtures.js';
-import { MAPPINGS_FINGERPRINT_SQL, runTagged } from '../../src/db/repositories/valueDashboard.js';
-import { resolvePeriod } from '../../src/analytics/valueDashboardModel.js';
+import { runTagged } from '../../src/db/repositories/valueDashboard.js';
+import { resolveValuePeriod } from '../../src/analytics/valueDashboardModel.js';
+import { appointmentOutcomes } from '../../src/db/repositories/metrics.js';
+import { AUTOMATION_ORIGINS } from '../../src/metrics/sql.js';
+import { loadRecountInput, recountConversations } from '../../src/metrics/conversationRecount.js';
 
 /**
  * VALUE DASHBOARD — server behaviour against a real local test database:
@@ -16,7 +19,7 @@ import { resolvePeriod } from '../../src/analytics/valueDashboardModel.js';
  *   - isolation: nothing from another client or tenant reaches the numbers;
  *   - assumptions: agency proposes, ONLY the owner confirms, append-only, server-validated;
  *   - the implementation's SQL extensions agree with the validated spec queries they refine;
- *   - unknown ≠ 0, $0 is a real price, conversations stay hidden without evidence.
+ *   - unknown ≠ 0, $0 is a real price; conversations are always measured from the messages MAI stores.
  * Only the session read and Next's boundaries are stubbed (same technique as
  * crmOwnerPermissions.test.ts).
  */
@@ -41,22 +44,14 @@ mock.module(urlOf('next/cache'), { namedExports: { revalidatePath: () => {}, rev
 mock.module(urlOf('server-only'), { namedExports: {} });
 const asUser = (userId: string | null) => { CURRENT = userId ? { id: userId, email: `${userId.slice(0, 8)}@test.local` } : null; };
 
-const fingerprint = async (tenantId: string, wfs: string[]) => (await query<{ fingerprint: string }>(MAPPINGS_FINGERPRINT_SQL, [tenantId, wfs])).rows[0].fingerprint;
-async function review(tenantId: string, clientId: string, o: { status: 'approved' | 'rejected'; wfs: string[]; at: string; fp?: string }) {
-  await query(
-    `INSERT INTO instrumentation_reviews (tenant_id, client_id, status, method_version, conversational_workflow_ids, mappings_fingerprint, sample_size, correct_count, reviewed_by, reviewed_at)
-     VALUES ($1, $2, $3, 'v3.1', $4, $5, 20, $6, 'test', $7)`,
-    [tenantId, clientId, o.status, o.wfs, o.fp ?? (await fingerprint(tenantId, o.wfs)), o.status === 'approved' ? 20 : 15, o.at],
-  );
-}
-
 const { buildValueDashboard, resolveValueAccess } = await import('../../web/lib/valueDashboard.js');
 const { proposeValueAssumptionsAction, confirmValueAssumptionsAction } = await import('../../web/lib/valueAssumptionActions.js');
 
 after(closeDb);
 
 const NOW = new Date('2026-10-19T17:00:00Z'); // 12:00 in Bogotá
-const P30 = { key: '30' as const };
+// data-2 / D2: the shared period params («Últimos 30 días» = 30 full local days ending today).
+const P30 = { period: 'last_30' };
 const iso = (s: string) => new Date(s).toISOString();
 
 async function appt(s: { tenantId: string; siteId: string; staffA: string; serviceHaircut: string }, clientId: string, o: {
@@ -64,13 +59,14 @@ async function appt(s: { tenantId: string; siteId: string; staffA: string; servi
 }) {
   const start = new Date(o.startAt);
   const end = new Date(start.getTime() + 30 * 60000);
-  await query(
+  const r = await query<{ id: string }>(
     `INSERT INTO appointments (tenant_id, client_id, site_id, staff_id, service_id, source_conversation_id, start_at, service_end_at, blocked_from, blocked_until,
        service_name_snapshot, duration_min_snapshot, price_snapshot, buffer_before_min_snapshot, buffer_after_min_snapshot, status, origin, created_by_type, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$8,'Corte',30,$9,0,0,$10,$11,$12,$13)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$8,'Corte',30,$9,0,0,$10,$11,$12,$13) RETURNING id`,
     [s.tenantId, clientId, s.siteId, s.staffA, s.serviceHaircut, o.conv ?? null, start, end, o.price === undefined ? '50000' : o.price, o.status ?? 'scheduled',
       o.origin, o.origin === 'n8n' ? 'n8n' : o.origin === 'public' ? 'public' : 'agent', iso(o.createdAt)],
   );
+  return r.rows[0].id;
 }
 
 /* ------------------------------------------------------------------ access -- */
@@ -121,7 +117,7 @@ test('access: agency and the client owner see it; setter, other owner, other ten
 
 /* ------------------------------------------------------- metrics + isolation -- */
 
-test('metrics: channels, unknown vs $0, other client/tenant excluded, conversations hidden without evidence', async () => {
+test('metrics: channels, unknown vs $0, other client/tenant excluded', async () => {
   const s = await seedScenario();
   const other = await seedScenario();
   try {
@@ -154,16 +150,20 @@ test('metrics: channels, unknown vs $0, other client/tenant excluded, conversati
     assert.equal(d.created.team.completed.count, 1);
     assert.equal(d.created.n8n.no_show.count, 0, 'created before the period: not in «creadas»');
     assert.equal(d.dated.n8n.no_show.count, 1, '…but dated in it: in «atendidas»');
+    // D1: «valor generado» is money by appointment date. No payment can exist before the client's
+    // payment tracking started, so an attended visit then counts its list price, marked «estimado».
+    assert.deepEqual(d.dated.n8n.completed, { count: 2, withPrice: 2, value: 50000, estimated: 50000 });
+    assert.equal(d.dated.n8n.no_show.value, 0, 'a no-show has no money and no estimate');
     // Nothing from the other tenant (777000) or the other client (999000).
     const all = JSON.stringify(d);
     assert.ok(!all.includes('777000') && !all.includes('999000'), 'no foreign amounts');
     // Units: U3 = public bookings created in the period, all statuses.
     assert.equal(d.units.reduce((n, u) => n + u.u3, 0), 2);
-    assert.ok(d.units.every((u) => u.u1 === null && u.u2 === null), 'conversations disabled → U1/U2 unknown, not 0');
-    // No conversational workflows at all → hidden, with the reason.
-    assert.equal(d.evidence.enabled, false);
-    assert.equal(d.evidence.reason, 'no_conversational');
-    assert.equal(d.conversations, null, 'no conversational numbers without evidence');
+    assert.ok(d.units.every((u) => u.u1 === null && u.u2 === null), 'the estimate stays page-only → U1/U2 unset, not 0');
+    // No conversations at all → measured zeros (data-4: there is no gate to hide them behind).
+    assert.ok(!('evidence' in d), 'the evidence gate is gone from the payload');
+    assert.equal(d.conversations.turns.turnos, 0);
+    assert.equal(d.conversations.turns.medianaBotS, null, 'no bot turn → no median, never 0');
     // Daily series = Q4a totals for automated channels.
     assert.equal(d.daily.reduce((n, x) => n + x.created, 0), 4);
     assert.equal(d.daily.length, 30);
@@ -173,65 +173,103 @@ test('metrics: channels, unknown vs $0, other client/tenant excluded, conversati
   }
 });
 
-test('evidence: habilitable contrast is NOT enough — an approved review covering the workflows is required', async () => {
+// fase-1 C — «81 de 95 citas cobradas»: the SAME appointments as «Valor generado» (automation,
+// dated in the period, already happened); cobradas = with a recorded (not voided) payment.
+test('charges: N de M citas cobradas counts automation appointments by appointment date only', async () => {
   const s = await seedScenario();
   try {
     const agency = await seedMember(s.tenantId, { role: 'owner' });
-    const { connectionId } = await seedWorkflow(s.tenantId, s.clientId, 'wf-bot');
-    for (const role of ['conversation_id', 'user_message', 'ai_response'])
-      await query(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, 'wf-bot', 'conversation', $2, 'W', $3)`, [s.tenantId, role, `$.${role}`]);
-    // 60 fully reported turns → contraste_suficiente.
-    for (let i = 0; i < 60; i++) {
-      const ts = new Date(Date.parse('2026-10-10T15:00:00Z') + i * 3600_000);
-      const ref = `c-${i}`;
-      const conv = (await query<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref) VALUES ($1, 'wf-bot', $2) RETURNING id`, [s.tenantId, ref])).rows[0].id;
-      const ex = (await query<{ id: string }>(`INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at) VALUES ($1, $2, $3, 'wf-bot', 'success', $4) RETURNING id`, [s.tenantId, connectionId, randomUUID(), ts])).rows[0].id;
-      await query(`INSERT INTO conversation_turns (tenant_id, n8n_workflow_id, execution_id, conversation_id, user_message, ai_response, turn_timestamp) VALUES ($1, 'wf-bot', $2, $3, 'hola', 'r', $4)`, [s.tenantId, ex, ref, ts]);
-      await query(`INSERT INTO handoff_messages (tenant_id, conversation_id, sender, text, status, occurred_at) VALUES ($1, $2, 'user', 'x', 'received', $3)`, [s.tenantId, conv, ts]);
-      await query(`INSERT INTO handoff_messages (tenant_id, conversation_id, sender, text, status, occurred_at) VALUES ($1, $2, 'bot', 'y', 'sent', $3)`, [s.tenantId, conv, new Date(ts.getTime() + 10_000)]);
-    }
+    const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+    const pay = (id: string, voided = false) =>
+      voided
+        ? query(`INSERT INTO payments (tenant_id, client_id, appointment_id, method_key, total, recorded_by, status, voided_at, voided_by, void_reason) VALUES ($1,$2,$3,'efectivo','50000','seed','voided',now(),'seed','error')`, [s.tenantId, s.clientId, id])
+        : query(`INSERT INTO payments (tenant_id, client_id, appointment_id, method_key, total, recorded_by) VALUES ($1,$2,$3,'efectivo','50000','seed')`, [s.tenantId, s.clientId, id]);
+    const paid = await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(9), startAt: ago(5), status: 'completed' });
+    await pay(paid);
+    const voided = await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(9), startAt: ago(4), status: 'completed' });
+    await pay(voided, true);
+    await appt(s, s.clientId, { origin: 'public', createdAt: ago(8), startAt: ago(3), status: 'no_show' });
+    // Created BEFORE the period but dated in it: in this universe (appointment date).
+    const old = await appt(s, s.clientId, { origin: 'public', createdAt: ago(40), startAt: ago(2), status: 'completed' });
+    await pay(old);
+    // Out: cancelled (even with a payment), the team's, a future one later today (even prepaid), and
+    // one created in the period but dated after it.
+    const later = await appt(s, s.clientId, { origin: 'public', createdAt: ago(1), startAt: new Date(NOW.getTime() + 3 * 3_600_000).toISOString() });
+    await pay(later);
+    const cancelled = await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(9), startAt: ago(6), status: 'cancelled' });
+    await pay(cancelled);
+    const team = await appt(s, s.clientId, { origin: 'internal', createdAt: ago(9), startAt: ago(6), status: 'completed' });
+    await pay(team);
+    await appt(s, s.clientId, { origin: 'n8n', createdAt: ago(2), startAt: ago(-5) });
+
     asUser(agency);
-    const r1 = await buildValueDashboard(s.clientId, P30, NOW);
-    assert.ok(r1.ok);
-    assert.equal(r1.data.evidence.habilitable, true, 'Q9 says habilitable');
-    assert.equal(r1.data.evidence.enabled, false, 'but there is no manual review');
-    assert.equal(r1.data.evidence.reason, 'no_review');
-    assert.equal(r1.data.conversations, null);
+    const r = await buildValueDashboard(s.clientId, P30, NOW);
+    assert.ok(r.ok);
+    assert.deepEqual(r.data.charges, { citas: 4, cobradas: 2 });
+    assert.equal(r.data.dated.public.upcoming.count, 1, 'the one later today is dated in the period…');
+    const happened = ['n8n', 'public'].reduce((n, c) => n + (['completed', 'no_show', 'unclosed'] as const).reduce((m, o) => m + r.data.dated[c as 'n8n' | 'public'][o].count, 0), 0);
+    assert.equal(r.data.charges.citas, happened, '…but not in «citas»: only the ones that already happened, cancelled aside');
+  } finally {
+    await cleanupTenant(s.tenantId);
+  }
+});
 
-    // A review that does NOT list the workflow is stale.
-    await review(s.tenantId, s.clientId, { status: 'approved', wfs: ['wf-otro'], at: '2026-10-15T00:00:00Z' });
-    const r2 = await buildValueDashboard(s.clientId, P30, NOW);
-    assert.ok(r2.ok && r2.data.evidence.reason === 'review_stale' && r2.data.conversations === null);
+test('conversations: always shown, from the messages MAI stores — no executions, mappings or review needed', async () => {
+  const s = await seedScenario();
+  try {
+    const agency = await seedMember(s.tenantId, { role: 'owner' });
+    await seedWorkflow(s.tenantId, s.clientId, 'wf-bot');
+    await seedWorkflow(s.tenantId, s.clientId, 'wf-amb');
+    await seedWorkflow(s.tenantId, s.otherClientId, 'wf-amb'); // synced under two clients: ambiguous, never guessed
+    await seedWorkflow(s.tenantId, s.otherClientId, 'wf-b');
+    const conv = async (ref: string, wf = 'wf-bot', contactId: string | null = null) =>
+      (await query<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref, contact_id) VALUES ($1, $2, $3, $4) RETURNING id`, [s.tenantId, wf, ref, contactId])).rows[0].id;
+    const msg = (c: string, sender: string, at: string) =>
+      query(`INSERT INTO handoff_messages (tenant_id, conversation_id, sender, text, status, occurred_at) VALUES ($1, $2, $3, 'x', $4, $5)`, [s.tenantId, c, sender, sender === 'user' ? 'received' : 'sent', at]);
+    const tester = (await query<{ id: string }>(`INSERT INTO contacts (tenant_id, client_id, channel, channel_user_id, name) VALUES ($1, $2, 'whatsapp', $3, ' test ') RETURNING id`, [s.tenantId, s.clientId, randomUUID()])).rows[0].id;
 
-    // A covering approved review opens the gate.
-    await review(s.tenantId, s.clientId, { status: 'approved', wfs: ['wf-bot'], at: '2026-10-16T00:00:00Z' });
-    const r3 = await buildValueDashboard(s.clientId, P30, NOW);
-    assert.ok(r3.ok);
-    assert.equal(r3.data.evidence.enabled, true);
-    assert.ok(r3.data.conversations);
-    assert.equal(r3.data.conversations.turns.turnos, 60);
-    assert.equal(r3.data.conversations.turns.respondidosPorBot, 60);
-    assert.equal(r3.data.conversations.turns.medianaBotS, 10);
-    assert.equal(r3.data.conversations.classes.u1RespondidaPorBot, 60);
-    assert.equal(r3.data.units.reduce((n, u) => n + (u.u1 ?? 0), 0), 60, 'U1 per day sums to the Q2 class');
+    const A = await conv('a'); await msg(A, 'user', '2026-10-05T15:00:00Z'); await msg(A, 'bot', '2026-10-05T15:00:10Z');      // bot, 10 s
+    const B = await conv('b'); await msg(B, 'user', '2026-10-06T15:00:00Z'); await msg(B, 'bot', '2026-10-06T15:00:20Z');      // bot, 20 s
+    await msg(B, 'user', '2026-10-06T16:00:00Z'); await msg(B, 'human_agent', '2026-10-06T16:05:00Z');                        // persona → intervention
+    const D = await conv('d'); await msg(D, 'user', '2026-10-07T15:00:00Z');                                                   // no reply
+    const E = await conv('e'); await msg(E, 'user', '2026-10-08T15:00:00Z'); await msg(E, 'bot', '2026-10-08T15:00:30Z');      // bot, 30 s + bot booking
+    await appt(s, s.clientId, { origin: 'n8n', createdAt: '2026-10-08T15:01:00Z', startAt: '2026-10-12T15:00:00Z', conv: E });
+    const F = await conv('f'); await msg(F, 'user', '2026-10-09T15:00:00Z'); await msg(F, 'bot', '2026-10-09T16:00:00Z');      // late
+    const I = await conv('i'); await msg(I, 'user', '2026-10-19T16:50:00Z');                                                   // window still open at NOW
+    // Never counted: a test contact, an ambiguous workflow, another client's workflow.
+    for (const [ref, wf, contact] of [['t', 'wf-bot', tester], ['g', 'wf-amb', null], ['h', 'wf-b', null]] as const) {
+      const c = await conv(ref, wf, contact);
+      await msg(c, 'user', '2026-10-10T15:00:00Z');
+      await msg(c, 'bot', '2026-10-10T15:00:05Z');
+    }
 
-    // A later REJECTED review closes it again.
-    // Editing a reviewed mapping (upsert in place, no timestamp) invalidates the review by itself.
-    await query(`UPDATE field_mappings SET json_path = '$.body.message' WHERE tenant_id = $1 AND n8n_workflow_id = 'wf-bot' AND role = 'user_message'`, [s.tenantId]);
-    const rEdit = await buildValueDashboard(s.clientId, P30, NOW);
-    assert.ok(rEdit.ok && rEdit.data.evidence.reason === 'review_stale' && rEdit.data.conversations === null, 'edited mapping → stale');
-    // So does deleting one.
-    await review(s.tenantId, s.clientId, { status: 'approved', wfs: ['wf-bot'], at: '2026-10-16T12:00:00Z' });
-    assert.ok((await buildValueDashboard(s.clientId, P30, NOW)).ok, 'a new review re-approves');
-    await query(`DELETE FROM field_mappings WHERE tenant_id = $1 AND n8n_workflow_id = 'wf-bot' AND role = 'ai_response'`, [s.tenantId]);
-    const rDel = await buildValueDashboard(s.clientId, P30, NOW);
-    assert.ok(rDel.ok && rDel.data.conversations === null, 'deleted mapping → hidden again');
-    for (const role of ['ai_response']) await query(`INSERT INTO field_mappings (tenant_id, n8n_workflow_id, mapping_kind, role, node_name, json_path) VALUES ($1, 'wf-bot', 'conversation', $2, 'W', $3)`, [s.tenantId, role, `$.${role}`]);
-
-    // A later REJECTED review closes it again.
-    await review(s.tenantId, s.clientId, { status: 'rejected', wfs: ['wf-bot'], at: '2026-10-17T00:00:00Z' });
-    const r4 = await buildValueDashboard(s.clientId, P30, NOW);
-    assert.ok(r4.ok && r4.data.evidence.reason === 'review_rejected' && r4.data.conversations === null);
+    asUser(agency);
+    const r = await buildValueDashboard(s.clientId, P30, NOW);
+    assert.ok(r.ok);
+    const { classes, turns } = r.data.conversations;
+    assert.deepEqual(turns, {
+      turnos: 7, respondidosPorBot: 3, respondidosPorPersona: 1, respuestaTardia: 1, sinRespuestaObservable: 1, enCurso: 1, medianaBotS: 20, p90BotS: 28,
+    });
+    assert.deepEqual(classes, {
+      conIntervencionHumana: 1, conIntervencionHumanaYCitaBot: 0, u2CitaBot: 1, enCurso: 1, u1RespondidaPorBot: 1, conTurnosSinRespuesta: 2,
+    });
+    // The independent recount (no shared SQL, no owner fragment) gives the same numbers.
+    const rc = recountConversations(await loadRecountInput(query, { tenantId: s.tenantId, clientId: s.clientId, fromIso: r.data.period.startUtc, toIso: r.data.period.endUtc, now: NOW }));
+    assert.deepEqual(
+      [rc.turnos, rc.bot, rc.persona, rc.tardia, rc.sinRespuesta, rc.enCurso, rc.medianaBotS, rc.p90BotS],
+      [turns.turnos, turns.respondidosPorBot, turns.respondidosPorPersona, turns.respuestaTardia, turns.sinRespuestaObservable, turns.enCurso, turns.medianaBotS, turns.p90BotS],
+    );
+    assert.deepEqual(
+      [rc.conIntervencion, rc.conIntervencionYCita, rc.citaBot, rc.enCursoConv, rc.respondidasBot, rc.conTurnosSinRespuesta, rc.conversaciones],
+      [classes.conIntervencionHumana, classes.conIntervencionHumanaYCitaBot, classes.u2CitaBot, classes.enCurso, classes.u1RespondidaPorBot, classes.conTurnosSinRespuesta, 6],
+    );
+    // There are no executions, no conversation mappings and no review at all.
+    const n = await query<{ e: string; m: string; v: string }>(
+      `SELECT (SELECT count(*) FROM executions WHERE tenant_id = $1) AS e, (SELECT count(*) FROM field_mappings WHERE tenant_id = $1) AS m,
+              (SELECT count(*) FROM instrumentation_reviews WHERE tenant_id = $1) AS v`, [s.tenantId]);
+    assert.deepEqual(n.rows[0], { e: '0', m: '0', v: '0' });
+    // «Tiempo liberado estimado» is unchanged: page-only, U1/U2 unset.
+    assert.ok(r.data.units.every((u) => u.u1 === null && u.u2 === null));
   } finally {
     await cleanupTenant(s.tenantId);
   }
@@ -239,7 +277,7 @@ test('evidence: habilitable contrast is NOT enough — an approved review coveri
 
 /* ------------------------------------------------- extensions vs spec queries -- */
 
-test('extensions agree with the validated queries: Q4d≡Q4a, Q4bd≡Q4b, Q5h⊇Q5, Q8w≡Q8, Q2d≡Q2', async () => {
+test('the module agrees with the validated queries (Q4a, Q4b); extensions: Q5h⊇Q5, Q8w≡Q8', async () => {
   const s = await seedScenario();
   try {
     const { connectionId } = await seedWorkflow(s.tenantId, s.clientId, 'wf-x');
@@ -252,21 +290,23 @@ test('extensions agree with the validated queries: Q4d≡Q4a, Q4bd≡Q4b, Q5h⊇
     for (const st of ['success', 'error', 'crashed', 'success'])
       await query(`INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, status, started_at) VALUES ($1, $2, $3, 'wf-x', $4, '2026-10-10T12:00:00Z')`, [s.tenantId, connectionId, randomUUID(), st]);
 
-    const p = resolvePeriod(P30, NOW, 'America/Bogota');
+    const p = resolveValuePeriod(P30, NOW, 'America/Bogota');
     assert.ok(p.ok);
     const base = { tenant: s.tenantId, client: s.clientId, from: p.period.startUtc, to: p.period.endUtc, tz: 'America/Bogota' };
 
     const sum = (rows: Array<Record<string, unknown>>, k: string) => rows.reduce((n, r) => n + Number(r[k] ?? 0), 0);
+    // data-2: the screen reads its reservations from the metrics module; with no test data in the
+    // fixture, the module's totals must equal the spec's validated Q4a (by creation) and Q4b (by date).
+    const w = { fromIso: p.period.startUtc, toIso: p.period.endUtc };
     const q4a = (await runTagged('Q4a', base)).filter((r) => ['n8n', 'public'].includes(String(r.canal)));
-    const q4d = await runTagged('Q4d', base);
-    assert.equal(sum(q4d, 'citas'), sum(q4a, 'reservas_creadas'));
-    assert.equal(sum(q4d, 'con_precio'), sum(q4a, 'con_precio'));
-    assert.equal(sum(q4d, 'valor'), sum(q4a, 'valor'));
+    const created = await appointmentOutcomes(s.tenantId, s.clientId, w, NOW, { basis: 'created', origins: AUTOMATION_ORIGINS, groupBy: ['day'], tz: 'America/Bogota' });
+    assert.equal(created.reduce((n, r) => n + r.with_cancelled, 0), sum(q4a, 'reservas_creadas'));
+    assert.equal(created.reduce((n, r) => n + r.with_price, 0), sum(q4a, 'con_precio'));
+    assert.equal(created.reduce((n, r) => n + r.list_price, 0), sum(q4a, 'valor'));
 
     const q4b = (await runTagged('Q4b', base)).filter((r) => ['n8n', 'public'].includes(String(r.canal)) && r.estado === 'completed');
-    const q4bd = await runTagged('Q4bd', base);
-    assert.equal(sum(q4bd, 'citas'), sum(q4b, 'citas_del_periodo'));
-    assert.equal(sum(q4bd, 'valor'), sum(q4b, 'valor'));
+    const dated = await appointmentOutcomes(s.tenantId, s.clientId, w, NOW, { basis: 'start', origins: AUTOMATION_ORIGINS, groupBy: [] });
+    assert.equal(dated[0].attended, sum(q4b, 'citas_del_periodo'));
 
     const q5 = (await runTagged('Q5', base))[0];
     const q5h = Object.fromEntries((await runTagged('Q5h', base)).map((r) => [String(r.franja), Number(r.reservas)]));
@@ -367,10 +407,10 @@ test('assumptions: agency proposes but cannot confirm; owner confirms; setter/ot
     // The estimate uses only the days from effective_from: 1 public booking (5 min), not 2.
     const after1 = await buildValueDashboard(s.clientId, P30, NOW);
     assert.ok(after1.ok);
-    const { computeEstimate } = await import('../../src/analytics/valueDashboardModel.js');
-    const e = computeEstimate(after1.data.units, after1.data.assumptions.versions, after1.data.evidence.enabled);
+    const { computeEstimate, ESTIMATE_COUNTS_CONVERSATIONS } = await import('../../src/analytics/valueDashboardModel.js');
+    const e = computeEstimate(after1.data.units, after1.data.assumptions.versions, ESTIMATE_COUNTS_CONVERSATIONS);
     assert.equal(e.state, 'confirmed');
-    assert.equal(e.publicOnly, true, 'without evidence only U3');
+    assert.equal(e.publicOnly, true, 'the estimate stays page-only (U3)');
     assert.equal(e.minutes, 5);
     assert.equal(e.value, 1500);
     assert.equal(e.coveredDays, 19, '1–19 oct');

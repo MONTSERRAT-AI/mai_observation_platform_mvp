@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/icons";
 import { StaffCreateDrawer } from "./StaffCreateDrawer";
 import { AgAvatar, AgPageHeader, agTintAt, StateChip, usePopover } from "../agenda/AgendaChrome";
-import { apptCategoryClass, serviceCategory } from "@/lib/agendaCategory";
 import { updateStaffCommissionAction } from "@/lib/paymentActions";
 import { SidePanel } from "../agenda/SidePanel";
 import { BreakWeekPanel } from "../agenda/BreakWeekPanel";
@@ -31,6 +30,7 @@ import { expandSeries } from "@worker/scheduling/series.js";
 import { Button } from "../ui/system";
 import { StaffServicesEditor, StaffServicesList } from "./StaffServicesEditor";
 import { StaffAbsences } from "./StaffAbsences";
+import { ClosingMarginCard, marginKey } from "./ClosingMarginCard";
 import { WeeklyScheduleEditor } from "../schedule/WeeklyScheduleEditor";
 import { listScheduleSeriesAction, type SeriesView } from "@/lib/scheduleSeriesActions";
 import { useNavigationGuard } from "@/components/ui/module/useEditorGuard";
@@ -60,8 +60,10 @@ export interface StaffServiceOpt {
   active: boolean;
   durationMin: number;
   description: string | null;
-  /** services.category — the colour family on the phone screens (optional). */
+  /** services.category — the old colour family (optional; the fallback of `color`). */
   category?: string | null;
+  /** fase-2 A: the service's palette colour (services.color, optional). */
+  color?: string | null;
 }
 export interface StaffCertification {
   id: string;
@@ -101,6 +103,8 @@ export interface StaffMember {
   // owner/agency staff page (listStaffAdmin); shown/edited only with payments.settings.
   commissionPctServices: string;
   commissionPctProducts: string;
+  /** FASE 3 · «Permitir terminar después de la hora de salida» + «Margen: N minutos». */
+  closingMargin: { enabled: boolean; minutes: number };
   // PII. Only this screen receives it (the page uses listStaffAdmin).
   phone: string | null;
   email: string | null;
@@ -243,6 +247,9 @@ export interface StaffTabProps {
   /** FIX-1 §3: the viewer may READ per-artist commission (commissions.view). When false the
    *  rates are not even serialized to the client, so the block is not shown. */
   canViewCommissions?: boolean;
+  /** FASE 3: may apply one closing margin to every professional of the site (team.manage +
+   *  hours.manage — the Dueño and the agency). Checked again on the server. */
+  canApplyClosingMarginAll?: boolean;
 }
 
 export function StaffTab(
@@ -367,6 +374,7 @@ export function StaffTab(
           photoUploadEnabled={props.photoUploadEnabled ?? false}
           canManagePayments={props.canManagePayments ?? false}
           canViewCommissions={props.canViewCommissions ?? false}
+          canApplyClosingMarginAll={props.canApplyClosingMarginAll ?? false}
           tintFor={tintOf}
         />
       </div>
@@ -536,6 +544,7 @@ function StaffDetail({
   photoUploadEnabled,
   canManagePayments,
   canViewCommissions,
+  canApplyClosingMarginAll,
   tintFor,
 }: {
   member: StaffMember;
@@ -552,6 +561,7 @@ function StaffDetail({
   photoUploadEnabled: boolean;
   canManagePayments: boolean;
   canViewCommissions: boolean;
+  canApplyClosingMarginAll: boolean;
   tintFor: (id: string) => "1" | "2" | "3" | "4";
 }) {
   // FIVE tabs, and every one reads something real: the schedule answers performance,
@@ -775,7 +785,7 @@ function StaffDetail({
                         <span className="truncate text-[14px]">{x.contactName ?? "Sin contacto"}</span>
                         <span className="truncate text-[12.5px] text-muted">{x.serviceName}</span>
                       </span>
-                      <StateChip status={x.status} size="sm" toneClass={`u-appt-service ${apptCategoryClass(serviceCategory(x.serviceName, services.find((sv) => sv.id === x.serviceId)?.category))}`} />
+                      <StateChip status={x.status} size="sm" />
                     </li>
                   ))}
                 </ul>
@@ -885,6 +895,23 @@ function StaffDetail({
                 }}
               />
             )}
+            <div className="mt-5">
+              <ClosingMarginCard
+                key={marginKey(member.id, member.closingMargin)}
+                clientId={clientId}
+                staffId={member.id}
+                staffName={member.name}
+                siteId={member.siteId}
+                siteName={member.siteName}
+                margin={member.closingMargin}
+                canEdit
+                canApplyAll={canApplyClosingMarginAll}
+                onSaved={(m) => {
+                  setNotice(m);
+                  onSaved();
+                }}
+              />
+            </div>
           </div>
         ) : (
           <div className="w-full px-6 py-5">

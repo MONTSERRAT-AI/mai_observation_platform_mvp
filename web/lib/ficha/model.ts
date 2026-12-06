@@ -115,6 +115,8 @@ export interface ApptBrief {
   service: string;
   staff: StaffView | null;
   status: AppointmentStatus;
+  /** D3 «Sin cerrar» (statusLabel already says it). */
+  unclosed: boolean;
   statusLabel: string;
   /** Opens this appointment in the agenda (null when the agenda is off for this viewer). */
   href: string | null;
@@ -266,17 +268,22 @@ export interface AppointmentFichaView {
   id: string;
   clientId: string;
   service: string;
+  /** fase-2 A: the service's palette colour — the dot beside the service, the same colour as
+   *  the appointment's block on the Agenda. */
+  serviceColor: string;
   /** «Jue 26 nov · 10:00 – 10:45 · 45 min» (the accessible name; the first row shows it). */
   whenLabel: string;
   /** Under the service in the header: who it is for («Laura Gómez», «Atención sin cita»). */
   subtitle: string;
   status: AppointmentStatus;
+  /** D3 «Sin cerrar»: live (scheduled/confirmed) and its time already ended. statusLabel says it. */
+  unclosed: boolean;
   statusLabel: string;
   /** The state control (first thing in the body); null when this viewer may not act. */
   stateOptions: StateOption[] | null;
   /** The short "time has passed" notice, one line, with the outcomes the viewer may record inline
    *  (Completada · Inasistencia). */
-  notice: { text: string; actions: ApptNoticeAction[] } | null;
+  notice: { text: string; actions: ApptNoticeAction[]; completeLabel: string } | null;
   rows: {
     when: { value: string; editable: boolean };
     service: { name: string; price: string | null; editable: boolean };

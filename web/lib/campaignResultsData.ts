@@ -6,8 +6,8 @@ import { MONEY_PERMISSION, RESULTS_READ } from "./campaignMetricsAccess";
 import { periodMonthOptions, resolvePeriod, type Period, type PeriodOption } from "./pipelinePeriod";
 import {
   dataQualityNotice,
-  lastClosedMonthKey,
   metricsRow,
+  moneyOf,
   sumRows,
   type DataQuality,
   type MetricsRow,
@@ -62,6 +62,8 @@ interface Base {
   periodMonths: PeriodOption[];
   canMoney: boolean;
   dataQuality: DataQuality | null;
+  /** D2: the same totals in the comparison window (previous calendar month / previous N days). */
+  compare: { label: string; total: MetricsRow } | null;
 }
 
 export type ComparisonResult = ({ ok: true } & Base & { rows: CampaignResultRow[]; total: MetricsRow }) | { ok: false };
@@ -74,7 +76,8 @@ async function resolveBase(clientId: string, params: ResultsParams, now: Date) {
   if (!res.ok) return null;
   const { scope, client } = res.context;
   const tz = await getClientTimezone(scope.tenantId, client.id);
-  const period = resolvePeriod({ period: params.period || lastClosedMonthKey(now, tz), from: params.from, to: params.to }, now, tz);
+  // data-2 / D2: the shared resolver, default = this calendar month (vs the previous one).
+  const period = resolvePeriod({ period: params.period, from: params.from, to: params.to }, now, tz);
   const [earliest, dates] = await Promise.all([getEarliestCohortMonth(scope.tenantId, client.id), getInstrumentationDates(scope.tenantId, client.id)]);
   return {
     scope,
@@ -94,6 +97,22 @@ const spendMap = (rows: Array<{ campaign_id: string; week: string | null; in_win
   return m;
 };
 
+/** The totals of the comparison window (all campaigns, or one), money only with analytics.view. */
+async function compareTotal(b: NonNullable<Awaited<ReturnType<typeof resolveBase>>>, period: Period | null, campaignId?: string): Promise<Base["compare"]> {
+  const c = period?.compare;
+  if (!c) return null;
+  const w = { fromIso: c.fromIso, toIso: c.toIso };
+  const [cohorts, spend] = await Promise.all([
+    campaignCohorts(b.scope.tenantId, b.client.id, w, campaignId ? { campaignId } : {}),
+    b.canMoney ? campaignSpendInWindow(b.scope.tenantId, b.client.id, b.tz, w, campaignId ? { campaignId } : {}) : Promise.resolve([]),
+  ]);
+  const spendSum = spend.reduce((s, r) => s + Number(r.in_window), 0);
+  const rows = cohorts.map((r) => metricsRow(r, 0, b.canMoney));
+  const total = sumRows(rows, b.canMoney);
+  // Ratios recomputed from the sums with the window's spend (never averaged).
+  return { label: c.label, total: total.money ? { ...total, money: moneyOf(total, Math.round(spendSum * 100) / 100, total.money.ventas) } : total };
+}
+
 /** The comparison across campaigns for the period: one row per campaign (+ ads without one). */
 export async function loadCampaignComparison(clientId: string, params: ResultsParams, now = new Date()): Promise<ComparisonResult> {
   const b = await resolveBase(clientId, params, now);
@@ -106,6 +125,7 @@ export async function loadCampaignComparison(clientId: string, params: ResultsPa
   ]);
   const byCampaign = new Map<string | null, CampaignCohortRow>(cohorts.map((c) => [c.campaign_id, c]));
   const spendBy = spendMap(spend, (r) => r.campaign_id);
+  const compare = await compareTotal(b, window.fromIso ? b.period : null);
   const rows: CampaignResultRow[] = campaigns.map((c) => ({
     id: c.id,
     name: c.name,
@@ -122,6 +142,7 @@ export async function loadCampaignComparison(clientId: string, params: ResultsPa
     periodMonths: b.periodMonths,
     canMoney: b.canMoney,
     dataQuality: b.dataQuality,
+    compare,
     rows,
     total: sumRows(rows.map((r) => r.m), b.canMoney),
   };
@@ -141,6 +162,7 @@ export async function loadCampaignResults(clientId: string, campaignId: string, 
     b.canMoney && !window.fromIso ? earliestSpendWeek(b.scope.tenantId, b.client.id, campaign.id) : Promise.resolve(null),
   ]);
   const spendTotal = spendWeeks.reduce((s, r) => s + Number(r.in_window), 0);
+  const compare = await compareTotal(b, b.period, campaign.id);
 
   // The weeks of the table: every Monday–Sunday week overlapping the period. An unbounded period
   // ("Todo" / rolling) starts at the first data (cohort month or spend week) and ends now.
@@ -169,6 +191,7 @@ export async function loadCampaignResults(clientId: string, campaignId: string, 
     periodMonths: b.periodMonths,
     canMoney: b.canMoney,
     dataQuality: b.dataQuality,
+    compare,
     campaign: { id: campaign.id, name: campaign.name, status: campaign.status },
     total: metricsRow(total[0], Math.round(spendTotal * 100) / 100, b.canMoney),
     weeks: weeks.reverse(), // most recent first

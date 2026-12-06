@@ -1,17 +1,25 @@
 /**
  * VALUE DASHBOARD — the SQL, as ONE text so every query is reviewable in one place.
  *
- * The first part (Q0–Q9) is consultas.sql v3.1 from the spec delivery (entrega-dashboard-valor/)
- * VERBATIM: the queries its 14 synthetic scenarios and 20 mutations validated. Do not edit them
- * here without re-running that suite — test/value-dashboard/run-spec.mjs runs it against THIS
- * text. The second part holds the implementation's extensions; each refines one validated
- * query without changing its rule, and test/integration/valueDashboard.test.ts checks their
- * totals against the original.
+ * The first part (Q0, Q3, Q2, Q4–Q8) comes from consultas.sql v3.1 of the spec delivery
+ * (entrega-dashboard-valor/): the queries its synthetic scenarios and mutations validated. Do not
+ * edit them here without re-running that suite — test/value-dashboard/run-spec.mjs runs it against
+ * THIS text. data-2 changed: the ONE test-data rule (src/metrics/sql.ts) in Q6/Q7, and Q4b's comment
+ * (money is cobrado now, BUG-1). data-4 (2026-12) REMOVED the evidence gate (the execution ↔ message
+ * contrast Q1/Q1b/Q9 and the manual review): the conversation metrics (Q3, Q2/Q2d) are read straight
+ * from the messages MAI stores and always shown; their conversations now follow the test-data rule
+ * too (a contact named «TEST» or whose first touch is a test ad). The appointment figures of the
+ * screen come from the metrics module; Q4a/Q4b remain as the reference the integration test
+ * compares with.
+ * The second part holds the implementation's extensions; each refines one validated query
+ * without changing its rule, and test/integration/valueDashboard.test.ts checks their totals
+ * against the original.
  *
  * Parameters are psql-style :'name' placeholders; runTagged() in valueDashboard.ts turns
  * them into $n bind parameters (never string interpolation).
  */
 import { ownerJoin, ownedUnambiguouslyBy } from '../../conversations/owner.js';
+import { appointmentNotTestWhere, contactNotTestWhere } from '../../metrics/sql.js';
 
 // saas-2.1: a conversation's client comes from THE owner resolver (src/conversations/owner.ts).
 // The dashboard keeps its own rule on top of it: only conversations owned through an
@@ -19,15 +27,21 @@ import { ownerJoin, ownedUnambiguouslyBy } from '../../conversations/owner.js';
 const OWN = ownerJoin('c');
 const MINE = ownedUnambiguouslyBy('own', ":'client'");
 
+// data-2 / BUG-2: the ONE test-data rule (src/metrics/sql.ts) in every query the dashboard runs.
+const APPT_REAL = appointmentNotTestWhere('a');
+const CONTACT_REAL = contactNotTestWhere('c');
+// data-4: the conversations of the client (owner resolver, unambiguous rule above), minus test
+// conversations (their contact follows the same test rule; a conversation without a contact counts).
+const CONV_OF_CLIENT = `SELECT c.id FROM conversations c ${OWN}
+    LEFT JOIN contacts tc ON tc.id = c.contact_id AND tc.tenant_id = c.tenant_id
+   WHERE c.tenant_id = :'tenant' AND ${MINE} AND ${contactNotTestWhere('tc')}`;
+
 export const VALUE_DASHBOARD_SQL = `-- Dashboard de valor — consultas de referencia v3 (PostgreSQL, solo lectura).
 -- Parámetros (psql -v):
 --   :'tenant' :'client'      ids
 --   :'from'   :'to'          periodo [from, to) (timestamptz)
 --   :'now'                   instante de corte para ventanas abiertas (normalmente now())
 --   :'ventana'               ventana de respuesta de un turno (p. ej. '30 minutes')
---   :'tolerancia'            tolerancia del contraste ejecución ↔ mensaje (p. ej. '2 minutes')
---   :'umbral'                proporción mínima del contraste para habilitar (p. ej. 0.95)
---   :'minimo'                turnos de ejecución mínimos para juzgar un workflow (p. ej. 50)
 -- Convención: un dato DESCONOCIDO es NULL, nunca 0. Un 0 significa "medido y ninguno".
 -- Cada consulta tiene escenarios propios en pruebas/consultas.test.mjs.
 
@@ -35,200 +49,15 @@ export const VALUE_DASHBOARD_SQL = `-- Dashboard de valor — consultas de refer
 -- conversations no tiene client_id: se llega por workflows.client_id. workflows es único
 -- por (n8n_connection_id, n8n_workflow_id), no por tenant: un id que apunta a más de un
 -- cliente del tenant hace la conversación AMBIGUA — se excluye y se informa.
+-- (data-4: ya no la usa la pantalla; queda como referencia del dueño de una conversación.)
 -- Q0
 SELECT count(*) FILTER (WHERE ${MINE}) AS conversaciones_del_cliente,
        count(*) FILTER (WHERE own.ambiguous AND :'client' = ANY(own.workflow_client_ids)) AS conversaciones_ambiguas_excluidas
   FROM conversations c ${OWN}
  WHERE c.tenant_id = :'tenant';
 
--- ── Q1. Contraste de instrumentación (evidencia, NO cobertura completa) ─────────────
--- Dos fuentes independientes: los turnos reconstruidos de las EJECUCIONES de n8n
--- (conversation_turns; su hora es executions.started_at, el reloj de n8n) y los
--- MENSAJES reportados a la plataforma (handoff_messages). Emparejamiento UNO A UNO:
--- un turno se empareja con a lo sumo un mensaje y un mensaje con a lo sumo un turno
--- (mejor pareja mutua por cercanía en el tiempo). Esto EVITA DUPLICAR EVIDENCIA (un
--- mensaje no justifica dos turnos), pero NO garantiza que cada pareja sea la correcta:
--- dos mensajes cercanos pueden pertenecer a turnos distintos y emparejarse cruzados.
--- Es un contraste temporal APROXIMADO, que puede errar en ambos sentidos.
--- Q1
-WITH wfc AS (
-  SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
-   GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
-), t AS (
-  SELECT ct.id, ct.n8n_workflow_id, ct.turn_timestamp, ct.ai_response, c.id AS conv_id
-    FROM conversation_turns ct
-    JOIN wfc USING (n8n_workflow_id)
-    LEFT JOIN conversations c ON c.tenant_id = ct.tenant_id AND c.n8n_workflow_id = ct.n8n_workflow_id AND c.conversation_ref = ct.conversation_id
-   WHERE ct.tenant_id = :'tenant' AND ct.turn_timestamp >= :'from' AND ct.turn_timestamp < :'to'
-), cand_user AS (
-  SELECT t.id AS turn_id, m.id AS msg_id, abs(extract(epoch FROM m.occurred_at - t.turn_timestamp)) AS d
-    FROM t JOIN handoff_messages m
-      ON m.tenant_id = :'tenant' AND m.conversation_id = t.conv_id AND m.sender = 'user'
-     AND m.occurred_at BETWEEN t.turn_timestamp - :'tolerancia'::interval AND t.turn_timestamp + :'tolerancia'::interval
-), pair_user AS (
-  SELECT turn_id FROM (
-    SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
-                    row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg
-      FROM cand_user) x
-   WHERE by_turn = 1 AND by_msg = 1
-), cand_bot AS (
-  SELECT t.id AS turn_id, m.id AS msg_id, abs(extract(epoch FROM m.occurred_at - t.turn_timestamp)) AS d
-    FROM t JOIN handoff_messages m
-      ON m.tenant_id = :'tenant' AND m.conversation_id = t.conv_id AND m.sender = 'bot'
-     AND m.occurred_at BETWEEN t.turn_timestamp - :'tolerancia'::interval AND t.turn_timestamp + :'ventana'::interval
-   WHERE t.ai_response IS NOT NULL
-), pair_bot AS (
-  SELECT turn_id FROM (
-    SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
-                    row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg
-      FROM cand_bot) x
-   WHERE by_turn = 1 AND by_msg = 1
-)
-SELECT t.n8n_workflow_id,
-       count(*)                                          AS turnos_en_ejecuciones,
-       count(t.conv_id)                                  AS con_conversacion_registrada,
-       count(pu.turn_id)                                 AS con_mensaje_cliente_registrado,
-       count(*) FILTER (WHERE t.ai_response IS NOT NULL) AS con_respuesta_en_ejecucion,
-       count(pb.turn_id)                                 AS con_respuesta_bot_registrada
-  FROM t
-  LEFT JOIN pair_user pu ON pu.turn_id = t.id
-  LEFT JOIN pair_bot  pb ON pb.turn_id = t.id
- GROUP BY t.n8n_workflow_id;
-
--- ── Q1b. Workflows con ejecuciones que Q1 no puede contrastar ───────────────────────
--- Dos casos distintos (mapeos de conversación en field_mappings, mapping_kind =
--- 'conversation'; un turno exige los roles conversation_id Y user_message):
---   sin_mapeos_configurados   falta alguno de los dos roles: nunca habrá turnos
---   mapeos_sin_turnos         los dos roles existen pero no se reconstruyó ningún turno
---                             (extracción fallida, ejecuciones que no son mensajes, o
---                             derivación todavía no ejecutada)
--- Filtro de tenant EXPLÍCITO en ejecuciones: executions tiene FK separadas a conexión y a
--- tenant, así que el tenant no se infiere de la conexión.
--- Q1b
-WITH ex AS (
-  SELECT w.n8n_workflow_id, w.name, count(e.id) AS ejecuciones
-    FROM workflows w
-    JOIN executions e ON e.tenant_id = w.tenant_id AND e.n8n_connection_id = w.n8n_connection_id AND e.n8n_workflow_id = w.n8n_workflow_id
-   WHERE w.tenant_id = :'tenant' AND w.client_id = :'client' AND e.tenant_id = :'tenant'
-     AND e.started_at >= :'from' AND e.started_at < :'to'
-   GROUP BY w.n8n_workflow_id, w.name
-), maps AS (
-  SELECT n8n_workflow_id,
-         bool_or(role = 'conversation_id') AND bool_or(role = 'user_message') AS mapeos_completos,
-         array_agg(DISTINCT role ORDER BY role) AS roles
-    FROM field_mappings WHERE tenant_id = :'tenant' AND mapping_kind = 'conversation'
-   GROUP BY n8n_workflow_id
-), turns AS (
-  SELECT n8n_workflow_id, count(*) AS turnos FROM conversation_turns
-   WHERE tenant_id = :'tenant' AND turn_timestamp >= :'from' AND turn_timestamp < :'to'
-   GROUP BY n8n_workflow_id
-)
-SELECT ex.n8n_workflow_id, ex.name, ex.ejecuciones, coalesce(maps.roles, '{}') AS roles_configurados,
-       CASE WHEN NOT coalesce(maps.mapeos_completos, false) THEN 'sin_mapeos_configurados' ELSE 'mapeos_sin_turnos' END AS motivo
-  FROM ex
-  LEFT JOIN maps USING (n8n_workflow_id)
-  LEFT JOIN turns USING (n8n_workflow_id)
- WHERE coalesce(turns.turnos, 0) = 0;
-
--- ── Q9. ¿Hay evidencia suficiente para mostrar métricas conversacionales? ───────────
--- Parte AUTOMÁTICA de la decisión. Solo juzga workflows CONVERSACIONALES del cliente:
--- los que tienen algún mapeo de conversación o reportaron mensajes en el periodo. Un
--- workflow sin ninguna de las dos señales (p. ej. de mantenimiento) aparece como
--- no_conversacional y NO bloquea. Estados de un workflow conversacional:
---   sin_ejecuciones_para_contrastar   reportó mensajes pero no hay ejecuciones ingeridas
---   sin_mapeos_configurados · mapeos_sin_turnos   no se puede contrastar
---   muestra_insuficiente              menos de :'minimo' turnos
---   por_debajo_del_umbral             alguna proporción < :'umbral' o desconocida
---   contraste_suficiente              las tres proporciones ≥ :'umbral'
--- Proporciones NULL cuando no hay turnos que contrastar (desconocido, no 0 %).
--- \`habilitable\` = hay al menos un workflow conversacional y TODOS están en
--- contraste_suficiente. NO basta para mostrar: además hace falta la revisión manual
--- aprobada, que también confirma la lista de workflows conversacionales (§7).
--- Q9
-WITH wfc AS (
-  SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
-   GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
-), ex AS (
-  SELECT w.n8n_workflow_id, count(e.id) AS ejecuciones
-    FROM workflows w
-    JOIN executions e ON e.tenant_id = w.tenant_id AND e.n8n_connection_id = w.n8n_connection_id AND e.n8n_workflow_id = w.n8n_workflow_id
-   WHERE w.tenant_id = :'tenant' AND w.client_id = :'client' AND e.tenant_id = :'tenant'
-     AND e.started_at >= :'from' AND e.started_at < :'to'
-   GROUP BY w.n8n_workflow_id
-), maps AS (
-  SELECT n8n_workflow_id, bool_or(role = 'conversation_id') AND bool_or(role = 'user_message') AS mapeos_completos
-    FROM field_mappings WHERE tenant_id = :'tenant' AND mapping_kind = 'conversation'
-   GROUP BY n8n_workflow_id
-), reported AS (
-  SELECT c.n8n_workflow_id, count(m.id) AS mensajes
-    FROM conversations c ${OWN}
-    JOIN handoff_messages m ON m.tenant_id = c.tenant_id AND m.conversation_id = c.id
-   WHERE c.tenant_id = :'tenant' AND ${MINE} AND m.occurred_at >= :'from' AND m.occurred_at < :'to'
-   GROUP BY c.n8n_workflow_id
-), base AS (
-  -- Workflows del cliente (no ambiguos) con alguna señal en el periodo o configurada.
-  SELECT n8n_workflow_id FROM ex
-  UNION SELECT n8n_workflow_id FROM reported
-  UNION SELECT maps.n8n_workflow_id FROM maps JOIN wfc USING (n8n_workflow_id)
-), t AS (
-  SELECT ct.id, ct.n8n_workflow_id, ct.turn_timestamp, ct.ai_response, c.id AS conv_id
-    FROM conversation_turns ct
-    JOIN wfc USING (n8n_workflow_id)
-    LEFT JOIN conversations c ON c.tenant_id = ct.tenant_id AND c.n8n_workflow_id = ct.n8n_workflow_id AND c.conversation_ref = ct.conversation_id
-   WHERE ct.tenant_id = :'tenant' AND ct.turn_timestamp >= :'from' AND ct.turn_timestamp < :'to'
-), cand_user AS (
-  SELECT t.id AS turn_id, m.id AS msg_id, abs(extract(epoch FROM m.occurred_at - t.turn_timestamp)) AS d
-    FROM t JOIN handoff_messages m
-      ON m.tenant_id = :'tenant' AND m.conversation_id = t.conv_id AND m.sender = 'user'
-     AND m.occurred_at BETWEEN t.turn_timestamp - :'tolerancia'::interval AND t.turn_timestamp + :'tolerancia'::interval
-), pair_user AS (
-  SELECT turn_id FROM (SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
-                                       row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg FROM cand_user) x
-   WHERE by_turn = 1 AND by_msg = 1
-), cand_bot AS (
-  SELECT t.id AS turn_id, m.id AS msg_id, abs(extract(epoch FROM m.occurred_at - t.turn_timestamp)) AS d
-    FROM t JOIN handoff_messages m
-      ON m.tenant_id = :'tenant' AND m.conversation_id = t.conv_id AND m.sender = 'bot'
-     AND m.occurred_at BETWEEN t.turn_timestamp - :'tolerancia'::interval AND t.turn_timestamp + :'ventana'::interval
-   WHERE t.ai_response IS NOT NULL
-), pair_bot AS (
-  SELECT turn_id FROM (SELECT turn_id, row_number() OVER (PARTITION BY turn_id ORDER BY d, msg_id) AS by_turn,
-                                       row_number() OVER (PARTITION BY msg_id ORDER BY d, turn_id) AS by_msg FROM cand_bot) x
-   WHERE by_turn = 1 AND by_msg = 1
-), contrast AS (
-  SELECT t.n8n_workflow_id,
-         count(*) AS turnos,
-         count(t.conv_id)::numeric / nullif(count(*), 0) AS p_conversacion,
-         count(pu.turn_id)::numeric / nullif(count(*), 0) AS p_mensaje_cliente,
-         count(pb.turn_id)::numeric / nullif(count(*) FILTER (WHERE t.ai_response IS NOT NULL), 0) AS p_respuesta_bot
-    FROM t LEFT JOIN pair_user pu ON pu.turn_id = t.id LEFT JOIN pair_bot pb ON pb.turn_id = t.id
-   GROUP BY t.n8n_workflow_id
-), per_wf AS (
-  SELECT base.n8n_workflow_id, coalesce(ex.ejecuciones, 0) AS ejecuciones, coalesce(reported.mensajes, 0) AS mensajes_reportados,
-         coalesce(contrast.turnos, 0) AS turnos,
-         contrast.p_conversacion, contrast.p_mensaje_cliente, contrast.p_respuesta_bot,
-         (maps.n8n_workflow_id IS NOT NULL OR reported.n8n_workflow_id IS NOT NULL) AS conversacional,
-         CASE
-           WHEN maps.n8n_workflow_id IS NULL AND reported.n8n_workflow_id IS NULL THEN 'no_conversacional'
-           WHEN ex.n8n_workflow_id IS NULL THEN 'sin_ejecuciones_para_contrastar'
-           WHEN NOT coalesce(maps.mapeos_completos, false) THEN 'sin_mapeos_configurados'
-           WHEN coalesce(contrast.turnos, 0) = 0 THEN 'mapeos_sin_turnos'
-           WHEN contrast.turnos < :'minimo'::int THEN 'muestra_insuficiente'
-           WHEN contrast.p_conversacion IS NULL OR contrast.p_mensaje_cliente IS NULL OR contrast.p_respuesta_bot IS NULL
-             OR least(contrast.p_conversacion, contrast.p_mensaje_cliente, contrast.p_respuesta_bot) < :'umbral'::numeric
-             THEN 'por_debajo_del_umbral'
-           ELSE 'contraste_suficiente' END AS estado
-    FROM base
-    LEFT JOIN ex USING (n8n_workflow_id) LEFT JOIN maps USING (n8n_workflow_id)
-    LEFT JOIN reported USING (n8n_workflow_id) LEFT JOIN contrast USING (n8n_workflow_id)
-)
-SELECT n8n_workflow_id, ejecuciones, mensajes_reportados, turnos, p_conversacion, p_mensaje_cliente, p_respuesta_bot, conversacional, estado,
-       (count(*) FILTER (WHERE conversacional) OVER () > 0
-        AND coalesce(bool_and(estado = 'contraste_suficiente') FILTER (WHERE conversacional) OVER (), false)) AS habilitable
-  FROM per_wf;
-
 -- ── Q3. Turnos del cliente y su respuesta ───────────────────────────────────────────
--- Solo se muestra si la evidencia está habilitada (Q9 + revisión manual). Un TURNO
+-- Desde los mensajes que guarda MAI (handoff_messages), siempre visible. Un TURNO
 -- empieza en un mensaje del cliente cuyo mensaje anterior (en TODA la historia) no es del
 -- cliente; termina donde empieza el siguiente. Su RESPUESTA es el primer mensaje del bot o
 -- del equipo dentro del turno. Estados: bot / persona (dentro de la ventana), tardia,
@@ -239,7 +68,7 @@ WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
    GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
 ), conv AS (
-  SELECT c.id FROM conversations c ${OWN} WHERE c.tenant_id = :'tenant' AND ${MINE}
+  ${CONV_OF_CLIENT}
 ), msgs AS (
   SELECT m.id, m.conversation_id, m.sender, m.occurred_at,
          lag(m.sender) OVER (PARTITION BY m.conversation_id ORDER BY m.occurred_at, m.id) AS prev_sender
@@ -280,7 +109,7 @@ SELECT count(*)                                              AS turnos,
   FROM classified;
 
 -- ── Q2. Una clase por conversación y la UNIDAD contabilizable ───────────────────────
--- Solo se muestra si la evidencia está habilitada. Población: conversaciones con algún
+-- Desde los mensajes que guarda MAI, siempre visible. Población: conversaciones con algún
 -- turno que empieza en el periodo, o con una cita del BOT (origin = 'n8n') creada en el
 -- periodo y ligada a ella. Dos dimensiones separadas:
 --   resultado            cita del bot ligada a la conversación
@@ -294,7 +123,7 @@ WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
    GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
 ), conv AS (
-  SELECT c.id FROM conversations c ${OWN} WHERE c.tenant_id = :'tenant' AND ${MINE}
+  ${CONV_OF_CLIENT}
 ), msgs AS (
   SELECT m.id, m.conversation_id, m.sender, m.occurred_at,
          lag(m.sender) OVER (PARTITION BY m.conversation_id ORDER BY m.occurred_at, m.id) AS prev_sender
@@ -378,8 +207,8 @@ SELECT origin AS canal, status AS estado,
  GROUP BY origin, status;
 
 -- ── Q4b. Servicios CON FECHA en el periodo, por canal y estado ──────────────────────
--- Para "valor de servicios completados en el periodo": la cita es del periodo por su
--- fecha (start_at). Completado ≠ cobrado (no hay pagos). Mismas reglas de NULL que Q4a.
+-- La cita es del periodo por su fecha (start_at). Precio de lista, no dinero cobrado: lo
+-- cobrado sale de los pagos registrados (módulo de métricas, data-2). Mismas reglas de NULL que Q4a.
 -- Q4b
 SELECT origin AS canal, status AS estado,
        count(*)                AS citas_del_periodo,
@@ -413,6 +242,7 @@ SELECT e.event_type, count(*) AS gestiones
  WHERE e.tenant_id = :'tenant' AND a.client_id = :'client' AND e.actor_type = 'n8n'
    AND e.event_type IN ('appointment_rescheduled','appointment_cancelled','appointment_confirmed')
    AND e.created_at >= :'from' AND e.created_at < :'to'
+   AND ${APPT_REAL}
  GROUP BY e.event_type;
 
 -- ── Q7. Cohorte de clientes nuevos y valor de sus servicios EN EL PERIODO ───────────
@@ -435,6 +265,7 @@ SELECT coalesce(c.origin_kind, 'sin_origen') AS origen,
             ELSE sum(a.price_snapshot) FILTER (WHERE a.status = 'completed') END AS valor_servicios_completados_en_periodo
   FROM win
   JOIN contacts c ON c.tenant_id = :'tenant' AND c.client_id = :'client' AND c.created_at >= win.start_at AND c.created_at < :'to'
+                  AND ${CONTACT_REAL}
   LEFT JOIN appointments a ON a.contact_id = c.id AND a.tenant_id = c.tenant_id AND a.client_id = c.client_id
                           AND a.start_at >= win.start_at AND a.start_at < :'to'
  GROUP BY 1;
@@ -460,28 +291,6 @@ SELECT count(*) AS ejecuciones,
 -- la consulta de origen (test/integration/valueDashboard.test.ts lo comprueba).
 -- Parámetro extra: :'tz' zona IANA de la sede principal, para agrupar por día local.
 
--- ── Q4d. Q4a por DÍA local, solo canales automatizados (gráfica «Por día») ──────────
--- Q4d
-SELECT to_char(created_at AT TIME ZONE :'tz', 'YYYY-MM-DD') AS dia, origin AS canal, status AS estado,
-       count(*)              AS citas,
-       count(price_snapshot) AS con_precio,
-       sum(price_snapshot)   AS valor
-  FROM appointments
- WHERE tenant_id = :'tenant' AND client_id = :'client' AND created_at >= :'from' AND created_at < :'to'
-   AND origin IN ('n8n', 'public')
- GROUP BY 1, 2, 3;
-
--- ── Q4bd. Q4b por DÍA local, solo completadas de canales automatizados ──────────────
--- Q4bd
-SELECT to_char(start_at AT TIME ZONE :'tz', 'YYYY-MM-DD') AS dia, origin AS canal,
-       count(*)              AS citas,
-       count(price_snapshot) AS con_precio,
-       sum(price_snapshot)   AS valor
-  FROM appointments
- WHERE tenant_id = :'tenant' AND client_id = :'client' AND start_at >= :'from' AND start_at < :'to'
-   AND origin IN ('n8n', 'public') AND status = 'completed'
- GROUP BY 1, 2;
-
 -- ── Q5h. Q5 desglosada por franja, más las reservas del bot DENTRO del horario ───────
 -- La regla «fuera del horario» es la de Q5 (ningún tramo del día la contiene). Se añade:
 --   sin_horario   la sede no tiene NINGÚN tramo configurado en la semana (opening_hours
@@ -495,6 +304,7 @@ WITH bot AS (
     FROM appointments a JOIN sites s ON s.id = a.site_id AND s.tenant_id = a.tenant_id
    WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
      AND a.created_at >= :'from' AND a.created_at < :'to'
+     AND ${APPT_REAL}
 ), dayr AS (
   SELECT b.price_snapshot, b.local_at,
          coalesce(b.opening_hours -> (ARRAY['sun','mon','tue','wed','thu','fri','sat'])[extract(dow FROM b.local_at)::int + 1], '[]'::jsonb) AS ranges,
@@ -523,7 +333,7 @@ WITH wfc AS (
   SELECT n8n_workflow_id FROM workflows WHERE tenant_id = :'tenant'
    GROUP BY n8n_workflow_id HAVING count(DISTINCT client_id) = 1 AND bool_or(client_id = :'client')
 ), conv AS (
-  SELECT c.id FROM conversations c ${OWN} WHERE c.tenant_id = :'tenant' AND ${MINE}
+  ${CONV_OF_CLIENT}
 ), msgs AS (
   SELECT m.id, m.conversation_id, m.sender, m.occurred_at,
          lag(m.sender) OVER (PARTITION BY m.conversation_id ORDER BY m.occurred_at, m.id) AS prev_sender
@@ -557,6 +367,7 @@ WITH wfc AS (
     FROM appointments a JOIN conv ON conv.id = a.source_conversation_id
    WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
      AND a.created_at >= :'from' AND a.created_at < :'to'
+     AND ${APPT_REAL}
    GROUP BY a.source_conversation_id
 ), population AS (
   SELECT conversation_id FROM classified UNION SELECT conversation_id FROM bot_appt

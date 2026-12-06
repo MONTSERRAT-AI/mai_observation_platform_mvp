@@ -108,6 +108,7 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     'components/inbox/InboxFicha.tsx',
     'components/pipeline/PipelineFicha.tsx',
     'components/scheduling/AgendaView.tsx', // ux-4 B: the appointment ficha opens in the shared dock
+    'components/scheduling/MyDayPanel.tsx', // fase-4b: «Mi día»'s charge step opens in the shared dock
     'components/scheduling/agenda/AgendaAppointmentFicha.tsx', // ux-4 B: the Agenda hosts the shared AppointmentFicha
     'components/scheduling/agenda/ChargePanel.tsx', // ux-4 B: the charge step fills the dock
     'components/scheduling/agenda/SidePanel.tsx', // ux-4 B: a side panel inside a dock fills it

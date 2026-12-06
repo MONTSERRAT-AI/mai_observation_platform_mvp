@@ -41,6 +41,6 @@ test('what the sheet marks «Propuesto» is not built, and decisions already tak
 test('the CURRENT state is a read-only chip in the header, for every state', () => {
   const ficha = r('web/components/ficha/AppointmentFicha.tsx');
   const header = ficha.slice(ficha.indexOf('header={'), ficha.indexOf('footer={'));
-  assert.ok(header.includes('<ApptStatusChip status={view.status} label={view.statusLabel} />'), 'one chip for all states, beside the title');
+  assert.ok(header.includes('<ApptStatusChip status={view.status} label={view.statusLabel} unclosed={view.unclosed} />'), 'one chip for all states, beside the title');
   assert.ok(!/<FichaRow label="Estado de la cita"/.test(ficha), 'no separate state row in the body');
 });

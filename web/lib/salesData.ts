@@ -2,7 +2,6 @@ import "server-only";
 import { can, isSchedulingStaff } from "./access";
 import { resolveClientModuleContext } from "./clientModuleAccess";
 import { MONEY_PERMISSION, SALES_READ } from "./campaignMetricsAccess";
-import { lastClosedMonthKey } from "./campaignMetrics";
 import { periodMonthOptions, resolvePeriod, type Period, type PeriodOption } from "./pipelinePeriod";
 import {
   productRows,
@@ -28,7 +27,8 @@ import { earliestAppointmentAt, hasUnallocatedRecordedPayments, productSales, pr
  *   - a STAFF login sees ONLY its own rows (its appointments, the products it sold): the professional
  *     filter is forced to itself and the payload names no other professional.
  *   - MONEY (cobrado, ticket) only with analytics.view (agency, Dueño). A Setter gets counts only.
- * Period: the pipeline's control, applied to the appointment's start; default = the last closed month.
+ * Period (data-2 / D2): the shared resolver, applied to the appointment's start; default = the current
+ * calendar month, compared with the previous one (the KPI cards show the comparison window's totals).
  */
 
 export interface SalesParams {
@@ -50,6 +50,8 @@ export interface SalesView {
   selectedPro: string | null;
   services: ServiceSalesRow[];
   servicesTotal: ServiceCounts & { money?: SalesMoney };
+  /** The comparison window's totals («Oct 2026»), same filters; null for a custom range without one. */
+  compare: { label: string; total: ServiceCounts & { money?: SalesMoney } } | null;
   byProfessional: ServiceProSalesRow[];
   products: ProductSalesViewRow[];
   productSummary: ProductSummaryRow[];
@@ -80,15 +82,14 @@ export async function loadSalesView(clientId: string, params: SalesParams, now =
 
   // These initial labels are for an unavailable configuration only; no query uses fallback dates.
   let tz = "America/Bogota";
-  let defaultPeriodKey = lastClosedMonthKey(now, tz);
-  let period = resolvePeriod({ period: params.period || defaultPeriodKey, from: params.from, to: params.to }, now, tz);
+  const defaultPeriodKey = "this_month";
+  let period = resolvePeriod({ period: params.period, from: params.from, to: params.to }, now, tz);
   let professionals: SalesView["professionals"] = [];
   let selectedPro: string | null = staffLogin ? scope.schedulingStaffId ?? null : null;
   let configured = false;
   try {
     tz = await getClientTimezone(tenantId, client.id);
-    defaultPeriodKey = lastClosedMonthKey(now, tz);
-    period = resolvePeriod({ period: params.period || defaultPeriodKey, from: params.from, to: params.to }, now, tz);
+    period = resolvePeriod({ period: params.period, from: params.from, to: params.to }, now, tz);
     const window = { fromIso: period.fromIso, toIso: period.toIso };
 
     // The professionals of this client (inactive ones too — they may have sold in the period).
@@ -105,12 +106,14 @@ export async function loadSalesView(clientId: string, params: SalesParams, now =
     if (staffLogin && !selectedPro) return { ok: false };
     configured = true;
 
-    const [svc, prod, productSummary, earliest, incomplete] = await Promise.all([
-      salesByServiceStaff(tenantId, client.id, window, selectedPro ?? undefined),
+    const prevWindow = period.compare ? { fromIso: period.compare.fromIso, toIso: period.compare.toIso } : null;
+    const [svc, prod, productSummary, earliest, incomplete, prevSvc] = await Promise.all([
+      salesByServiceStaff(tenantId, client.id, window, selectedPro ?? undefined, now),
       productSales(tenantId, client.id, window, selectedPro ?? undefined),
       productSalesSummary(tenantId, client.id, window, selectedPro ?? undefined),
       earliestAppointmentAt(tenantId, client.id),
       hasUnallocatedRecordedPayments(tenantId, client.id, window, selectedPro ?? undefined),
+      prevWindow ? salesByServiceStaff(tenantId, client.id, prevWindow, selectedPro ?? undefined, now) : Promise.resolve(null),
     ]);
     const services = serviceRows(svc, canMoney);
     return {
@@ -125,6 +128,7 @@ export async function loadSalesView(clientId: string, params: SalesParams, now =
       selectedPro,
       services,
       servicesTotal: servicesTotal(services, canMoney),
+      compare: prevSvc && period.compare ? { label: period.compare.label, total: servicesTotal(serviceRows(prevSvc, canMoney), canMoney) } : null,
       byProfessional: serviceProRows(svc, canMoney),
       products: productRows(prod, canMoney),
       productSummary: productSummaryRows(productSummary.rows, canMoney),
@@ -139,7 +143,7 @@ export async function loadSalesView(clientId: string, params: SalesParams, now =
     return {
       ok: true, clientId: client.id, period, periodMonths: periodMonthOptions(null, now, tz), defaultPeriodKey,
       canMoney, isStaff: staffLogin, professionals, selectedPro,
-      services: [], servicesTotal: servicesTotal([], false), byProfessional: [], products: [], productSummary: [], productPaymentCount: null,
+      services: [], servicesTotal: servicesTotal([], false), compare: null, byProfessional: [], products: [], productSummary: [], productPaymentCount: null,
       asOf: now.toISOString(), timezone: tz, state: "error", dataUnavailable: true,
       ...(!configured ? { periodDescription: "No se pudo consultar la configuración del periodo" } : {}),
     };

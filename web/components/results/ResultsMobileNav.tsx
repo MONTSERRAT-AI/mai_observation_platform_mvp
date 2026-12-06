@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import {useSidebar} from '@/components/SidebarContext';
-export type ResultsPage='pipeline'|'occupancy'|'sales';
-const screens:Record<ResultsPage,{label:string;path:string}>={pipeline:{label:'Pipeline',path:'/pipeline'},occupancy:{label:'Ocupación',path:'/scheduling/ocupacion'},sales:{label:'Ventas',path:'/scheduling/ventas'}};
+export type ResultsPage='my-day'|'pipeline'|'occupancy'|'sales'|'performance';
+const screens:Record<ResultsPage,{label:string;path:string}>={'my-day':{label:'Mi día',path:'/scheduling/mi-dia'},pipeline:{label:'Pipeline',path:'/pipeline'},occupancy:{label:'Ocupación',path:'/scheduling/ocupacion'},sales:{label:'Ventas',path:'/scheduling/ventas'},performance:{label:'Rendimiento',path:'/scheduling/rendimiento'}};
 export function ResultsMobileNav({clientId,current,pages}:{clientId:string;current:ResultsPage;pages:ResultsPage[]}) {
   const {setMobileOpen}=useSidebar();
   return <nav className="rs-mobile-nav" aria-label="Resultados del negocio">

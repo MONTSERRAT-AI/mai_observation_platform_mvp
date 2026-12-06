@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { addDays, calendarDays, shiftMonth } from "@/lib/siteCalendar";
+import { serviceColorClass } from "@/lib/serviceColor";
 
 /**
  * AGENDA CHROME — the approved «M_AI Agenda» reference's own pieces, shared by Calendario,
@@ -83,22 +84,23 @@ export function AgAvatar(props: { name: string | null; id?: string | null; size:
 // ── State ─────────────────────────────────────────────────────────────────────
 
 // «⊘» for a no-show (as on the phone): «!» is reserved for «Requiere revisión».
-export const STATE_GLYPH: Record<string, string> = { scheduled: "○", confirmed: "✓", completed: "✓✓", cancelled: "✕", no_show: "⊘" };
+// «◷» for «Sin cerrar» (D3): the time passed and nobody closed it — shown, never auto-closed.
+export const STATE_GLYPH: Record<string, string> = { scheduled: "○", confirmed: "✓", completed: "✓✓", cancelled: "✕", no_show: "⊘", unclosed: "◷" };
 export const STATE_WORD: Record<string, string> = {
   scheduled: "Sin confirmar",
   confirmed: "Confirmada",
   completed: "Completada",
   cancelled: "Cancelada",
-  no_show: "Inasistencia",
+  no_show: "No asistió",
+  unclosed: "Sin cerrar",
 };
 
-/** A COMPLETED chip is never the generic green: it fills with the appointment's service
- *  colour (`toneClass`, the same fill the card takes), or a neutral grey where there is no
- *  appointment in context (legend, state filter). */
-export function StateChip({ status, size = "md", toneClass }: { status: string; size?: "sm" | "md"; toneClass?: string }) {
-  const done = status === "completed" ? `${toneClass ?? ""} u-ag-done-chip` : "";
+/** A state as glyph + words, in the semantic colours (fase-2 A: the same tones as the block's
+ *  status tag — red Cancelada / No asistió, amber Sin cerrar, neutral ahead, subtle success
+ *  Completada). Never the service colour: the service is the block's fill. */
+export function StateChip({ status, size = "md" }: { status: string; size?: "sm" | "md" }) {
   return (
-    <span className={`u-status-${status} ${done} inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap rounded-[6px] px-2 ${size === "sm" ? "h-[22px] text-[12px]" : "h-[26px] text-[13px]"}`}>
+    <span className={`u-status-${status} inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap rounded-[6px] px-2 ${size === "sm" ? "h-[22px] text-[12px]" : "h-[26px] text-[13px]"}`}>
       <span aria-hidden>{STATE_GLYPH[status] ?? "·"}</span>
       {STATE_WORD[status] ?? status}
     </span>
@@ -225,13 +227,6 @@ export function GearMenu(props: {
 
 // ── Filtros ───────────────────────────────────────────────────────────────────
 
-const FAMILY_EDGE: Record<string, string> = {
-  cut: "var(--appt-cut-rule)",
-  grooming: "var(--appt-grooming-rule)",
-  color: "var(--appt-color-rule)",
-  feature: "var(--appt-feature-rule)",
-};
-
 export interface FiltersValue {
   /** Professionals shown (empty = everyone). */
   staff: string[];
@@ -243,7 +238,8 @@ export const ALL_STATES = ["scheduled", "confirmed", "completed", "cancelled", "
 
 export function FiltersPopover(props: {
   value: FiltersValue;
-  families: Array<{ family: string; label: string }>;
+  /** The services on the board, each with its palette colour (the legend of the block colours). */
+  services: Array<{ name: string; color: string }>;
   people: Array<{ id: string; name: string; photoUrl?: string | null }>;
   onChange: (v: FiltersValue) => void;
   tintOf?: (id: string) => "1" | "2" | "3" | "4";
@@ -262,37 +258,20 @@ export function FiltersPopover(props: {
   };
   return (
     <>
-      {/* ONE colour model (2026-10-23): the colour is always the SERVICE; the state is how
-          the card wears it — contour = confirmada, dashed = sin confirmar, filled = completada
-          (plus the ✓ / ✓✓ / ○ icon and the word, so colour is never the only signal). */}
-      <p className="text-[13px] text-muted">Color de las citas · por servicio</p>
-      <ul aria-label="Leyenda de servicios" className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5 text-[13px] text-[var(--ag-ink2)]">
-        {props.families.map((f) => (
-          <li key={f.family} className="flex items-center gap-1.5">
-            <span aria-hidden className="size-[14px] rounded-[4px] border-[1.5px] bg-[var(--surface)]" style={{ borderColor: FAMILY_EDGE[f.family] ?? "var(--line-strong)" }} />
-            {f.label}
-          </li>
-        ))}
-      </ul>
-      <ul aria-label="Leyenda de estados" className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1.5 text-[13px] text-[var(--ag-ink2)]">
-        {([
-          ["solid", "Confirmada"],
-          ["dashed", "Sin confirmar"],
-          ["fill", "Completada"],
-        ] as const).map(([k, label]) => (
-          <li key={k} className="flex items-center gap-1.5">
-            <span
-              aria-hidden
-              className="size-[14px] rounded-[4px] border-[1.5px]"
-              style={{ borderColor: "var(--ag-ink2)", borderStyle: k === "dashed" ? "dashed" : "solid", background: k === "fill" ? "color-mix(in srgb, var(--ag-ink2) 18%, var(--surface))" : "var(--surface)" }}
-            />
-            {label}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-[12.5px] leading-[1.45] text-muted">
-        El color es el servicio. Contorno: confirmada · punteado: sin confirmar · relleno: completada. El icono y el texto de cada cita repiten el estado.
-      </p>
+      {/* fase-2 A: a block's colour is its SERVICE; the state is the tag inside it. */}
+      {props.services.length > 0 ? (
+        <>
+          <p className="text-[13px] text-muted">Colores</p>
+          <ul aria-label="Colores de los servicios" className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5 text-[13px] text-[var(--ag-ink2)]">
+            {props.services.map((sv) => (
+              <li key={sv.name} className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden className={`${serviceColorClass(sv.color)} size-[12px] shrink-0 rounded-[4px] border border-[var(--svc-edge)] bg-[var(--svc-fill)]`} />
+                <span className="truncate">{sv.name}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       {props.people.length > 1 ? (
         <fieldset className="mt-3 border-t border-[var(--line)] pt-3">
           <legend className="sr-only">Profesionales</legend>

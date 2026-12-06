@@ -45,7 +45,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
     agenda: ['calendar', 'team', 'hours'],
     catalog: ['services', 'products', 'promotions'],
     presence: ['booking-page', 'reviews', 'campaigns'],
-    results: ['value', 'occupancy', 'sales', 'ai-costs'],
+    results: ['value', 'occupancy', 'sales', 'performance', 'ai-costs'],
     tools: ['meetings', 'workflows', 'webhooks'],
     settings: ['sites', 'rules', 'payment-methods', 'fields', 'users', 'integrations'],
     agency: ['modules'],
@@ -58,7 +58,7 @@ test('agency on a client with every module: Trabajo diario · Gestión · foot �
   assert.deepEqual(labels.agenda, ['Calendario', 'Profesionales', 'Horarios y ausencias']);
   assert.deepEqual(labels.catalog, ['Servicios', 'Productos', 'Promociones']);
   assert.deepEqual(labels.presence, ['Página de reservas', 'Reseñas', 'Campañas']);
-  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Costos']);
+  assert.deepEqual(labels.results, ['Valor de la automatización', 'Ocupación', 'Ventas', 'Rendimiento por profesional', 'Costos']);
   assert.deepEqual(labels.tools, ['Reuniones', 'Actividad de automatizaciones', 'Envíos a otras apps']);
   assert.deepEqual(labels.settings, ['Sedes', 'Reglas de reserva', 'Métodos de pago', 'Campos personalizados', 'Usuarios y permisos', 'Integraciones']);
   assert.deepEqual(rail(agency(ALL)), [
@@ -119,7 +119,7 @@ test('owner of their own client: everything but Módulos (agency-only)', () => {
   assert.equal(s.agency, undefined, 'Módulos is never shown to a business');
   assert.deepEqual(s.settings, ['sites', 'rules', 'payment-methods', 'fields', 'users', 'integrations'], 'WA-1: Integraciones = the owner-only outbound key');
   assert.deepEqual(s.tools, ['meetings', 'workflows', 'webhooks']);
-  assert.deepEqual(s.results, ['value', 'occupancy', 'sales', 'ai-costs'], 'this business\'s Costos de IA, under Resultados');
+  assert.deepEqual(s.results, ['value', 'occupancy', 'sales', 'performance', 'ai-costs'], 'this business\'s Costos de IA, under Resultados');
 });
 
 test('services WITHOUT products: Catálogo holds Servicios + Promociones — Productos is not implied', () => {
@@ -181,10 +181,14 @@ test('setter (reception): operations only — no settings, roster, results or au
   assert.deepEqual(rail(member('setter', ALL)), ['Inbox', 'Clientes', 'Agenda', 'Productos', 'Campañas', 'Resultados']);
 });
 
-test('staff: their own agenda + their own occupancy + their own sales, and nothing else; never on another client', () => {
-  assert.deepEqual(shape(member('staff', ALL)), { agenda: ['calendar', 'occupancy', 'sales'] });
-  assert.deepEqual(rail(member('staff', ALL)), ['Agenda']);
-  assert.deepEqual(buildSections(member('staff', ALL))[0].pages.map((p) => p.label), ['Mi agenda', 'Mi ocupación', 'Mi actividad'], 'the simplified professional view');
+test('staff: «Mi día» first (its month one tap away), then their own agenda + occupancy + sales, and nothing else; never on another client', () => {
+  assert.deepEqual(shape(member('staff', ALL)), { results: ['my-day', 'performance'], agenda: ['calendar', 'occupancy', 'sales'] });
+  assert.deepEqual(rail(member('staff', ALL)), ['Mi día', 'Agenda']);
+  const [perf, agenda] = buildSections(member('staff', ALL));
+  assert.deepEqual([perf.kind, perf.href, perf.block], ['link', `/clients/${A}/scheduling/mi-dia`, 1]);
+  assert.deepEqual(agenda.pages.map((p) => p.label), ['Mi agenda', 'Mi ocupación', 'Mi actividad'], 'the simplified professional view');
+  // Without performance.own (e.g. an agency override of the role) the professional keeps the agenda only.
+  assert.deepEqual(shape(member('staff', ALL, { permissions: ['agenda.view', 'agenda.book'] })), { agenda: ['calendar', 'occupancy', 'sales'] });
   assert.deepEqual(buildSections(member('staff', ['crm'])), [], 'no scheduling → nothing');
   assert.deepEqual(buildSections(member('staff', ALL, { clientId: OTHER })), [], 'another client → nothing');
 });
@@ -240,6 +244,8 @@ test('locate marks section + page on a direct link, including the legacy routes'
   assert.deepEqual(at('/analytics'), { section: 'results', page: 'value' });
   assert.deepEqual(at('/scheduling/ocupacion'), { section: 'results', page: 'occupancy' });
   assert.deepEqual(at('/scheduling/ventas'), { section: 'results', page: 'sales' });
+  assert.deepEqual(at('/scheduling/rendimiento'), { section: 'results', page: 'performance' });
+  assert.deepEqual(at('/scheduling/mi-dia'), { section: 'results', page: 'my-day' });
   assert.deepEqual(at('/costos-ia'), { section: 'results', page: 'ai-costs' });
   assert.deepEqual(at('/pipeline'), { section: 'contacts', page: 'pipeline' });
   assert.deepEqual(at('/webhooks'), { section: 'tools', page: 'webhooks' });
@@ -278,9 +284,11 @@ test('booking-page: old ?tab= links become section anchors; only known tabs map'
   assert.equal(schedulingHref('a b', 'rules'), '/clients/a%20b/scheduling/rules');
 });
 
-test('landing: staff → agenda, setter → inbox, owner → value dashboard', () => {
+test('landing: staff → «Mi día», setter → inbox, owner → value dashboard', () => {
   const land = (r: SystemRoleKey) => memberLandingPath(A, { permissions: SYSTEM_ROLE_PERMISSIONS[r], staffBound: r === 'staff' });
-  assert.equal(land('staff'), `/clients/${A}/scheduling/agenda`);
+  assert.equal(land('staff'), `/clients/${A}/scheduling/mi-dia`);
+  assert.equal(memberLandingPath(A, { permissions: ['agenda.view', 'agenda.book'], staffBound: true }), `/clients/${A}/scheduling/agenda`, 'without performance.own: the agenda');
+  assert.equal(memberLandingPath(A, { permissions: ['agenda.view', 'performance.own'], staffBound: false }), `/clients/${A}/scheduling/agenda`, 'performance.own lands only a bound login');
   assert.equal(land('setter'), `/clients/${A}/inbox`);
   assert.equal(land('owner'), `/clients/${A}/analytics`);
   // A custom role lands on the first page its permissions open; none at all → /no-access.
@@ -296,7 +304,7 @@ test('a CUSTOM role sees exactly the pages its permissions open — the name pla
   // «Marketing»: campaigns + results, nothing operational.
   assert.deepEqual(shape(custom(['campaigns.view', 'campaigns.manage', 'analytics.view'])), {
     presence: ['campaigns'],
-    results: ['value', 'ai-costs'],
+    results: ['value', 'performance', 'ai-costs'],
   });
   // «Encargado de sede»: agenda (calendar) + team + hours, its reports under Resultados.
   assert.deepEqual(shape(custom(['agenda.view', 'agenda.book', 'team.manage', 'hours.manage'])), {

@@ -26,7 +26,10 @@ async function render(patch:any={},query='period=2026-11&page=3'){
 const href=()=>new URL(globals.__pipelineQA.navigation.at(-1),'http://localhost');
 test('real compact component: complete snapshot independent of loaded rows, all stage names and one surface',async()=>{
  const host=await render();assert.equal(host.querySelectorAll('.pc-sale').length,1);
- assert.match(d.textOf(host),/25 de 100 ventas iniciadas/);assert.match(d.textOf(host),/45 abiertas · 30 ganadas · 25 perdidas/);
+ // fase-1 D: the big rate stays; the counts behind it live in its ⓘ.
+ assert.match(d.textOf(host.querySelector('.pc-conversion')),/^25%llegaron a pago/);assert.ok(!/de 100 ventas que entraron|abiertas · /.test(d.textOf(host)));
+ await d.click(host.querySelector('[data-metric-info="conversion_pago"]'));const info=d.textOf(document.body.querySelector('[data-metric-definition="conversion_pago"]'));
+ assert.match(info,/25 de 100 ventas que entraron/);assert.match(info,/45 abiertas · 30 ganadas · 25 perdidas/);assert.match(info,/Hasta hoy/);
  assert.match(d.textOf(host),/Abiertas y ganadas · 75/);assert.match(d.textOf(host),/14 por responder/);
  assert.equal(host.querySelectorAll('.pc-stage').length,5);assert.equal(host.querySelectorAll('.pc-surface').length,1);
  assert.match(d.textOf(host),/21–30 de 75 ventas/);assert.equal(host.querySelector('.pc-board'),null);
@@ -35,7 +38,7 @@ test('real compact component: complete snapshot independent of loaded rows, all 
 test('stage filter preserves global scope and search, resets page; selected chip clears stage only',async()=>{
  const host=await render({},'period=2026-11&origin=organico&q=Mar&page=3');
  await d.click(host.querySelectorAll('.pc-stage')[2]);assert.equal(href().searchParams.get('stage'),'booked');assert.equal(href().searchParams.get('page'),null);assert.equal(href().searchParams.get('q'),'Mar');assert.equal(href().searchParams.get('origin'),'organico');
- assert.match(d.textOf(host),/25 de 100 ventas iniciadas/);
+ assert.match(d.textOf(host.querySelector('.pc-conversion')),/^25%/);
  await d.cleanup();const selected=await render({filters:{...props().filters,stage:'booked'}},'period=2026-11&stage=booked&q=Mar');
  await d.click(selected.querySelector('[aria-label="Quitar Etapa: Reservó"]'));assert.equal(href().searchParams.get('stage'),null);assert.equal(href().searchParams.get('q'),'Mar');
 });
@@ -53,7 +56,7 @@ test('zero cohort and local search miss have different empty explanations, clear
  assert.match(d.textOf(host),/Sin coincidencias para esta búsqueda/);assert.match(d.textOf(host),/100 ventas en el resumen/);
  await d.click(d.getButton('Ver todas las ventas del periodo',host));assert.equal(href().searchParams.get('period'),'2026-11');assert.equal(href().searchParams.get('q'),null);
  await d.cleanup();const empty=await render({cards:[],summary:{...summary,total:0},cohort:{steps:[],size:0,lost:0},pagination:{page:1,pageSize:10,total:0}});
- assert.match(d.textOf(empty),/No hay ventas iniciadas en este ámbito/);assert.ok(!d.textOf(empty).includes('NaN'));
+ assert.match(d.textOf(empty),/No entraron ventas en este ámbito/);assert.ok(!d.textOf(empty).includes('NaN'));
 });
 test('authorized off-page card opens detail even with no visible rows; close does not send',async()=>{
  const host=await render({cards:[],initialCard:card({id:'offpage',name:'Fuera de página'})},'period=2026-11&opp=offpage');
@@ -99,11 +102,11 @@ test('restore guard: the four list views are visible tabs that each select their
   assert.equal(href().searchParams.get('period'),'2026-11');assert.equal(href().searchParams.get('q'),'Mar');
  }
 });
-test('restore guard: the help explaining the numbers has a visible opener',async()=>{
+test('restore guard: the help explaining the numbers has a visible opener (fase-1 D: the rate\'s ⓘ)',async()=>{
  const host=await render();
- assert.ok(!document.body.textContent?.includes('Cómo leer estos datos'));
- await d.click(d.getButton('Hasta hoy ⓘ',host));
- assert.ok(document.body.textContent?.includes('Cómo leer estos datos'),'the help modal opens');
+ assert.ok(!document.body.textContent?.includes('Hasta hoy'));
+ await d.click(host.querySelector('[data-metric-info="conversion_pago"]'));
+ assert.match(document.body.textContent ?? '',/Hasta hoy: cuenta el pago[^]*«Llegaron»: el recorrido acumulado/,'the explanation opens from the rate');
 });
 
 // ── pipeline-board-2 §1: every column loads on its own ──────────────────────────────────────────
@@ -271,4 +274,37 @@ test('ux-3 C: without pipeline.edit a lead card never offers «Calificar» — i
   await d.cleanup();
   const editable = await render({ cards: [lead], canEdit: true });
   assert.ok(d.findButton('Calificar', editable), 'with pipeline.edit the card qualifies');
+});
+
+// ── fase-1 D: the summary is numbers; the Reservó cards carry one tag ──────────────────────────
+test('summary: only Cobrado under Pagó, no list-price lines, no caption; «N sin cerrar» chip with the amount in its ⓘ',async()=>{
+ const host=await render({summary:{...summary,unclosedBooked:19,money:{...summary.money,unclosed:1545000}},cohort:{steps,size:100,lost:25,compare:{label:'Oct 2025',size:80,paid:16}},period:{...props().period,kind:'month',inProgress:false,compare:{label:'Oct 2025',fromDay:'2025-10-01'},window:{fromDay:'2025-11-01'}}});
+ const text=d.textOf(host);
+ for(const gone of ['Valor reservado','Asistieron sin cobro','precio de lista','Barras:','aparte','Hasta hoy ⓘ']) assert.ok(!text.includes(gone),gone);
+ assert.equal(host.querySelectorAll('.pc-stage-money').length,1,'only Pagó keeps its money');
+ assert.match(d.textOf(host.querySelector('.pc-stage-money')),/1\.500\.000/);
+ const chip=host.querySelector('[data-unclosed-booked]')!;
+ assert.equal(d.textOf(chip.querySelector('[data-sale-tag="warn"]')),'19 sin cerrar');
+ assert.equal(chip.closest('button'),null,'never inside the step button');
+ await d.click(chip.querySelector('[data-metric-info="ventas_cita_sin_cerrar"]'));
+ assert.match(d.textOf(document.body.querySelector('[data-metric-definition="ventas_cita_sin_cerrar"]')),/1\.545\.000/);
+ // 25 % vs 20 %: in points, the previous period in the title.
+ const cmp=host.querySelector('.pc-conversion [data-compare]')!;
+ assert.ok(cmp,'the comparison stays beside the rate');
+ assert.match(cmp.getAttribute('title')!,/^Oct 2025: 16 de 80 · 20 %$/);
+});
+test('Reservó cards: amber «Sin cerrar», neutral «Próxima · …»; Perdidas: red «No asistió»',async()=>{
+ const past=new Date(Date.now()-3*3600_000).toISOString(),ahead=new Date(Date.now()+30*86400_000).toISOString();
+ const host=await render({cards:[
+  card({id:'u',name:'Ana',stage:'booked',apptStartAt:past,apptTz:'America/Bogota',apptUnclosed:true,apptService:'Corte'}),
+  card({id:'n',name:'Bea',stage:'booked',apptStartAt:ahead,apptTz:'America/Bogota',apptStatus:'confirmed',apptService:'Corte'}),
+  card({id:'l',name:'Cris',stage:'booked',status:'lost',lostReason:'no_asistio'}),
+  card({id:'p',name:'Dani',stage:'booked',status:'lost',lostReason:'precio'}),
+ ]});
+ const tagOf=(name:string)=>{const row=Array.from(host.querySelectorAll('.pc-sale')).find(r=>d.textOf(r).includes(name))!;const t=row.querySelector('[data-sale-tag]');return t?[t.getAttribute('data-sale-tag'),d.textOf(t)]:null;};
+ assert.deepEqual(tagOf('Ana'),['warn','Sin cerrar']);
+ const [tone,text]=tagOf('Bea')!;assert.equal(tone,'neutral');assert.match(text!,/^Próxima · [a-zé]{3} \d{1,2} [a-z]{3}, \d{1,2}:\d{2} [ap]\. m\.$/);
+ assert.match(d.textOf(Array.from(host.querySelectorAll('.pc-sale')).find(r=>d.textOf(r).includes('Bea'))!.querySelector('.pc-context p')),/^Corte · Confirmada$/,'the day lives in the tag, not twice');
+ assert.deepEqual(tagOf('Cris'),['danger','No asistió']);
+ assert.equal(tagOf('Dani'),null,'other losses keep their plain line');
 });

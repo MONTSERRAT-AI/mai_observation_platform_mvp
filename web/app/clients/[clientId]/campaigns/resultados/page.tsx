@@ -1,11 +1,10 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { loadCampaignComparison } from "@/lib/campaignResultsData";
-import { lastClosedMonthKey } from "@/lib/campaignMetrics";
 import { ModuleSurface, SurfaceHeader } from "@/components/ui/module/ModuleSurface";
 import { HeaderLink } from "@/components/campaigns/HeaderLink";
 import { EmptyState } from "@/components/ui/module/States";
-import { CampaignComparisonTable, DataQualityBanner, ResultsPeriod } from "@/components/campaigns/CampaignResults";
+import { CampaignComparisonTable, DataQualityBanner, ResultsCompare, ResultsPeriod } from "@/components/campaigns/CampaignResults";
 
 /**
  * PHASE 4 §2 — «Resultados»: every campaign side by side for one period (default the last closed
@@ -44,11 +43,12 @@ export default async function CampaignComparisonPage({
             <HeaderLink href={`/clients/${res.clientId}/campaigns?vista=campanas`}>
               Volver a campañas
             </HeaderLink>
-            <ResultsPeriod period={res.period} months={res.periodMonths} defaultKey={lastClosedMonthKey(now, res.tz)} />
+            <ResultsPeriod period={res.period} months={res.periodMonths} defaultKey="this_month" tz={res.tz} />
           </>
         }
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-6">
+        <ResultsCompare compare={res.compare} />
         <DataQualityBanner notice={res.dataQuality} />
         {res.rows.length === 0 ? (
           <EmptyState title="Aún no hay campañas" body="Crea una campaña y asígnale sus anuncios para ver aquí sus resultados." />

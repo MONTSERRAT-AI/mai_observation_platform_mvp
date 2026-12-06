@@ -1,10 +1,12 @@
 "use client";
 
+import { METRICS, type PeriodPhrases } from "@worker/metrics/dictionary.js";
+import { MetricInfo, MetricLine } from "@/components/ui/MetricInfo";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Popover } from "@/components/ui/Popover";
-import { PeriodControl } from "@/components/ui/PeriodControl";
+import { FilterBar, PeriodFilter } from "@/components/ui/FilterBar";
 import { DASH, DEFINITIONS, fmtMoney, fmtPct, fmtRoas, type DataQuality, type MetricsRow } from "@/lib/campaignMetrics";
 import type { Period, PeriodOption } from "@/lib/pipelinePeriod";
 import type { CampaignResultRow, WeekRow } from "@/lib/campaignResultsData";
@@ -17,7 +19,7 @@ import type { CampaignResultRow, WeekRow } from "@/lib/campaignResultsData";
  */
 
 // ── period (URL-synced, same control as the pipeline) ────────────────────────────────────────────
-export function ResultsPeriod({ period, months, defaultKey }: { period: Period; months: PeriodOption[]; defaultKey: string }) {
+export function ResultsPeriod({ period, months, defaultKey, tz }: { period: Period; months: PeriodOption[]; defaultKey: string; tz: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -35,14 +37,21 @@ export function ResultsPeriod({ period, months, defaultKey }: { period: Period; 
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
   return (
-    <PeriodControl
-      period={period}
-      months={months}
-      onPeriod={onPeriod}
-      label="Periodo en que entraron los leads"
-      triggerLabel={`Leads que entraron: ${period.label}`}
-      highlightKey={defaultKey}
-    />
+    <FilterBar>
+      <PeriodFilter period={period} months={months} onPeriod={onPeriod} label="Periodo en que entraron las ventas" tz={tz} />
+    </FilterBar>
+  );
+}
+
+/** D2: the same totals in the comparison window, written out (never a % against an open month). */
+export function ResultsCompare({ compare }: { compare: { label: string; total: MetricsRow } | null }) {
+  if (!compare) return null;
+  const t = compare.total;
+  return (
+    <p className="px-4 pb-2 text-xs text-muted md:px-[20px]" data-results-compare>
+      {compare.label}: {t.leads} {t.leads === 1 ? "venta entró" : "ventas entraron"} · {t.paid} llegaron a pago
+      {t.money ? ` · ${fmtMoney(t.money.ventas)} cobrado` : ""}
+    </p>
   );
 }
 
@@ -86,18 +95,18 @@ export function DataQualityBanner({ notice }: { notice: DataQuality | null }) {
 }
 
 // ── one campaign ─────────────────────────────────────────────────────────────────────────────────
-export function CampaignResultsSection({ m, weeks, canMoney }: { m: MetricsRow; weeks: WeekRow[]; canMoney: boolean }) {
+export function CampaignResultsSection({ m, weeks, canMoney, period }: { m: MetricsRow; weeks: WeekRow[]; canMoney: boolean; period: PeriodPhrases & { key: string } }) {
   return (
     <section aria-labelledby="results-title" className="border-t border-line-soft">
       <h2 id="results-title" className="sr-only">Resultados</h2>
-      {canMoney && m.money ? <MoneyHeadline m={m} /> : null}
-      <Funnel m={m} />
+      {canMoney && m.money ? <MoneyHeadline m={m} period={period} /> : null}
+      <Funnel m={m} period={period} />
       <WeeklyTable weeks={weeks} canMoney={canMoney} />
     </section>
   );
 }
 
-function MoneyHeadline({ m }: { m: MetricsRow }) {
+function MoneyHeadline({ m, period }: { m: MetricsRow; period: PeriodPhrases & { key: string } }) {
   const money = m.money!;
   return (
     <div className="flex flex-wrap items-end gap-x-8 gap-y-3 px-4 py-4 md:px-[20px]">
@@ -107,7 +116,13 @@ function MoneyHeadline({ m }: { m: MetricsRow }) {
         <div className="u-tnum text-[2.25rem] font-semibold leading-none tracking-[-0.02em] text-foreground">{fmtRoas(money.roas)}</div>
       </div>
       <Stat label="Inversión" value={fmtMoney(money.spend)} tip={DEFINITIONS.spend} />
-      <Stat label="Ventas" value={fmtMoney(money.ventas)} tip={DEFINITIONS.ventas} />
+      {/* data-2 PR D: the cohort's money IS the dictionary's «Cobrado de las ventas que entraron» —
+          the same figure, name and definition as the Pipeline's Pagó step. */}
+      <div data-kpi="cobrado_cohorte">
+        <div className="flex items-center gap-0.5 text-xs text-muted">{METRICS.cobrado_cohorte.label}<MetricInfo id="cobrado_cohorte" /></div>
+        <div className="u-tnum text-lg font-semibold text-foreground">{fmtMoney(money.ventas)}</div>
+        {period.key !== "all" ? <MetricLine id="cobrado_cohorte" period={period} className="block max-w-[22rem] text-[0.6875rem] leading-snug text-faint" /> : null}
+      </div>
       <Stat label="Costo por lead" value={fmtMoney(money.costPerLead)} tip={DEFINITIONS.costPerLead} />
       <Stat label="Costo por cliente que pagó" value={fmtMoney(money.costPerPaid)} tip={DEFINITIONS.costPerPaid} />
     </div>
@@ -131,13 +146,14 @@ const STEPS: Array<{ key: keyof Pick<MetricsRow, "leads" | "qualified" | "booked
   { key: "paid", label: "Pagos" },
 ];
 
-function Funnel({ m }: { m: MetricsRow }) {
+function Funnel({ m, period }: { m: MetricsRow; period: PeriodPhrases & { key: string } }) {
   return (
     <div className="border-t border-line-soft px-4 py-4 md:px-[20px]">
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-0.5" data-kpi="ventas_entraron">
         <h3 className="text-xs font-semibold text-foreground">Embudo de estos leads</h3>
-        <InfoTip label="Cómo se cuenta">{DEFINITIONS.cohort}</InfoTip>
+        <MetricInfo id="ventas_entraron" />
       </div>
+      {period.key !== "all" ? <MetricLine id="ventas_entraron" period={period} className="block text-[0.6875rem] text-faint" /> : null}
       <ol className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5">
         {STEPS.map((s) => {
           const n = m[s.key];
@@ -194,9 +210,9 @@ function WeeklyTable({ weeks, canMoney }: { weeks: WeekRow[]; canMoney: boolean 
               <th scope="col" className={`${TH} text-right`}>Reservas</th>
               <th scope="col" className={`${TH} text-right`}>Asist.</th>
               <th scope="col" className={`${TH} text-right`}>Pagos</th>
-              {canMoney ? <th scope="col" className={`${TH} text-right`}>Ventas</th> : null}
+              {canMoney ? <th scope="col" className={`${TH} text-right`} title={METRICS.cobrado_cohorte.label}>Cobrado</th> : null}
               {canMoney ? <th scope="col" className={`${TH} text-right`}>ROAS</th> : null}
-              {canMoney ? <th scope="col" className={`${TH} text-left`}><span className="sr-only">Inversión frente a ventas</span><Legend /></th> : null}
+              {canMoney ? <th scope="col" className={`${TH} text-left`}><span className="sr-only">Inversión frente a lo cobrado</span><Legend /></th> : null}
             </tr>
           </thead>
           <tbody>
@@ -235,7 +251,7 @@ function Legend() {
   return (
     <span className="inline-flex items-center gap-2 font-normal">
       <span className="inline-flex items-center gap-1"><span className="h-1.5 w-3 rounded-full bg-meter-fill" />Inversión</span>
-      <span className="inline-flex items-center gap-1"><span className="h-1.5 w-3 rounded-full bg-foreground" />Ventas</span>
+      <span className="inline-flex items-center gap-1"><span className="h-1.5 w-3 rounded-full bg-foreground" />Cobrado</span>
     </span>
   );
 }
@@ -304,7 +320,7 @@ export function CampaignComparisonTable({ clientId, rows, total, canMoney, query
             {th("booked", "Reservas")}
             {th("attended", "Asistencias")}
             {th("paid", "Pagos")}
-            {canMoney ? th("ventas", "Ventas") : null}
+            {canMoney ? th("ventas", "Cobrado") : null}
             {canMoney ? th("cpl", "Costo/lead") : null}
             {canMoney ? th("cpp", "Costo/pago") : null}
             {canMoney ? th("roas", "ROAS") : null}

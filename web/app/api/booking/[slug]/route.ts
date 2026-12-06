@@ -9,6 +9,7 @@ import {
   publicJson,
   publicNotFound,
   publicPriceChanged,
+  publicSlotRefusal,
   publicRateLimited,
 } from "@/lib/publicBookingApi";
 import { readPublicBookingPolicy } from "@/lib/publicBookingPolicy";
@@ -23,6 +24,7 @@ import {
   sweepExpiredRateBuckets,
 } from "@worker/db/repositories/scheduling/publicBookingRateLimit.js";
 import { createAppointment } from "@worker/scheduling/booking.js";
+import { buildAlternatives } from "@/lib/bookingAlternatives";
 import { DATA_AUTH_POLICY, dataAuthorizationPolicyHash } from "@/lib/dataAuthorizationPolicy";
 import { dialingRegionForTimezone, normalizeE164 } from "@worker/scheduling/phone.js";
 import { logger } from "@worker/logger.js";
@@ -263,6 +265,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     if (result.error === "module_disabled") return publicNotFound();
     logger.info({ site: siteDiag, error: result.error }, "public booking: refused");
     if (result.error === "price_changed") return publicPriceChanged(result.price ?? null);
+    if (result.error === "unavailable" || result.error === "conflict_slot" || result.error === "no_staff") {
+      // FASE 3 (ADDITIVE): the nearest valid starts on the booking grid, before and after —
+      // times only (no staff ids), the same ones the page itself would offer.
+      const alt = await buildAlternatives({
+        tenantId: site.tenant_id, siteId: site.id, serviceId: data.service_id, staffId: data.staff_id ?? null, at: startAt, now,
+        nameById: new Map(), tz: site.timezone, locale: "es-CO",
+      });
+      return publicSlotRefusal(result.error, result.offGrid === true, alt);
+    }
     return publicEngineError(result.error);
   }
 

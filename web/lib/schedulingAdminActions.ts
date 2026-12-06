@@ -1,5 +1,6 @@
 "use server";
 
+import { parseServiceColor } from "@worker/scheduling/serviceColors.js";
 import { revalidatePath } from "next/cache";
 import { NO_PERMISSION, canAny, type AccessScope } from "./access";
 import { writeTimeOff, deleteTimeOffAction } from "./timeOffActions";
@@ -7,7 +8,7 @@ import { resolveClientModuleContext, type PermissionRequirement } from "./client
 import { normalizeServiceDescription } from "./serviceDescription";
 import { checkPublicTitle, publicProfileMessage } from "./staffPublicProfile";
 import { deleteLogo, isR2Configured, uploadServiceImage, uploadStaffPhoto } from "./r2";
-import { DEFAULT_SCHEDULING_CONFIG, type SchedulingConfig, type WeeklyHours } from "@worker/scheduling/types.js";
+import { DEFAULT_SCHEDULING_CONFIG, SLOT_INTERVAL_OPTIONS, type SchedulingConfig, type WeeklyHours } from "@worker/scheduling/types.js";
 import { localWallClockToUtc, utcToZonedParts } from "@worker/scheduling/timezone.js";
 import { loadAvailability } from "@worker/db/repositories/scheduling/availabilityData.js";
 import { dialingRegionForTimezone, normalizeE164 } from "@worker/scheduling/phone.js";
@@ -45,11 +46,16 @@ import {
 } from "@worker/db/repositories/scheduling/sites.js";
 import {
   activeStaffNameTaken,
+  CLOSING_MARGIN_MAX,
+  CLOSING_MARGIN_MIN,
   createStaff,
   deactivateStaff,
   getStaffById,
   reactivateStaff,
+  setClosingMargin,
+  setSiteClosingMargin,
   updateStaff,
+  type ClosingMargin,
   type EmploymentType,
 } from "@worker/db/repositories/scheduling/staff.js";
 import {
@@ -251,6 +257,14 @@ export async function updateSiteAction(
   if (patch.schedulingConfig) {
     const cfg = sanitizeSchedulingConfig(patch.schedulingConfig);
     if (!cfg.ok) return { ok: false, error: cfg.error };
+    // FASE 3 · «Intervalo de horarios» is one of the offered values — or the one the site
+    // already stores (an older value is kept, never forced; it just can't be newly chosen).
+    if (!(SLOT_INTERVAL_OPTIONS as readonly number[]).includes(cfg.value.slot_interval_min)) {
+      const stored = (await getSiteById(auth.tenantId, id))?.scheduling_config.slot_interval_min;
+      if (cfg.value.slot_interval_min !== stored) {
+        return { ok: false, error: `El intervalo de horarios debe ser ${SLOT_INTERVAL_OPTIONS.join(", ")} min.` };
+      }
+    }
     patch = { ...patch, schedulingConfig: cfg.value };
   }
   const row = await updateSite(auth.tenantId, id, {
@@ -307,6 +321,9 @@ export async function createServiceAction(input: {
    *  the agenda then falls back to inferring it from the name, which is the old
    *  behaviour, so a bad value degrades instead of failing a save. */
   category?: string | null;
+  /** fase-2 A: a palette colour (src/scheduling/serviceColors.ts). Absent or unrecognised →
+   *  the repository gives the next colour none of the client's services wears. */
+  color?: string | null;
 }): Promise<AdminResult> {
   const auth = await requireSchedulingAdmin(input.clientId, "services.manage");
   if (!auth.ok) return auth;
@@ -334,6 +351,7 @@ export async function createServiceAction(input: {
         bufferBeforeMin: input.bufferBeforeMin ?? 0,
         bufferAfterMin: input.bufferAfterMin ?? 0,
         category: parseServiceCategory(input.category),
+        color: parseServiceColor(input.color),
       },
       input.siteIds ?? [],
     );
@@ -348,7 +366,7 @@ export async function createServiceAction(input: {
 export async function updateServiceAction(
   clientId: string,
   id: string,
-  patch: { name?: string; description?: string; durationMin?: number; price?: number | null; bufferBeforeMin?: number; bufferAfterMin?: number; active?: boolean; featured?: boolean; category?: string | null },
+  patch: { name?: string; description?: string; durationMin?: number; price?: number | null; bufferBeforeMin?: number; bufferAfterMin?: number; active?: boolean; featured?: boolean; category?: string | null; color?: string | null },
 ): Promise<AdminResult> {
   const auth = await requireSchedulingAdmin(clientId, "services.manage");
   if (!auth.ok) return auth;
@@ -356,7 +374,9 @@ export async function updateServiceAction(
   // repository unvalidated: category is narrowed to a storable family (or NULL = infer from
   // name); description is trimmed, whitespace→NULL, and rejected over the shared limit (naming the
   // field). Absent = not in the patch (left unchanged).
-  const { category, description, ...rest } = patch;
+  // `color` likewise: narrowed to the palette; anything else is not in the patch (a bad value
+  // never wipes a colour the operator chose).
+  const { category, description, color, ...rest } = patch;
   let descriptionPatch: { description?: string | null } = {};
   if (description !== undefined) {
     const d = normalizeServiceDescription(description);
@@ -367,6 +387,7 @@ export async function updateServiceAction(
     ...rest,
     ...descriptionPatch,
     ...(category !== undefined ? { category: parseServiceCategory(category) } : {}),
+    ...(parseServiceColor(color) ? { color: parseServiceColor(color) } : {}),
   });
   if (!row) return { ok: false, error: "Service not found." };
   revalidateAdmin(clientId);
@@ -1135,4 +1156,59 @@ export async function serviceUpcomingAvailabilityAction(
     out.push({ id: site.id, name: site.name, firstDay: z ? `${z.year}-${String(z.month).padStart(2, "0")}-${String(z.day).padStart(2, "0")}` : null });
   }
   return { ok: true, sites: out };
+}
+
+// ── FASE 3 · PR B — closing margin per professional ─────────────────────────────────────────
+
+/** «Margen: N minutos» — a whole number of minutes the CHECK allows. */
+function checkClosingMargin(input: { enabled: boolean; minutes: number }): { ok: true; value: ClosingMargin } | { ok: false; error: string } {
+  const n = Number(input.minutes);
+  if (!Number.isInteger(n) || n < CLOSING_MARGIN_MIN || n > CLOSING_MARGIN_MAX) {
+    return { ok: false, error: `El margen debe estar entre ${CLOSING_MARGIN_MIN} y ${CLOSING_MARGIN_MAX} minutos.` };
+  }
+  return { ok: true, value: { enabled: input.enabled === true, minutes: n } };
+}
+
+/**
+ * «Permitir terminar después de la hora de salida» for ONE professional — the same gate as
+ * editing their hours (team.manage, their site in this client). The engine reads it on every
+ * path (bot, booking page, «Nueva cita», reschedule): a service that starts inside working
+ * time may end up to N minutes past their end of shift.
+ */
+export async function setClosingMarginAction(
+  clientId: string,
+  staffId: string,
+  input: { enabled: boolean; minutes: number },
+): Promise<AdminResult> {
+  const auth = await requireSchedulingAdmin(clientId, "team.manage");
+  if (!auth.ok) return auth;
+  if (!(await staffInClient(auth.tenantId, clientId, staffId))) return { ok: false, error: FOREIGN };
+  const m = checkClosingMargin(input);
+  if (!m.ok) return m;
+  if (!(await setClosingMargin(auth.tenantId, staffId, m.value))) return { ok: false, error: "No encontramos al profesional." };
+  revalidateAdmin(clientId);
+  revalidatePath(`/clients/${clientId}/scheduling/staff`);
+  return { ok: true };
+}
+
+/**
+ * «Aplicar este margen a todos los profesionales» — every ACTIVE professional of the site gets
+ * this margin (on/off + minutes). A site-wide change, so it needs BOTH team.manage and
+ * hours.manage (the Dueño and the agency hold them; Recepción does not).
+ */
+export async function applyClosingMarginToAllAction(
+  clientId: string,
+  siteId: string,
+  input: { enabled: boolean; minutes: number },
+): Promise<AdminResult & { count?: number }> {
+  const auth = await requireSchedulingAdmin(clientId, "team.manage");
+  if (!auth.ok) return auth;
+  if (!canAny(auth.scope, ["hours.manage"], clientId)) return { ok: false, error: NO_PERMISSION };
+  if (!(await siteInClient(auth.tenantId, clientId, siteId))) return { ok: false, error: FOREIGN };
+  const m = checkClosingMargin(input);
+  if (!m.ok) return m;
+  const count = await setSiteClosingMargin(auth.tenantId, siteId, m.value);
+  revalidateAdmin(clientId);
+  revalidatePath(`/clients/${clientId}/scheduling/staff`);
+  return { ok: true, count };
 }
