@@ -5,15 +5,12 @@ import {
   handoffError,
   resolveWorkflowOr404,
 } from "@/lib/handoffApi";
-import { getOrCreateConversation, insertMessage } from "@worker/db/repositories/handoff.js";
-import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
-import { ensureContactForInboundMessage } from "@worker/db/repositories/contactIdentities.js";
-import { setContactWhatsappUsername } from "@worker/db/repositories/contacts.js";
-import { parseReferral, ingestLiveReferral, ensureInboundOrigin, recordAttributionFailure } from "@worker/attribution/ingest.js";
-import { pipelineOnInboundMessage } from "@worker/pipeline/hooks.js";
+import {
+  checkRegistrationIdentifiers,
+  registerInboundMessage,
+  type RegistrationRefusalCode,
+} from "@worker/messaging/register.js";
 import { identitiesSchema } from "@/lib/identities";
-import { isSentinelIdentifier, isQuarantinedRef } from "@worker/identity/sentinel.js";
-import { logger } from "@worker/logger.js";
 
 /**
  * POST /api/handoff/v1/messages — record an inbound conversation message.
@@ -23,6 +20,11 @@ import { logger } from "@worker/logger.js";
  * 'user' | 'bot' — a 'human_agent' message never arrives this way (→ 422). Dedup by
  * (conversation, external_message_id): a repeat returns 200 with the SAME message_id,
  * a fresh insert returns 201.
+ *
+ * saas-2.3: a THIN ADAPTER. It parses, authenticates, scopes the workflow and maps the result; the
+ * message and all its effects (contact, identities, ad attribution, origin, WhatsApp username,
+ * sale, the 24-hour mark) are registered by src/messaging/register.ts — the one function the native
+ * Meta entry will also use. Its responses are pinned by test/integration/handoffMessagesContract.
  */
 
 // 64 KiB text ceiling (chars ≈ bytes for the ASCII/UTF-8 body we expect; a generous
@@ -83,16 +85,11 @@ export async function POST(req: Request): Promise<Response> {
 
   // ID-H §1: refuse a garbage conversation_ref (empty/"undefined"/unrendered expression) or a
   // quarantined ref BEFORE any write — keying a conversation on one collapses every no-phone
-  // stranger into a single thread. Fail LOUD (422 + stable code), never a silent 2xx.
-  if (isSentinelIdentifier(b.conversation_ref) || isQuarantinedRef(b.conversation_ref)) {
-    return handoffError(422, "invalid_conversation_ref", "conversation_ref is empty or a placeholder (e.g. \"undefined\"). Send the customer's wa_id, or their user_id when there is no phone.");
-  }
-  // Each DECLARED identity value must be real too (one bad identity fails the push visibly).
-  for (const it of b.identities ?? []) {
-    if (isSentinelIdentifier(it.value)) {
-      return handoffError(422, "invalid_identity", "identities: a value is empty or a placeholder, not a real identifier.");
-    }
-  }
+  // stranger into a single thread. Fail LOUD (422 + stable code), never a silent 2xx. Each DECLARED
+  // identity value must be real too (one bad identity fails the push visibly). Same point as always:
+  // before the date check and the workflow scope.
+  const refusal = checkRegistrationIdentifiers({ conversationRef: b.conversation_ref, identities: b.identities });
+  if (refusal) return refused(refusal);
 
   // occurred_at: optional ISO-8601 → Date (default now). Invalid → 422. (We validate
   // manually rather than with zod's .datetime(), which is stricter than we want.)
@@ -108,81 +105,32 @@ export async function POST(req: Request): Promise<Response> {
   const wf = await resolveWorkflowOr404(auth.auth, b.workflow_ref);
   if (!wf.ok) return wf.response;
 
-  const conv = await getOrCreateConversation(auth.auth.tenantId, b.workflow_ref, b.conversation_ref);
-  const { message, deduped } = await insertMessage({
+  const result = await registerInboundMessage({
     tenantId: auth.auth.tenantId,
-    conversationId: conv.id,
+    clientId: wf.clientId,
+    threadNamespace: b.workflow_ref,
+    conversationRef: b.conversation_ref,
     sender: b.sender,
     text: b.text ?? null,
     contentType: b.content_type,
     contentDetail: b.content_detail ?? null,
     externalMessageId: b.external_message_id ?? null,
-    status: "received",
     occurredAt,
     metadata: b.metadata ?? null,
+    identityLabel: b.identity_label,
+    identities: b.identities,
+    whatsappUsername: b.whatsapp_username,
   });
-
-  // D-2: a real person who writes must exist in the CRM. Only for an inbound USER message, and
-  // only when CRM is ON for the client. FAIL-SAFE: any failure here must NOT fail the push —
-  // the message reaching the inbox matters more, and the workflow's gate depends on this
-  // response. Runs when the conversation is still unlinked (first message) OR — I-1 — whenever
-  // the push DECLARES identities, so a workflow can enrich an already-linked contact with a
-  // newly-learned identifier on any later message. A plain later message (linked, no
-  // identities) still skips it, so there's no cost on the hot path.
-  const hasIdentities = !!b.identities && b.identities.length > 0;
-  // AT-1 §3: a referral on this message adds attribution work to the contact resolve below.
-  const referral = b.sender === "user" ? parseReferral(b.metadata ?? null) : ({ present: false } as const);
-  if (b.sender === "user" && (conv.contact_id === null || hasIdentities || referral.present)) {
-    try {
-      // FAIL-SAFE for the whole block: the message is already stored and the bot already has its
-      // response — neither contact resolution NOR attribution may fail the push.
-      if (await isClientModuleEnabled(auth.auth.tenantId, wf.clientId, "crm")) {
-        let contactId = conv.contact_id;
-        if (conv.contact_id === null || hasIdentities) {
-          const resolved = await ensureContactForInboundMessage(auth.auth.tenantId, wf.clientId, conv.id, b.conversation_ref, b.identity_label ?? "conversation", b.identities);
-          contactId = resolved.contactId;
-        }
-        if (contactId) {
-          // AT-1 §3: register the ad + write the touch for a referral message (idempotent).
-          // Each attribution step runs on its OWN transaction and is isolated here, so a failure
-          // never touches the message write (which already committed).
-          if (referral.present && referral.ok) {
-            await ingestLiveReferral({
-              tenantId: auth.auth.tenantId,
-              clientId: wf.clientId,
-              contactId,
-              conversationId: conv.id,
-              messageId: message.id,
-              occurredAt,
-              referral: referral.value,
-            });
-          } else if (referral.present && !referral.ok) {
-            recordAttributionFailure({ messageId: message.id, clientId: wf.clientId, reason: referral.reason });
-          }
-          // AT-1: set the contact's origin from its FIRST inbound message — regardless of which
-          // path created the row (a CRM /contacts/upsert "sync profile" node commonly creates the
-          // contact just before its first message, so it is already "existing" here). Self-healing
-          // + idempotent: a settled origin is left untouched.
-          // JP-3: record/refresh the visible WhatsApp username on the resolved contact (never a match
-          // key — the contact is already resolved by phone/BSUID above). Inside the same fail-safe.
-          if (b.whatsapp_username !== undefined) {
-            await setContactWhatsappUsername(auth.auth.tenantId, wf.clientId, contactId, b.whatsapp_username);
-          }
-          await ensureInboundOrigin({ tenantId: auth.auth.tenantId, clientId: wf.clientId, contactId });
-          // PL-1 §2: open/reopen the contact's sale from this inbound message. Runs AFTER attribution
-          // so an ad touch on this message already exists to read. Self-contained fail-safe (never
-          // throws), so a pipeline error is counted on its own and never trips this attribution catch.
-          await pipelineOnInboundMessage({ tenantId: auth.auth.tenantId, clientId: wf.clientId, contactId, conversationId: conv.id, messageId: message.id });
-        }
-      }
-    } catch (err) {
-      recordAttributionFailure({ conversationId: conv.id, clientId: wf.clientId, messageId: message.id }, err);
-      logger.warn({ err: String(err), conversationId: conv.id, clientId: wf.clientId }, "D-2/I-1/AT-1: contact resolve/enrich/attribution failed; message push unaffected");
-    }
-  }
+  if (!result.ok) return refused(result.refusal); // unreachable: checked above, kept for the types
 
   return Response.json(
-    { message_id: message.id, conversation: await formatConversation(conv) },
-    { status: deduped ? 200 : 201 },
+    { message_id: result.message.id, conversation: await formatConversation(result.conversation) },
+    { status: result.deduped ? 200 : 201 },
   );
+}
+
+function refused(code: RegistrationRefusalCode): Response {
+  return code === "invalid_conversation_ref"
+    ? handoffError(422, "invalid_conversation_ref", "conversation_ref is empty or a placeholder (e.g. \"undefined\"). Send the customer's wa_id, or their user_id when there is no phone.")
+    : handoffError(422, "invalid_identity", "identities: a value is empty or a placeholder, not a real identifier.");
 }
