@@ -1,8 +1,11 @@
 /**
  * saas-2.4 — the browser contracts of the WhatsApp connection page. Dependency-free (imported by
  * client components). Two views, built on the server (src/connections/whatsapp.ts):
- *  - OwnerConnectionDTO: what the client's Dueño sees (status, number, quality, health, attention).
- *  - StaffConnectionDTO: + ids, token hint, check history: MAI staff (the agency) only.
+ *  - OwnerConnectionDTO: what the client's Dueño sees. Plain Spanish only: an owner phase (never an
+ *    internal state), the number as a business profile, quality as Buena/Media/En riesgo and, when
+ *    it needs it, what happened and what it means for their customers. No Meta value, no code, no
+ *    «token», «WABA» or «API».
+ *  - StaffConnectionDTO: + the internal status, ids, token hint, check history: MAI staff only.
  * Neither ever carries a token; only the staff view carries its last four characters.
  */
 
@@ -17,26 +20,73 @@ export const CONNECTION_STATUS_LABEL: Record<ConnectionStatus, string> = {
   disconnected: 'Desconectada',
 };
 
+/** What the Dueño sees. Every state before «conectada» is one phase: «setting_up». */
+export type OwnerPhase = 'setting_up' | 'connected' | 'attention';
+
+export function ownerPhase(status: ConnectionStatus): OwnerPhase {
+  if (status === 'connected') return 'connected';
+  if (status === 'attention' || status === 'disconnected') return 'attention';
+  return 'setting_up';
+}
+
+export type QualityLevel = 'good' | 'medium' | 'risk' | 'unrated';
+export interface QualityView { level: QualityLevel; label: string; explanation: string }
+
+export const QUALITY_VIEW: Record<QualityLevel, QualityView> = {
+  good: { level: 'good', label: 'Buena', explanation: 'Tus clientes reciben bien los mensajes: casi nadie los bloquea ni los reporta.' },
+  medium: { level: 'medium', label: 'Media', explanation: 'Algunos clientes bloquearon o reportaron mensajes. Conviene escribir solo a quien espera saber de ti.' },
+  risk: { level: 'risk', label: 'En riesgo', explanation: 'Muchos clientes bloquearon o reportaron mensajes. WhatsApp puede limitar cuántos mensajes envía este número.' },
+  unrated: { level: 'unrated', label: 'Sin calificar', explanation: 'WhatsApp califica el número cuando empieza a enviar mensajes.' },
+};
+
+/** Meta's quality_rating → the owner's three words. */
+export function qualityView(rating: string | null | undefined): QualityView {
+  switch (rating) {
+    case 'GREEN': return QUALITY_VIEW.good;
+    case 'YELLOW': return QUALITY_VIEW.medium;
+    case 'RED': return QUALITY_VIEW.risk;
+    default: return QUALITY_VIEW.unrated;
+  }
+}
+
+/** «requiere atención», for the Dueño: what happened and what it means for their customers. */
+export interface OwnerAttention { title: string; what: string; impact: string }
+
+const IMPACT = 'Mientras tanto, MAI no puede responder a tus clientes ni enviarles recordatorios por WhatsApp.';
+const ACCESS = new Set(['token_invalid', 'token_expired', 'token_other_app', 'token_not_system_user', 'missing_permission', 'waba_not_covered', 'waba_unreadable', 'no_permission']);
+const NUMBER = new Set(['number_other_waba', 'coexistence', 'number_not_cloud_api', 'number_not_connected', 'number_unreadable', 'not_found']);
+const BLOCKED = new Set(['number_blocked', 'account_locked']);
+
+/** The latest failure's code → plain words. Unknown codes get the general message, never the code. */
+export function ownerAttention(code: string | null | undefined): OwnerAttention {
+  if (code && ACCESS.has(code)) {
+    return { title: 'MAI perdió el acceso a tu WhatsApp', what: 'Meta dejó de darle permiso a MAI para usar tu número. Suele pasar cuando alguien quita a MAI como socio de tu cuenta o cambia sus permisos.', impact: IMPACT };
+  }
+  if (code && BLOCKED.has(code)) {
+    return { title: 'Meta frenó los envíos de tu número', what: 'Meta limitó tu número por sus reglas de mensajes. Suele pasar cuando muchos clientes bloquean o reportan mensajes.', impact: IMPACT };
+  }
+  if (code && NUMBER.has(code)) {
+    return { title: 'Tu número se desconectó de MAI', what: 'Meta desconectó tu número de WhatsApp. A veces pasa por una verificación pendiente o un aviso en tu cuenta de Meta.', impact: IMPACT };
+  }
+  return { title: 'Tu WhatsApp dejó de funcionar con MAI', what: 'Encontramos un problema en la conexión con Meta.', impact: IMPACT };
+}
+
 export interface OwnerConnectionDTO {
   id: string;
-  status: ConnectionStatus;
-  statusLabel: string;
+  phase: OwnerPhase;
   displayPhone: string | null;
   verifiedName: string | null;
-  qualityRating: string | null;
-  qualityLabel: string | null;
+  quality: QualityView;
   healthCheckedAt: string | null;
-  /** The current health notice (also set without «requiere atención», e.g. a token about to expire). */
-  healthIssue: string | null;
-  /** Only when status = attention: why, in plain words. */
-  attentionReason: string | null;
+  /** Only in phase «attention». */
+  attention: OwnerAttention | null;
 }
 
 export interface ConnectionLogDTO {
   id: string;
   source: 'check' | 'health_token' | 'health_number' | 'test_send';
   step: number | null;
-  /** null = a test send waiting for «¿Te llegó?». */
+  /** null = a test send waiting for «¿Te llegó?», or a check that did not run. */
   ok: boolean | null;
   code: string;
   reason: string;
@@ -45,6 +95,10 @@ export interface ConnectionLogDTO {
 }
 
 export interface StaffConnectionDTO extends OwnerConnectionDTO {
+  status: ConnectionStatus;
+  statusLabel: string;
+  /** The current health notice in staff words (also without «requiere atención», e.g. a token about to expire). */
+  healthIssue: string | null;
   wabaId: string | null;
   phoneNumberId: string | null;
   appId: string | null;
@@ -75,3 +129,39 @@ export interface CheckResultDTO {
   detail: Record<string, unknown>;
   action?: 'subscribe';
 }
+
+/** How to fix a failed check or test send (staff). The reason says what happened; this says what to do. */
+export const CHECK_FIX: Record<string, string> = {
+  app_credentials_rejected: 'Revisa META_APP_ID y META_APP_SECRET en las variables de Railway de este entorno.',
+  token_invalid: 'Genera un token nuevo para el usuario de sistema de MAI y pégalo otra vez.',
+  token_expired: 'Genera un token nuevo para el usuario de sistema de MAI y pégalo otra vez.',
+  token_other_app: 'Genera el token desde la app de MAI: Configuración del negocio → Usuarios del sistema → Generar token.',
+  token_not_system_user: 'Genéralo en Configuración del negocio → Usuarios del sistema → Generar token, con la app de MAI.',
+  missing_permission: 'Genera el token otra vez marcando whatsapp_business_management y whatsapp_business_messaging.',
+  waba_not_covered: 'Asigna esa cuenta al usuario de sistema de MAI y genera el token otra vez.',
+  waba_unreadable: 'Revisa que el id esté bien copiado y que el negocio haya compartido la cuenta con MAI como socio; luego asígnala al usuario de sistema.',
+  number_other_waba: 'Copia los dos ids de la misma fila en el Administrador de WhatsApp de Meta.',
+  coexistence: 'Por ahora conecta un número que no esté en la app WhatsApp Business del celular.',
+  number_not_cloud_api: 'Termina el registro del número en el Administrador de WhatsApp y vuelve a comprobar.',
+  number_not_connected: 'Abre el número en el Administrador de WhatsApp, termina su verificación y vuelve a comprobar.',
+  number_unreadable: 'Revisa que pegaste el id del número (no el teléfono).',
+  not_subscribed: 'Pulsa «Suscribir la app». Solo suscribe la app de MAI; no cambia a dónde llegan los mensajes.',
+  subscribe_unconfirmed: 'Vuelve a comprobar en un minuto.',
+  staging_blocked: 'En pruebas solo se habla con Meta para los números de STAGING_META_PHONE_ALLOW (Railway, entorno staging).',
+  meta_unreachable: 'Vuelve a intentar en unos minutos.',
+  rate_limited: 'Vuelve a intentar en unos minutos.',
+  no_permission: 'Asigna la cuenta al usuario de sistema con control total y genera el token otra vez.',
+  not_found: 'Revisa que el id esté bien copiado y que la cuenta esté compartida con MAI.',
+  meta_error: 'Vuelve a comprobar. Si se repite, revisa los avisos de la cuenta en el panel de Meta.',
+  window_closed: 'Envía una plantilla, o escríbele primero al número desde ese teléfono y prueba con texto.',
+  recipient_not_allowed: 'Agrégalo como destinatario de prueba en el panel de la app de Meta, o usa otro teléfono.',
+  undeliverable: 'Prueba con otro teléfono.',
+  template_missing: 'Elige otra plantilla de la lista.',
+  pair_rate_limited: 'Espera unos minutos antes de volver a probar con ese teléfono.',
+  number_blocked: 'Revisa la calidad del número en el Administrador de WhatsApp.',
+  account_locked: 'Revisa los avisos de la cuenta en el panel de Meta.',
+  not_received: 'Si era texto, prueba con una plantilla.',
+  unknown_outcome: 'Mira el teléfono antes de volver a probar, para no enviar dos veces.',
+};
+
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

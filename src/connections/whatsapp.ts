@@ -4,17 +4,17 @@ import { query, withTransaction } from '../db/client.js';
 import { ciphertextKeyVersion, currentKeyVersion, decrypt, encryptVersioned } from '../crypto.js';
 import { META_BASE_VARIABLES, readMetaBaseConfiguration, type MetaBaseConfiguration } from '../inboxChannels/meta.js';
 import {
-  getClientConnection, getTestSendLog, insertConnectionLog, listClientConnections, listConnectionLog, phoneNumberHolder,
+  getClientConnection, getTestSendLog, insertConnectionLog, latestFailureCodes, listClientConnections, listConnectionLog, phoneNumberHolder,
   type ConnectionLogRow, type ConnectionRow,
 } from '../db/repositories/whatsappConnections.js';
 import {
-  CHECK_TITLES, QUALITY_LABEL, isSendableTemplate, maskRecipient, normalizeTestRecipient, runChecksOneToFive, sendTestMessage,
+  CHECK_TITLES, isSendableTemplate, maskRecipient, normalizeTestRecipient, runChecksOneToFive, sendTestMessage,
   type CheckResult, type ConnectionFacts,
 } from './checks.js';
 import { createConnectionGraph } from './graph.js';
 import {
-  CONNECTION_STATUS_LABEL, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView, type ConnectionStatus,
-  type OwnerConnectionDTO, type StaffConnectionDTO,
+  CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
+  type ConnectionStatus, type OwnerConnectionDTO, type StaffConnectionDTO,
 } from './types.js';
 
 /**
@@ -68,19 +68,18 @@ export function connectionStatus(row: Pick<ConnectionRow, 'state' | 'send_verifi
   }
 }
 
-export function toOwnerDTO(row: ConnectionRow): OwnerConnectionDTO {
-  const status = connectionStatus(row);
+/** The Dueño's view of one connection: phase, profile, quality and, in «attention», plain words
+ *  worded from the latest failure's CODE (never its staff reason, never a Meta value). */
+export function toOwnerDTO(row: ConnectionRow, lastFailureCode: string | null = null): OwnerConnectionDTO {
+  const phase = ownerPhase(connectionStatus(row));
   return {
     id: row.id,
-    status,
-    statusLabel: CONNECTION_STATUS_LABEL[status],
+    phase,
     displayPhone: row.display_phone ?? row.address,
     verifiedName: row.verified_name,
-    qualityRating: row.quality_rating,
-    qualityLabel: row.quality_rating ? QUALITY_LABEL[row.quality_rating] ?? row.quality_rating : null,
+    quality: qualityView(row.quality_rating),
     healthCheckedAt: iso(row.health_checked_at),
-    healthIssue: row.health_issue,
-    attentionReason: status === 'attention' ? row.health_issue ?? row.issue ?? 'La conexión dejó de funcionar. El equipo de MAI la está revisando.' : null,
+    attention: phase === 'attention' ? ownerAttention(lastFailureCode) : null,
   };
 }
 
@@ -92,8 +91,13 @@ export async function toStaffDTO(row: ConnectionRow): Promise<StaffConnectionDTO
   const log = await listConnectionLog(row.tenant_id, row.client_id, row.id);
   const step5 = log.lastRun.find((r) => r.step === 5 && r.ok);
   const sendable = Array.isArray(step5?.detail?.sendable) ? (step5!.detail.sendable as { name: string; language: string }[]) : [];
+  const status = connectionStatus(row);
+  const lastFailure = [...log.recent, ...log.lastRun].filter((r) => r.ok === false).sort((x, y) => +new Date(y.created_at) - +new Date(x.created_at))[0];
   return {
-    ...toOwnerDTO(row),
+    ...toOwnerDTO(row, lastFailure?.code ?? null),
+    status,
+    statusLabel: CONNECTION_STATUS_LABEL[status],
+    healthIssue: row.health_issue,
     wabaId: row.waba_id,
     phoneNumberId: row.external_account_id,
     appId: row.app_id,
@@ -114,7 +118,10 @@ export async function toStaffDTO(row: ConnectionRow): Promise<StaffConnectionDTO
 export async function buildConnectionPageView(tenantId: string, clientId: string, viewer: 'owner' | 'staff'): Promise<ConnectionPageView> {
   const configured = readMetaBaseConfiguration() !== null;
   const rows = await listClientConnections(tenantId, clientId);
-  if (viewer === 'owner') return { viewer, configured, signupAvailable: false, connections: rows.map(toOwnerDTO) };
+  if (viewer === 'owner') {
+    const failures = rows.some((r) => r.state === 'attention' || r.state === 'disconnected') ? await latestFailureCodes(tenantId, clientId) : new Map<string, string>();
+    return { viewer, configured, signupAvailable: false, connections: rows.map((r) => toOwnerDTO(r, failures.get(r.id) ?? null)) };
+  }
   return { viewer, configured, signupAvailable: false, connections: await Promise.all(rows.map(toStaffDTO)), missingVariables: missingBaseVariables() };
 }
 
@@ -346,7 +353,7 @@ export async function confirmConnectionTest(input: { tenantId: string; clientId:
         WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state IN ('verification_pending','connected')`, [input.tenantId, input.clientId, row.id]);
     } else {
       await db.query(`UPDATE inbox_channel_connection_log SET ok=false, code='not_received', reason=$2, resolved_at=now() WHERE id=$1`,
-        [log.id, 'Meta lo aceptó pero no llegó. Si era texto, puede que ese teléfono no le haya escrito al número en las últimas 24 horas: prueba con una plantilla.']);
+        [log.id, 'Meta lo aceptó, pero no llegó. Si era texto, puede que ese teléfono no le haya escrito al número en las últimas 24 horas.']);
     }
     return { ok: true as const };
   });

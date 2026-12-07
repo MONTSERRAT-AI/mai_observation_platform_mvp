@@ -120,15 +120,15 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
       typeof r.body.verified_name === 'string' ? r.body.verified_name.slice(0, 160) : null,
       typeof r.body.display_phone_number === 'string' ? r.body.display_phone_number.slice(0, 40) : null]);
     if (status !== 'CONNECTED' || r.body.platform_type !== 'CLOUD_API') {
-      const reason = `El número dejó de estar activo en Meta (estado: ${status ?? 'sin dato'}). MAI no puede enviar por él hasta que se reactive.`;
+      const reason = 'El número dejó de estar activo en Meta. MAI no puede enviar por él hasta que se reactive.';
       await record(row, 'health_number', false, 'number_not_connected', reason, detail);
       await demote(row, reason);
       continue;
     }
     const red = quality === 'RED';
-    const reason = red ? 'La calidad del número está en rojo: Meta puede limitar los envíos.' : `Número activo. Calidad: ${quality ? QUALITY_LABEL[quality] ?? quality : 'sin dato'}.`;
+    const reason = red ? 'La calidad del número está en riesgo: Meta puede limitar los envíos.' : `Número activo. Calidad: ${QUALITY_LABEL[quality ?? 'UNKNOWN'] ?? 'sin calificar'}.`;
     await record(row, 'health_number', true, red ? 'quality_red' : 'number_ok', reason, detail);
-    await notice(row, red ? `La calidad del número está en rojo: Meta puede limitar los envíos.` : null, 'number');
+    await notice(row, red ? 'La calidad del número está en riesgo: Meta puede limitar los envíos.' : null, 'number');
   }
   return { token: tokens.length, number: numbers.length };
 }

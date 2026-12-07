@@ -70,7 +70,8 @@ export async function insertConnectionLog(input: LogInput, db?: Db): Promise<str
   return r.rows[0].id;
 }
 
-/** The latest check run (one row per step), then the most recent health and test-send entries. */
+/** The latest check run (one row per step), then the history: health and test-send entries plus
+ *  ONE row per check run (its failing step, or its last step when all passed). */
 export async function listConnectionLog(tenantId: string, clientId: string, accountId: string): Promise<{ lastRun: ConnectionLogRow[]; recent: ConnectionLogRow[] }> {
   const lastRun = await query<ConnectionLogRow>(
     `SELECT * FROM inbox_channel_connection_log
@@ -79,10 +80,23 @@ export async function listConnectionLog(tenantId: string, clientId: string, acco
                     ORDER BY created_at DESC LIMIT 1)
       ORDER BY step`, [tenantId, clientId, accountId]);
   const recent = await query<ConnectionLogRow>(
-    `SELECT * FROM inbox_channel_connection_log
-      WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND source<>'check'
-      ORDER BY created_at DESC LIMIT 20`, [tenantId, clientId, accountId]);
+    `SELECT * FROM inbox_channel_connection_log l
+      WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3
+        AND (source<>'check' OR id=(SELECT x.id FROM inbox_channel_connection_log x
+                                    WHERE x.tenant_id=$1 AND x.client_id=$2 AND x.account_id=$3 AND x.run_id=l.run_id
+                                    ORDER BY (x.ok IS FALSE) DESC, x.step DESC LIMIT 1))
+      ORDER BY created_at DESC, step DESC NULLS LAST LIMIT 20`, [tenantId, clientId, accountId]);
   return { lastRun: lastRun.rows, recent: recent.rows };
+}
+
+/** Per connection of a client: the code of its most recent failure (what the Dueño's «requiere
+ *  atención» is worded from). Codes only, nothing else leaves this function. */
+export async function latestFailureCodes(tenantId: string, clientId: string): Promise<Map<string, string>> {
+  const r = await query<{ account_id: string; code: string }>(
+    `SELECT DISTINCT ON (account_id) account_id, code FROM inbox_channel_connection_log
+      WHERE tenant_id=$1 AND client_id=$2 AND ok=false
+      ORDER BY account_id, created_at DESC`, [tenantId, clientId]);
+  return new Map(r.rows.map((x) => [x.account_id, x.code]));
 }
 
 export async function getTestSendLog(tenantId: string, clientId: string, accountId: string, logId: string, db?: Db): Promise<ConnectionLogRow | null> {

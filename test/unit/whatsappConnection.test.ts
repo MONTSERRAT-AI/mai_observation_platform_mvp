@@ -7,6 +7,7 @@ import { installFetchGuard, uninstallFetchGuardForTests, fetchForWhatsappConnect
 import { readMetaBaseConfiguration, readMetaConfiguration, readMetaSignupConfiguration } from '../../src/inboxChannels/meta.js';
 import { createConnectionGraph, GraphUsageError } from '../../src/connections/graph.js';
 import { maskRecipient, normalizeTestRecipient, runChecksOneToFive, sendTestMessage } from '../../src/connections/checks.js';
+import { CHECK_FIX, ownerAttention, ownerPhase, plural, qualityView, type ConnectionStatus } from '../../src/connections/types.js';
 
 /**
  * saas-2.4 — unit proof of the manual WhatsApp connection: key-versioned encryption (old values
@@ -307,7 +308,8 @@ describe('checks 1–5', () => {
     assert.equal((await runScene({ phone: goodPhone({ platform_type: 'ON_PREMISE' }) })).results[2].code, 'number_not_cloud_api');
     const off = await runScene({ phone: goodPhone({ status: 'DISCONNECTED' }) });
     assert.equal(off.results[2].code, 'number_not_connected');
-    assert.match(off.results[2].reason, /DISCONNECTED/);
+    assert.equal(off.results[2].detail.status, 'DISCONNECTED', 'Meta\'s raw value stays in the detail');
+    assert.ok(!/DISCONNECTED/.test(off.results[2].reason), 'the reason is plain words');
   });
   test('3: quality RED passes with a warning', async () => {
     const r = await runScene({ phone: goodPhone({ quality_rating: 'RED' }) });
@@ -385,6 +387,59 @@ describe('check 6: the send test', () => {
     assert.equal(normalizeTestRecipient('3001'), null);
     assert.equal(normalizeTestRecipient('abc'), null);
     assert.equal(maskRecipient('573001112233'), '+57•••••2233');
+  });
+});
+
+// ── the Dueño's words ───────────────────────────────────────────────────────────────────────────
+
+describe('owner view words', () => {
+  const JARGON = /\b(token|waba|api|cloud_api|disconnected|connected|green|yellow|red|código|code)\b|_/i;
+  test('every internal state before «conectada» is one phase; attention + disconnected need attention', () => {
+    const map: Record<ConnectionStatus, string> = {
+      configuring: 'setting_up', checked_send_pending: 'setting_up', ready_to_send: 'setting_up',
+      connected: 'connected', attention: 'attention', disconnected: 'attention',
+    };
+    for (const [status, phase] of Object.entries(map)) assert.equal(ownerPhase(status as ConnectionStatus), phase, status);
+  });
+  test('quality is Buena / Media / En riesgo / Sin calificar, each with one line', () => {
+    assert.deepEqual(['GREEN', 'YELLOW', 'RED', 'UNKNOWN', null, 'SOMETHING_NEW'].map((q) => qualityView(q).label), ['Buena', 'Media', 'En riesgo', 'Sin calificar', 'Sin calificar', 'Sin calificar']);
+    for (const q of ['GREEN', 'YELLOW', 'RED', null]) assert.ok(!JARGON.test(qualityView(q).explanation));
+  });
+  test('«requiere atención» never shows a Meta value, a code, or token / WABA / API, whatever the code', () => {
+    const codes = [...Object.keys(CHECK_FIX), 'token_unreadable', 'skipped', 'quality_red', 'DISCONNECTED', '', null, 'x_unknown_9'];
+    for (const code of codes) {
+      const a = ownerAttention(code);
+      for (const text of [a.title, a.what, a.impact]) assert.ok(!JARGON.test(text), `${code}: ${text}`);
+    }
+    assert.match(ownerAttention('token_invalid').title, /perdió el acceso/);
+    assert.match(ownerAttention('number_not_connected').title, /se desconectó/);
+    assert.match(ownerAttention('x_unknown_9').title, /dejó de funcionar/);
+  });
+  test('the owner component itself writes none of the staff words', () => {
+    const src = readFileSync(new URL('../../web/components/whatsapp/OwnerConnectionView.tsx', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const strings = [...src.matchAll(/"([^"]*)"|>([^<>{}]+)</g)].map((m) => (m[1] ?? m[2]).trim()).filter((t) => /[a-záéíóúñ]{3}/i.test(t) && /\s/.test(t));
+    assert.ok(strings.length > 20, 'found the copy');
+    for (const t of strings) assert.ok(!/\b(token|WABA|API|CLOUD_API|DISCONNECTED)\b/.test(t), t);
+  });
+});
+
+describe('staff copy', () => {
+  test('every failure code the checks and the test send can produce has a «Cómo arreglarlo»', () => {
+    const src = readFileSync(new URL('../../src/connections/checks.ts', import.meta.url), 'utf8');
+    const codes = new Set([
+      ...[...src.matchAll(/fail\(\d, '([a-z_]+)'/g)].map((m) => m[1]),
+      ...[...src.matchAll(/\d+: \['([a-z_]+)', '/g)].map((m) => m[1]),
+      ...[...src.matchAll(/code: '([a-z_]+)', reason/g)].map((m) => m[1]),
+    ]);
+    codes.delete('skipped');
+    assert.ok(codes.size >= 25, `found ${codes.size} codes`);
+    for (const code of codes) assert.ok(CHECK_FIX[code], `no fix for ${code}`);
+  });
+  test('counts are pluralised', () => {
+    assert.equal(plural(1, 'plantilla', 'plantillas'), '1 plantilla');
+    assert.equal(plural(0, 'plantilla', 'plantillas'), '0 plantillas');
+    assert.equal(plural(3, 'plantilla', 'plantillas'), '3 plantillas');
   });
 });
 

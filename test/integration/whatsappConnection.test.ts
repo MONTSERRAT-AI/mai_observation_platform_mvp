@@ -261,10 +261,10 @@ test('checks 1–5 → stored encrypted and versioned, «comprobada, falta enví
   asUser(who.owner);
   const ownerView = await call(R.view.GET, 'GET', s.clientId);
   const o = ownerView.body.connections[0];
-  assert.equal(o.status, 'checked_send_pending');
+  assert.equal(o.phase, 'setting_up', 'the Dueño never sees an internal state');
   assert.equal(o.displayPhone, '+57 300 123 4567');
-  assert.equal(o.qualityLabel, 'verde');
-  for (const k of ['tokenHint', 'wabaId', 'phoneNumberId', 'appId', 'lastRun', 'recent', 'tokenExpiresAt']) assert.ok(!(k in o), `owner view leaks ${k}`);
+  assert.equal(o.quality.label, 'Buena');
+  for (const k of ['status', 'statusLabel', 'healthIssue', 'tokenHint', 'wabaId', 'phoneNumberId', 'appId', 'lastRun', 'recent', 'tokenExpiresAt']) assert.ok(!(k in o), `owner view leaks ${k}`);
   assert.ok(!ownerView.text.includes(TOKEN.slice(-4)));
 
   asUser(who.ownerB);
@@ -324,8 +324,9 @@ test('re-check with the stored token keeps «lista para enviar»; a revoked toke
   assert.equal(revoked.body.connection.status, 'attention');
   asUser(who.owner);
   const o = (await call(R.view.GET, 'GET', s.clientId)).body.connections[0];
-  assert.equal(o.statusLabel, 'Requiere atención');
-  assert.match(o.attentionReason, /no es válido/);
+  assert.equal(o.phase, 'attention');
+  assert.match(o.attention.title, /perdió el acceso/, 'worded from the failure code');
+  assert.ok(!/token|WABA|API|válido/i.test(JSON.stringify(o)), 'no staff words or staff reason in the Dueño view');
   // back to a good token from the page
   meta.valid = true;
   asUser(who.agency);
@@ -354,7 +355,7 @@ test('health: quality red → a notice; number disconnected → «requiere atenc
   let r = await accountRow();
   assert.equal(r.state, 'verification_pending');
   assert.equal(r.quality_rating, 'RED');
-  assert.match(String(r.health_issue), /calidad del número está en rojo/);
+  assert.match(String(r.health_issue), /calidad del número está en riesgo/);
 
   meta.quality = 'GREEN';
   await due();

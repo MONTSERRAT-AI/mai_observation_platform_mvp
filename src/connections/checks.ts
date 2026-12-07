@@ -1,5 +1,6 @@
 import { STAGING_BLOCKED_MESSAGE } from '../egress.js';
 import type { ConnectionGraph, GraphFailure, GraphResult } from './graph.js';
+import { plural } from './types.js';
 
 /**
  * saas-2.4 — the six checks of design saas-1 §4.3, in order, each green or red with a plain reason.
@@ -28,11 +29,11 @@ export interface CheckResult {
 }
 
 export const CHECK_TITLES: Record<CheckStep, string> = {
-  1: 'El token es válido, de la app de MAI y de un usuario de sistema',
-  2: 'Tiene los dos permisos y cubren esta cuenta de WhatsApp',
-  3: 'El número es de esa cuenta y está activo',
-  4: 'La app de MAI está suscrita a la cuenta',
-  5: 'Prueba de lectura: plantillas',
+  1: 'Token del usuario de sistema de MAI',
+  2: 'Permisos sobre la cuenta de WhatsApp Business',
+  3: 'Número activo en esa cuenta',
+  4: 'MAI recibe los mensajes de la cuenta',
+  5: 'MAI puede leer la cuenta',
   6: 'Prueba de envío',
 };
 
@@ -44,17 +45,17 @@ const dateEs = (d: Date) => d.toLocaleDateString('es-CO', { day: 'numeric', mont
 
 /** A Graph failure in plain words (the token never appears: GraphFailure does not carry it). */
 export function graphFailureReason(f: GraphFailure, what: string): { code: string; reason: string } {
-  if (f.kind === 'blocked') return { code: 'staging_blocked', reason: `${STAGING_BLOCKED_MESSAGE}: este número no está en la lista de staging (STAGING_META_PHONE_ALLOW). No se llamó a Meta.` };
-  if (f.kind === 'network') return { code: 'meta_unreachable', reason: `Meta no respondió al ${what}. No se cambió nada; vuelve a intentar en unos minutos.` };
-  if (f.code === 190) return { code: 'token_invalid', reason: 'Meta dice que el token no es válido: venció, fue revocado o se copió mal. Genera uno nuevo para el usuario de sistema.' };
+  if (f.kind === 'blocked') return { code: 'staging_blocked', reason: `${STAGING_BLOCKED_MESSAGE}: este número no está permitido aquí. No se llamó a Meta.` };
+  if (f.kind === 'network') return { code: 'meta_unreachable', reason: `Meta no respondió al ${what}. No se cambió nada.` };
+  if (f.code === 190) return { code: 'token_invalid', reason: 'Meta dice que el token no es válido: venció, fue revocado o se copió mal.' };
   if (f.code === 10 || (f.code !== null && f.code >= 200 && f.code <= 299)) {
-    return { code: 'no_permission', reason: `El usuario de sistema no tiene permiso para el ${what}. Revisa que la cuenta esté asignada al usuario de sistema y vuelve a generar el token.` };
+    return { code: 'no_permission', reason: `El usuario de sistema no tiene permiso para ${what}.` };
   }
   if (f.code === 4 || f.code === 17 || f.code === 32 || f.code === 613 || f.code === 80008) {
-    return { code: 'rate_limited', reason: 'Meta pidió esperar (demasiadas consultas). Vuelve a intentar en unos minutos.' };
+    return { code: 'rate_limited', reason: 'Meta pidió esperar: hubo demasiadas consultas seguidas.' };
   }
-  if (f.code === 100) return { code: 'not_found', reason: `Meta no encontró lo pedido en el ${what}: revisa que el id esté bien copiado y que la cuenta esté compartida con MAI.` };
-  return { code: 'meta_error', reason: `Meta rechazó el ${what} (código ${f.code ?? f.status}). No se cambió nada.` };
+  if (f.code === 100) return { code: 'not_found', reason: `Meta no encontró lo pedido al ${what}.` };
+  return { code: 'meta_error', reason: `Meta rechazó la consulta al ${what} (código ${f.code ?? f.status}). No se cambió nada.` };
 }
 
 function fail(step: CheckStep, code: string, reason: string, detail: Record<string, unknown> = {}, action?: 'subscribe'): CheckResult {
@@ -80,7 +81,7 @@ export function evaluateTokenDebug(r: GraphResult, appId: string, now: Date): { 
   if (!r.ok) {
     if (r.kind === 'graph') {
       // A top-level error from debug_token is about the APP credentials, not the pasted token.
-      return { result: fail(1, 'app_credentials_rejected', 'Meta rechazó las credenciales de la app de MAI (META_APP_ID / META_APP_SECRET en Railway). Revísalas; el token no se probó.'), facts: null };
+      return { result: fail(1, 'app_credentials_rejected', 'Meta rechazó las credenciales de la app de MAI en este servidor, así que el token no se probó.'), facts: null };
     }
     return { result: graphFail(1, r, 'revisar el token'), facts: null };
   }
@@ -92,17 +93,17 @@ export function evaluateTokenDebug(r: GraphResult, appId: string, now: Date): { 
     const at = expiresAtS !== null && expiresAtS <= nowS ? expiresAtS : dataExpiresS !== null && dataExpiresS <= nowS ? dataExpiresS : null;
     return {
       result: at !== null
-        ? fail(1, 'token_expired', `El token venció el ${dateEs(new Date(at * 1000))}. Genera uno nuevo para el usuario de sistema.`)
-        : fail(1, 'token_invalid', 'Meta dice que este token no es válido: fue revocado o se copió mal. Genera uno nuevo para el usuario de sistema.'),
+        ? fail(1, 'token_expired', `El token venció el ${dateEs(new Date(at * 1000))}.`)
+        : fail(1, 'token_invalid', 'Meta dice que este token no es válido: fue revocado o se copió mal.'),
       facts: null,
     };
   }
   const tokenApp = str(d.app_id);
   if (tokenApp !== appId) {
-    return { result: fail(1, 'token_other_app', `Este token es de otra app de Meta${tokenApp ? ` (id ${tokenApp})` : ''}, no de la app de MAI (id ${appId}). Genéralo desde la app de MAI.`), facts: null };
+    return { result: fail(1, 'token_other_app', `Este token es de otra app de Meta${tokenApp ? ` (id ${tokenApp})` : ''}, no de la app de MAI (id ${appId}).`), facts: null };
   }
   if (d.type !== 'SYSTEM_USER') {
-    return { result: fail(1, 'token_not_system_user', 'Este token no es de un usuario de sistema (parece de una persona, y esos caducan pronto). Genéralo en Configuración del negocio → Usuarios del sistema.'), facts: null };
+    return { result: fail(1, 'token_not_system_user', 'Este token es de una persona, no de un usuario de sistema, y los de personas caducan pronto.'), facts: null };
   }
   const scopes = Array.isArray(d.scopes) ? d.scopes.filter((s): s is string => typeof s === 'string') : [];
   const granular = (Array.isArray(d.granular_scopes) ? d.granular_scopes : []).map(asObject).flatMap((g) => {
@@ -114,8 +115,8 @@ export function evaluateTokenDebug(r: GraphResult, appId: string, now: Date): { 
   const expiresAt = expiresAtS !== null ? new Date(expiresAtS * 1000) : null;
   const soon = expiresAt !== null && expiresAt.getTime() - now.getTime() <= EXPIRY_WARNING_DAYS * 86_400_000;
   const reason = expiresAt === null
-    ? 'Token válido de un usuario de sistema de la app de MAI. No caduca.'
-    : `Token válido de un usuario de sistema de la app de MAI. Caduca el ${dateEs(expiresAt)}${soon ? ': renuévalo ya' : ''}.`;
+    ? 'Token válido del usuario de sistema de MAI. No caduca.'
+    : `Token válido del usuario de sistema de MAI. Caduca el ${dateEs(expiresAt)}${soon ? ': renuévalo ya' : ''}.`;
   return {
     result: ok(1, soon ? 'token_expiring' : 'token_ok', reason, { expiresAt: expiresAt?.toISOString() ?? null, ...(soon ? { warning: true } : {}) }),
     facts: { expiresAt, scopes, granular },
@@ -123,21 +124,21 @@ export function evaluateTokenDebug(r: GraphResult, appId: string, now: Date): { 
 }
 
 const SCOPE_LABEL: Record<string, string> = {
-  whatsapp_business_management: 'whatsapp_business_management (administrar la cuenta)',
-  whatsapp_business_messaging: 'whatsapp_business_messaging (enviar mensajes)',
+  whatsapp_business_management: 'de administrar la cuenta (whatsapp_business_management)',
+  whatsapp_business_messaging: 'de enviar mensajes (whatsapp_business_messaging)',
 };
 
 /** Check 2, first half: permissions + WABA coverage from debug_token (no extra call). */
 export function evaluateScopes(facts: TokenFacts, wabaId: string): CheckResult | null {
   const missing = REQUIRED_SCOPES.filter((s) => !facts.scopes.includes(s));
   if (missing.length) {
-    return fail(2, 'missing_permission', `Al token le falta ${missing.map((s) => SCOPE_LABEL[s]).join(' y ')}. Vuelve a generarlo marcando los dos permisos de WhatsApp.`, { missing });
+    return fail(2, 'missing_permission', `Al token le falta el permiso ${missing.map((s) => SCOPE_LABEL[s]).join(' y el permiso ')}.`, { missing });
   }
   for (const scope of REQUIRED_SCOPES) {
     // Meta: when a permission applies to every asset, its target ids are omitted.
     const g = facts.granular.find((x) => x.scope === scope);
     if (g?.targetIds && !g.targetIds.includes(wabaId)) {
-      return fail(2, 'waba_not_covered', `El permiso ${SCOPE_LABEL[scope]} del token no incluye la cuenta ${wabaId}. Asigna esa cuenta al usuario de sistema y genera el token otra vez.`, { scope });
+      return fail(2, 'waba_not_covered', `El permiso ${SCOPE_LABEL[scope]} del token no incluye la cuenta ${wabaId}.`, { scope });
     }
   }
   return null;
@@ -158,7 +159,8 @@ export interface ConnectionFacts {
   sendableTemplates: { name: string; language: string }[];
 }
 
-export const QUALITY_LABEL: Record<string, string> = { GREEN: 'verde', YELLOW: 'amarilla', RED: 'roja', UNKNOWN: 'sin calificar' };
+/** Staff words for Meta's quality_rating: the same three words the Dueño sees. */
+export const QUALITY_LABEL: Record<string, string> = { GREEN: 'buena', YELLOW: 'media', RED: 'en riesgo', UNKNOWN: 'sin calificar' };
 
 /** A template the test send can use: approved and without any variable or media to fill. */
 export function isSendableTemplate(t: Record<string, unknown>): boolean {
@@ -209,12 +211,12 @@ export async function runChecksOneToFive(input: {
   const waba = await graph.get(wabaId, { fields: 'id,name' });
   if (!waba.ok) {
     results.push(waba.kind === 'graph'
-      ? fail(2, 'waba_unreadable', `Con este token no se puede abrir la cuenta de WhatsApp ${wabaId}: el id está mal o la cuenta no está compartida con el portafolio de MAI y asignada al usuario de sistema.`)
+      ? fail(2, 'waba_unreadable', `Con este token no se puede abrir la cuenta ${wabaId}: el id está mal, o la cuenta no está compartida con MAI ni asignada al usuario de sistema.`)
       : graphFail(2, waba, 'leer la cuenta'));
     return finish();
   }
   facts.wabaName = str(waba.body.name);
-  results.push(ok(2, 'permissions_ok', `Tiene los dos permisos y cubren la cuenta${facts.wabaName ? ` «${facts.wabaName}»` : ` ${wabaId}`}.`, { wabaName: facts.wabaName }));
+  results.push(ok(2, 'permissions_ok', `Puede administrar la cuenta${facts.wabaName ? ` «${facts.wabaName}»` : ` ${wabaId}`} y enviar mensajes desde ella.`, { wabaName: facts.wabaName }));
 
   // 3. number: belongs to the WABA, then its state
   const list = await graph.get(`${wabaId}/phone_numbers`, { fields: 'id', limit: '100' });
@@ -224,7 +226,7 @@ export async function runChecksOneToFive(input: {
   }
   const ids = (Array.isArray(list.body.data) ? list.body.data : []).map((x) => asObject(x).id);
   if (!ids.includes(phoneNumberId)) {
-    results.push(fail(3, 'number_other_waba', `El número ${phoneNumberId} no pertenece a la cuenta de WhatsApp ${wabaId}. Revisa los dos ids en el panel de Meta.`));
+    results.push(fail(3, 'number_other_waba', `El número ${phoneNumberId} no pertenece a la cuenta ${wabaId}.`));
     return finish();
   }
   const phone = await graph.get(phoneNumberId, { fields: 'id,display_phone_number,verified_name,quality_rating,platform_type,status,code_verification_status,messaging_limit_tier' });
@@ -248,24 +250,24 @@ export async function runChecksOneToFive(input: {
     platformType: facts.platformType, status: facts.numberStatus, messagingLimitTier: str(p.messaging_limit_tier),
   };
   if (onBizApp) {
-    results.push(fail(3, 'coexistence', 'Este número usa la app WhatsApp Business del celular (coexistencia). Por ahora MAI no conecta números en coexistencia; se podrá cuando MAI sea Tech Provider.', numberDetail));
+    results.push(fail(3, 'coexistence', 'Este número también se usa en la app WhatsApp Business del celular (coexistencia), y MAI todavía no conecta números así.', numberDetail));
     return finish();
   }
   if (facts.platformType !== 'CLOUD_API') {
-    results.push(fail(3, 'number_not_cloud_api', `El número no está registrado en la API de WhatsApp en la nube (Meta dice: ${facts.platformType ?? 'sin dato'}). Regístralo en la nube antes de conectarlo.`, numberDetail));
+    results.push(fail(3, 'number_not_cloud_api', 'El número no está registrado para enviar desde la nube de Meta.', numberDetail));
     return finish();
   }
   if (facts.numberStatus !== 'CONNECTED') {
-    results.push(fail(3, 'number_not_connected', `El número no está activo en Meta (estado: ${facts.numberStatus ?? 'sin dato'}; se necesita CONNECTED).`, numberDetail));
+    results.push(fail(3, 'number_not_connected', 'Meta tiene el número desconectado.', numberDetail));
     return finish();
   }
   if (!facts.address) {
-    results.push(fail(3, 'number_unreadable', 'Meta no devolvió un número de teléfono válido para este id.', numberDetail));
+    results.push(fail(3, 'number_unreadable', 'Meta no devolvió un teléfono para este id.', numberDetail));
     return finish();
   }
-  const q = facts.qualityRating ? QUALITY_LABEL[facts.qualityRating] ?? facts.qualityRating : 'sin dato';
+  const q = QUALITY_LABEL[facts.qualityRating ?? 'UNKNOWN'] ?? 'sin calificar';
   results.push(ok(3, facts.qualityRating === 'RED' ? 'number_quality_red' : 'number_ok',
-    `${facts.verifiedName ? `«${facts.verifiedName}» ` : ''}${facts.displayPhone} está activo en la API en la nube. Calidad: ${q}.${facts.qualityRating === 'RED' ? ' Ojo: con calidad roja Meta puede limitar los envíos.' : ''}`,
+    `${facts.verifiedName ? `«${facts.verifiedName}» ` : ''}${facts.displayPhone} está activo. Calidad: ${q}.${facts.qualityRating === 'RED' ? ' Ojo: en riesgo, Meta puede limitar los envíos.' : ''}`,
     { ...numberDetail, ...(facts.qualityRating === 'RED' ? { warning: true } : {}) }));
 
   // 4. subscription of MAI's app to the WABA
@@ -282,19 +284,19 @@ export async function runChecksOneToFive(input: {
     return finish();
   }
   if (before.yes) {
-    results.push(ok(4, 'subscribed', 'La app de MAI ya estaba suscrita a la cuenta. No se cambió nada.', { overrideCallback: before.override }));
+    results.push(ok(4, 'subscribed', 'La app de MAI ya recibía los mensajes de la cuenta. No se cambió nada.', { overrideCallback: before.override }));
   } else if (!input.subscribe) {
-    results.push(fail(4, 'not_subscribed', 'La app de MAI no está suscrita a esta cuenta. Pulsa «Suscribir»: solo suscribe la app, no cambia a dónde llegan los mensajes.', {}, 'subscribe'));
+    results.push(fail(4, 'not_subscribed', 'La app de MAI todavía no recibe los mensajes de esta cuenta.', {}, 'subscribe'));
     return finish();
   } else {
     const post = await graph.post(`${wabaId}/subscribed_apps`);
     const after = post.ok ? await subscribed() : null;
     if (!post.ok || !after?.yes) {
-      results.push(post.ok ? fail(4, 'subscribe_unconfirmed', 'Meta aceptó la suscripción pero no la muestra todavía. Vuelve a comprobar en un minuto.', {}, 'subscribe') : { ...graphFail(4, post, 'suscribir la app'), action: 'subscribe' });
+      results.push(post.ok ? fail(4, 'subscribe_unconfirmed', 'Meta aceptó la suscripción, pero todavía no la muestra.', {}, 'subscribe') : { ...graphFail(4, post, 'suscribir la app'), action: 'subscribe' });
       return finish();
     }
     facts.subscribedNow = true;
-    results.push(ok(4, 'subscribed_now', 'La app de MAI quedó suscrita a la cuenta (sin cambiar a dónde llegan los mensajes).', { subscribedNow: true, overrideCallback: after.override }));
+    results.push(ok(4, 'subscribed_now', 'La app de MAI quedó suscrita y ya recibe los mensajes de la cuenta. No se cambió a dónde llegan.', { subscribedNow: true, overrideCallback: after.override }));
   }
 
   // 5. read test
@@ -306,7 +308,7 @@ export async function runChecksOneToFive(input: {
   const list5 = (Array.isArray(templates.body.data) ? templates.body.data : []).map(asObject);
   const approved = list5.filter((t) => t.status === 'APPROVED').length;
   facts.sendableTemplates = list5.filter(isSendableTemplate).slice(0, 50).map((t) => ({ name: String(t.name), language: String(t.language) }));
-  results.push(ok(5, 'read_ok', `Se leyeron ${list5.length} plantillas (${approved} aprobadas).`, { total: list5.length, approved, sendable: facts.sendableTemplates }));
+  results.push(ok(5, 'read_ok', `Se leyeron ${plural(list5.length, 'plantilla', 'plantillas')}: ${plural(approved, 'aprobada', 'aprobadas')}.`, { total: list5.length, approved, sendable: facts.sendableTemplates }));
   return finish();
 }
 
@@ -331,21 +333,21 @@ export async function sendTestMessage(graph: ConnectionGraph, phoneNumberId: str
     const first = asObject((Array.isArray(r.body.messages) ? r.body.messages : [])[0]);
     const id = str(first.id);
     if (id && id.length <= 240) return { outcome: 'accepted', messageId: id };
-    return { outcome: 'unknown', code: 'unknown_outcome', reason: 'Meta respondió sin id de mensaje. Revisa tu teléfono antes de volver a probar.' };
+    return { outcome: 'unknown', code: 'unknown_outcome', reason: 'Meta respondió sin id de mensaje, así que no sabemos si salió.' };
   }
-  if (r.kind === 'network') return { outcome: 'unknown', code: 'unknown_outcome', reason: 'No sabemos si Meta envió el mensaje (sin respuesta). Revisa tu teléfono antes de volver a probar.' };
-  if (r.kind === 'blocked') return { outcome: 'rejected', ...graphFailureReason(r, 'envío') };
+  if (r.kind === 'network') return { outcome: 'unknown', code: 'unknown_outcome', reason: 'Meta no respondió, así que no sabemos si envió el mensaje.' };
+  if (r.kind === 'blocked') return { outcome: 'rejected', ...graphFailureReason(r, 'enviar el mensaje') };
   const known: Record<number, [string, string]> = {
-    131047: ['window_closed', 'Ese teléfono no le ha escrito al número en las últimas 24 horas. Usa una plantilla aprobada, o escríbele primero al número y vuelve a probar con texto.'],
-    131030: ['recipient_not_allowed', 'Meta solo deja enviar a los teléfonos agregados como destinatarios de prueba de la app. Agrégalo en el panel de Meta o usa otro.'],
-    131026: ['undeliverable', 'Meta no puede entregar a ese teléfono (no tiene WhatsApp o no aceptó las condiciones). Prueba con otro.'],
-    132001: ['template_missing', 'Esa plantilla no existe en ese idioma. Elige otra de la lista.'],
-    131056: ['pair_rate_limited', 'Se enviaron demasiados mensajes a ese teléfono seguidos. Espera unos minutos.'],
-    368: ['number_blocked', 'Meta bloqueó temporalmente los envíos de este número por políticas. Revisa la calidad en el panel de Meta.'],
-    131031: ['account_locked', 'Meta bloqueó la cuenta de WhatsApp. Revisa el panel de Meta.'],
+    131047: ['window_closed', 'Ese teléfono no le ha escrito al número en las últimas 24 horas, así que no se le puede enviar texto.'],
+    131030: ['recipient_not_allowed', 'Meta solo deja enviar a los destinatarios de prueba de la app.'],
+    131026: ['undeliverable', 'Meta no puede entregar a ese teléfono: no tiene WhatsApp o no aceptó las condiciones.'],
+    132001: ['template_missing', 'Esa plantilla no existe en ese idioma.'],
+    131056: ['pair_rate_limited', 'Se enviaron demasiados mensajes seguidos a ese teléfono.'],
+    368: ['number_blocked', 'Meta frenó por un tiempo los envíos de este número por sus reglas de mensajes.'],
+    131031: ['account_locked', 'Meta bloqueó la cuenta de WhatsApp Business.'],
   };
   if (r.code !== null && known[r.code]) return { outcome: 'rejected', code: known[r.code][0], reason: known[r.code][1] };
-  return { outcome: 'rejected', ...graphFailureReason(r, 'envío') };
+  return { outcome: 'rejected', ...graphFailureReason(r, 'enviar el mensaje') };
 }
 
 /** Digits only, E.164 without "+": what the test send accepts from the agency. */
