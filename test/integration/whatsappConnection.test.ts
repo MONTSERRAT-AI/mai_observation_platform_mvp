@@ -202,6 +202,10 @@ test('not configured: without the base Meta variables the page says so and nothi
   const c = await call(R.check.POST, 'POST', s.clientId, paste());
   assert.equal(c.status, 503);
   assert.match(c.body.error, /no está configurada/);
+  // The Dueño gets the page's 404 (production today: Gallery is connected through n8n, and the page
+  // would tell it otherwise). MAI staff above still see «no configurado».
+  asUser(who.owner);
+  assert.equal((await call(R.view.GET, 'GET', s.clientId)).status, 404, 'no page for the Dueño without Meta');
   assert.deepEqual(await runConnectionHealthOnce(), { token: 0, number: 0 });
   assert.equal(meta.calls.length, 0);
 });

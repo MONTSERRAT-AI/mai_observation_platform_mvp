@@ -115,11 +115,18 @@ test('groups vs direct links: Agenda is a group whose row opens the calendar; th
 });
 
 test('owner of their own client: everything but Módulos (agency-only)', () => {
-  const s = shape(member('owner', ALL));
+  const s = shape(member('owner', ALL, { metaConfigured: true }));
   assert.equal(s.agency, undefined, 'Módulos is never shown to a business');
   assert.deepEqual(s.settings, ['sites', 'rules', 'payment-methods', 'fields', 'users', 'integrations', 'whatsapp'], 'WA-1: Integraciones = the owner-only outbound key; saas-2.4: Conexión de WhatsApp = the owner-only channels key');
   assert.deepEqual(s.tools, ['meetings', 'workflows', 'webhooks']);
   assert.deepEqual(s.results, ['value', 'occupancy', 'sales', 'performance', 'ai-costs'], 'this business\'s Costos de IA, under Resultados');
+});
+
+test('Conexión de WhatsApp: hidden from the Dueño while the server has no Meta configuration; MAI staff always see it', () => {
+  assert.ok(!shape(member('owner', ALL)).settings.includes('whatsapp'), 'no Meta on this server → no page for the Dueño (Gallery is connected through n8n)');
+  assert.ok(shape(member('owner', ALL, { metaConfigured: true })).settings.includes('whatsapp'));
+  assert.ok(shape(agency(ALL)).settings.includes('whatsapp'), 'MAI staff see it and read «Meta no está configurado»');
+  assert.ok(shape(agency(ALL, { metaConfigured: true })).settings.includes('whatsapp'));
 });
 
 test('services WITHOUT products: Catálogo holds Servicios + Promociones — Productos is not implied', () => {
