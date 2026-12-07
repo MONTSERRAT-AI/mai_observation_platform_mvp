@@ -9,6 +9,8 @@ import {dispatchNativeAssistantOnce,recoverNativeAssistantJobs,sendNativeAssista
 import {identityForJob,type NativeAssistantJobRow} from '../../src/nativeAssistant/types.js';
 import {issueNativeAssistantToken} from '../../src/nativeAssistant/security.js';
 import {ingestMetaEvent} from '../../src/inboxChannels/ingress.js';
+// saas-2.5: the live entry no longer enqueues prototype jobs; the retired intake is reproduced in a test helper.
+import {deliverToPrototype,prototypeIntake,syntheticInbound} from './support/nativeAssistantIntake.js';
 import {POST as WebhookPOST} from '../../web/app/api/inbox-channels/meta/route.js';
 import {POST as ClaimPOST} from '../../web/app/api/native-assistant/v1/jobs/[jobId]/claim/route.js';
 import {POST as ModelPOST} from '../../web/app/api/native-assistant/v1/jobs/[jobId]/model-calls/route.js';
@@ -36,10 +38,10 @@ async function setup(){
   return {...s,actor,account};
 }
 type Account=Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['account']>>;
-function inbound(a:Account,text='¿Cuánto cuesta el corte?',contentType='text'){
-  return {kind:'message' as const,phoneNumberId:a.phone,wabaId:a.waba,externalId:'wamid.synthetic-'+randomUUID(),senderAddress:sender,senderName:'Synthetic person',text,contentType,occurredAt:new Date(Date.now()-1000)};
+function inbound(a:Account,text='¿Cuánto cuesta el corte?',contentType='text',from=sender){
+  return syntheticInbound(a,{text,type:contentType,from});
 }
-async function receive(a:Account){await ingestMetaEvent(inbound(a));const j=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1 ORDER BY created_at DESC LIMIT 1',[a.id])).rows[0];assert.ok(j);return j;}
+async function receive(a:Account){await deliverToPrototype(a,inbound(a));const j=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1 ORDER BY created_at DESC LIMIT 1',[a.id])).rows[0];assert.ok(j);return j;}
 async function grant(j:NativeAssistantJobRow){const a=await getNativeAssistantAttempt(j.id,j.attempt_no);assert.ok(a);return issueNativeAssistantToken(identityForJob(j),a.nonce,a.expires_at,env.NATIVE_ASSISTANT_JOB_SECRET);}
 function post(body:unknown,token:string){return new Request('https://mai.example.test/api/native-assistant',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});}
 const params=(j:NativeAssistantJobRow)=>({params:Promise.resolve({jobId:j.id})});
@@ -60,6 +62,10 @@ test('signed duplicate inbound atomically persists Inbox + job; same sender/acco
   const request=(sig=signature)=>new Request('https://mai.example.test/api/inbox-channels/meta',{method:'POST',body:raw,headers:{'x-hub-signature-256':sig}});
   assert.equal((await WebhookPOST(request('sha256='+'0'.repeat(64)))).status,403);
   assert.deepEqual((await Promise.all([WebhookPOST(request()),WebhookPOST(request())])).map(r=>r.status),[200,200]);
+  // saas-2.5: the entry registers the message once and never enqueues a bot job by itself.
+  assert.equal((await query('SELECT * FROM handoff_messages WHERE external_message_id=$1',[event.externalId])).rowCount,1);
+  assert.equal((await query('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rowCount,0);
+  await prototypeIntake(a.id,event.externalId);await prototypeIntake(a.id,event.externalId);
   const jobs=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rows;assert.equal(jobs.length,1);
   const ja=jobs[0],jb=await receive(b);assert.notEqual(ja.conversation_id,jb.conversation_id);assert.notEqual(ja.client_id,jb.client_id);
   const ga=await ready(ja),gb=await ready(jb);assert.equal((await ResultPOST(post({...ga.result,identity:gb.identity},ga.token),params(ja))).status,403);
@@ -94,7 +100,7 @@ test('unknown send is durable, never retried, and reconciles from a signed recei
   assert.equal(await retryNativeAssistantJob({tenantId:s.tenantId,clientId:s.clientId,jobId:j.id,actorUserId:s.actor,acknowledgeAdditionalUsage:true}),false);
   const before=(await query<{at:Date}>('SELECT last_user_message_at at FROM conversations WHERE id=$1',[j.conversation_id])).rows[0].at;
   await query("UPDATE inbox_channel_accounts SET state='disconnected',access_token_encrypted=NULL WHERE id=$1",[a.id]);
-  assert.equal(await ingestMetaEvent({kind:'status',phoneNumberId:a.phone,wabaId:a.waba,externalId:'wamid.confirmed-later',callbackMessageId:unknown.outbound_message_id,status:'delivered',occurredAt:new Date(),pricing:{category:'service',billable:false,pricingModel:'PMP',recipientMarket:null}}),'processed');
+  assert.equal(await ingestMetaEvent({kind:'status',phoneNumberId:a.phone,wabaId:a.waba,externalId:'wamid.confirmed-later',callbackMessageId:unknown.outbound_message_id,errorCode:null,status:'delivered',occurredAt:new Date(),pricing:{category:'service',billable:false,pricingModel:'PMP',recipientMarket:null}}),'processed');
   assert.equal((await getNativeAssistantJob(j.id))?.state,'sent');assert.equal((await query<{at:Date}>('SELECT last_user_message_at at FROM conversations WHERE id=$1',[j.conversation_id])).rows[0].at.getTime(),before.getTime());
   assert.equal((await query<{status:string}>('SELECT status FROM handoff_messages WHERE id=$1',[unknown.outbound_message_id])).rows[0].status,'sent');
 });
@@ -102,7 +108,7 @@ test('human takeover, new inbound, pilot pause and revocation invalidate generat
   for(const action of ['human','new_inbound','pause','revoke']){
     const s=await setup(),a=await s.account(),j=await receive(a),g=await ready(j);
     if(action==='human')await query("UPDATE conversations SET mode='human',assigned_agent_user_id=$2 WHERE id=$1",[j.conversation_id,s.actor]);
-    if(action==='new_inbound')await ingestMetaEvent({...inbound(a,'Una pregunta más reciente'),occurredAt:new Date()});
+    if(action==='new_inbound')await deliverToPrototype(a,{...inbound(a,'Una pregunta más reciente'),occurredAt:new Date()});
     if(action==='pause')await configureNativeAssistantAccount({tenantId:s.tenantId,clientId:s.clientId,accountId:a.id,actorUserId:s.actor,enabled:false});
     if(action==='revoke')await query("UPDATE inbox_channel_accounts SET state='attention',access_token_encrypted=NULL WHERE id=$1",[a.id]);
     let sent=0;await sendNativeAssistantReplyOnce((async()=>{sent++;throw Error('should not send');}) as typeof fetch);assert.equal(sent,0,action);
@@ -113,11 +119,11 @@ test('human takeover, new inbound, pilot pause and revocation invalidate generat
 });
 test('non-text and non-allowlisted contacts stay manual; disabled route preserves Inbox without jobs',async()=>{
   const s=await setup(),a=await s.account();
-  await ingestMetaEvent(inbound(a,'[Audio]','audio'));
-  await ingestMetaEvent({...inbound(a),senderAddress:'573000000009'});
+  await deliverToPrototype(a,inbound(a,'[Audio]','audio'));
+  await deliverToPrototype(a,inbound(a,undefined,undefined,'573000000009'));
   assert.equal((await query('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rowCount,0);
   assert.equal((await query("SELECT * FROM conversations WHERE tenant_id=$1 AND mode='pending'",[s.tenantId])).rowCount,2);
-  process.env.NATIVE_ASSISTANT_ENABLED='false';try{await ingestMetaEvent({...inbound(a),senderAddress:'573000000008'});}finally{process.env.NATIVE_ASSISTANT_ENABLED='true';}
+  process.env.NATIVE_ASSISTANT_ENABLED='false';try{await deliverToPrototype(a,inbound(a,undefined,undefined,'573000000008'));}finally{process.env.NATIVE_ASSISTANT_ENABLED='true';}
   assert.equal((await query('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rowCount,0);
 });
 test('closed window and explicit provider rejection retain bot text, mark pending and never retry automatically',async()=>{
@@ -153,14 +159,14 @@ test('pilot daily job/model limits hand off without another model authorization'
   assert.equal((await query<{mode:string}>('SELECT mode FROM conversations WHERE id=$1',[j.conversation_id])).rows[0].mode,'pending');
   assert.equal((await query('SELECT * FROM native_assistant_model_calls WHERE job_id=$1',[j.id])).rowCount,1);
   const s2=await setup(),b=await s2.account();await query('UPDATE native_assistant_accounts SET max_daily_jobs=1 WHERE channel_account_id=$1',[b.id]);
-  const first=await receive(b);await ingestMetaEvent({...inbound(b,'Otra consulta'),occurredAt:new Date()});
+  const first=await receive(b);await deliverToPrototype(b,{...inbound(b,'Otra consulta'),occurredAt:new Date()});
   assert.equal((await query('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[b.id])).rowCount,1);
   assert.equal((await query<{mode:string}>('SELECT mode FROM conversations WHERE id=$1',[first.conversation_id])).rows[0].mode,'pending');
 });
 test('same-second messages supersede by committed insertion and stale ready replies cannot block a valid queue item',async()=>{
   const s=await setup(),a=await s.account(),b=await s.account(s.otherClientId),event=inbound(a);
-  await ingestMetaEvent(event);const old=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rows[0];await ready(old);
-  await ingestMetaEvent({...event,externalId:'wamid.next-'+randomUUID(),text:'La consulta más reciente'});
+  await deliverToPrototype(a,event);const old=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rows[0];await ready(old);
+  await deliverToPrototype(a,{...event,externalId:'wamid.next-'+randomUUID(),text:'La consulta más reciente'});
   const next=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1',[a.id])).rows[0];assert.notEqual(next.id,old.id);
   assert.equal(await claimNativeAssistantGeneration(identityForJob(old),'obsolete'),false);assert.equal(await claimNativeAssistantGeneration(identityForJob(next),'current'),true);
   const valid=await receive(b);await ready(valid);

@@ -18,6 +18,10 @@ import { captureTenant, diffTenant, normalizeDiff, EffectSnapshots, type Normali
  * the snapshot guarantees nothing else changed. They must keep passing UNCHANGED after the
  * extraction — editing one to make it pass defeats their purpose.
  *
+ * saas-2.5 changed two behaviors ON PURPOSE (true idempotency; independent effects). The tests that
+ * pinned the old behavior were edited explicitly and say so in their title: B11, B12 (+ the new
+ * B12b), D2, D3, D4. Every other test is unchanged.
+ *
  * Failure cases use a temporary DB trigger that raises for this test's tenant only, so the real
  * code path fails exactly where it would in production (no module mocks).
  */
@@ -426,7 +430,7 @@ test('B10 an invalid ad referral → message and contact stored, no ad, no touch
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('B11 DUPLICATE message id → 200 with the SAME message_id; no new row, no time bump — but the CRM block runs again', async () => {
+test('B11 DUPLICATE message id → 200 with the SAME message_id; nothing at all is written (saas-2.5: no CRM effect runs again)', async () => {
   const c = await setup();
   try {
     const ids = [{ kind: 'phone', value: PHONE_E164 }];
@@ -439,19 +443,45 @@ test('B11 DUPLICATE message id → 200 with the SAME message_id; no new row, no 
     const m = await one(`SELECT text, occurred_at FROM handoff_messages WHERE tenant_id=$1`, [c.s.tenantId]);
     assert.equal(m.text, 'hola'); assert.equal(m.occurred_at.toISOString(), OCC);
     assert.equal((await one(`SELECT last_message_at FROM conversations WHERE tenant_id=$1`, [c.s.tenantId])).last_message_at.toISOString(), OCC);
-    assert.equal((await one(`SELECT whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId])).whatsapp_username, 'ana_renamed', 'duplicate still refreshes the username');
+    // saas-2.5 (changed on purpose): a repeat no longer re-runs the CRM block, so the username sent
+    // with the repeat is ignored and no row of any table changes.
+    assert.equal((await one(`SELECT whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId])).whatsapp_username, 'ana', 'a duplicate changes nothing');
+    assert.deepStrictEqual(dup.effects, {}, 'a duplicate writes nothing');
     snaps.match('B11 duplicate', dup.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('B12 duplicate of an AD message → 200, no second touch', async () => {
+test('B12 duplicate of an AD message → 200, no second touch, nothing written', async () => {
   const c = await setup();
   try {
     await call(c, base(c, { metadata: AD_META }));
     const dup = await call(c, base(c, { metadata: AD_META }));
     assert.equal(dup.status, 200);
     assert.equal(await count(`SELECT count(*)::int n FROM attribution_touches WHERE tenant_id=$1`, [c.s.tenantId]), 1);
+    assert.deepStrictEqual(dup.effects, {}, 'saas-2.5: a duplicate writes nothing');
     snaps.match('B12', dup.effects);
+  } finally { await cleanupTenant(c.s.tenantId); }
+});
+
+test('B12b CONCURRENT duplicates (Meta retry racing the first delivery) → one 201, the rest 200, every effect exactly once', async () => {
+  const c = await setup();
+  try {
+    const ids = [{ kind: 'phone', value: PHONE_E164 }];
+    const body = base(c, { identities: ids, whatsapp_username: 'ana', metadata: AD_META });
+    const results = await Promise.all(Array.from({ length: 8 }, () => POST(new Request('http://t/api/handoff/v1/messages', {
+      method: 'POST', headers: { Authorization: `Bearer ${c.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))));
+    const statuses = results.map((r) => r.status).sort();
+    assert.deepStrictEqual(statuses, [200, 200, 200, 200, 200, 200, 200, 201]);
+    const bodies = await Promise.all(results.map((r) => r.json()));
+    assert.equal(new Set(bodies.map((b) => b.message_id)).size, 1, 'every response names the same message');
+    const n = (sql: string) => count(sql, [c.s.tenantId]);
+    assert.equal(await n(`SELECT count(*)::int n FROM handoff_messages WHERE tenant_id=$1`), 1);
+    assert.equal(await n(`SELECT count(*)::int n FROM contacts WHERE tenant_id=$1`), 1);
+    assert.equal(await n(`SELECT count(*)::int n FROM attribution_touches WHERE tenant_id=$1`), 1);
+    assert.equal(await n(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`), 1);
+    assert.equal(await n(`SELECT count(*)::int n FROM opportunity_stage_events WHERE tenant_id=$1`), 1, 'one sale event');
+    assert.equal(await n(`SELECT count(*)::int n FROM crm_activity_events WHERE tenant_id=$1 AND event_type='attribution_touch'`), 1, 'one timeline event');
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
@@ -710,38 +740,40 @@ test('D1 contact creation fails → still 201 with the same body; message stored
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('D2 the ad write fails → 201; contact created and linked, but username, origin and sale are skipped (same fail-safe block)', async () => {
+test('D2 the ad write fails → 201; contact created and linked; username, origin and sale STILL run (saas-2.5: independent effects)', async () => {
   const c = await setup();
   try {
     const r = await withFailure(c.s.tenantId, 'ads', 'INSERT', null, () => call(c, base(c, { metadata: AD_META, whatsapp_username: 'ana' })));
     assert.equal(r.status, 201);
-    const ct = await one(`SELECT origin_kind, whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]);
-    assert.deepStrictEqual(ct, { origin_kind: null, whatsapp_username: null });
-    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    const ct = await one(`SELECT origin_kind, whatsapp_username, first_touch_id FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]);
+    // The origin still comes from the message's own referral; there is no touch to point at.
+    assert.deepStrictEqual(ct, { origin_kind: 'meta_ad', whatsapp_username: 'ana', first_touch_id: null });
+    assert.equal(await count(`SELECT count(*)::int n FROM attribution_touches WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 1, 'the sale opens without the ad');
     snaps.match('D2', r.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('D3 the username write fails → 201; origin and sale are skipped', async () => {
+test('D3 the username write fails → 201; origin and sale STILL run (saas-2.5: independent effects)', async () => {
   const c = await setup();
   try {
     const r = await withFailure(c.s.tenantId, 'contacts', 'UPDATE OF whatsapp_username', 'OLD.whatsapp_username IS DISTINCT FROM NEW.whatsapp_username',
       () => call(c, base(c, { whatsapp_username: 'ana' })));
     assert.equal(r.status, 201);
-    assert.equal((await one(`SELECT origin_kind FROM contacts WHERE tenant_id=$1`, [c.s.tenantId])).origin_kind, null);
-    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    assert.deepStrictEqual(await one(`SELECT origin_kind, whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]), { origin_kind: 'unknown', whatsapp_username: null });
+    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 1);
     snaps.match('D3', r.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('D4 the origin write fails → 201; username kept, sale skipped', async () => {
+test('D4 the origin write fails → 201; username kept, the sale STILL opens (saas-2.5: independent effects)', async () => {
   const c = await setup();
   try {
     const r = await withFailure(c.s.tenantId, 'contacts', 'UPDATE OF origin_kind', 'OLD.origin_kind IS DISTINCT FROM NEW.origin_kind',
       () => call(c, base(c, { whatsapp_username: 'ana' })));
     assert.equal(r.status, 201);
-    assert.equal((await one(`SELECT whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId])).whatsapp_username, 'ana');
-    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    assert.deepStrictEqual(await one(`SELECT origin_kind, whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]), { origin_kind: null, whatsapp_username: 'ana' });
+    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 1);
     snaps.match('D4', r.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });

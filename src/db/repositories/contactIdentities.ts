@@ -344,12 +344,14 @@ export async function ensureContactForInboundMessage(
   conversationRef: string,
   label: string,
   identities?: ResolveIdentityInput['identities'],
+  /** saas-2.5: the WhatsApp profile name the native entry sees (used only when the contact is NEW). */
+  name?: string | null,
 ): Promise<{ contactId: string; created: boolean }> {
   // I-1: pass the DECLARED identities through the same chokepoint. On the first message they
   // seed a new contact carrying every id; on a later message (conversation already linked) the
   // resolve still ATTACHES any newly-learned identity to the existing contact — the NULL-guarded
   // UPDATE below simply no-ops, so an existing link is never re-pointed.
-  const { contact, created } = await resolveContactByIdentity({ tenantId, clientId, channel: label, channelUserId: conversationRef, identities });
+  const { contact, created } = await resolveContactByIdentity({ tenantId, clientId, channel: label, channelUserId: conversationRef, identities, ...(name ? { name } : {}) });
   await query(
     `UPDATE conversations SET contact_id = $3, updated_at = now()
       WHERE id = $2 AND tenant_id = $1 AND contact_id IS NULL`,

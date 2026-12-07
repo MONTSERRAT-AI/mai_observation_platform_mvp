@@ -326,70 +326,8 @@
       ]
     }
   },
-  "B11 duplicate": {
-    "contacts": {
-      "updated": [
-        {
-          "key": {
-            "id": "<contacts#1@call1>"
-          },
-          "changes": {
-            "last_contact_at": [
-              "<now>",
-              "<now>"
-            ],
-            "updated_at": [
-              "<now>",
-              "<now>"
-            ],
-            "whatsapp_username": [
-              "ana",
-              "ana_renamed"
-            ],
-            "whatsapp_username_seen_at": [
-              "<now>",
-              "<now>"
-            ]
-          }
-        }
-      ]
-    },
-    "crm_activity_events": {
-      "inserted": [
-        {
-          "actor_kind": "automation",
-          "actor_user_id": null,
-          "client_id": "<client>",
-          "contact_id": "<contacts#1@call1>",
-          "detail": {
-            "from": "ana",
-            "to": "ana_renamed"
-          },
-          "event_type": "whatsapp_username_changed",
-          "id": "<crm_activity_events#1>",
-          "occurred_at": "<now>",
-          "tenant_id": "<tenant>"
-        }
-      ]
-    }
-  },
-  "B12": {
-    "ads": {
-      "updated": [
-        {
-          "key": {
-            "id": "<ads#1@call1>"
-          },
-          "changes": {
-            "updated_at": [
-              "<now>",
-              "<now>"
-            ]
-          }
-        }
-      ]
-    }
-  },
+  "B11 duplicate": {},
+  "B12": {},
   "B13": {
     "contact_identities": {
       "inserted": [
@@ -3335,18 +3273,18 @@
           "message_count": 0,
           "messaging_consent": "unknown",
           "name": null,
-          "origin_kind": null,
+          "origin_kind": "meta_ad",
           "origin_ref_contact_id": null,
-          "origin_set_at": null,
-          "origin_set_by": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
           "phone_e164": null,
           "preferred_booking_channel": null,
           "preferred_booking_channel_is_first_contact": false,
           "stage": "new",
           "tenant_id": "<tenant>",
           "updated_at": "<now>",
-          "whatsapp_username": null,
-          "whatsapp_username_seen_at": null
+          "whatsapp_username": "ana",
+          "whatsapp_username_seen_at": "<now>"
         }
       ]
     },
@@ -3367,6 +3305,23 @@
           "site_id": null,
           "tenant_id": "<tenant>",
           "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "meta_ad"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
         }
       ]
     },
@@ -3398,6 +3353,53 @@
           "status": "received",
           "tenant_id": "<tenant>",
           "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
         }
       ]
     }
@@ -3443,10 +3445,10 @@
           "message_count": 0,
           "messaging_consent": "unknown",
           "name": null,
-          "origin_kind": null,
+          "origin_kind": "unknown",
           "origin_ref_contact_id": null,
-          "origin_set_at": null,
-          "origin_set_by": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
           "phone_e164": null,
           "preferred_booking_channel": null,
           "preferred_booking_channel_is_first_contact": false,
@@ -3478,6 +3480,23 @@
         }
       ]
     },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
     "handoff_messages": {
       "inserted": [
         {
@@ -3496,6 +3515,53 @@
           "status": "received",
           "tenant_id": "<tenant>",
           "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
         }
       ]
     }
@@ -3594,6 +3660,53 @@
           "status": "received",
           "tenant_id": "<tenant>",
           "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
         }
       ]
     }

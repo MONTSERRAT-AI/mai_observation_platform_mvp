@@ -130,3 +130,34 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 ## Registro
 
 - 2026-11-28: fase 0 cerrada; fase 1 cerrada con D1 a D12 aprobadas; Gallery confirma medio de pago en Meta.
+- 2026-11-28: pieza 2.1 (dueño único de la conversación) en staging, PR #123. 741 de 741 conversaciones iguales; 34 lectores movidos.
+- 2026-11-28: revisión de 2.1 en staging aprobada; desempate del orden de citas en PR #127.
+- 2026-11-28: pieza 2.2 (columnas de dueño) en staging, PR #125, Postgres 18.6. Relleno en staging 609 de 609, 0 desacuerdos. Pendientes: punto B (producción) y C (relleno en producción).
+- 2026-12-03: punto B en producción con la PR #132 (main 2ac5fb7). Igualdad 838 de 838.
+- 2026-12-04: punto C hecho. 856 de 856 conversaciones con dueño guardado, 0 desacuerdos. **Pieza 2.2 cerrada.** El refactor se pausa hasta que terminen los fixes de UI y datos; la siguiente pieza es la 2.3.
+- Pieza 2.3 (función única de registro): PR #156. 59 pruebas de contrato sin editar; 640 de 640 llamadas idénticas en staging; sin diferencia de tiempos.
+- Pieza 2.4 (conexión manual de WhatsApp): PR #157. Número de prueba de MAI «Lista para enviar» en staging; usuario del sistema «MAI Motor» con solo la cuenta MontserratAI; Gallery sin cambios. Primera vez que MAI envía un WhatsApp sin n8n.
+- Siguiente: publicación de staging a main (2.3 y 2.4 más lo que haya en staging), después la 2.5.
+- Pieza 2.5 (entrada única endurecida): PR a staging. Idempotencia real y efectos independientes en el registro; la entrada nativa registra todo tipo de mensaje por la función única, con remitentes BSUID, anuncios, usuario, ediciones, borrados y estados. En producción, 0 ids repetidos de n8n en 30 días (0 efectos duplicados) y la entrada nativa sin tráfico. Ningún número se movió.
+
+## Deuda pendiente
+
+**Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
+
+**Antes de mover cualquier número a la entrada nativa (C2):**
+- La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
+- El workflow de Gallery en n8n también recibe el número de prueba de MAI (10 ejecuciones en 60 días). Separarlo antes de las pruebas de la 2.6.
+- Los contadores de la entrada nativa viven en memoria y en los logs; guardarlos en `ops_alerts` es de la 2.7 (migración propia).
+- Opcional: un índice único de wamid por tenant como segunda barrera contra registro doble (necesita migración).
+
+**Para cuando MAI sea Tech Provider:**
+- Reconstruir Embedded Signup (se retiró en ux-1 el 2026-11-24), llamando a la función de guardado compartida de la 2.4.
+
+**Versión 2:**
+- Un mensaje simple en un chat ya vinculado no guarda el nombre de usuario de WhatsApp ni el origen.
+- Comparar tiempos de la ruta en producción después de publicar la 2.3 (hoy p50 70 ms y p95 988 ms, con solo 25 muestras).
+
+
+- `/api/health` en staging responde 503 siempre, porque staging no puede consultar n8n. El monitor externo (pieza 2.7) vigila solo producción, o la salud se ajusta por entorno.
+- En integración local, a veces faltan los enlaces a las dependencias de `web/` en la primera corrida.
+- El script de pruebas del tablero de valor solo funciona con `NODE_OPTIONS=--test-reporter=tap`. Arreglo pequeño, fuera del camino crítico.

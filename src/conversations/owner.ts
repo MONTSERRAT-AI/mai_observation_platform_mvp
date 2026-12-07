@@ -231,6 +231,29 @@ export async function resolveConversationOwner(
   return owner;
 }
 
+/**
+ * saas-2.5 — who would own a NEW conversation of this thread namespace, before one exists. The same
+ * resolver, run against a would-be conversation row (no id of its own, so it has no native link):
+ * a workflow id answers through its workflow rows (canonical client + `ambiguous`), anything else is
+ * unresolved. The native entry uses it to refuse registering a connection's messages into a namespace
+ * its own client does not own — that would put them in another client's Inbox.
+ */
+export async function resolveNamespaceOwner(
+  tenantId: string,
+  namespace: string,
+  db?: Runner,
+): Promise<Pick<ConversationOwner, 'clientId' | 'via' | 'ambiguous'>> {
+  const sql = `SELECT own.client_id, own.via, own.ambiguous
+                 FROM (SELECT NULL::uuid AS id, $1::uuid AS tenant_id, $2::text AS n8n_workflow_id,
+                              NULL::uuid AS client_id, NULL::uuid AS channel_account_id) c
+                 ${ownerJoin('c')}`;
+  const r = db
+    ? await db.query<Pick<OwnerRow, 'client_id' | 'via' | 'ambiguous'>>(sql, [tenantId, namespace])
+    : await query<Pick<OwnerRow, 'client_id' | 'via' | 'ambiguous'>>(sql, [tenantId, namespace]);
+  const row = r.rows[0];
+  return { clientId: row.client_id, via: row.via, ambiguous: row.ambiguous };
+}
+
 /** Resolve many conversations at once (one query). Missing / foreign-tenant ids are absent. */
 export async function resolveConversationOwners(
   tenantId: string,

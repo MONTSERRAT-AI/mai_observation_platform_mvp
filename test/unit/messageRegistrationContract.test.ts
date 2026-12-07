@@ -31,3 +31,29 @@ test('the registration function knows nothing about HTTP or the web app', () => 
   assert.doesNotMatch(register, /from ['"](next\/|@\/|server-only)/);
   assert.doesNotMatch(register, /\b(Response|Request|NextResponse|status:\s*\d{3})\b/);
 });
+
+// saas-2.5 — the native Meta entry is the second caller. Same rule: no effect of its own.
+const ingress = read('src/inboxChannels/ingress.ts');
+const metaRoute = read('web/app/api/inbox-channels/meta/route.ts');
+
+test('the native entry registers live messages through registerInboundMessage only', () => {
+  assert.match(ingress, /from '\.\.\/messaging\/register\.js'/);
+  assert.match(ingress, /\bregisterInboundMessage\(/);
+  assert.match(ingress, /\bregisterMessageUpdate\(/);
+  for (const forbidden of [
+    'getOrCreateConversation', 'insertMessage', 'ensureContactForInboundMessage', 'setContactWhatsappUsername',
+    'ingestLiveReferral', 'ensureInboundOrigin', 'pipelineOnInboundMessage', 'stampConversationOwner',
+    'associateChannelConversation', 'enqueueNativeAssistantMessage',
+  ]) {
+    assert.doesNotMatch(ingress, new RegExp(`\\b${forbidden}\\b`), `ingress must not use ${forbidden}`);
+  }
+  assert.doesNotMatch(ingress, /INSERT INTO (handoff_messages|conversations|contacts)\b/, 'no direct message/conversation/contact writes');
+  assert.doesNotMatch(ingress, /UPDATE conversations\b/, 'ownership is owner.ts and register.ts');
+});
+
+test('the native route only verifies and hands the payload over (no DB, no registration of its own)', () => {
+  assert.match(metaRoute, /\bverifyMetaWebhookSignature\(body,/, 'the signature is checked over the raw bytes');
+  assert.ok(metaRoute.indexOf('verifyMetaWebhookSignature(') < metaRoute.indexOf('JSON.parse('), 'signature before parsing');
+  assert.match(metaRoute, /\bingestMetaPayload\(/);
+  assert.doesNotMatch(metaRoute, /@worker\/db\/|registerInboundMessage|query\(/);
+});
