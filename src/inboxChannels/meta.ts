@@ -1,19 +1,46 @@
 import { createHmac } from 'node:crypto';
 import type { ChannelAvailability } from './types.js';
 
-export interface MetaConfiguration {
-  appId: string; appSecret: string; configId: string; graphVersion: string; webhookVerifyToken: string;
+/**
+ * saas-2.4 (design saas-1 §4.6): ONE Meta app for the whole installation, configured in two parts.
+ *  - BASE: app id, app secret, webhook verify token, Graph API version. Enough for the manual
+ *    WhatsApp connection (src/connections/whatsapp.ts). Names in META_BASE_VARIABLES.
+ *  - EMBEDDED SIGNUP: the base + META_CHANNELS_ENABLED=true + META_SIGNUP_CONFIG_ID + an HTTPS
+ *    BETTER_AUTH_URL. Embedded Signup, the native ingress, native sends and coexistence keep reading
+ *    THIS one (`readMetaConfiguration` is its old name), so setting only the base changes nothing for
+ *    them. Moving ingress and send to the base is piece 2.5.
+ */
+export interface MetaBaseConfiguration {
+  appId: string; appSecret: string; graphVersion: string; webhookVerifyToken: string;
 }
-/** No implicit version or activation. Enabling the connector is an operator-reviewed decision. */
-export function readMetaConfiguration(env: NodeJS.ProcessEnv = process.env): MetaConfiguration | null {
-  if (env.META_CHANNELS_ENABLED !== 'true' || !/^\d+$/.test(env.META_APP_ID ?? '') ||
-    !env.META_APP_SECRET || !/^\d+$/.test(env.META_SIGNUP_CONFIG_ID ?? '') ||
-    !/^v\d+\.\d+$/.test(env.META_GRAPH_VERSION ?? '') || !env.META_WEBHOOK_VERIFY_TOKEN ||
-    !/^[0-9a-f]{64}$/i.test(env.ENCRYPTION_KEY ?? '')) return null;
+export interface MetaConfiguration extends MetaBaseConfiguration {
+  configId: string;
+}
+/** The variable names an operator sets for the base (never their values). */
+export const META_BASE_VARIABLES = ['META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'META_GRAPH_VERSION'] as const;
+
+/** No implicit version or activation: every base variable must be present and well formed. */
+export function readMetaBaseConfiguration(env: NodeJS.ProcessEnv = process.env): MetaBaseConfiguration | null {
+  if (!/^\d{1,32}$/.test(env.META_APP_ID ?? '') || !env.META_APP_SECRET || !/^v\d+\.\d+$/.test(env.META_GRAPH_VERSION ?? '') ||
+    !env.META_WEBHOOK_VERIFY_TOKEN || !/^[0-9a-f]{64}$/i.test(env.ENCRYPTION_KEY ?? '')) return null;
+  return {appId:env.META_APP_ID!,appSecret:env.META_APP_SECRET,graphVersion:env.META_GRAPH_VERSION!,webhookVerifyToken:env.META_WEBHOOK_VERIFY_TOKEN};
+}
+/** Embedded Signup (and, until 2.5, ingress/send). Enabling it is an operator-reviewed decision. */
+export function readMetaSignupConfiguration(env: NodeJS.ProcessEnv = process.env): MetaConfiguration | null {
+  const base = readMetaBaseConfiguration(env);
+  if (!base || env.META_CHANNELS_ENABLED !== 'true' || !/^\d+$/.test(env.META_SIGNUP_CONFIG_ID ?? '')) return null;
   try {
     if (new URL(env.BETTER_AUTH_URL ?? '').protocol !== 'https:') return null;
   } catch { return null; }
-  return {appId:env.META_APP_ID!,appSecret:env.META_APP_SECRET,configId:env.META_SIGNUP_CONFIG_ID!,graphVersion:env.META_GRAPH_VERSION!,webhookVerifyToken:env.META_WEBHOOK_VERIFY_TOKEN};
+  return {...base,configId:env.META_SIGNUP_CONFIG_ID!};
+}
+/** The pre-2.4 name: same rules as before (base + signup). Kept so no existing caller changes. */
+export function readMetaConfiguration(env: NodeJS.ProcessEnv = process.env): MetaConfiguration | null {
+  return readMetaSignupConfiguration(env);
+}
+/** HMAC-SHA256 of the access token keyed with the app secret (Graph API "Securing requests"). */
+export function appSecretProof(appSecret: string, accessToken: string): string {
+  return createHmac('sha256', appSecret).update(accessToken).digest('hex');
 }
 export function channelAvailability(env: NodeJS.ProcessEnv = process.env): ChannelAvailability[] {
   return [
@@ -30,7 +57,7 @@ const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.
 export async function metaGraphRequest(config:MetaConfiguration,path:string,token:string,init?:{method?:'GET'|'POST';body?:Record<string,unknown>;fields?:string},fetcher:typeof fetch=fetch):Promise<Record<string,unknown>>{
   if(!/^[\dA-Za-z_/-]+$/.test(path))throw new Error('Invalid Graph path');
   const url=new URL(`https://graph.facebook.com/${config.graphVersion}/${path}`);
-  url.searchParams.set('appsecret_proof',createHmac('sha256',config.appSecret).update(token).digest('hex'));
+  url.searchParams.set('appsecret_proof',appSecretProof(config.appSecret,token));
   if(init?.fields){
     if(!/^[a-z_,]+$/.test(init.fields))throw new Error('Invalid Graph fields');
     url.searchParams.set('fields',init.fields);

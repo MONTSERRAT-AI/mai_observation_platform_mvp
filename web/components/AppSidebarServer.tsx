@@ -12,6 +12,7 @@ import {
   countUnconfiguredAds,
   unconfiguredAdCountsByClient,
 } from "@worker/db/repositories/attribution.js";
+import { readMetaBaseConfiguration } from "@worker/inboxChannels/meta.js";
 import { AppSidebar } from "./AppSidebar";
 
 /**
@@ -99,6 +100,7 @@ export async function AppSidebarServer() {
       permissions={[...scope.permissions]}
       staffBound={isSchedulingStaff(scope)}
       clientNames={clientNames}
+      metaConfigured={readMetaBaseConfiguration() !== null}
     />
   );
 }

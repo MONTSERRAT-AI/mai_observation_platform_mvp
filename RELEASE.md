@@ -39,8 +39,9 @@ when the operator (or Santiago) says so. Every session, human or AI, follows thi
       so the operator can confirm.
    2. If he wants only one change, promote just that one: branch from `origin/main`, bring over
       only that change's commits, and open the PR to `main` from that branch.
-   3. Open the PR `staging` → `main` (or the single-change PR). **Santiago approves it in GitHub.**
-      Then merge (merge commit) and verify production as in the direct lane.
+   3. Open the PR `staging` → `main` (or the single-change PR). **The operator is the only
+      approver: nothing reaches `main` without the operator's explicit OK in chat.** Then merge
+      (merge commit, `--match-head-commit`) and verify production as in the direct lane.
 
 ## Merging `main` into `staging`
 
