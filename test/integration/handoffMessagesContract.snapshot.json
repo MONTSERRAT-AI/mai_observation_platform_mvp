@@ -1,0 +1,3908 @@
+{
+  "B1": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B10": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_source_id": "1",
+            "referral_source_type": "banana"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B11 duplicate": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<contacts#1@call1>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ],
+            "whatsapp_username": [
+              "ana",
+              "ana_renamed"
+            ],
+            "whatsapp_username_seen_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1@call1>",
+          "detail": {
+            "from": "ana",
+            "to": "ana_renamed"
+          },
+          "event_type": "whatsapp_username_changed",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    }
+  },
+  "B12": {
+    "ads": {
+      "updated": [
+        {
+          "key": {
+            "id": "<ads#1@call1>"
+          },
+          "changes": {
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "B13": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573009999999"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573009999999",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573009999999",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B14 second": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<conversations#1@call1>"
+          },
+          "changes": {
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1@call1>",
+          "created_at": "<now>",
+          "external_message_id": null,
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "bot",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B15 now": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "<now>",
+          "last_user_message_at": "<now>",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "<now>",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B15 older": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<conversations#1@call1>"
+          },
+          "changes": {
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1@call1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.old",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-01-01T00:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B16": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": "image/jpeg",
+          "content_type": "image",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "caption": null,
+            "media_id": "m-1",
+            "nested": {
+              "a": 1
+            }
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": null
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B17": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "whatsapp",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "whatsapp",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B18": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "external",
+          "label": "whatsapp",
+          "tenant_id": "<tenant>",
+          "value": "CO.1234567890123456"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "whatsapp",
+          "channel_user_id": "CO.1234567890123456",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "CO.1234567890123456",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B19": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<contactAna>"
+          },
+          "changes": {
+            "origin_kind": [
+              null,
+              "unknown"
+            ],
+            "origin_set_at": [
+              null,
+              "<now>"
+            ],
+            "origin_set_by": [
+              null,
+              "system"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contactAna>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contactAna>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "duplicate_contact_candidates": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id_duplicate": "<contactBeto>",
+          "contact_id_keep": "<contactAna>",
+          "detected_at": "<now>",
+          "id": "<duplicate_contact_candidates#1>",
+          "reason": "identity_collision",
+          "resolved_at": null,
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contactAna>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B2": {
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": null,
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_source_id": "111",
+            "referral_source_type": "ad"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B20": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<preContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "origin_kind": [
+              null,
+              "unknown"
+            ],
+            "origin_set_at": [
+              null,
+              "<now>"
+            ],
+            "origin_set_by": [
+              null,
+              "system"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<preContact>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<preContact>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<preContact>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B21": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ],
+      "updated": [
+        {
+          "key": {
+            "id": "<secondConversation>"
+          },
+          "changes": {
+            "contact_id": [
+              null,
+              "<contacts#1>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B22": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.back",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "updated": [
+        {
+          "key": {
+            "id": "<lostSale>"
+          },
+          "changes": {
+            "closed_at": [
+              "<lostAt>",
+              null
+            ],
+            "lost_reason": [
+              "no_respondio",
+              null
+            ],
+            "status": [
+              "lost",
+              "open"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": "lead",
+          "from_status": "lost",
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<lostSale>",
+          "reason": "inbound",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B23": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.ret",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B24": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<otherClient>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<otherClient>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "unknown",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<otherClient>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-b",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<otherClient>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "origin_kind": "unknown"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<otherClient>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": null,
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<otherClient>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_new",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B25": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B26": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<contacts#1@call1>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<conversations#1@call1>"
+          },
+          "changes": {
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1@call1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B3": {
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": null,
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": null,
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.bot1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "bot",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "¡Hola! ¿En qué te ayudo?"
+        }
+      ]
+    }
+  },
+  "B4": {
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": null,
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": null,
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_source_id": "111",
+            "referral_source_type": "ad"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "bot",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B5": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B6": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<seededContact>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "external",
+          "label": "whatsapp_bsuid",
+          "tenant_id": "<tenant>",
+          "value": "CO.1234567890123456"
+        }
+      ]
+    },
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ],
+            "whatsapp_username": [
+              null,
+              "ana.barber"
+            ],
+            "whatsapp_username_seen_at": [
+              null,
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B7 changed username": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ],
+            "whatsapp_username": [
+              "ana",
+              "ana_new"
+            ],
+            "whatsapp_username_seen_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<seededContact>",
+          "detail": {
+            "from": "ana",
+            "to": "ana_new"
+          },
+          "event_type": "whatsapp_username_changed",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.3",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B7 junk username": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.4",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B7 same username": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ],
+            "whatsapp_username_seen_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "B8": {
+    "ads": {
+      "inserted": [
+        {
+          "body": "Reserva hoy",
+          "bot_note": null,
+          "campaign_id": null,
+          "client_id": "<client>",
+          "cover_fetch_seen_at": "2025-03-10T15:00:00.000Z",
+          "cover_fetch_url": "https://scontent.fbcdn.net/img.jpg",
+          "cover_image_key": null,
+          "cover_source": null,
+          "cover_updated_at": null,
+          "created_at": "<now>",
+          "external_id": "120211234567890",
+          "first_seen_at": "2025-03-10T15:00:00.000Z",
+          "headline": "Corte + barba",
+          "id": "<ads#1>",
+          "is_test": false,
+          "last_seen_at": "2025-03-10T15:00:00.000Z",
+          "media_type": "image",
+          "name": null,
+          "platform": "meta",
+          "source_type": "ad",
+          "source_url": "https://fb.me/x",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "video_url": null
+        }
+      ]
+    },
+    "attribution_touches": {
+      "inserted": [
+        {
+          "ad_id": "<ads#1>",
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "ctwa_clid": "clid-1",
+          "id": "<attribution_touches#1>",
+          "message_id": "<handoff_messages#1>",
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": "<attribution_touches#1>",
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": "<attribution_touches#1>",
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "meta_ad",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "ad_id": "<ads#1>",
+            "external_id": "120211234567890",
+            "source_type": "ad"
+          },
+          "event_type": "attribution_touch",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        },
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "first_touch_id": "<attribution_touches#1>",
+            "origin_kind": "meta_ad"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#2>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_body": "Reserva hoy",
+            "referral_ctwa_clid": "clid-1",
+            "referral_headline": "Corte + barba",
+            "referral_image_url": "https://scontent.fbcdn.net/img.jpg",
+            "referral_media_type": "image",
+            "referral_source_id": "120211234567890",
+            "referral_source_type": "ad",
+            "referral_source_url": "https://fb.me/x",
+            "referral_thumbnail_url": "https://scontent.fbcdn.net/thumb.jpg"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    },
+    "opportunities": {
+      "inserted": [
+        {
+          "attended_at": null,
+          "booked_at": null,
+          "client_id": "<client>",
+          "closed_at": null,
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "id": "<opportunities#1>",
+          "lead_at": "<now>",
+          "lost_note": null,
+          "lost_reason": null,
+          "origin_touch_id": "<attribution_touches#1>",
+          "paid_at": null,
+          "qualification_message_id": null,
+          "qualification_service": null,
+          "qualification_timeframe": null,
+          "qualified_at": null,
+          "qualified_by": null,
+          "qualified_implicitly": false,
+          "stage": "lead",
+          "status": "open",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "opportunity_stage_events": {
+      "inserted": [
+        {
+          "actor": "system",
+          "client_id": "<client>",
+          "created_at": "<now>",
+          "from_stage": null,
+          "from_status": null,
+          "id": "<opportunity_stage_events#1>",
+          "occurred_at": "<now>",
+          "opportunity_id": "<opportunities#1>",
+          "reason": "inbound_ad",
+          "tenant_id": "<tenant>",
+          "to_stage": "lead",
+          "to_status": "open"
+        }
+      ]
+    }
+  },
+  "B9": {
+    "ads": {
+      "inserted": [
+        {
+          "body": "Reserva hoy",
+          "bot_note": null,
+          "campaign_id": null,
+          "client_id": "<client>",
+          "cover_fetch_seen_at": "2025-03-10T15:00:00.000Z",
+          "cover_fetch_url": "https://scontent.fbcdn.net/img.jpg",
+          "cover_image_key": null,
+          "cover_source": null,
+          "cover_updated_at": null,
+          "created_at": "<now>",
+          "external_id": "120211234567890",
+          "first_seen_at": "2025-03-10T15:00:00.000Z",
+          "headline": "Corte + barba",
+          "id": "<ads#1>",
+          "is_test": false,
+          "last_seen_at": "2025-03-10T15:00:00.000Z",
+          "media_type": "image",
+          "name": null,
+          "platform": "meta",
+          "source_type": "ad",
+          "source_url": "https://fb.me/x",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "video_url": null
+        }
+      ]
+    },
+    "attribution_touches": {
+      "inserted": [
+        {
+          "ad_id": "<ads#1>",
+          "client_id": "<client>",
+          "contact_id": "<seededContact>",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "ctwa_clid": "clid-1",
+          "id": "<attribution_touches#1>",
+          "message_id": "<handoff_messages#1>",
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "latest_touch_id": [
+              null,
+              "<attribution_touches#1>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ],
+            "whatsapp_username": [
+              null,
+              "ana"
+            ],
+            "whatsapp_username_seen_at": [
+              null,
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<seededContact>",
+          "detail": {
+            "ad_id": "<ads#1>",
+            "external_id": "120211234567890",
+            "source_type": "ad"
+          },
+          "event_type": "attribution_touch",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.ad2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_body": "Reserva hoy",
+            "referral_ctwa_clid": "clid-1",
+            "referral_headline": "Corte + barba",
+            "referral_image_url": "https://scontent.fbcdn.net/img.jpg",
+            "referral_media_type": "image",
+            "referral_source_id": "120211234567890",
+            "referral_source_type": "ad",
+            "referral_source_url": "https://fb.me/x",
+            "referral_thumbnail_url": "https://scontent.fbcdn.net/thumb.jpg"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "C1": {
+    "contacts": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededContact>"
+          },
+          "changes": {
+            "last_contact_at": [
+              "<now>",
+              "<now>"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.p",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "C2": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "last_user_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.h",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "C3": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.h2",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "bot",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "C4": {
+    "conversations": {
+      "updated": [
+        {
+          "key": {
+            "id": "<seededConversation>"
+          },
+          "changes": {
+            "last_message_at": [
+              "2025-03-09T15:00:00.000Z",
+              "2025-03-10T15:00:00.000Z"
+            ],
+            "updated_at": [
+              "<now>",
+              "<now>"
+            ]
+          }
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<seededConversation>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.pb",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "bot",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "D1": {
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": null,
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_body": "Reserva hoy",
+            "referral_ctwa_clid": "clid-1",
+            "referral_headline": "Corte + barba",
+            "referral_image_url": "https://scontent.fbcdn.net/img.jpg",
+            "referral_media_type": "image",
+            "referral_source_id": "120211234567890",
+            "referral_source_type": "ad",
+            "referral_source_url": "https://fb.me/x",
+            "referral_thumbnail_url": "https://scontent.fbcdn.net/thumb.jpg"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "D2": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": null,
+          "origin_ref_contact_id": null,
+          "origin_set_at": null,
+          "origin_set_by": null,
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_body": "Reserva hoy",
+            "referral_ctwa_clid": "clid-1",
+            "referral_headline": "Corte + barba",
+            "referral_image_url": "https://scontent.fbcdn.net/img.jpg",
+            "referral_media_type": "image",
+            "referral_source_id": "120211234567890",
+            "referral_source_type": "ad",
+            "referral_source_url": "https://fb.me/x",
+            "referral_thumbnail_url": "https://scontent.fbcdn.net/thumb.jpg"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "D3": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": null,
+          "origin_ref_contact_id": null,
+          "origin_set_at": null,
+          "origin_set_by": null,
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "D4": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": null,
+          "origin_ref_contact_id": null,
+          "origin_set_at": null,
+          "origin_set_by": null,
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": "ana",
+          "whatsapp_username_seen_at": "<now>"
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "D5": {
+    "ads": {
+      "inserted": [
+        {
+          "body": "Reserva hoy",
+          "bot_note": null,
+          "campaign_id": null,
+          "client_id": "<client>",
+          "cover_fetch_seen_at": "2025-03-10T15:00:00.000Z",
+          "cover_fetch_url": "https://scontent.fbcdn.net/img.jpg",
+          "cover_image_key": null,
+          "cover_source": null,
+          "cover_updated_at": null,
+          "created_at": "<now>",
+          "external_id": "120211234567890",
+          "first_seen_at": "2025-03-10T15:00:00.000Z",
+          "headline": "Corte + barba",
+          "id": "<ads#1>",
+          "is_test": false,
+          "last_seen_at": "2025-03-10T15:00:00.000Z",
+          "media_type": "image",
+          "name": null,
+          "platform": "meta",
+          "source_type": "ad",
+          "source_url": "https://fb.me/x",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "video_url": null
+        }
+      ]
+    },
+    "attribution_touches": {
+      "inserted": [
+        {
+          "ad_id": "<ads#1>",
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "ctwa_clid": "clid-1",
+          "id": "<attribution_touches#1>",
+          "message_id": "<handoff_messages#1>",
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": "<attribution_touches#1>",
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": "<attribution_touches#1>",
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": "meta_ad",
+          "origin_ref_contact_id": null,
+          "origin_set_at": "<now>",
+          "origin_set_by": "system",
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": "ana",
+          "whatsapp_username_seen_at": "<now>"
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "crm_activity_events": {
+      "inserted": [
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "ad_id": "<ads#1>",
+            "external_id": "120211234567890",
+            "source_type": "ad"
+          },
+          "event_type": "attribution_touch",
+          "id": "<crm_activity_events#1>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        },
+        {
+          "actor_kind": "automation",
+          "actor_user_id": null,
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "detail": {
+            "first_touch_id": "<attribution_touches#1>",
+            "origin_kind": "meta_ad"
+          },
+          "event_type": "origin_set",
+          "id": "<crm_activity_events#2>",
+          "occurred_at": "<now>",
+          "tenant_id": "<tenant>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": {
+            "referral_body": "Reserva hoy",
+            "referral_ctwa_clid": "clid-1",
+            "referral_headline": "Corte + barba",
+            "referral_image_url": "https://scontent.fbcdn.net/img.jpg",
+            "referral_media_type": "image",
+            "referral_source_id": "120211234567890",
+            "referral_source_type": "ad",
+            "referral_source_url": "https://fb.me/x",
+            "referral_thumbnail_url": "https://scontent.fbcdn.net/thumb.jpg"
+          },
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  },
+  "D6": {
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": null,
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": null,
+          "last_user_message_at": null,
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    }
+  },
+  "D8": {
+    "contact_identities": {
+      "inserted": [
+        {
+          "client_id": "<client>",
+          "contact_id": "<contacts#1>",
+          "created_at": "<now>",
+          "id": "<contact_identities#1>",
+          "kind": "phone",
+          "label": "conversation",
+          "tenant_id": "<tenant>",
+          "value": "+573001234567"
+        }
+      ]
+    },
+    "contacts": {
+      "inserted": [
+        {
+          "bot_human_mode": "bot",
+          "channel": "conversation",
+          "channel_user_id": "573001234567",
+          "client_id": "<client>",
+          "consent_source": null,
+          "consent_updated_at": null,
+          "created_at": "<now>",
+          "custom_fields": {},
+          "customer_type": "sin_visitas",
+          "data_authorization_at": null,
+          "data_authorization_policy_hash": null,
+          "data_authorization_policy_version": null,
+          "data_authorization_reconstructed": false,
+          "data_authorization_source": null,
+          "email": null,
+          "first_contact_at": "<now>",
+          "first_touch_id": null,
+          "id": "<contacts#1>",
+          "last_contact_at": "<now>",
+          "latest_touch_id": null,
+          "message_count": 0,
+          "messaging_consent": "unknown",
+          "name": null,
+          "origin_kind": null,
+          "origin_ref_contact_id": null,
+          "origin_set_at": null,
+          "origin_set_by": null,
+          "phone_e164": null,
+          "preferred_booking_channel": null,
+          "preferred_booking_channel_is_first_contact": false,
+          "stage": "new",
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>",
+          "whatsapp_username": null,
+          "whatsapp_username_seen_at": null
+        }
+      ]
+    },
+    "conversations": {
+      "inserted": [
+        {
+          "assigned_agent_user_id": null,
+          "channel_account_id": null,
+          "client_id": "<client>",
+          "contact_id": null,
+          "conversation_ref": "573001234567",
+          "created_at": "<now>",
+          "id": "<conversations#1>",
+          "last_message_at": "2025-03-10T15:00:00.000Z",
+          "last_user_message_at": "2025-03-10T15:00:00.000Z",
+          "mode": "bot",
+          "n8n_workflow_id": "wf-main",
+          "site_id": null,
+          "tenant_id": "<tenant>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "handoff_messages": {
+      "inserted": [
+        {
+          "agent_user_id": null,
+          "content_detail": null,
+          "content_type": "text",
+          "conversation_id": "<conversations#1>",
+          "created_at": "<now>",
+          "external_message_id": "wamid.1",
+          "failure_code": null,
+          "failure_detail": null,
+          "id": "<handoff_messages#1>",
+          "metadata": null,
+          "occurred_at": "2025-03-10T15:00:00.000Z",
+          "sender": "user",
+          "status": "received",
+          "tenant_id": "<tenant>",
+          "text": "hola"
+        }
+      ]
+    }
+  }
+}
