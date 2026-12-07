@@ -1,0 +1,107 @@
+import type { PoolClient } from 'pg';
+import { query } from '../client.js';
+
+/**
+ * saas-2.4 — SQL of the WhatsApp connection (inbox_channel_accounts rows with an `origin`, plus
+ * inbox_channel_connection_log). Every read and write is scoped by tenant AND client; the only
+ * cross-client read is the one-number-one-client lookup, which returns no data of the other client.
+ * Private rows (with the encrypted token) never leave src/: web gets DTOs from src/connections.
+ */
+
+export interface ConnectionRow {
+  id: string; tenant_id: string; client_id: string; kind: string; transport: string;
+  label: string; address: string | null; state: 'never_connected' | 'configuring' | 'verification_pending' | 'connected' | 'attention' | 'disconnected';
+  external_account_id: string | null; waba_id: string | null; access_token_encrypted: string | null;
+  connected_at: Date | null; last_verified_at: Date | null; webhook_verified_at: Date | null; issue: string | null;
+  origin: 'manual' | 'embedded_signup' | null; connection_type: 'api_only' | 'coexistence'; app_id: string | null;
+  token_hint: string | null; token_key_version: number | null; token_expires_at: Date | null; token_scopes: string[] | null;
+  send_verified_at: Date | null; webhook_route: 'app' | 'phone_override';
+  display_phone: string | null; verified_name: string | null; quality_rating: string | null; platform_type: string | null;
+  health_checked_at: Date | null; health_token_checked_at: Date | null; health_number_checked_at: Date | null; health_issue: string | null;
+  created_at: Date; updated_at: Date;
+}
+
+export interface ConnectionLogRow {
+  id: string; account_id: string; run_id: string; source: 'check' | 'health_token' | 'health_number' | 'test_send';
+  step: number | null; ok: boolean | null; code: string; reason: string; detail: Record<string, unknown>;
+  created_at: Date; resolved_at: Date | null;
+}
+
+export interface LogInput {
+  tenantId: string; clientId: string; accountId: string; runId: string;
+  source: ConnectionLogRow['source']; step: number | null; ok: boolean | null; code: string; reason: string;
+  detail?: Record<string, unknown>; actorUserId?: string | null;
+}
+
+type Db = Pick<PoolClient, 'query'>;
+const dbOrPool = (db?: Db) => db ?? { query };
+
+export async function listClientConnections(tenantId: string, clientId: string): Promise<ConnectionRow[]> {
+  return (await query<ConnectionRow>(
+    `SELECT * FROM inbox_channel_accounts
+      WHERE tenant_id=$1 AND client_id=$2 AND kind='whatsapp' AND transport='meta' AND origin IS NOT NULL
+      ORDER BY created_at, id`, [tenantId, clientId])).rows;
+}
+
+export async function getClientConnection(tenantId: string, clientId: string, accountId: string, db?: Db, lock = false): Promise<ConnectionRow | null> {
+  return (await dbOrPool(db).query<ConnectionRow>(
+    `SELECT * FROM inbox_channel_accounts
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND kind='whatsapp' AND transport='meta' AND origin IS NOT NULL${lock ? ' FOR UPDATE' : ''}`,
+    [tenantId, clientId, accountId])).rows[0] ?? null;
+}
+
+/** Who holds this phone-number id, anywhere. Only says "this client" / "another client" / "nobody". */
+export async function phoneNumberHolder(tenantId: string, clientId: string, phoneNumberId: string, db?: Db, lock = false): Promise<
+  { holder: 'none' } | { holder: 'other' } | { holder: 'this'; row: ConnectionRow }
+> {
+  const r = await dbOrPool(db).query<ConnectionRow>(
+    `SELECT * FROM inbox_channel_accounts WHERE kind='whatsapp' AND external_account_id=$1${lock ? ' FOR UPDATE' : ''}`, [phoneNumberId]);
+  const row = r.rows[0];
+  if (!row) return { holder: 'none' };
+  return row.tenant_id === tenantId && row.client_id === clientId ? { holder: 'this', row } : { holder: 'other' };
+}
+
+export async function insertConnectionLog(input: LogInput, db?: Db): Promise<string> {
+  const r = await dbOrPool(db).query<{ id: string }>(
+    `INSERT INTO inbox_channel_connection_log(tenant_id,client_id,account_id,run_id,source,step,ok,code,reason,detail,actor_user_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) RETURNING id`,
+    [input.tenantId, input.clientId, input.accountId, input.runId, input.source, input.step, input.ok,
+      input.code.slice(0, 60), input.reason.slice(0, 500), JSON.stringify(input.detail ?? {}), input.actorUserId ?? null]);
+  return r.rows[0].id;
+}
+
+/** The latest check run (one row per step), then the history: health and test-send entries plus
+ *  ONE row per check run (its failing step, or its last step when all passed). */
+export async function listConnectionLog(tenantId: string, clientId: string, accountId: string): Promise<{ lastRun: ConnectionLogRow[]; recent: ConnectionLogRow[] }> {
+  const lastRun = await query<ConnectionLogRow>(
+    `SELECT * FROM inbox_channel_connection_log
+      WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND source='check'
+        AND run_id=(SELECT run_id FROM inbox_channel_connection_log WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND source='check'
+                    ORDER BY created_at DESC LIMIT 1)
+      ORDER BY step`, [tenantId, clientId, accountId]);
+  const recent = await query<ConnectionLogRow>(
+    `SELECT * FROM inbox_channel_connection_log l
+      WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3
+        AND (source<>'check' OR id=(SELECT x.id FROM inbox_channel_connection_log x
+                                    WHERE x.tenant_id=$1 AND x.client_id=$2 AND x.account_id=$3 AND x.run_id=l.run_id
+                                    ORDER BY (x.ok IS FALSE) DESC, x.step DESC LIMIT 1))
+      ORDER BY created_at DESC, step DESC NULLS LAST LIMIT 20`, [tenantId, clientId, accountId]);
+  return { lastRun: lastRun.rows, recent: recent.rows };
+}
+
+/** Per connection of a client: the code of its most recent failure (what the Dueño's «requiere
+ *  atención» is worded from). Codes only, nothing else leaves this function. */
+export async function latestFailureCodes(tenantId: string, clientId: string): Promise<Map<string, string>> {
+  const r = await query<{ account_id: string; code: string }>(
+    `SELECT DISTINCT ON (account_id) account_id, code FROM inbox_channel_connection_log
+      WHERE tenant_id=$1 AND client_id=$2 AND ok=false
+      ORDER BY account_id, created_at DESC`, [tenantId, clientId]);
+  return new Map(r.rows.map((x) => [x.account_id, x.code]));
+}
+
+export async function getTestSendLog(tenantId: string, clientId: string, accountId: string, logId: string, db?: Db): Promise<ConnectionLogRow | null> {
+  return (await dbOrPool(db).query<ConnectionLogRow>(
+    `SELECT * FROM inbox_channel_connection_log
+      WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND id=$4 AND source='test_send' FOR UPDATE`,
+    [tenantId, clientId, accountId, logId])).rows[0] ?? null;
+}

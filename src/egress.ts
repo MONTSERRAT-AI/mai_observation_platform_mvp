@@ -134,6 +134,9 @@ export function assertEgressAllowed(target: string | URL | null | undefined, pur
 
 const GUARD = Symbol.for('mai.egress.fetchGuard');
 type GuardedFetch = typeof fetch & { [GUARD]?: typeof fetch };
+/** The fetch the guard wrapped, kept on globalThis: Next.js may wrap the guard again, hiding GUARD. */
+const UNGUARDED = Symbol.for('mai.egress.unguardedFetch');
+type WithUnguarded = { [UNGUARDED]?: typeof fetch };
 
 /**
  * Staging only: wrap `globalThis.fetch` so EVERY server-side fetch passes `egressDecision` first.
@@ -154,6 +157,7 @@ export function installFetchGuard(env: Env = process.env): boolean {
     return original(input, init);
   }) as GuardedFetch;
   guarded[GUARD] = original;
+  (globalThis as WithUnguarded)[UNGUARDED] = original;
   globalThis.fetch = guarded;
   console.info(JSON.stringify({ level: 'info', msg: 'staging egress guard installed', allow: stagingAllowList(env) }));
   return true;
@@ -163,4 +167,59 @@ export function installFetchGuard(env: Env = process.env): boolean {
 export function uninstallFetchGuardForTests(): void {
   const current = globalThis.fetch as GuardedFetch;
   if (current[GUARD]) globalThis.fetch = current[GUARD];
+  delete (globalThis as WithUnguarded)[UNGUARDED];
+}
+
+// ── saas-2.4: the WhatsApp connection's own Graph API allowance ─────────────────────────────────
+//
+// Design saas-1 §13.6: in staging, Meta's Graph API is allowed ONLY for the test barbershop's
+// connection — not for every caller that happens to talk to graph.facebook.com (Inbox sends, the
+// template sync, the native assistant stay blocked exactly as before). So this is NOT an entry in
+// STAGING_EGRESS_ALLOW (which would open the host to everyone). Instead:
+//   - `STAGING_META_PHONE_ALLOW` lists the WhatsApp phone-number ids whose connection may call Meta
+//     from staging (exact ids, comma/space separated, empty by default = nothing allowed);
+//   - only `src/connections/graph.ts` calls `fetchForWhatsappConnection`, naming the connection's
+//     phone-number id; the request must go to https://graph.facebook.com and nowhere else.
+// Outside staging the host rule still applies (this path only ever talks to the Graph API).
+
+export const META_GRAPH_HOST = 'graph.facebook.com';
+
+/** The phone-number ids allowed to call the Graph API from staging (`STAGING_META_PHONE_ALLOW`). */
+export function stagingMetaPhoneAllowList(env: Env = process.env): string[] {
+  return (env.STAGING_META_PHONE_ALLOW ?? '').split(/[\s,]+/).map((v) => v.trim()).filter((v) => /^\d{1,80}$/.test(v));
+}
+
+/** Pure decision for one WhatsApp-connection call. */
+export function whatsappConnectionEgressDecision(target: string | URL, phoneNumberId: string, env: Env = process.env): EgressDecision {
+  let url: URL;
+  try {
+    url = target instanceof URL ? target : new URL(String(target));
+  } catch {
+    return { allowed: false, host: null };
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || host !== META_GRAPH_HOST) return { allowed: false, host };
+  if (!isStagingEnv(env)) return { allowed: true };
+  return stagingMetaPhoneAllowList(env).includes(phoneNumberId) ? { allowed: true } : { allowed: false, host };
+}
+
+/**
+ * The ONLY network door of the WhatsApp connection feature. Decides first (logging host + purpose
+ * only, never the URL), then calls the fetch that `installFetchGuard` wrapped — the guard's general
+ * rule would refuse graph.facebook.com, and this narrower rule is the reviewed exception.
+ * `fetcher` is a test seam; it is called only after the decision allows the call.
+ */
+export async function fetchForWhatsappConnection(
+  target: URL,
+  init: RequestInit,
+  phoneNumberId: string,
+  fetcher?: typeof fetch,
+  env: Env = process.env,
+): Promise<Response> {
+  const d = whatsappConnectionEgressDecision(target, phoneNumberId, env);
+  if (!d.allowed) {
+    logBlocked('whatsapp_connection', d.host);
+    throw new EgressBlockedError('whatsapp_connection', d.host);
+  }
+  return (fetcher ?? (globalThis as WithUnguarded)[UNGUARDED] ?? globalThis.fetch)(target, init);
 }

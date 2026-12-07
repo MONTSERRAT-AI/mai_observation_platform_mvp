@@ -253,9 +253,15 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
     'Cuentas de canal (WhatsApp oficial): token reemplazado, PIN borrado',
     async () => {
       await run(`UPDATE inbox_channel_accounts SET registration_pin_encrypted = NULL WHERE registration_pin_encrypted IS NOT NULL`);
+      // saas-2.4: the replaced token is not the one production proved can send, and its hint must
+      // not show production's last four. reencrypt() writes the legacy format = key version 1.
+      await run(`UPDATE inbox_channel_accounts SET token_hint = 'stag', send_verified_at = NULL,
+                   token_key_version = CASE WHEN access_token_encrypted IS NULL THEN NULL ELSE 1 END
+                 WHERE token_hint IS NOT NULL OR send_verified_at IS NOT NULL OR token_key_version IS NOT NULL`);
       return reencrypt('inbox_channel_accounts', 'id', 'access_token_encrypted');
     },
-    `SELECT id FROM inbox_channel_accounts WHERE registration_pin_encrypted IS NOT NULL`,
+    `SELECT id FROM inbox_channel_accounts WHERE registration_pin_encrypted IS NOT NULL
+       OR send_verified_at IS NOT NULL OR (token_hint IS NOT NULL AND token_hint <> 'stag')`,
   );
   await step(
     'Eventos de sincronización cifrados: contenido borrado',

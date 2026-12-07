@@ -10,6 +10,7 @@ import { startOccupancyNightly, startOccupancyRollup, stopOccupancyNightly, stop
 import { startOutbound, stopOutbound } from './outbound/worker.js';
 import {startNativeAssistant,stopNativeAssistant} from './nativeAssistant/worker.js';
 import { startOwnerColumnCheck, stopOwnerColumnCheck } from './conversations/ownerColumnCheck.js';
+import { startConnectionHealth, stopConnectionHealth } from './connections/health.js';
 import { installFetchGuard } from './egress.js';
 
 // Staging kill switch (src/egress.ts): in staging, every fetch from this process passes the egress
@@ -78,6 +79,10 @@ startNativeAssistant();
 // disagree with the workflow/native rule (the resolver always answers the rule). Hourly by default
 // (OWNER_COLUMN_CHECK_INTERVAL_SECONDS). Never writes.
 startOwnerColumnCheck();
+// saas-2.4: WhatsApp connection health (daily token, 6-hourly number) for connections created by the
+// manual form. Returns at once without the base Meta variables (production today). Records only;
+// alerts are piece 2.7. WHATSAPP_HEALTH_INTERVAL_SECONDS (default 15 min) is how often it looks.
+startConnectionHealth();
 // El barrido de eliminaciones de Reuniones NO va aquí: tiene su propio
 // entrypoint (`src/maintenanceMain.ts`) y su propio servicio. Este proceso es
 // el de la ingesta de n8n, y mezclarlos haría que reiniciar uno reiniciara el
@@ -102,6 +107,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await stopOutbound();
     await stopNativeAssistant();
     stopOwnerColumnCheck();
+    stopConnectionHealth();
     await closePool();
   } catch (err) {
     logger.error({ err }, 'error during shutdown');

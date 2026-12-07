@@ -60,6 +60,7 @@ export type PageId =
   | "meetings"
   | "webhooks"
   | "integrations"
+  | "whatsapp"
   | "modules";
 
 export interface NavContext {
@@ -252,6 +253,10 @@ export function buildSections(ctx: NavContext): NavSection[] {
       // WA-1: the read-only WhatsApp (Meta) template connection — same gate as «Envíos a otras apps»
       // (resolveOutboundAccess: the owner-only key, never the default client, no module).
       p("automations.outbound.manage") && !isDefault && { id: "integrations", label: "Integraciones", href: c("/integraciones"), aliases: ["WhatsApp (Meta)", "Conexiones"] },
+      // saas-2.4: the client's WhatsApp connection — mirrors resolveWhatsappConnectionAccess
+      // (web/lib/whatsappConnectionAccess.ts): the owner-only key (Dueño + agency), never the default
+      // client, no module. The manual form inside is MAI staff only.
+      p("inbox.channels.manage") && !isDefault && { id: "whatsapp", label: "Conexión de WhatsApp", href: c("/whatsapp"), aliases: ["WhatsApp", "Número de WhatsApp"] },
     ],
     agency: [isAgency && !isDefault && { id: "modules", label: "Módulos del negocio", href: c("/modules"), aliases: ["Módulos"] }],
   };
@@ -305,6 +310,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/scheduling\/payment-methods(?:\/|$)/, section: "settings", page: "payment-methods" },
   { re: /^\/team(?:\/|$)/, section: "settings", page: "users" },
   { re: /^\/integraciones(?:\/|$)/, section: "settings", page: "integrations" },
+  { re: /^\/whatsapp(?:\/|$)/, section: "settings", page: "whatsapp" },
   { re: /^\/workflows(?:\/|$)/, section: "tools", page: "workflows" },
   { re: /^\/reuniones(?:\/|$)/, section: "tools", page: "meetings" },
   { re: /^\/costos-ia(?:\/|$)/, section: "results", page: "ai-costs" },
