@@ -38,8 +38,15 @@ import { logger } from '../logger.js';
  * Failure behavior (kept exactly): 1 and 2 are not caught — a failure there throws to the caller
  * (the message did not register). Step 3 is ONE fail-safe block: the message is already stored, so
  * any failure in a–d is logged + counted and the rest of a–e is skipped; the call still succeeds.
- * Each write keeps its own transaction (no new transaction boundaries). Step 3 also runs for a
- * duplicate message id: every effect in it is idempotent (a replayed ad makes no second touch).
+ * Each write keeps its own transaction (no new transaction boundaries).
+ *
+ * saas-2.5 — TRUE IDEMPOTENCY. A message id already registered in the conversation changes nothing:
+ * step 3 does NOT run again (no second contact enrichment, username refresh, origin or sale
+ * evaluation, so no repeated timeline or sale event), and the result carries the FIRST registration's
+ * message row. Meta retries webhooks and both entries (n8n and the native one) may deliver the same
+ * wamid; the unique index (conversation_id, external_message_id) decides the single winner, also
+ * under concurrent duplicates — the loser sees `deduped: true` and stops. A message WITHOUT an
+ * external id can never be recognised as a repeat and is always new (unchanged).
  *
  * Not here yet (later pieces): queuing an engine turn or a shadow run (3.4 / 6.1), and the native
  * entry's own fields (2.5).
@@ -99,7 +106,8 @@ export type EffectStatus = 'done' | 'skipped' | 'failed';
 export type CrmBlockSkipReason =
   | 'not_customer_message' // sender is the bot
   | 'nothing_to_do' // linked conversation, no identities, no referral
-  | 'crm_disabled';
+  | 'crm_disabled'
+  | 'duplicate'; // saas-2.5: the message id was already registered — nothing runs again
 
 export interface RegistrationEffects {
   /** Why the CRM block did not run at all, or null when it ran. */
@@ -131,6 +139,12 @@ export type RegisterInboundMessageResult =
     }
   | { ok: false; refusal: RegistrationRefusalCode };
 
+let duplicateCount = 0;
+/** Repeated message ids seen by this process (per-process, resets on restart; a health signal). */
+export function getRegistrationDuplicateCount(): number {
+  return duplicateCount;
+}
+
 export async function registerInboundMessage(input: RegisterInboundMessageInput): Promise<RegisterInboundMessageResult> {
   const refusal = checkRegistrationIdentifiers(input);
   if (refusal) return { ok: false, refusal };
@@ -154,6 +168,14 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
     crmSkipped: null, contact: 'skipped', contactId: conv.contact_id, attribution: 'skipped',
     username: 'skipped', origin: 'skipped', pipeline: 'skipped', error: null,
   };
+
+  // saas-2.5 true idempotency: a repeat changes nothing — the first registration already ran (or is
+  // running) every effect for this message id.
+  if (deduped) {
+    duplicateCount += 1;
+    effects.crmSkipped = 'duplicate';
+    return { ok: true, conversation: conv, message, deduped, effects };
+  }
 
   // D-2: a real person who writes must exist in the CRM. Only for an inbound USER message, and only
   // when CRM is ON for the client. Runs when the conversation is still unlinked (first message) OR —

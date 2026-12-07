@@ -326,70 +326,8 @@
       ]
     }
   },
-  "B11 duplicate": {
-    "contacts": {
-      "updated": [
-        {
-          "key": {
-            "id": "<contacts#1@call1>"
-          },
-          "changes": {
-            "last_contact_at": [
-              "<now>",
-              "<now>"
-            ],
-            "updated_at": [
-              "<now>",
-              "<now>"
-            ],
-            "whatsapp_username": [
-              "ana",
-              "ana_renamed"
-            ],
-            "whatsapp_username_seen_at": [
-              "<now>",
-              "<now>"
-            ]
-          }
-        }
-      ]
-    },
-    "crm_activity_events": {
-      "inserted": [
-        {
-          "actor_kind": "automation",
-          "actor_user_id": null,
-          "client_id": "<client>",
-          "contact_id": "<contacts#1@call1>",
-          "detail": {
-            "from": "ana",
-            "to": "ana_renamed"
-          },
-          "event_type": "whatsapp_username_changed",
-          "id": "<crm_activity_events#1>",
-          "occurred_at": "<now>",
-          "tenant_id": "<tenant>"
-        }
-      ]
-    }
-  },
-  "B12": {
-    "ads": {
-      "updated": [
-        {
-          "key": {
-            "id": "<ads#1@call1>"
-          },
-          "changes": {
-            "updated_at": [
-              "<now>",
-              "<now>"
-            ]
-          }
-        }
-      ]
-    }
-  },
+  "B11 duplicate": {},
+  "B12": {},
   "B13": {
     "contact_identities": {
       "inserted": [

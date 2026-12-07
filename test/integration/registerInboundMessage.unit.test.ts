@@ -150,11 +150,14 @@ test('invalid referral: counted with its reason, no touch, the rest continues', 
   assert.ok(r.ok); assert.equal(r.effects.attribution, 'invalid');
 });
 
-test('duplicate message id: deduped, and the CRM block still runs (its effects are idempotent)', async () => {
+test('duplicate message id (saas-2.5, changed on purpose): deduped, and NOTHING after the insert runs', async () => {
   deduped = true;
-  const r = await registerInboundMessage(input({ whatsappUsername: 'ana' }));
-  assert.deepStrictEqual(calls, ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled', 'ensureContact', 'setUsername', 'ensureInboundOrigin', 'pipeline']);
-  assert.ok(r.ok); assert.equal(r.deduped, true);
+  const r = await registerInboundMessage(input({ whatsappUsername: 'ana', metadata: { referral_source_id: '123' }, identities: [{ kind: 'phone', value: '+573001234567' }] }));
+  assert.deepStrictEqual(calls, ['getOrCreateConversation', 'insertMessage']);
+  assert.ok(r.ok); assert.equal(r.deduped, true); assert.equal(r.message.id, 'msg-1');
+  assert.equal(r.effects.crmSkipped, 'duplicate');
+  for (const e of ['contact', 'attribution', 'username', 'origin', 'pipeline'] as const) assert.equal(r.effects[e], 'skipped', e);
+  assert.deepStrictEqual(logged, []);
 });
 
 test('no username sent: the username write is not attempted', async () => {

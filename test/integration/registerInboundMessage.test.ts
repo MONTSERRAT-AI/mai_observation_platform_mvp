@@ -42,15 +42,33 @@ test('first customer message: registered, contact created, origin + sale evaluat
   } finally { await cleanupTenant(s.tenantId); }
 });
 
-test('duplicate message id: same message, deduped', async () => {
+test('duplicate message id: same message, deduped, no effect runs again (saas-2.5)', async () => {
   const { s, input } = await setup();
   try {
-    const a = await registerInboundMessage(input());
-    const b = await registerInboundMessage(input({ text: 'otro' }));
+    const a = await registerInboundMessage(input({ whatsappUsername: 'ana' }));
+    const b = await registerInboundMessage(input({ text: 'otro', whatsappUsername: 'ana_renamed' }));
     assert.ok(a.ok && b.ok);
     assert.equal(b.deduped, true);
     assert.equal(b.message.id, a.message.id);
     assert.equal(b.message.text, 'hola');
+    assert.equal(b.effects.crmSkipped, 'duplicate');
+    assert.equal((await query<{ u: string }>(`SELECT whatsapp_username u FROM contacts WHERE tenant_id=$1`, [s.tenantId])).rows[0].u, 'ana');
+  } finally { await cleanupTenant(s.tenantId); }
+});
+
+test('concurrent duplicates: exactly one registration runs the effects, every caller gets the same message', async () => {
+  const { s, input } = await setup();
+  try {
+    const rs = await Promise.all(Array.from({ length: 10 }, () => registerInboundMessage(input({ whatsappUsername: 'ana' }))));
+    assert.ok(rs.every((r) => r.ok));
+    const ok = rs.filter((r): r is Extract<typeof r, { ok: true }> => r.ok);
+    assert.equal(ok.filter((r) => !r.deduped).length, 1, 'one winner');
+    assert.equal(new Set(ok.map((r) => r.message.id)).size, 1);
+    assert.equal(ok.filter((r) => r.effects.pipeline === 'done').length, 1, 'the CRM block ran once');
+    const n = async (sql: string) => (await query<{ n: number }>(sql, [s.tenantId])).rows[0].n;
+    assert.equal(await n(`SELECT count(*)::int n FROM handoff_messages WHERE tenant_id=$1`), 1);
+    assert.equal(await n(`SELECT count(*)::int n FROM contacts WHERE tenant_id=$1`), 1);
+    assert.equal(await n(`SELECT count(*)::int n FROM opportunity_stage_events WHERE tenant_id=$1`), 1);
   } finally { await cleanupTenant(s.tenantId); }
 });
 
