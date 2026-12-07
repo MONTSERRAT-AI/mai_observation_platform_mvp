@@ -53,6 +53,7 @@
     "backfill:token-capabilities": "tsx src/scripts/backfillTokenCapabilities.ts",
     "backfill:conversation-contacts": "tsx src/scripts/backfillConversationContacts.ts",
     "conversation-owner:backfill": "tsx src/scripts/conversationOwnerBackfill.ts",
+    "saas:test-message-cleanup": "tsx src/scripts/saasTestMessageCleanup.ts",
     "typecheck": "tsc --noEmit",
     "n8n:build": "node n8n/build-reminder-workflow.mjs && node n8n/build-bot-buttons.mjs",
     "w3:seed": "tsx src/scripts/meetingsStagingSeed.ts",

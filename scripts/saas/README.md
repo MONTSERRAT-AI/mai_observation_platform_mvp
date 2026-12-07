@@ -8,6 +8,7 @@ also opens the session with `default_transaction_read_only=on`.
 |---|---|---|
 | `owner-equality-check.sql` | 2.1 | Does the conversation-owner resolver (`src/conversations/owner.ts`) give the same client as the old rules, for every reader family? |
 | `owner-column-check.sql` | 2.2 | Do the owner columns on `conversations` (`client_id`, `channel_account_id`, `site_id`) agree with the old rule and with the resolver? |
+| `test-message-cleanup-check.sql` | 2.5 | Before/after of the 2026-12-07 test-message cleanup (below): 2 / 1 / 1 before, 0 / 0 / 1 after. Run with `run-check.sh <env> test-message-cleanup`. |
 
 Both files are generated from the live resolver by `src/scripts/ownerEqualitySql.ts`, so they
 cannot drift from it. `test/unit/saasVerificationSql.test.ts` fails if a committed file no longer
@@ -62,3 +63,54 @@ Last known results: production 856/856 equal in all five families and 856/856 co
 
 The output is counts plus, only when something differs, conversation ids. It never prints names,
 phones, message text or identities. Do not add a query that does.
+
+---
+
+# Scripts that WRITE (each one needs the operator's explicit OK before it runs)
+
+## `test-number-override.sh` — stop point D (2.5): MAI's test number → staging entry
+
+Sets, checks or removes Meta's **per-number** webhook override for MAI's TEST number
+`1079483095237963` only, pointing it at the staging entry (design `saas-1` §5.2 and §5.5). Logic in
+`src/saas/testNumberOverride.ts`, tests in `test/unit/saasTestNumberOverride.test.ts`.
+
+```
+scripts/saas/test-number-override.sh            # check: GET only (the default)
+scripts/saas/test-number-override.sh --apply    # one POST /1079483095237963 → staging entry
+scripts/saas/test-number-override.sh --remove   # one POST /1079483095237963 with an empty URL
+```
+
+> **The token does not protect Gallery.** MAI's system-user token reaches **every WhatsApp account
+> shared with the app**, Gallery's included (checked 2026-12-07: it reads Gallery's number). So the
+> protection is in the script: the number it writes is a **constant** (never an argument); it refuses
+> unless it runs with the staging env and the staging connection is that number; and it reads Gallery's
+> numbers and the app subscription **before and after** and fails if anything but the test number
+> changed. It never writes `/{app}/subscriptions` or `/{waba}/subscribed_apps`. Do not add an argument
+> that picks the number.
+
+It runs under `railway run` with the staging web env, so the token, the app secret and the verify
+token stay in memory; the database is read only to get the test connection's encrypted token.
+Output: HTTP codes, booleans and URL kinds (`staging`, `production`, `n8n`, `none`).
+
+A good `--apply`: `verify {"testNumberOverride":"staging","asExpected":true,"othersUntouched":true}`.
+While the override is on, messages to the test number reach staging only (nothing replies there
+until 2.6) and no longer reach Gallery's n8n workflow. Template and account notices keep going to the
+app URL (Meta's rule).
+
+## `npm run saas:test-message-cleanup` — 2.5: the 2026-12-07 test message in Gallery's data
+
+The 2.4 text test went to MAI's test number, which Gallery's n8n workflow also serves, and n8n
+registered it in Gallery's threads. This removes exactly what it left: **2 messages, 1 contact
+identity, and the conversation's last activity** (recomputed from what remains). Dry-run by default;
+`--apply` is one transaction that refuses unless it finds exactly 2 / 1 / 1, nothing else arrived in
+the test window and nothing points at those messages. It never touches n8n's `executions` mirror or
+the contact itself. Logic in `src/saas/testMessageCleanup.ts`; tests in
+`test/integration/saasTestMessageCleanup.test.ts` and `test/unit/saasTestMessageCleanup.test.ts`.
+
+```
+scripts/saas/run-check.sh production test-message-cleanup               # SELECT before
+DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:test-message-cleanup              # dry-run
+DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:test-message-cleanup -- --apply   # after OK
+scripts/saas/run-check.sh production test-message-cleanup               # SELECT after
+```
+
