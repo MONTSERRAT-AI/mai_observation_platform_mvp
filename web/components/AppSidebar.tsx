@@ -1014,6 +1014,7 @@ export function AppSidebar({
   permissions,
   staffBound,
   clientNames = {},
+  metaConfigured = false,
 }: {
   /** Display name for the account footer; falls back to the email when absent. */
   name: string | null;
@@ -1037,6 +1038,8 @@ export function AppSidebar({
   staffBound: boolean;
   /** clientId → name of the businesses this login can see (the rail's business chip). */
   clientNames?: Record<string, string>;
+  /** The base Meta variables are set on this server — only a boolean, never a value. */
+  metaConfigured?: boolean;
 }) {
   const pathname = usePathname();
   const { collapsed, mobileOpen, setMobileOpen, setCollapsed } = useSidebar();
@@ -1104,6 +1107,7 @@ export function AppSidebar({
       memberClientId,
       defaultClientId,
       workflowScope: scopeFor(clientId),
+      metaConfigured,
     });
     const ads = adCounts[clientId] ?? 0;
     // ONE location per page: the section that lists the current page is the active one —

@@ -3,6 +3,7 @@ import { can, getSessionScope, hasFullAccess, inClientScope } from "./access";
 import { isUuid } from "./clientModuleValidation";
 import { sameOrigin, readJsonObject, NO_STORE } from "./outboundApi";
 import { getClientById } from "@worker/db/repositories/clients.js";
+import { readMetaBaseConfiguration } from "@worker/inboxChannels/meta.js";
 
 /**
  * saas-2.4 — THE gate of the WhatsApp connection page and its /api/whatsapp-connection routes.
@@ -14,6 +15,9 @@ import { getClientById } from "@worker/db/repositories/clients.js";
  *    agencia»; no custom role can hold it). Recepción, Profesional and custom roles get a 404.
  *  - STAFF (the manual form, the six checks, the test send, the token's last four): MAI staff only,
  *    i.e. the agency tier (`hasFullAccess`: tenant owner/admin, no member client).
+ * While this server has no Meta configuration (production today), the Dueño gets the same 404 and no
+ * menu item: the page would tell a business already connected through n8n that it is not connected.
+ * MAI staff still open it and see «Meta no está configurado».
  * Refusals: 401 without a session; 404 for everything else (foreign/default/unknown client, no
  * permission, a Dueño on a staff route) — indistinguishable. Mutations are same-origin only (403).
  */
@@ -30,6 +34,7 @@ export async function resolveWhatsappConnectionAccess(clientId: string, opts: { 
   if (!can(scope, "inbox.channels.manage", clientId)) return { ok: false, status: 404 };
   const staff = hasFullAccess(scope);
   if (opts.staffOnly && !staff) return { ok: false, status: 404 };
+  if (!staff && readMetaBaseConfiguration() === null) return { ok: false, status: 404 };
   return { ok: true, ctx: { tenantId: scope.tenantId, clientId, actorUserId: scope.userId, viewer: staff ? "staff" : "owner" } };
 }
 

@@ -80,6 +80,9 @@ export interface NavContext {
   defaultClientId: string | null;
   /** The workflow scope for the Automatizaciones pages ("all" = every workflow). */
   workflowScope?: string | "all";
+  /** The base Meta variables are set on this server (readMetaBaseConfiguration). Until they are,
+   *  a business's Dueño does not see «Conexión de WhatsApp» (MAI staff still do). */
+  metaConfigured?: boolean;
 }
 
 export interface NavPage {
@@ -144,7 +147,7 @@ export function workflowScopeHrefs(clientId: string, scope: string | "all" = "al
 }
 
 export function buildSections(ctx: NavContext): NavSection[] {
-  const { clientId, modules, isAgency, permissions, staffBound, memberClientId, defaultClientId } = ctx;
+  const { clientId, modules, isAgency, permissions, staffBound, memberClientId, defaultClientId, metaConfigured = false } = ctx;
   const c = (p: string) => `/clients/${clientId}${p}`;
   const has = (m: string) => modules.includes(m);
   const forOwnClient = isAgency || (memberClientId !== null && clientId === memberClientId);
@@ -255,8 +258,10 @@ export function buildSections(ctx: NavContext): NavSection[] {
       p("automations.outbound.manage") && !isDefault && { id: "integrations", label: "Integraciones", href: c("/integraciones"), aliases: ["WhatsApp (Meta)", "Conexiones"] },
       // saas-2.4: the client's WhatsApp connection — mirrors resolveWhatsappConnectionAccess
       // (web/lib/whatsappConnectionAccess.ts): the owner-only key (Dueño + agency), never the default
-      // client, no module. The manual form inside is MAI staff only.
-      p("inbox.channels.manage") && !isDefault && { id: "whatsapp", label: "Conexión de WhatsApp", href: c("/whatsapp"), aliases: ["WhatsApp", "Número de WhatsApp"] },
+      // client, no module. The manual form inside is MAI staff only. Hidden from the Dueño while this
+      // server has no Meta configuration: today the page would tell a business already connected
+      // through n8n (Gallery) that it is not connected.
+      p("inbox.channels.manage") && !isDefault && (isAgency || metaConfigured) && { id: "whatsapp", label: "Conexión de WhatsApp", href: c("/whatsapp"), aliases: ["WhatsApp", "Número de WhatsApp"] },
     ],
     agency: [isAgency && !isDefault && { id: "modules", label: "Módulos del negocio", href: c("/modules"), aliases: ["Módulos"] }],
   };
