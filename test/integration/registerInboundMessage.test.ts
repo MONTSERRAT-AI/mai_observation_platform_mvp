@@ -37,7 +37,7 @@ test('first customer message: registered, contact created, origin + sale evaluat
     assert.equal(r.message.sender, 'user'); assert.equal(r.message.status, 'received');
     const linked = (await query<{ contact_id: string }>(`SELECT contact_id FROM conversations WHERE id=$1`, [r.conversation.id])).rows[0].contact_id;
     assert.deepStrictEqual(r.effects, {
-      crmSkipped: null, contact: 'done', contactId: linked, attribution: 'none', username: 'done', origin: 'done', pipeline: 'done', error: null,
+      crmSkipped: null, contact: 'done', contactId: linked, attribution: 'none', username: 'done', origin: 'done', pipeline: 'done', failures: [],
     });
   } finally { await cleanupTenant(s.tenantId); }
 });
@@ -95,7 +95,7 @@ test('bot message and CRM-off client: the CRM block is skipped with its reason',
   } finally { await cleanupTenant(on.s.tenantId); await cleanupTenant(off.s.tenantId); }
 });
 
-test('a real failure (username write) is reported as failed; origin and sale are skipped; the message stays', async () => {
+test('a real failure (username write) is reported as failed; origin and sale STILL run (saas-2.5); the message stays', async () => {
   const { s, input } = await setup();
   const name = `saas23_fail_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
   await query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -106,9 +106,11 @@ test('a real failure (username write) is reported as failed; origin and sale are
     assert.ok(r.ok);
     assert.equal(r.effects.contact, 'done');
     assert.equal(r.effects.username, 'failed');
-    assert.equal(r.effects.origin, 'skipped');
-    assert.equal(r.effects.pipeline, 'skipped');
-    assert.match(r.effects.error ?? '', /forced failure/);
+    assert.equal(r.effects.origin, 'done');
+    assert.equal(r.effects.pipeline, 'done');
+    assert.equal(r.effects.failures.length, 1);
+    assert.equal(r.effects.failures[0].effect, 'username');
+    assert.match(r.effects.failures[0].error, /forced failure/);
     const n = (await query<{ n: number }>(`SELECT count(*)::int n FROM handoff_messages WHERE id=$1`, [r.message.id])).rows[0].n;
     assert.equal(n, 1);
   } finally {

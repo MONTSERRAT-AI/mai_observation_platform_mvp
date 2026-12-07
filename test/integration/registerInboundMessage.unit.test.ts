@@ -83,7 +83,7 @@ test('full path: effects run in the route\'s order and the typed result says wha
   assert.ok(r.ok);
   assert.equal(r.message.id, 'msg-1'); assert.equal(r.conversation.id, 'conv-1'); assert.equal(r.deduped, false);
   assert.deepStrictEqual(r.effects, {
-    crmSkipped: null, contact: 'done', contactId: 'contact-1', attribution: 'done', username: 'done', origin: 'done', pipeline: 'done', error: null,
+    crmSkipped: null, contact: 'done', contactId: 'contact-1', attribution: 'done', username: 'done', origin: 'done', pipeline: 'done', failures: [],
   });
   assert.deepStrictEqual(logged, []);
 });
@@ -117,7 +117,7 @@ test('linked conversation, no identities, no referral: CRM block skipped (no CRM
   assert.deepStrictEqual(calls, ['getOrCreateConversation', 'insertMessage', 'parseReferral']);
   assert.ok(r.ok);
   assert.deepStrictEqual(r.effects, {
-    crmSkipped: 'nothing_to_do', contact: 'skipped', contactId: 'contact-0', attribution: 'skipped', username: 'skipped', origin: 'skipped', pipeline: 'skipped', error: null,
+    crmSkipped: 'nothing_to_do', contact: 'skipped', contactId: 'contact-0', attribution: 'skipped', username: 'skipped', origin: 'skipped', pipeline: 'skipped', failures: [],
   });
 });
 
@@ -168,29 +168,53 @@ test('no username sent: the username write is not attempted', async () => {
 
 // ── each effect failing ──────────────────────────────────────────────────────────────────────
 
-for (const [failing, field, ranBefore] of [
-  ['isClientModuleEnabled', null, ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled']],
-  ['ensureContact', 'contact', ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled', 'ensureContact']],
-  ['ingestLiveReferral', 'attribution', ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled', 'ensureContact', 'ingestLiveReferral']],
-  ['setUsername', 'username', ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled', 'ensureContact', 'ingestLiveReferral', 'setUsername']],
-  ['ensureInboundOrigin', 'origin', ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled', 'ensureContact', 'ingestLiveReferral', 'setUsername', 'ensureInboundOrigin']],
-  ['pipeline', 'pipeline', ALL],
+// saas-2.5 (changed on purpose): each effect fails ON ITS OWN — it is recorded with its name and the
+// effects after it still run. Only a missing contact (first message) or an unknown CRM switch stops them.
+const BEFORE_CRM = ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled'];
+for (const [failing, field, ran, done] of [
+  ['isClientModuleEnabled', 'crm_check', BEFORE_CRM, []],
+  ['ensureContact', 'contact', [...BEFORE_CRM, 'ensureContact'], []],
+  ['ingestLiveReferral', 'attribution', ALL, ['username', 'origin', 'pipeline']],
+  ['setUsername', 'username', ALL, ['attribution', 'origin', 'pipeline']],
+  ['ensureInboundOrigin', 'origin', ALL, ['attribution', 'username', 'pipeline']],
+  ['pipeline', 'pipeline', ALL, ['attribution', 'username', 'origin']],
 ] as const) {
-  test(`${failing} throws → registration still succeeds, the later effects are skipped, the failure is logged + counted`, async () => {
+  test(`${failing} throws → registration succeeds, the failure is recorded as «${field}», the other effects still run`, async () => {
     behavior[failing] = 'throw';
     const r = await registerInboundMessage(input({ metadata: { referral_source_id: '123' }, whatsappUsername: 'ana' }));
-    assert.deepStrictEqual(calls, ranBefore);
+    assert.deepStrictEqual(calls, ran);
     assert.ok(r.ok);
     assert.equal(r.message.id, 'msg-1');
-    assert.match(r.effects.error ?? '', new RegExp(`forced ${failing} failure`));
-    if (field) assert.equal(r.effects[field], 'failed');
-    const order = ['contact', 'attribution', 'username', 'origin', 'pipeline'] as const;
-    for (const later of order.slice(field ? order.indexOf(field) + 1 : 0)) assert.equal(r.effects[later], 'skipped', `${later} skipped`);
+    assert.equal(r.effects.failures.length, 1);
+    assert.equal(r.effects.failures[0].effect, field);
+    assert.match(r.effects.failures[0].error, new RegExp(`forced ${failing} failure`));
+    if (field !== 'crm_check') assert.equal(r.effects[field], 'failed');
+    for (const e of done) assert.equal(r.effects[e], 'done', `${e} still done`);
     assert.equal(logged.length, 1);
-    assert.deepStrictEqual(logged[0].context, { conversationId: 'conv-1', clientId: 'client-1', messageId: 'msg-1' });
+    assert.deepStrictEqual(logged[0].context, { conversationId: 'conv-1', clientId: 'client-1', messageId: 'msg-1', effect: field });
     assert.match(String(logged[0].err), new RegExp(`forced ${failing} failure`));
   });
 }
+
+test('contact enrichment fails on an already-LINKED conversation → the other effects run on the linked contact', async () => {
+  conversationContactId = 'contact-linked';
+  behavior.ensureContact = 'throw';
+  const r = await registerInboundMessage(input({ identities: [{ kind: 'phone', value: '+573001234567' }], whatsappUsername: 'ana' }));
+  assert.deepStrictEqual(calls, ['getOrCreateConversation', 'insertMessage', 'parseReferral', 'isClientModuleEnabled', 'ensureContact', 'setUsername', 'ensureInboundOrigin', 'pipeline']);
+  assert.ok(r.ok);
+  assert.equal(r.effects.contact, 'failed');
+  assert.equal(r.effects.contactId, 'contact-linked');
+  assert.equal((args.setUsername as unknown[])[2], 'contact-linked');
+  assert.deepStrictEqual([r.effects.username, r.effects.origin, r.effects.pipeline], ['done', 'done', 'done']);
+});
+
+test('two effects failing are both recorded, in order', async () => {
+  behavior.ingestLiveReferral = 'throw'; behavior.ensureInboundOrigin = 'throw';
+  const r = await registerInboundMessage(input({ metadata: { referral_source_id: '123' }, whatsappUsername: 'ana' }));
+  assert.ok(r.ok);
+  assert.deepStrictEqual(r.effects.failures.map((f) => f.effect), ['attribution', 'origin']);
+  assert.deepStrictEqual([r.effects.username, r.effects.pipeline], ['done', 'done']);
+});
 
 test('the conversation get-or-create throws → the call rejects; nothing else runs', async () => {
   behavior.getOrCreateConversation = 'throw';

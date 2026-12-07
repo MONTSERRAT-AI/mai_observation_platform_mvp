@@ -35,10 +35,25 @@ import { logger } from '../logger.js';
  *        d. contact origin from its FIRST inbound message (self-healing, idempotent);
  *        e. open/reopen the sale (pipeline hook; swallows and counts its own errors).
  *
- * Failure behavior (kept exactly): 1 and 2 are not caught — a failure there throws to the caller
- * (the message did not register). Step 3 is ONE fail-safe block: the message is already stored, so
- * any failure in a–d is logged + counted and the rest of a–e is skipped; the call still succeeds.
- * Each write keeps its own transaction (no new transaction boundaries).
+ * Failure behavior: 1 and 2 are not caught — a failure there throws to the caller (the message did
+ * not register). Step 3 never fails the call: the message is already stored.
+ *
+ * saas-2.5 — INDEPENDENT EFFECTS. Each effect of step 3 succeeds or fails on its own: a failure is
+ * recorded with the effect's name (result `failures`, a structured `registration_effect_failed` log
+ * line and a per-effect counter) and the effects after it still run. What still has to stay
+ * together, and why:
+ *   - the message row and the conversation's time marks: one transaction (insertMessage), so the
+ *     24-hour window mark can never lag a stored message;
+ *   - each effect is atomic in itself, with its own transaction as before: the ad, its touch, the
+ *     timeline event and the latest-touch pointer (ingestLiveReferral); the username and its
+ *     change event; the origin and its touch pointers; the sale and its stage event. None of them
+ *     can be left half-written;
+ *   - b–e all need the contact. If resolving it fails on a conversation that is already linked,
+ *     they run on the linked contact; on a first message there is no contact, so they are skipped
+ *     (recorded as the contact failure, never guessed);
+ *   - the sale (e) runs after attribution (b) because it reads the touch b wrote. If b failed, e
+ *     still runs and may open the sale without the ad as its origin (the contact's origin still
+ *     says meta_ad from the message's own referral); that is the price of not losing the sale.
  *
  * saas-2.5 — TRUE IDEMPOTENCY. A message id already registered in the conversation changes nothing:
  * step 3 does NOT run again (no second contact enrichment, username refresh, origin or sale
@@ -99,9 +114,16 @@ export function checkRegistrationIdentifiers(input: {
   return null;
 }
 
-/** What happened to one CRM-block effect. `skipped` = not attempted (not needed, or an earlier
- *  step of the fail-safe block failed). */
+/** What happened to one CRM-block effect. `skipped` = not attempted (not needed, or there is no
+ *  contact to apply it to). */
 export type EffectStatus = 'done' | 'skipped' | 'failed';
+
+/** The effects that can fail on their own (`crm_check` = reading whether CRM is on). */
+export type RegistrationEffectName = 'crm_check' | 'contact' | 'attribution' | 'username' | 'origin' | 'pipeline';
+export interface RegistrationEffectFailure {
+  effect: RegistrationEffectName;
+  error: string;
+}
 
 export type CrmBlockSkipReason =
   | 'not_customer_message' // sender is the bot
@@ -123,8 +145,8 @@ export interface RegistrationEffects {
   origin: EffectStatus;
   /** The pipeline hook never throws (it counts its own failures), so it is `done` once called. */
   pipeline: EffectStatus;
-  /** The error that tripped the fail-safe block, if any (already logged + counted). */
-  error: string | null;
+  /** saas-2.5: every effect that failed, in order (each one already logged + counted). */
+  failures: RegistrationEffectFailure[];
 }
 
 export type RegisterInboundMessageResult =
@@ -166,7 +188,7 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
 
   const effects: RegistrationEffects = {
     crmSkipped: null, contact: 'skipped', contactId: conv.contact_id, attribution: 'skipped',
-    username: 'skipped', origin: 'skipped', pipeline: 'skipped', error: null,
+    username: 'skipped', origin: 'skipped', pipeline: 'skipped', failures: [],
   };
 
   // saas-2.5 true idempotency: a repeat changes nothing — the first registration already ran (or is
@@ -190,61 +212,109 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
   } else if (!(conv.contact_id === null || hasIdentities || referral.present)) {
     effects.crmSkipped = 'nothing_to_do';
   } else {
-    // The fail-safe block: the message is already stored — neither contact resolution NOR
-    // attribution may fail the registration. `step` names the effect running when a throw lands.
-    let step: 'crm_check' | 'contact' | 'attribution' | 'username' | 'origin' | 'pipeline' = 'crm_check';
-    try {
-      if (await isClientModuleEnabled(tenantId, clientId, 'crm')) {
-        let contactId = conv.contact_id;
-        effects.contact = 'existing';
-        if (conv.contact_id === null || hasIdentities) {
-          step = 'contact';
-          const resolved = await ensureContactForInboundMessage(tenantId, clientId, conv.id, input.conversationRef, input.identityLabel ?? 'conversation', input.identities);
-          contactId = resolved.contactId;
-          effects.contact = 'done';
-          effects.contactId = contactId;
-        }
-        if (contactId) {
-          // AT-1 §3: register the ad + write the touch for a referral message (idempotent). Each
-          // attribution step runs on its OWN transaction, so a failure never touches the message.
-          step = 'attribution';
-          if (referral.present && referral.ok) {
-            await ingestLiveReferral({ tenantId, clientId, contactId, conversationId: conv.id, messageId: message.id, occurredAt: input.occurredAt, referral: referral.value });
-            effects.attribution = 'done';
-          } else if (referral.present && !referral.ok) {
-            recordAttributionFailure({ messageId: message.id, clientId, reason: referral.reason });
-            effects.attribution = 'invalid';
-          } else {
-            effects.attribution = 'none';
-          }
-          // JP-3: record/refresh the visible WhatsApp username on the resolved contact (never a match
-          // key — the contact is already resolved by phone/BSUID above).
-          if (input.whatsappUsername !== undefined) {
-            step = 'username';
-            await setContactWhatsappUsername(tenantId, clientId, contactId, input.whatsappUsername);
-            effects.username = 'done';
-          }
-          // AT-1: set the contact's origin from its FIRST inbound message — regardless of which path
-          // created the row. Self-healing + idempotent: a settled origin is left untouched.
-          step = 'origin';
-          await ensureInboundOrigin({ tenantId, clientId, contactId });
-          effects.origin = 'done';
-          // PL-1 §2: open/reopen the contact's sale. Runs AFTER attribution so an ad touch on this
-          // message already exists to read. Self-contained fail-safe (never throws).
-          step = 'pipeline';
-          await pipelineOnInboundMessage({ tenantId, clientId, contactId, conversationId: conv.id, messageId: message.id });
-          effects.pipeline = 'done';
-        }
-      } else {
-        effects.crmSkipped = 'crm_disabled';
-      }
-    } catch (err) {
-      if (step !== 'crm_check') effects[step] = 'failed';
-      effects.error = String(err);
-      recordAttributionFailure({ conversationId: conv.id, clientId, messageId: message.id }, err);
-      logger.warn({ err: String(err), conversationId: conv.id, clientId }, 'D-2/I-1/AT-1: contact resolve/enrich/attribution failed; message push unaffected');
-    }
+    await runCrmEffects(input, conv, message.id, referral, hasIdentities, effects);
   }
 
   return { ok: true, conversation: conv, message, deduped, effects };
+}
+
+const effectFailureCounts: Record<RegistrationEffectName, number> = {
+  crm_check: 0, contact: 0, attribution: 0, username: 0, origin: 0, pipeline: 0,
+};
+/** Failed registration effects seen by this process, per effect (per-process, resets on restart). */
+export function getRegistrationEffectFailureCounts(): Readonly<Record<RegistrationEffectName, number>> {
+  return { ...effectFailureCounts };
+}
+
+/**
+ * Step 3, the CRM effects of a NEW customer message. Each effect runs on its own: a failure is
+ * recorded and the next effect still runs (see the saas-2.5 note at the top for what stays together).
+ */
+async function runCrmEffects(
+  input: RegisterInboundMessageInput,
+  conv: ConversationRow,
+  messageId: string,
+  referral: ReturnType<typeof parseReferral>,
+  hasIdentities: boolean,
+  effects: RegistrationEffects,
+): Promise<void> {
+  const { tenantId, clientId } = input;
+  const fail = (effect: RegistrationEffectName, err: unknown): void => {
+    effects.failures.push({ effect, error: String(err) });
+    if (effect !== 'crm_check') effects[effect] = 'failed';
+    effectFailureCounts[effect] += 1;
+    // The pre-2.5 health counter (attribution health route) keeps counting every CRM-effect failure.
+    recordAttributionFailure({ conversationId: conv.id, clientId, messageId, effect }, err);
+    logger.warn({ event: 'registration_effect_failed', effect, err: String(err), conversationId: conv.id, clientId, messageId },
+      'registration: one effect failed; the message and the other effects are unaffected');
+  };
+
+  let crmOn: boolean;
+  try {
+    crmOn = await isClientModuleEnabled(tenantId, clientId, 'crm');
+  } catch (err) {
+    fail('crm_check', err); // unknown whether CRM is on: nothing may be written to it
+    return;
+  }
+  if (!crmOn) {
+    effects.crmSkipped = 'crm_disabled';
+    return;
+  }
+
+  // a. contact + identities + link. A failure keeps the conversation's existing contact, if any.
+  let contactId = conv.contact_id;
+  effects.contact = 'existing';
+  if (conv.contact_id === null || hasIdentities) {
+    try {
+      const resolved = await ensureContactForInboundMessage(tenantId, clientId, conv.id, input.conversationRef, input.identityLabel ?? 'conversation', input.identities);
+      contactId = resolved.contactId;
+      effects.contact = 'done';
+      effects.contactId = contactId;
+    } catch (err) {
+      fail('contact', err);
+    }
+  }
+  if (!contactId) return; // b–e need a contact; on a first message whose contact failed there is none
+
+  // b. AT-1 §3: the ad + touch for a referral message (idempotent, its own transaction).
+  if (referral.present && referral.ok) {
+    try {
+      await ingestLiveReferral({ tenantId, clientId, contactId, conversationId: conv.id, messageId, occurredAt: input.occurredAt, referral: referral.value });
+      effects.attribution = 'done';
+    } catch (err) {
+      fail('attribution', err);
+    }
+  } else if (referral.present && !referral.ok) {
+    recordAttributionFailure({ messageId, clientId, reason: referral.reason });
+    effects.attribution = 'invalid';
+  } else {
+    effects.attribution = 'none';
+  }
+
+  // c. JP-3: the visible WhatsApp username (never a match key).
+  if (input.whatsappUsername !== undefined) {
+    try {
+      await setContactWhatsappUsername(tenantId, clientId, contactId, input.whatsappUsername);
+      effects.username = 'done';
+    } catch (err) {
+      fail('username', err);
+    }
+  }
+
+  // d. AT-1: the contact's origin from its FIRST inbound message (self-healing, idempotent).
+  try {
+    await ensureInboundOrigin({ tenantId, clientId, contactId });
+    effects.origin = 'done';
+  } catch (err) {
+    fail('origin', err);
+  }
+
+  // e. PL-1 §2: open/reopen the sale, after b so this message's touch already exists to read. The
+  //    hook swallows and counts its own errors; the guard is for anything thrown around it.
+  try {
+    await pipelineOnInboundMessage({ tenantId, clientId, contactId, conversationId: conv.id, messageId });
+    effects.pipeline = 'done';
+  } catch (err) {
+    fail('pipeline', err);
+  }
 }

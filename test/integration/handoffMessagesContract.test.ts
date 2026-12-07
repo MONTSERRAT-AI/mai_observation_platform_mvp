@@ -740,38 +740,40 @@ test('D1 contact creation fails → still 201 with the same body; message stored
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('D2 the ad write fails → 201; contact created and linked, but username, origin and sale are skipped (same fail-safe block)', async () => {
+test('D2 the ad write fails → 201; contact created and linked; username, origin and sale STILL run (saas-2.5: independent effects)', async () => {
   const c = await setup();
   try {
     const r = await withFailure(c.s.tenantId, 'ads', 'INSERT', null, () => call(c, base(c, { metadata: AD_META, whatsapp_username: 'ana' })));
     assert.equal(r.status, 201);
-    const ct = await one(`SELECT origin_kind, whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]);
-    assert.deepStrictEqual(ct, { origin_kind: null, whatsapp_username: null });
-    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    const ct = await one(`SELECT origin_kind, whatsapp_username, first_touch_id FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]);
+    // The origin still comes from the message's own referral; there is no touch to point at.
+    assert.deepStrictEqual(ct, { origin_kind: 'meta_ad', whatsapp_username: 'ana', first_touch_id: null });
+    assert.equal(await count(`SELECT count(*)::int n FROM attribution_touches WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 1, 'the sale opens without the ad');
     snaps.match('D2', r.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('D3 the username write fails → 201; origin and sale are skipped', async () => {
+test('D3 the username write fails → 201; origin and sale STILL run (saas-2.5: independent effects)', async () => {
   const c = await setup();
   try {
     const r = await withFailure(c.s.tenantId, 'contacts', 'UPDATE OF whatsapp_username', 'OLD.whatsapp_username IS DISTINCT FROM NEW.whatsapp_username',
       () => call(c, base(c, { whatsapp_username: 'ana' })));
     assert.equal(r.status, 201);
-    assert.equal((await one(`SELECT origin_kind FROM contacts WHERE tenant_id=$1`, [c.s.tenantId])).origin_kind, null);
-    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    assert.deepStrictEqual(await one(`SELECT origin_kind, whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]), { origin_kind: 'unknown', whatsapp_username: null });
+    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 1);
     snaps.match('D3', r.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });
 
-test('D4 the origin write fails → 201; username kept, sale skipped', async () => {
+test('D4 the origin write fails → 201; username kept, the sale STILL opens (saas-2.5: independent effects)', async () => {
   const c = await setup();
   try {
     const r = await withFailure(c.s.tenantId, 'contacts', 'UPDATE OF origin_kind', 'OLD.origin_kind IS DISTINCT FROM NEW.origin_kind',
       () => call(c, base(c, { whatsapp_username: 'ana' })));
     assert.equal(r.status, 201);
-    assert.equal((await one(`SELECT whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId])).whatsapp_username, 'ana');
-    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 0);
+    assert.deepStrictEqual(await one(`SELECT origin_kind, whatsapp_username FROM contacts WHERE tenant_id=$1`, [c.s.tenantId]), { origin_kind: null, whatsapp_username: 'ana' });
+    assert.equal(await count(`SELECT count(*)::int n FROM opportunities WHERE tenant_id=$1`, [c.s.tenantId]), 1);
     snaps.match('D4', r.effects);
   } finally { await cleanupTenant(c.s.tenantId); }
 });
