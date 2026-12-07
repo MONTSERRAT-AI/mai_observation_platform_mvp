@@ -3,15 +3,15 @@
  * before the resolver and the resolver itself (src/conversations/owner.ts), as one SQL script.
  * The resolver part is generated from the live code, so the check can never drift from it.
  *
- *   npx tsx src/scripts/ownerEqualitySql.ts > /tmp/owner-equality.sql
- *   psql "$DATABASE_URL" -X -f /tmp/owner-equality.sql      # BEGIN READ ONLY … ROLLBACK
+ *   npx tsx src/scripts/ownerEqualitySql.ts > scripts/saas/owner-equality-check.sql            (regenerate)
+ *   scripts/saas/run-check.sh staging owner-equality   # how to run it: scripts/saas/README.md
  *
  * Output: one row per reader family — total, equal, different, unresolved — plus the differing
  * conversations' ids and reasons (ids only, never message text or identities).
  */
 import { conversationOwnerLateral } from '../conversations/owner.js';
 
-// The legacy rules, copied from the code as it was before saas-2.1 (see docs/saas/saas-2.1-equality-check.sql).
+// The legacy rules, copied from the code as it was before saas-2.1 (see scripts/saas/owner-equality-check.sql).
 const LEGACY_CANONICAL = `(SELECT w.client_id FROM workflows w
    WHERE w.tenant_id = c.tenant_id AND w.n8n_workflow_id = c.n8n_workflow_id
    ORDER BY w.last_synced_at DESC NULLS LAST LIMIT 1)`;
