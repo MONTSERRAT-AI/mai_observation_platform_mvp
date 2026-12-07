@@ -11,6 +11,9 @@ import { parseReferral, ingestLiveReferral, ensureInboundOrigin, recordAttributi
 import { pipelineOnInboundMessage } from '../pipeline/hooks.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../identity/sentinel.js';
 import { logger } from '../logger.js';
+import { withTransaction } from '../db/client.js';
+import { associateChannelConversation } from '../db/repositories/inboxChannels.js';
+import { stampConversationOwner } from '../conversations/owner.js';
 
 /**
  * saas-2.3 — THE single registration of a conversation message and its side effects.
@@ -91,6 +94,13 @@ export interface RegisterInboundMessageInput {
   identities?: IdentityInput[];
   /** The visible WhatsApp username (JP-3). Display only. */
   whatsappUsername?: string;
+  /** saas-2.5: the WhatsApp profile name; seeds the name of a contact created by this message. */
+  profileName?: string | null;
+  /**
+   * saas-2.5: a NATIVE thread (namespace `inbox-channel:<account>`) is linked to its channel account
+   * so the owner resolver can answer for it. Never passed for a workflow namespace.
+   */
+  channelLink?: { accountId: string; recipientAddress: string };
 }
 
 export type RegistrationRefusalCode = 'invalid_conversation_ref' | 'invalid_identity';
@@ -172,7 +182,8 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
   if (refusal) return { ok: false, refusal };
 
   const { tenantId, clientId } = input;
-  const conv = await getOrCreateConversation(tenantId, input.threadNamespace, input.conversationRef);
+  let conv = await getOrCreateConversation(tenantId, input.threadNamespace, input.conversationRef);
+  if (input.channelLink) conv = await linkChannelConversation(input, conv, input.channelLink);
   const { message, deduped } = await insertMessage({
     tenantId,
     conversationId: conv.id,
@@ -266,7 +277,9 @@ async function runCrmEffects(
   effects.contact = 'existing';
   if (conv.contact_id === null || hasIdentities) {
     try {
-      const resolved = await ensureContactForInboundMessage(tenantId, clientId, conv.id, input.conversationRef, input.identityLabel ?? 'conversation', input.identities);
+      // The profile name is passed only when the native entry has one, so the n8n call is unchanged.
+      const resolved = await ensureContactForInboundMessage(tenantId, clientId, conv.id, input.conversationRef, input.identityLabel ?? 'conversation', input.identities,
+        ...(input.profileName ? [input.profileName] : []));
       contactId = resolved.contactId;
       effects.contact = 'done';
       effects.contactId = contactId;
@@ -317,4 +330,92 @@ async function runCrmEffects(
   } catch (err) {
     fail('pipeline', err);
   }
+}
+
+/**
+ * saas-2.5: link a native thread to its channel account (idempotent) and, once linked, stamp the
+ * owner columns — the resolver answers «native» only after the link exists. A conversation already
+ * linked to ANOTHER account or recipient is refused: registering there would mix two numbers.
+ */
+async function linkChannelConversation(
+  input: RegisterInboundMessageInput,
+  conv: ConversationRow,
+  link: { accountId: string; recipientAddress: string },
+): Promise<ConversationRow> {
+  return withTransaction(async (db) => {
+    const linked = await associateChannelConversation(db, {
+      tenantId: input.tenantId, clientId: input.clientId, accountId: link.accountId, conversationId: conv.id, recipientAddress: link.recipientAddress,
+    });
+    if (!linked) throw new Error('registration: the conversation is linked to another channel account or recipient');
+    if (conv.client_id !== null) return conv;
+    const stamped = await stampConversationOwner(input.tenantId, conv.id, db);
+    return stamped ? { ...conv, client_id: stamped.client_id, channel_account_id: stamped.channel_account_id } : conv;
+  });
+}
+
+// ── Edits and deletions (saas-2.5, design §9.1: «se registra como evento del mensaje original») ──
+
+export interface RegisterMessageUpdateInput {
+  tenantId: string;
+  threadNamespace: string;
+  conversationRef: string;
+  /** The wamid of the message the customer edited or deleted. */
+  originalMessageId: string;
+  /** The wamid of the edit/revoke event (dedup key). */
+  updateId: string;
+  action: 'edit' | 'revoke';
+  /** New text / type of an edit; null for a deletion. */
+  text: string | null;
+  contentType: string | null;
+  occurredAt: Date;
+}
+
+export type RegisterMessageUpdateResult =
+  | { status: 'applied' | 'duplicate'; messageId: string }
+  | { status: 'original_not_found' };
+
+const MAX_EDITS_KEPT = 10;
+const MAX_UPDATE_IDS_KEPT = 20;
+
+/**
+ * Record an edit or a deletion ON the original customer message, never as a new message: it is not
+ * a new turn, opens no window and runs no CRM effect. The original text is kept; the edit history
+ * (last 10) and the deletion mark go to metadata.whatsapp_update so the Inbox can show them later.
+ * Idempotent by the update's own id. When the original is not registered (n8n never stored that
+ * type, or it has not arrived yet) nothing is written and the caller counts it — a placeholder row
+ * would block the real message when it arrives.
+ */
+export async function registerMessageUpdate(input: RegisterMessageUpdateInput): Promise<RegisterMessageUpdateResult> {
+  return withTransaction(async (db) => {
+    const found = await db.query<{ id: string; metadata: Record<string, unknown> | null }>(
+      `SELECT m.id, m.metadata
+         FROM handoff_messages m
+         JOIN conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id
+        WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND c.conversation_ref = $3
+          AND m.external_message_id = $4 AND m.sender = 'user'
+        FOR UPDATE OF m`,
+      [input.tenantId, input.threadNamespace, input.conversationRef, input.originalMessageId],
+    );
+    const row = found.rows[0];
+    if (!row) return { status: 'original_not_found' };
+    const prev = (row.metadata?.whatsapp_update ?? {}) as { revoked_at?: string | null; edits?: Array<Record<string, unknown>>; update_ids?: string[] };
+    const ids = Array.isArray(prev.update_ids) ? prev.update_ids : [];
+    if (ids.includes(input.updateId)) return { status: 'duplicate', messageId: row.id };
+    const at = input.occurredAt.toISOString();
+    const edits = Array.isArray(prev.edits) ? prev.edits : [];
+    const next = {
+      revoked_at: input.action === 'revoke' ? (prev.revoked_at ?? at) : (prev.revoked_at ?? null),
+      edits: input.action === 'edit'
+        ? [...edits, { at, text: input.text, type: input.contentType }]
+            .sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-MAX_EDITS_KEPT)
+        : edits,
+      update_ids: [...ids, input.updateId].slice(-MAX_UPDATE_IDS_KEPT),
+    };
+    await db.query(
+      `UPDATE handoff_messages SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('whatsapp_update', $3::jsonb)
+        WHERE id = $1 AND tenant_id = $2`,
+      [row.id, input.tenantId, JSON.stringify(next)],
+    );
+    return { status: 'applied', messageId: row.id };
+  });
 }

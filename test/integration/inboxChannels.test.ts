@@ -52,7 +52,7 @@ test('official ingress is atomic/idempotent, preserves account identity and keep
   assert.equal(account!.state,'verification_pending');
   assert.ok(!JSON.stringify(account).includes('encrypted-fixture'));
   await query(`UPDATE inbox_channel_accounts SET last_verified_at=now()-interval '1 minute' WHERE id=$1`,[account!.id]);
-  const event={kind:'message' as const,phoneNumberId:phoneId,wabaId:waba,externalId:`wamid.${randomUUID()}`,senderAddress:'573005550142',senderName:'Miguel de prueba',text:'Necesito ayuda',contentType:'text',occurredAt:new Date()};
+  const event={kind:'message' as const,phoneNumberId:phoneId,wabaId:waba,externalId:`wamid.${randomUUID()}`,sender:{conversationRef:'573005550142',identities:[{kind:'phone' as const,value:'573005550142'}],name:'Miguel de prueba',username:null},type:'text',text:'Necesito ayuda',occurredAt:new Date(),referral:null,details:{},contextMessageId:null};
   const results=await Promise.all([ingestMetaEvent(event),ingestMetaEvent(event)]);
   assert.deepEqual(results.sort(),['duplicate','processed']);
   const link=(await query<{conversation_id:string}>(`SELECT conversation_id FROM inbox_channel_conversations WHERE account_id=$1`,[account!.id])).rows[0];
@@ -72,11 +72,11 @@ test('official ingress is atomic/idempotent, preserves account identity and keep
   // An early receipt correlates by opaque message id, never by a contact name or phone guess.
   const outbound=(await query<{id:string}>(`INSERT INTO handoff_messages(tenant_id,conversation_id,sender,text,status,occurred_at) VALUES($1,$2,'human_agent','Prueba sin enviar','sending',now()) RETURNING id`,[s.tenantId,link.conversation_id])).rows[0];
   const before=(await query<{at:Date}>(`SELECT last_user_message_at AS at FROM conversations WHERE id=$1`,[link.conversation_id])).rows[0].at;
-  const receipt={kind:'status' as const,phoneNumberId:phoneId,wabaId:waba,externalId:'wamid.outbound-test',status:'sent' as const,occurredAt:new Date(),callbackMessageId:outbound.id};
+  const receipt={kind:'status' as const,phoneNumberId:phoneId,wabaId:waba,externalId:'wamid.outbound-test',status:'sent' as const,occurredAt:new Date(),callbackMessageId:outbound.id,errorCode:null};
   assert.equal(await ingestMetaEvent(receipt),'processed');
   assert.equal((await query<{status:string}>('SELECT status FROM handoff_messages WHERE id=$1',[outbound.id])).rows[0].status,'sent');
   assert.equal((await query<{at:Date}>(`SELECT last_user_message_at AS at FROM conversations WHERE id=$1`,[link.conversation_id])).rows[0].at.getTime(),before.getTime());
-  const wrong=await withTransaction(db=>associateChannelConversation(db,{tenantId:s.tenantId,clientId:s.otherClientId,accountId:account!.id,conversationId:link.conversation_id,recipientAddress:event.senderAddress}));
+  const wrong=await withTransaction(db=>associateChannelConversation(db,{tenantId:s.tenantId,clientId:s.otherClientId,accountId:account!.id,conversationId:link.conversation_id,recipientAddress:event.sender.conversationRef}));
   assert.equal(wrong,false);
   assert.ok(await disconnectChannelAccount(s.tenantId,s.clientId,account!.id));
   assert.equal((await getConversationChannel(s.tenantId,s.clientId,link.conversation_id))!.state,'disconnected');

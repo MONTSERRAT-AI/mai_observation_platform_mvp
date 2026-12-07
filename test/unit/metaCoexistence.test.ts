@@ -63,14 +63,24 @@ test('history, contacts and app echoes cannot be mistaken for live customer even
   const removal=entry('account_update',{event:'PARTNER_REMOVED',waba_info:{waba_id:'999'}});
   assert.equal(parseMetaCoexistenceEvents(removal,now)[0].wabaId,'999');
 });
-test('edits, revokes and unsupported no-phone identities stay in a separate manual contract',()=>{
+// saas-2.5: edits, deletions and no-phone (BSUID) senders are parsed by the single entry; the
+// coexistence parser no longer queues any live `messages` item for manual review.
+test('edits, revokes and no-phone identities belong to the single entry, not the coexistence contract',()=>{
+  const bsuid='CO.ENT.11815799212886844830';
   for(const message of [
     {id:'edit-event',from:'573005550142',type:'edit',edit:{original_message_id:'original',message:{type:'text',text:{body:'Correction'}}}},
     {id:'revoke-event',from:'573005550142',type:'revoke',revoke:{original_message_id:'original'}},
-    {id:'bsuid-event',from_user_id:'CO.ENT.11815799212886844830',type:'text',text:{body:'Private'}}]){
+    {id:'bsuid-event',from_user_id:bsuid,type:'text',text:{body:'Private'}}]){
     const payload={object:'whatsapp_business_account',entry:[{id:'456',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:'321'},messages:[{...message,timestamp:String(now.getTime()/1000)}]}}]}]};
-    assert.deepEqual(parseMetaWebhookEvents(payload,now),[]);
-    assert.equal(parseMetaCoexistenceEvents(payload,now)[0].field,message.type==='text'?'unsupported_message':'message_update');
+    assert.deepEqual(parseMetaCoexistenceEvents(payload,now),[]);
+    const [event]=parseMetaWebhookEvents(payload,now);
+    if(message.type==='text'){
+      assert.equal(event.kind,'message');
+      if(event.kind==='message')assert.deepEqual(event.sender.identities,[{kind:'external',value:bsuid,label:'whatsapp_bsuid'}]);
+    }else{
+      assert.equal(event.kind,'update');
+      if(event.kind==='update'){assert.equal(event.action,message.type);assert.equal(event.originalMessageId,'original');assert.equal(event.text,message.type==='edit'?'Correction':null);}
+    }
   }
 });
 test('pricing is provider evidence only; unknown categories and recipient market do not become invented charges',()=>{

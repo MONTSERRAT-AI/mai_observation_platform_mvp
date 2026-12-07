@@ -13,20 +13,11 @@ export function parseMetaCoexistenceEvents(payload:unknown,now=new Date()):MetaC
     const entry=metaObject(rawEntry);
     for(const rawChange of metaList(entry.changes)){
       const change=metaObject(rawChange),value=metaObject(change.value),metadata=metaObject(value.metadata);
-      if(change.field==='messages'&&value.messaging_product==='whatsapp'&&typeof entry.id==='string'&&/^\d{1,80}$/.test(entry.id)&&typeof metadata.phone_number_id==='string'&&/^\d{1,80}$/.test(metadata.phone_number_id)){
-        for(const rawMessage of metaList(value.messages)){
-          const message=metaObject(rawMessage);
-          if(typeof message.id!=='string'||!message.id||message.id.length>240)continue;
-          const update=message.type==='edit'||message.type==='revoke';
-          const unsupported=!(typeof message.from==='string'&&/^[1-9]\d{6,14}$/.test(message.from));
-          if(!update&&!unsupported)continue;
-          const at=new Date(Number(message.timestamp)*1000);
-          if(!Number.isFinite(at.getTime())||at.getTime()>now.getTime()+60_000)continue;
-          const field=update?'message_update':'unsupported_message';
-          events.push({field,wabaId:entry.id,phoneNumberId:metadata.phone_number_id,value:{...value,messages:[message]},occurredAt:at,key:`${field}:${message.id}`});
-        }
-        continue;
-      }
+      // saas-2.5: live `messages` — including edits, deletions and senders without a phone (BSUID) —
+      // belong to the single native entry (src/inboxChannels/ingress.ts, design §2). This receiver no
+      // longer turns them into `message_update` / `unsupported_message` sync rows; rows already queued
+      // under those fields are still applied by coexistenceIngress.applySync.
+      if(change.field==='messages')continue;
       if(!['history','smb_app_state_sync','smb_message_echoes','account_update'].includes(String(change.field)))continue;
       // PARTNER_REMOVED's entry id is the partner business, NOT the removed WhatsApp account.
       const waba=change.field==='account_update'?metaObject(value.waba_info).waba_id??entry.id:entry.id;
