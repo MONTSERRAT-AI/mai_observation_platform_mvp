@@ -91,7 +91,13 @@ scripts/saas/test-number-override.sh --remove   # one POST /1079483095237963 wit
 > that picks the number.
 
 It runs under `railway run` with the staging web env, so the token, the app secret and the verify
-token stay in memory; the database is read only to get the test connection's encrypted token.
+token stay in memory. The database is read over a read-only session. **Since 2.7 the database follows
+Meta:** after an `--apply` or `--remove` that Meta confirms (the after-read shows the expected state),
+ONE statement records the route on the fixed test connection — `webhook_route = 'phone_override'` and
+`webhook_override_set_at = now()` on apply, `'app'` and NULL on remove — naming the fixed connection id
+AND the fixed number; any row count other than 1 is rolled back and the script exits 1. The entry
+watcher compares Meta with that record. `check` also prints whether the database agrees with Meta.
+Tests: `test/unit/saasTestNumberOverride.test.ts` and `test/integration/testNumberRoute.test.ts`.
 Output: HTTP codes, booleans and URL kinds (`staging`, `production`, `n8n`, `none`).
 
 A good `--apply`: `verify {"testNumberOverride":"staging","asExpected":true,"othersUntouched":true}`.

@@ -4,7 +4,7 @@ import type { MigrationBuilder } from 'node-pg-migrate';
  * saas-2.7 — turn log, business alerts and the entry watcher's state (design saas-1 §11.1, §12,
  * §5.4, appendix A-4 and A-7).
  *
- * ADDITIVE ONLY: six new tables and one view. Nothing existing is altered, and the migration writes
+ * ADDITIVE ONLY: eight new tables and one view. Nothing existing is altered, and the migration writes
  * no rows. Nothing writes to the turn tables yet (the engine, piece 3.4, will); alerts and the
  * watcher's state are written by this piece's worker loops.
  *
@@ -27,10 +27,13 @@ import type { MigrationBuilder } from 'node-pg-migrate';
  *    tenant_id / client_id are NULL for installation-wide alerts (the Meta app's subscription,
  *    payloads for unknown numbers, health). `kind` is validated by format here and by the catalog in
  *    code (src/alerts/catalog.ts), so later pieces add kinds without a migration.
- *  - ops_alert_notifications: every email attempt for an alert (sent / failed / skipped), so «one
- *    email, no repeat within the cooldown» is provable. Recipients are a COUNT, never addresses.
- *  - The appendix's ops_alert_recipients table is NOT created: the operator decided the on-call list
- *    comes from a variable (OPS_ALERT_EMAILS).
+ *  - ops_alert_notifications: every email attempt for an alert and audience (sent / failed /
+ *    skipped), so «one email, no repeat within the cooldown» is provable. Recipients are a COUNT here,
+ *    never addresses.
+ *  - ops_alert_recipients: who receives the emails, edited in MAI («Alertas») by MAI's platform
+ *    administrators. Scope 'mai_team' receives every alert; scope 'client' receives only that client's
+ *    alerts (ready, no owner screen yet). One address per scope target, stored lower-case.
+ *  - ops_alert_recipients_audit: every addition and removal, who did it and when. Insert-only.
  *
  * WATCHER (§5.4)
  *  - entry_watch_state: the last observation per watched subject (a number's override, a WABA's
@@ -198,9 +201,62 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
       reason text CHECK (reason IS NULL OR char_length(reason) <= 120),
       provider_message_id text CHECK (provider_message_id IS NULL OR char_length(provider_message_id) <= 200),
       recipients integer NOT NULL DEFAULT 0 CHECK (recipients >= 0),
+      -- Which list the attempt went to: the MAI team, or the alert's client's own recipients.
+      audience text NOT NULL DEFAULT 'mai_team' CHECK (audience IN ('mai_team','client')),
       created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX ops_alert_notifications_alert_idx ON ops_alert_notifications (alert_id, created_at DESC);
+
+    CREATE TABLE ops_alert_recipients (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      scope text NOT NULL CHECK (scope IN ('mai_team','client')),
+      tenant_id uuid,
+      client_id uuid,
+      email text NOT NULL CHECK (char_length(email) <= 254 AND email = lower(email) AND email ~ '^[^\\s@<>"]{1,64}@[a-z0-9.-]{1,190}\\.[a-z]{2,24}$'),
+      created_by text REFERENCES "user"(id) ON DELETE SET NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      -- 'mai_team' has no tenant or client; 'client' has both.
+      CONSTRAINT ops_alert_recipients_scope_target CHECK (
+        (scope = 'mai_team' AND tenant_id IS NULL AND client_id IS NULL)
+        OR (scope = 'client' AND tenant_id IS NOT NULL AND client_id IS NOT NULL)),
+      CONSTRAINT ops_alert_recipients_client_fk FOREIGN KEY (client_id, tenant_id)
+        REFERENCES clients(id, tenant_id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX ops_alert_recipients_team_email ON ops_alert_recipients (email) WHERE scope = 'mai_team';
+    CREATE UNIQUE INDEX ops_alert_recipients_client_email ON ops_alert_recipients (client_id, email) WHERE scope = 'client';
+
+    CREATE TABLE ops_alert_recipients_audit (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      environment text NOT NULL CHECK (environment IN ('production','staging')),
+      actor_user_id text REFERENCES "user"(id) ON DELETE SET NULL,
+      actor_name text CHECK (actor_name IS NULL OR char_length(actor_name) <= 200),
+      action text NOT NULL CHECK (action IN ('added','removed')),
+      -- The recipient row as it was (the row itself is deleted on removal, so no foreign key).
+      recipient_id uuid NOT NULL,
+      scope text NOT NULL CHECK (scope IN ('mai_team','client')),
+      tenant_id uuid,
+      client_id uuid,
+      email text NOT NULL CHECK (char_length(email) <= 254),
+      CONSTRAINT ops_alert_recipients_audit_client_fk FOREIGN KEY (client_id, tenant_id)
+        REFERENCES clients(id, tenant_id) ON DELETE CASCADE
+    );
+    CREATE INDEX ops_alert_recipients_audit_recent_idx ON ops_alert_recipients_audit (created_at DESC);
+
+    -- Insert-only (same rule as client_assistant_settings_audit): a person or the app can only add
+    -- rows; a foreign-key action (client deleted → CASCADE, user deleted → SET NULL) runs deeper.
+    CREATE FUNCTION ops_alert_recipients_audit_insert_only() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        IF pg_trigger_depth() <= 1 THEN
+          RAISE EXCEPTION 'ops_alert_recipients_audit is insert-only (% refused)', TG_OP
+            USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+      END $$;
+    CREATE TRIGGER ops_alert_recipients_audit_insert_only
+      BEFORE UPDATE OR DELETE ON ops_alert_recipients_audit
+      FOR EACH ROW EXECUTE FUNCTION ops_alert_recipients_audit_insert_only();
 
     CREATE TABLE entry_watch_state (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -239,6 +295,9 @@ export async function down(pgm: MigrationBuilder): Promise<void> {
   pgm.sql(`
     DROP TABLE IF EXISTS ops_heartbeats;
     DROP TABLE IF EXISTS entry_watch_state;
+    DROP TABLE IF EXISTS ops_alert_recipients_audit;
+    DROP FUNCTION IF EXISTS ops_alert_recipients_audit_insert_only();
+    DROP TABLE IF EXISTS ops_alert_recipients;
     DROP TABLE IF EXISTS ops_alert_notifications;
     DROP TABLE IF EXISTS ops_alerts;
     DROP VIEW IF EXISTS agent_usage_monthly;

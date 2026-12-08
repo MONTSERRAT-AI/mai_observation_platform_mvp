@@ -1,14 +1,15 @@
-import { fetchForAlertEmail, isEgressBlockedError, opsAlertRecipients } from '../egress.js';
+import { fetchForAlertEmail, isEgressBlockedError, type AlertEmailAudience } from '../egress.js';
 
 /**
- * saas-2.7 — the on-call email of business alerts, through Resend's REST API (no SDK).
+ * saas-2.7 — the email of business alerts, through Resend's REST API (no SDK). The recipients come
+ * from ops_alert_recipients (src/alerts/recipients.ts), one audience per call.
  *
  *  - Test runs (NODE_ENV=test or TEST_DATABASE_URL set) NEVER reach the network: the email is
  *    recorded in an in-process outbox (CLAUDE.md: tests never send real email).
- *  - Without RESEND_API_KEY + INVITE_FROM_EMAIL, or with an empty OPS_ALERT_EMAILS, nothing is sent
- *    ('not_configured'); the notifier then stays idle.
- *  - Otherwise the one door is `fetchForAlertEmail` (src/egress.ts): Resend's emails endpoint only, and in
- *    staging only when every recipient is on OPS_ALERT_EMAILS.
+ *  - Without RESEND_API_KEY + INVITE_FROM_EMAIL nothing is sent ('not_configured'); the notifier
+ *    then stays idle.
+ *  - Otherwise the one door is `fetchForAlertEmail` (src/egress.ts): Resend's emails endpoint only, and
+ *    in staging only the MAI team's audience.
  * The API key travels only in the Authorization header and is never logged or returned.
  */
 
@@ -23,6 +24,7 @@ export type MailResult =
   | { ok: false; code: 'not_configured' | 'staging_blocked' | 'rejected' | 'unavailable'; detail?: string; recipients: number };
 
 export interface RecordedAlertEmail extends AlertEmail {
+  audience: AlertEmailAudience;
   to: string[];
   at: number;
 }
@@ -43,18 +45,21 @@ export function isTestRunEnv(env: NodeJS.ProcessEnv): boolean {
   return env.NODE_ENV === 'test' || Boolean(env.TEST_DATABASE_URL);
 }
 
-/** True when an email could be attempted (key, sender and at least one on-call address). */
+/** True when an email could be attempted (Resend key and sender; a test run records instead). */
 export function alertEmailConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (opsAlertRecipients(env).length === 0) return false;
   return isTestRunEnv(env) || Boolean(env.RESEND_API_KEY && env.INVITE_FROM_EMAIL);
 }
 
-export async function sendAlertEmail(email: AlertEmail, opts: { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch } = {}): Promise<MailResult> {
+export async function sendAlertEmail(
+  email: AlertEmail,
+  target: { audience: AlertEmailAudience; to: string[] },
+  opts: { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch } = {},
+): Promise<MailResult> {
   const env = opts.env ?? process.env;
-  const to = opsAlertRecipients(env);
+  const to = [...new Set(target.to.map((v) => v.trim().toLowerCase()).filter(Boolean))];
   if (to.length === 0) return { ok: false, code: 'not_configured', recipients: 0 };
   if (isTestRunEnv(env)) {
-    outbox.push({ ...email, to, at: Date.now() });
+    outbox.push({ ...email, audience: target.audience, to, at: Date.now() });
     return { ok: true, id: 'test-outbox', recipients: to.length };
   }
   const key = env.RESEND_API_KEY;
@@ -67,7 +72,7 @@ export async function sendAlertEmail(email: AlertEmail, opts: { env?: NodeJS.Pro
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from, to, subject: email.subject, html: email.html, text: email.text }),
       signal: AbortSignal.timeout(15_000),
-    }, to, opts.fetcher, env);
+    }, target.audience, to, opts.fetcher, env);
     if (!res.ok) return { ok: false, code: res.status >= 500 ? 'unavailable' : 'rejected', detail: `http_${res.status}`, recipients: to.length };
     const body = (await res.json().catch(() => ({}))) as { id?: unknown };
     return { ok: true, id: typeof body.id === 'string' ? body.id.slice(0, 200) : '', recipients: to.length };

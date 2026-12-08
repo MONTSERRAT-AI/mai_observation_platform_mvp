@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import s from "./alerts.module.css";
-import type { AlertView } from "@/lib/alertsView";
+import type { AlertView, RecipientChangeView, RecipientView } from "@/lib/alertsView";
+import { AlertRecipients } from "./AlertRecipients";
 
 /**
  * saas-2.7 — the alerts, compact (home panel) or full (/alertas, with «Marcar como vista» and
@@ -124,7 +125,15 @@ function AlertItem({ a, now }: { a: AlertView; now: number }) {
   );
 }
 
-export function AlertsPage({ alerts, now }: { alerts: AlertView[]; now: string }) {
+export function AlertsPage({
+  alerts,
+  team = null,
+  now,
+}: {
+  alerts: AlertView[];
+  team?: { recipients: RecipientView[]; changes: RecipientChangeView[] } | null;
+  now: string;
+}) {
   const t = new Date(now).getTime();
   const open = alerts.filter((a) => !a.resolved);
   const closed = alerts.filter((a) => a.resolved);
@@ -133,7 +142,7 @@ export function AlertsPage({ alerts, now }: { alerts: AlertView[]; now: string }
       <header>
         <h1 className={s.h1}>Alertas</h1>
         <p className={s.lead}>
-          Lo que las revisiones de MAI detectaron. Cada alerta se cuenta una sola vez mientras siga abierta, y el correo a la lista de guardia
+          Lo que las revisiones de MAI detectaron. Cada alerta se cuenta una sola vez mientras siga abierta, y el correo a quienes la reciben
           no se repite antes de su tiempo de espera. «Marcar como vista» detiene los recordatorios; «Cerrar» la da por resuelta.
         </p>
       </header>
@@ -167,6 +176,7 @@ export function AlertsPage({ alerts, now }: { alerts: AlertView[]; now: string }
           </div>
         </section>
       ) : null}
+      {team ? <AlertRecipients recipients={team.recipients} changes={team.changes} /> : null}
     </main>
   );
 }

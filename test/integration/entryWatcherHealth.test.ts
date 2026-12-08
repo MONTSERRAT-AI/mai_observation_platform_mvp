@@ -77,6 +77,7 @@ before(async () => {
       [s.tenantId, s.clientId, phone, WABA, encrypt(TOKEN), route])).rows[0].id;
   acct.override = await mk(PHONE_OVERRIDE, 'phone_override');
   acct.app = await mk(PHONE_APP, 'app');
+  await query(`INSERT INTO ops_alert_recipients (scope, email) VALUES ('mai_team', 'guardia@mai.test') ON CONFLICT DO NOTHING`);
 });
 
 beforeEach(() => {
@@ -92,6 +93,7 @@ after(async () => {
   await query(`DELETE FROM ops_alerts WHERE tenant_id IS NULL AND subject_ref LIKE $1`, [`app_subscription:${APP}%`]);
   await query(`DELETE FROM entry_watch_state WHERE scope = 'app_subscription' AND subject_ref = $1`, [APP]);
   await query(`DELETE FROM ops_heartbeats WHERE name IN ('entry_watcher')`);
+  await query(`DELETE FROM ops_alert_recipients WHERE scope = 'mai_team' AND email = 'guardia@mai.test'`);
   await query(`DELETE FROM ops_alerts WHERE tenant_id IS NULL AND kind = 'health_failing' AND subject_ref = 'health'`);
   await cleanupTenant(s.tenantId);
   await closeDb();
@@ -135,7 +137,7 @@ test('override removed → one critical alert, ONE email, no repeat within the c
   assert.equal(open[0].subject_ref, `phone_override:${PHONE_OVERRIDE}`);
   assert.equal(open[0].severity, 'critical');
   assert.deepEqual(open[0].detail, { scope: 'phone_override', reason: 'override_removed' });
-  const notifyEnv = { NODE_ENV: 'test', OPS_ALERT_EMAILS: 'guardia@mai.test', MAI_PUBLIC_URL: 'https://mai.test' } as NodeJS.ProcessEnv;
+  const notifyEnv = { NODE_ENV: 'test', MAI_PUBLIC_URL: 'https://mai.test' } as NodeJS.ProcessEnv;
   await runAlertNotifierOnce({ env: notifyEnv, now: new Date(t0) });
   // Two more watcher runs (10 minutes) while still broken, each followed by the notifier.
   for (const i of [1, 2]) {

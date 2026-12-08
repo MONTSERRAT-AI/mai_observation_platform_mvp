@@ -2,6 +2,7 @@ import "server-only";
 import { hasFullAccess, type AccessScope } from "./access";
 import { isPlatformAdminId } from "./platformAdmin";
 import { listAlerts, type AlertRow } from "@worker/alerts/store.js";
+import { listRecipientAudit, listRecipients } from "@worker/alerts/recipients.js";
 import { ALERT_KINDS, ALERT_SEVERITY_LABEL, isAlertKind, type AlertSeverity } from "@worker/alerts/catalog.js";
 
 /**
@@ -62,4 +63,35 @@ export async function loadAlerts(scope: AccessScope, opts: { limit: number; open
   const audience = alertAudience(scope);
   if (!audience) return null;
   return (await listAlerts({ ...audience, ...opts })).map(toAlertView);
+}
+
+/**
+ * Who edits the MAI team's alert recipients: platform administrators only (on the agency tier).
+ * Those addresses receive EVERY alert of every tenant, so a tenant owner must not add one.
+ */
+export function canEditTeamRecipients(scope: AccessScope): boolean {
+  return hasFullAccess(scope) && isPlatformAdminId(scope.userId);
+}
+
+export interface RecipientView {
+  id: string;
+  email: string;
+  addedAt: string;
+  addedBy: string | null;
+}
+export interface RecipientChangeView {
+  id: string;
+  at: string;
+  action: "added" | "removed";
+  email: string;
+  by: string | null;
+}
+
+export async function loadTeamRecipients(scope: AccessScope): Promise<{ recipients: RecipientView[]; changes: RecipientChangeView[] } | null> {
+  if (!canEditTeamRecipients(scope)) return null;
+  const [rows, audit] = await Promise.all([listRecipients({ scope: "mai_team" }), listRecipientAudit({ scope: "mai_team" }, 10)]);
+  return {
+    recipients: rows.map((r) => ({ id: r.id, email: r.email, addedAt: r.created_at.toISOString(), addedBy: r.created_by_name })),
+    changes: audit.map((a) => ({ id: a.id, at: a.created_at.toISOString(), action: a.action, email: a.email, by: a.actor_name })),
+  };
 }

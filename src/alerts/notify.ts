@@ -3,14 +3,20 @@ import { logger } from '../logger.js';
 import { beat } from '../ops/heartbeat.js';
 import { maiPublicUrl } from '../ops/publicUrl.js';
 import { ALERT_KINDS, ALERT_SEVERITY_LABEL, isAlertKind, type AlertSeverity } from './catalog.js';
+import { isStagingEnv, type AlertEmailAudience } from '../egress.js';
 import { alertEmailConfigured, sendAlertEmail, type AlertEmail, type MailResult } from './mailer.js';
+import { hasRecipientSql, recipientsForAlert } from './recipients.js';
 import { alertEnvironment, resolveQuietAlerts } from './store.js';
 
 /**
- * saas-2.7 — emails open alerts to the on-call list (OPS_ALERT_EMAILS), in the worker only.
+ * saas-2.7 — emails open alerts to their recipients (ops_alert_recipients, src/alerts/recipients.ts),
+ * in the worker only. The MAI team's list receives every alert; a client's own list (no screen yet)
+ * receives that client's alerts, as a SEPARATE email, and never from staging.
  *
  * An alert is emailed when ALL hold:
  *  - it is open, nobody acknowledged it, and it reached its notify threshold;
+ *  - it has at least one recipient (an alert with nobody to tell is left unclaimed, so a recipient
+ *    added later still gets it);
  *  - no email went out for the same incident (dedupe key — across reopenings) within the kind's
  *    cooldown (src/alerts/catalog.ts);
  *  - no email attempt for it FAILED in the last 5 minutes (a provider outage is retried, slowly).
@@ -19,6 +25,8 @@ import { alertEnvironment, resolveQuietAlerts } from './store.js';
  *
  * The email holds no customer data: environment, severity, alert type, the client's business name,
  * the time and a link into MAI. Without email configuration the loop is idle (heartbeat 'inert').
+ * When one audience's send fails and the other's succeeds, the claim is kept (no duplicate for the
+ * audience that got it); the claim is given back only when no audience got the email.
  */
 
 const DEFAULT_INTERVAL_SECONDS = 30;
@@ -29,6 +37,8 @@ const QUIET_KINDS = ['unknown_account'] as const;
 
 interface Candidate {
   id: string;
+  tenant_id: string | null;
+  client_id: string | null;
   kind: string;
   severity: AlertSeverity;
   dedupe_key: string;
@@ -73,14 +83,15 @@ ${link ? `<p style="margin:16px 0 0"><a href="${esc(link)}">Ver la alerta en MAI
 }
 
 /** Claims the alerts due for an email (stamps last_notified_at) and returns them. */
-async function claimDue(now: Date): Promise<Candidate[]> {
+async function claimDue(now: Date, includeClientScope: boolean): Promise<Candidate[]> {
   return withTransaction(async (db) => {
     const rows = (await db.query<Candidate>(
-      `SELECT a.id, a.kind, a.severity, a.dedupe_key, c.name AS client_name, a.first_at, a.last_at, a.count, a.environment,
+      `SELECT a.id, a.tenant_id, a.client_id, a.kind, a.severity, a.dedupe_key, c.name AS client_name, a.first_at, a.last_at, a.count, a.environment,
               (SELECT max(b.last_notified_at) FROM ops_alerts b WHERE b.dedupe_key = a.dedupe_key) AS previous_notified_at
          FROM ops_alerts a
          LEFT JOIN clients c ON c.id = a.client_id AND c.tenant_id = a.tenant_id
         WHERE a.resolved_at IS NULL AND a.acknowledged_at IS NULL AND a.count >= a.notify_threshold
+          AND ${hasRecipientSql(includeClientScope)}
           AND NOT EXISTS (SELECT 1 FROM ops_alert_notifications n
                            WHERE n.alert_id = a.id AND n.status = 'failed' AND n.created_at > $1::timestamptz - make_interval(mins => $2))
         ORDER BY a.first_at
@@ -97,11 +108,11 @@ async function claimDue(now: Date): Promise<Candidate[]> {
   });
 }
 
-async function record(alertId: string, r: MailResult): Promise<void> {
+async function record(alertId: string, audience: AlertEmailAudience, r: MailResult): Promise<void> {
   await query(
-    `INSERT INTO ops_alert_notifications (alert_id, status, reason, provider_message_id, recipients) VALUES ($1, $2, $3, $4, $5)`,
+    `INSERT INTO ops_alert_notifications (alert_id, audience, status, reason, provider_message_id, recipients) VALUES ($1, $6, $2, $3, $4, $5)`,
     [alertId, r.ok ? 'sent' : r.code === 'not_configured' || r.code === 'staging_blocked' ? 'skipped' : 'failed',
-      r.ok ? null : [r.code, r.detail].filter(Boolean).join(':').slice(0, 120), r.ok ? r.id || null : null, r.recipients],
+      r.ok ? null : [r.code, r.detail].filter(Boolean).join(':').slice(0, 120), r.ok ? r.id || null : null, r.recipients, audience],
   );
 }
 
@@ -116,19 +127,26 @@ export async function runAlertNotifierOnce(opts: { env?: NodeJS.ProcessEnv; fetc
   await resolveQuietAlerts([...QUIET_KINDS]);
   if (!alertEmailConfigured(env)) return { configured: false, sent: 0, failed: 0 };
   const now = opts.now ?? new Date();
-  const due = await claimDue(now);
+  const includeClientScope = !isStagingEnv(env);
+  const due = await claimDue(now, includeClientScope);
   let sent = 0, failed = 0;
   for (const a of due) {
-    const r = await sendAlertEmail(buildAlertEmail(a, maiPublicUrl(env)), { env, fetcher: opts.fetcher });
-    await record(a.id, r);
-    if (r.ok) sent += 1;
-    else {
-      failed += 1;
-      // A failed attempt gives the claim back so it is retried after FAILED_RETRY_MINUTES.
-      if (r.code !== 'not_configured' && r.code !== 'staging_blocked') {
-        await query(`UPDATE ops_alerts SET last_notified_at = $2 WHERE id = $1`, [a.id, a.previous_notified_at]);
+    const audiences = await recipientsForAlert(a, { includeClientScope });
+    const email = buildAlertEmail(a, maiPublicUrl(env));
+    let anyOk = false, retry = false;
+    for (const audience of ['mai_team', 'client'] as const) {
+      if (audiences[audience].length === 0) continue;
+      const r = await sendAlertEmail(email, { audience, to: audiences[audience] }, { env, fetcher: opts.fetcher });
+      await record(a.id, audience, r);
+      if (r.ok) { sent += 1; anyOk = true; }
+      else {
+        failed += 1;
+        if (r.code !== 'not_configured' && r.code !== 'staging_blocked') retry = true;
       }
     }
+    // A failed attempt gives the claim back so it is retried after FAILED_RETRY_MINUTES — unless some
+    // audience already got it (no duplicate email for them).
+    if (retry && !anyOk) await query(`UPDATE ops_alerts SET last_notified_at = $2 WHERE id = $1`, [a.id, a.previous_notified_at]);
   }
   return { configured: true, sent, failed };
 }

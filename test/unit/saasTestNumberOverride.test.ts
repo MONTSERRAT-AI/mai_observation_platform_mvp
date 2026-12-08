@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { runTestNumberOverride, overrideBody, urlKind, STAGING_CALLBACK, TEST_PHONE, GALLERY_PHONES, type OverrideMode } from '../../src/saas/testNumberOverride.js';
+import { runTestNumberOverride, overrideBody, urlKind, routeFor, RECORD_ROUTE_SQL, STAGING_CALLBACK, TEST_PHONE, GALLERY_PHONES, type OverrideMode } from '../../src/saas/testNumberOverride.js';
 
 /**
  * saas-2.5 stop point D. MAI's token reaches every account shared with the app (Gallery's too), so
@@ -33,13 +33,14 @@ function fakeMeta(opts: { changeGalleryOnPost?: boolean; postStatus?: number } =
   return { calls, fetcher };
 }
 
-async function run(mode: OverrideMode, o: { env?: Record<string, string | undefined>; phone?: string; meta?: ReturnType<typeof fakeMeta> } = {}) {
-  const meta = o.meta ?? fakeMeta(), lines: string[] = [];
+async function run(mode: OverrideMode, o: { env?: Record<string, string | undefined>; phone?: string; meta?: ReturnType<typeof fakeMeta>; dbRoute?: 'app' | 'phone_override' | null; updated?: number } = {}) {
+  const meta = o.meta ?? fakeMeta(), lines: string[] = [], recorded: string[] = [];
   const result = await runTestNumberOverride(mode, {
     env: o.env ?? env, fetch: meta.fetcher, log: (l) => lines.push(l),
-    loadAccount: async () => ({ externalAccountId: o.phone ?? TEST_PHONE, accessToken: TOKEN }),
+    loadAccount: async () => ({ externalAccountId: o.phone ?? TEST_PHONE, accessToken: TOKEN, webhookRoute: o.dbRoute ?? null }),
+    recordRoute: async (m) => { recorded.push(m); return o.updated ?? 1; },
   });
-  return { result, lines, calls: meta.calls };
+  return { result, lines, calls: meta.calls, recorded };
 }
 
 test('check (the default) only reads', async () => {
@@ -100,6 +101,48 @@ test('no output line ever contains the token, the app secret, the verify token o
     const out = lines.join('\n');
     for (const secret of [TOKEN, SECRET, VERIFY, 'https://']) assert.ok(!out.includes(secret), `${mode}: ${secret}`);
   }
+});
+
+test('saas-2.7: the database follows Meta — recorded once after a confirmed apply/remove, never on check, a refusal or a failed write', async () => {
+  const meta = fakeMeta();
+  const applied = await run('apply', { meta });
+  assert.deepEqual(applied.recorded, ['apply']);
+  assert.deepEqual(applied.result.recorded, { webhookRoute: 'phone_override', updated: 1 });
+  const removed = await run('remove', { meta });
+  assert.deepEqual(removed.recorded, ['remove']);
+  assert.deepEqual(removed.result.recorded, { webhookRoute: 'app', updated: 1 });
+
+  assert.deepEqual((await run('check')).recorded, []);
+  assert.deepEqual((await run('apply', { env: { ...env, MAI_ENV: 'production' } })).recorded, [], 'refused: nothing recorded');
+  const failed = await run('apply', { meta: fakeMeta({ postStatus: 400 }) });
+  assert.deepEqual(failed.recorded, []);
+  assert.deepEqual(failed.result.recorded, { skipped: 'meta_not_confirmed' });
+  // A row count other than 1 is surfaced (the CLI exits 1 and rolls back).
+  assert.deepEqual((await run('apply', { updated: 0 })).result.recorded, { webhookRoute: 'phone_override', updated: 0 });
+});
+
+test('saas-2.7: check says whether the database agrees with Meta', async () => {
+  assert.deepEqual((await run('check', { dbRoute: 'app' })).result.database, { webhookRoute: 'app', matchesMeta: true });
+  assert.deepEqual((await run('check', { dbRoute: 'phone_override' })).result.database, { webhookRoute: 'phone_override', matchesMeta: false });
+  const meta = fakeMeta();
+  await run('apply', { meta });
+  assert.deepEqual((await run('check', { meta, dbRoute: 'phone_override' })).result.database, { webhookRoute: 'phone_override', matchesMeta: true });
+  assert.deepEqual((await run('check', { meta, dbRoute: 'app' })).result.database, { webhookRoute: 'app', matchesMeta: false }, 'the D1 case: override live, database still says app');
+});
+
+test('saas-2.7: the route UPDATE names the fixed connection AND the fixed number', () => {
+  assert.equal(routeFor('apply'), 'phone_override');
+  assert.equal(routeFor('remove'), 'app');
+  assert.match(RECORD_ROUTE_SQL, /^UPDATE inbox_channel_accounts\b/);
+  assert.match(RECORD_ROUTE_SQL, /WHERE id = \$1 AND external_account_id = \$2$/);
+  assert.doesNotMatch(RECORD_ROUTE_SQL, /access_token|state\s*=/, 'touches only the route, its date and updated_at');
+  const cli = readFileSync(new URL('../../src/scripts/saasTestNumberOverride.ts', import.meta.url), 'utf8');
+  assert.equal((cli.match(/SAAS_STAGING_DATABASE_URL/g) ?? []).length >= 1, true);
+  assert.match(cli, /recordTestNumberRoute\(client, m\)/);
+  assert.match(cli, /n === 1 \? 'COMMIT' : 'ROLLBACK'/);
+  const sh = readFileSync(new URL('../../scripts/saas/test-number-override.sh', import.meta.url), 'utf8');
+  assert.match(sh, /railway variables -s Postgres -e staging/, 'the database URL is staging\'s');
+  assert.match(sh, /export SAAS_STAGING_DATABASE_URL=/);
 });
 
 test('the body and URL kinds', () => {

@@ -92,7 +92,7 @@ startOwnerColumnCheck();
 // manual form. Returns at once without the base Meta variables (production today). Records only;
 // alerts are piece 2.7. WHATSAPP_HEALTH_INTERVAL_SECONDS (default 15 min) is how often it looks.
 startConnectionHealth();
-// saas-2.7: the on-call email of business alerts (every 30 s; idle without OPS_ALERT_EMAILS + Resend),
+// saas-2.7: the on-call email of business alerts (every 30 s; idle without Resend; recipients from ops_alert_recipients),
 // the read-only entry watcher (every 5 min; inert without the base Meta variables), the worker's look
 // at the health signals (every minute; raises `health_failing`), and OpenAI billing in its own cycle
 // (moved out of the ingestion cycle so it never delays it).
