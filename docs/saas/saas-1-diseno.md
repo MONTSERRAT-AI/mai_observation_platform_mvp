@@ -309,7 +309,8 @@ Condiciones que exige Meta:
 - La app debe seguir suscrita a la WABA.
 - El campo `messages` debe seguir suscrito a nivel de app.
 - **Los avisos de plantillas y de cuenta no siguen ningún desvío**: van siempre a la URL general.
-- **NO CONFIRMADO:** si Meta hace la comprobación (`hub.challenge`) contra la URL de desvío, y cuánto tarda en aplicarlo. El diseño trata las dos cosas como posibles: la entrada responde la comprobación, y el procedimiento espera la confirmación antes de seguir.
+- **CONFIRMADO (2026-12-07, punto D de la 2.5):** Meta sí hace la comprobación (`hub.challenge`) contra la URL de desvío: llegó un GET a la entrada de staging 11 s después de poner el desvío del número de prueba, y la entrada respondió 200. El cambio se aplicó en menos de 10 minutos: el primer mensaje real ya llegó a staging y no a n8n. El procedimiento sigue esperando la confirmación leyendo la configuración antes de seguir.
+- **El token de MAI no protege a Gallery:** el usuario del sistema de MAI alcanza todas las cuentas compartidas con la app, incluida la de Gallery. La protección está en el procedimiento: número fijo en el script, comparación de antes y después (`scripts/saas/test-number-override.sh`).
 
 ### 5.3 El cambio de Gallery
 
