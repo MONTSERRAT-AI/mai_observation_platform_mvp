@@ -139,6 +139,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Pieza 2.4 (conexión manual de WhatsApp): PR #157. Número de prueba de MAI «Lista para enviar» en staging; usuario del sistema «MAI Motor» con solo la cuenta MontserratAI; Gallery sin cambios. Primera vez que MAI envía un WhatsApp sin n8n.
 - Siguiente: publicación de staging a main (2.3 y 2.4 más lo que haya en staging), después la 2.5.
 - Pieza 2.5 (entrada única endurecida): PR a staging. Idempotencia real y efectos independientes en el registro; la entrada nativa registra todo tipo de mensaje por la función única, con remitentes BSUID, anuncios, usuario, ediciones, borrados y estados. En producción, 0 ids repetidos de n8n en 30 días (0 efectos duplicados) y la entrada nativa sin tráfico. Ningún número se movió.
+- 2026-12-07: 2.5 en staging (PR #160). Punto D (PR #161): desvío por número solo para el número de prueba de MAI hacia staging, aplicado a las 23:58 UTC. Meta hizo la comprobación contra la URL de desvío. El primer mensaje real llegó a staging y la conexión de prueba pasó a «conectada»; 0 ejecuciones de n8n desde ese número; Gallery sin cambios. Limpieza en producción del mensaje de prueba del 7 que había caído en los datos de Gallery: 2 mensajes y 1 identidad borrados, la conversación vuelta a su última actividad real.
 
 ## Deuda pendiente
 
@@ -146,7 +147,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
-- El workflow de Gallery en n8n también recibe el número de prueba de MAI (10 ejecuciones en 60 días). Separarlo antes de las pruebas de la 2.6.
+- El workflow de Gallery en n8n tiene una rama para el número de prueba de MAI. Con el desvío D ya no le llega nada desde ese número; si se quita D, vuelve a escribir en los datos de Gallery.
 - Los contadores de la entrada nativa viven en memoria y en los logs; guardarlos en `ops_alerts` es de la 2.7 (migración propia).
 - Opcional: un índice único de wamid por tenant como segunda barrera contra registro doble (necesita migración).
 
