@@ -3,6 +3,7 @@ import { authenticateHandoffRequest, handoffError, moduleDisabled, resolveWorkfl
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
 import { readConversationContext, readConversationOrigin } from "@worker/db/repositories/handoffContext.js";
 import { isSentinelIdentifier, isQuarantinedRef } from "@worker/identity/sentinel.js";
+import { assistantRoutingFor, bridgedContext } from "@worker/assistant/bridge.js";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,10 @@ export async function GET(req: Request): Promise<Response> {
     conversationRef: parsed.data.conversation_ref, throughMessageId: parsed.data.through_message_id,
   });
   if (!context) return noStore(handoffError(404, "not_found", "Conversation context not found."));
+  // saas-2.6 — the n8n bridge: client on 'mai' → the answer MAI gives for a conversation a person is
+  // handling (mode 'human', no history), so «Contexto listo para bot?» stops the run. Stored mode untouched.
+  const routing = await assistantRoutingFor(auth.auth.tenantId, parsed.data.workflow_ref, parsed.data.conversation_ref);
+  if (routing.relay) return noStore(Response.json(bridgedContext(context, routing)));
   // AT-3: attach the optional `origin` block (the ad's promise + the campaign brief) when the
   // campaigns module is on and this conversation's contact has an ad touch inside the brief
   // window. readConversationContext already applied every fail-closed rule, so computing origin

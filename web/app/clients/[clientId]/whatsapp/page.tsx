@@ -4,6 +4,8 @@ import { PageShell } from "@/components/ui/PageShell";
 import { WhatsappConnectionPanel } from "@/components/whatsapp/WhatsappConnectionPanel";
 import { resolveWhatsappConnectionAccess } from "@/lib/whatsappConnectionAccess";
 import { buildConnectionPageView } from "@worker/connections/whatsapp.js";
+import { buildAssistantSwitchView } from "@worker/assistant/switch.js";
+import { getClientById } from "@worker/db/repositories/clients.js";
 import { getClientTimezone } from "@worker/db/repositories/pipeline.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
 import { can, getSessionScope } from "@/lib/access";
@@ -16,6 +18,8 @@ import { can, getSessionScope } from "@/lib/access";
  * number id), the six checks, the test send and the token's last four. Every other role: 404.
  * The view is built on the server for the viewer, so the Dueño's payload never holds staff fields.
  * MAI_SUPPORT_WHATSAPP (digits, optional) is the number the Dueño's «Escribir al equipo de MAI» opens.
+ * saas-2.6: MAI staff also get «Quién responde el WhatsApp» (n8n / sombra / MAI) and its history; it is
+ * built only for staff, so the Dueño's payload never holds it.
  */
 export default async function WhatsappConnectionPage({ params }: { params: Promise<{ clientId: string }> }) {
   await connection();
@@ -26,10 +30,14 @@ export default async function WhatsappConnectionPage({ params }: { params: Promi
     notFound();
   }
   const scope = await getSessionScope();
-  const [view, timeZone, inbox] = await Promise.all([
+  const staffViewer = access.ctx.viewer === "staff";
+  const [view, timeZone, inbox, assistant] = await Promise.all([
     buildConnectionPageView(access.ctx.tenantId, clientId, access.ctx.viewer),
     getClientTimezone(access.ctx.tenantId, clientId),
     isClientModuleEnabled(access.ctx.tenantId, clientId, "inbox"),
+    staffViewer
+      ? getClientById({ tenantId: access.ctx.tenantId, clientId }).then((c) => buildAssistantSwitchView(access.ctx.tenantId, clientId, c?.name ?? "este cliente"))
+      : Promise.resolve(null),
   ]);
   const support = /^[1-9]\d{7,14}$/.test(process.env.MAI_SUPPORT_WHATSAPP ?? "") ? process.env.MAI_SUPPORT_WHATSAPP! : null;
   const inboxHref = inbox && scope && can(scope, "inbox.view", clientId) ? `/clients/${clientId}/inbox` : null;
@@ -47,7 +55,7 @@ export default async function WhatsappConnectionPage({ params }: { params: Promi
         </div>
       </PageShell>
       <div className="w-full">
-        <WhatsappConnectionPanel clientId={clientId} timeZone={timeZone} initial={view} support={support} inboxHref={inboxHref} />
+        <WhatsappConnectionPanel clientId={clientId} timeZone={timeZone} initial={view} support={support} inboxHref={inboxHref} assistant={assistant} />
       </div>
     </main>
   );

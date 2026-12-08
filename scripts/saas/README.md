@@ -8,6 +8,8 @@ also opens the session with `default_transaction_read_only=on`.
 |---|---|---|
 | `owner-equality-check.sql` | 2.1 | Does the conversation-owner resolver (`src/conversations/owner.ts`) give the same client as the old rules, for every reader family? |
 | `owner-column-check.sql` | 2.2 | Do the owner columns on `conversations` (`client_id`, `channel_account_id`, `site_id`) agree with the old rule and with the resolver? |
+| `assistant-mode-check.sql` | 2.6 | How many clients are on n8n / shadow / mai, and how many switch changes were applied or refused. Counts only. Until piece 3.4, production must show `not_on_n8n = 0`. Run with `run-check.sh <env> assistant-mode`. |
+| `n8n-mode-checks.mjs` | 2.6 | Not SQL: reads a local n8n export (read-only) and prints the four «who is answering?» conditions of Gallery's workflow. `--compare` exits 1 if they differ from `test/fixtures/n8nModeChecks.json` (the bridge tests replay that fixture); `--write` refreshes it. |
 | `test-message-cleanup-check.sql` | 2.5 | Before/after of the 2026-12-07 test-message cleanup (below): 2 / 1 / 1 before, 0 / 0 / 1 after. Run with `run-check.sh <env> test-message-cleanup`. |
 
 Both files are generated from the live resolver by `src/scripts/ownerEqualitySql.ts`, so they

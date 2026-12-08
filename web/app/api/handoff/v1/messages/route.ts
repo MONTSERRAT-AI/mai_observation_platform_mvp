@@ -11,6 +11,7 @@ import {
   type RegistrationRefusalCode,
 } from "@worker/messaging/register.js";
 import { identitiesSchema } from "@/lib/identities";
+import { bridgedMode } from "@worker/assistant/bridge.js";
 
 /**
  * POST /api/handoff/v1/messages — record an inbound conversation message.
@@ -25,6 +26,10 @@ import { identitiesSchema } from "@/lib/identities";
  * message and all its effects (contact, identities, ad attribution, origin, WhatsApp username,
  * sale, the 24-hour mark) are registered by src/messaging/register.ts — the one function the native
  * Meta entry will also use. Its responses are pinned by test/integration/handoffMessagesContract.
+ *
+ * saas-2.6 — the n8n bridge: while the conversation's client is on 'mai', the message is registered
+ * exactly the same, and `conversation.mode` in the response says 'human' so n8n's gate does not reply
+ * (src/assistant/bridge.ts). The stored mode is never changed. Client on 'n8n' → byte-identical.
  */
 
 // 64 KiB text ceiling (chars ≈ bytes for the ASCII/UTF-8 body we expect; a generous
@@ -123,8 +128,9 @@ export async function POST(req: Request): Promise<Response> {
   });
   if (!result.ok) return refused(result.refusal); // unreachable: checked above, kept for the types
 
+  const conversation = await formatConversation(result.conversation);
   return Response.json(
-    { message_id: result.message.id, conversation: await formatConversation(result.conversation) },
+    { message_id: result.message.id, conversation: { ...conversation, mode: bridgedMode(conversation.mode, result.assistant.routing) } },
     { status: result.deduped ? 200 : 201 },
   );
 }

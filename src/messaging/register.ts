@@ -14,6 +14,7 @@ import { logger } from '../logger.js';
 import { withTransaction } from '../db/client.js';
 import { associateChannelConversation } from '../db/repositories/inboxChannels.js';
 import { stampConversationOwner } from '../conversations/owner.js';
+import { afterInboundRegistered, assistantRoutingFor, type AssistantRouting, type EngineHookResult } from '../assistant/bridge.js';
 
 /**
  * saas-2.3 — THE single registration of a conversation message and its side effects.
@@ -66,8 +67,13 @@ import { stampConversationOwner } from '../conversations/owner.js';
  * under concurrent duplicates — the loser sees `deduped: true` and stops. A message WITHOUT an
  * external id can never be recognised as a repeat and is always new (unchanged).
  *
- * Not here yet (later pieces): queuing an engine turn or a shadow run (3.4 / 6.1), and the native
- * entry's own fields (2.5).
+ * saas-2.6 — WHO ANSWERS. After the message is registered (new or repeated), the result carries the
+ * routing of the conversation's owner (src/assistant/bridge.ts: the client's switch, read once and
+ * never throwing) and the engine hook runs. The n8n route uses the routing to tell n8n «not bot»
+ * while the client is on 'mai'; the hook is where piece 3.4 enqueues the engine turn (it does
+ * nothing yet). Nothing registered depends on the switch.
+ *
+ * Not here yet (later pieces): queuing a shadow run (6.1).
  */
 
 export type RegistrationSender = 'user' | 'bot';
@@ -168,6 +174,8 @@ export type RegisterInboundMessageResult =
       /** True when external_message_id already existed in this conversation (nothing inserted). */
       deduped: boolean;
       effects: RegistrationEffects;
+      /** saas-2.6: who answers this conversation, and what the engine hook decided. */
+      assistant: { routing: AssistantRouting; engine: EngineHookResult };
     }
   | { ok: false; refusal: RegistrationRefusalCode };
 
@@ -207,7 +215,7 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
   if (deduped) {
     duplicateCount += 1;
     effects.crmSkipped = 'duplicate';
-    return { ok: true, conversation: conv, message, deduped, effects };
+    return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped) };
   }
 
   // D-2: a real person who writes must exist in the CRM. Only for an inbound USER message, and only
@@ -226,7 +234,16 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
     await runCrmEffects(input, conv, message.id, referral, hasIdentities, effects);
   }
 
-  return { ok: true, conversation: conv, message, deduped, effects };
+  return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped) };
+}
+
+/** saas-2.6 — the owner's switch (never throws) and the engine hook (piece 3.4; a no-op today). */
+async function whoAnswers(input: RegisterInboundMessageInput, conv: ConversationRow, messageId: string, deduped: boolean) {
+  const routing = await assistantRoutingFor(input.tenantId, input.threadNamespace, input.conversationRef);
+  const engine = await afterInboundRegistered({
+    tenantId: input.tenantId, conversationId: conv.id, messageId, sender: input.sender, contentType: input.contentType, deduped, routing,
+  });
+  return { routing, engine };
 }
 
 const effectFailureCounts: Record<RegistrationEffectName, number> = {

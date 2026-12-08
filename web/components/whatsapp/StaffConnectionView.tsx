@@ -16,6 +16,8 @@ import {
   CHECK_FIX, plural, type CheckResultDTO, type ConnectionLogDTO, type ConnectionStatus, type StaffConnectionDTO,
 } from "@worker/connections/types.js";
 import { BusinessProfile, post, QualityRow, SidePanel, StepMark, type Mark } from "./connectionKit";
+import type { AssistantSwitchView } from "@worker/assistant/types.js";
+import { AssistantSwitchCard, AssistantSwitchHistory } from "./AssistantSwitchCard";
 
 const CHECK_TITLE: Record<number, string> = {
   1: "Token del usuario de sistema de MAI",
@@ -425,10 +427,13 @@ const WHERE = [
   ["Antes de empezar", "El negocio tiene que haber compartido su cuenta de WhatsApp con MAI como socio, y la cuenta tiene que estar asignada al usuario de sistema."],
 ] as const;
 
-export function StaffConnectionView({ clientId, initial, configured, missingVariables, timeZone }: {
+export function StaffConnectionView({ clientId, initial, configured, missingVariables, timeZone, assistant: initialAssistant }: {
   clientId: string; initial: StaffConnectionDTO[]; configured: boolean; missingVariables: string[]; timeZone: string;
+  /** saas-2.6 — who answers the client's WhatsApp (staff only). */
+  assistant: AssistantSwitchView | null;
 }) {
   const [connections, setConnections] = useState(initial);
+  const [assistant, setAssistant] = useState(initialAssistant);
   const [adding, setAdding] = useState(initial.length === 0);
   const replace = (c: StaffConnectionDTO) => {
     setConnections((list) => (list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]));
@@ -448,6 +453,7 @@ export function StaffConnectionView({ clientId, initial, configured, missingVari
             </p>
           </div>
         ) : null}
+        {assistant ? <AssistantSwitchCard clientId={clientId} view={assistant} timeZone={timeZone} onChange={setAssistant} /> : null}
         {connections.map((c) => (
           <ConnectionFlow key={c.id} clientId={clientId} c={c} configured={configured} timeZone={timeZone} onSaved={replace} />
         ))}
@@ -473,6 +479,7 @@ export function StaffConnectionView({ clientId, initial, configured, missingVari
             </dl>
           </SidePanel>
         ) : null}
+        {assistant ? <AssistantSwitchHistory entries={assistant.audit} timeZone={timeZone} /> : null}
         <SidePanel title="Historial" testId="wa-staff-history">
           <History entries={history} timeZone={timeZone} />
         </SidePanel>

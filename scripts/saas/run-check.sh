@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # saas — run one READ-ONLY verification query against staging or production.
 #
-#   scripts/saas/run-check.sh <staging|production> <owner-equality|owner-columns|test-message-cleanup>
+#   scripts/saas/run-check.sh <staging|production> <owner-equality|owner-columns|test-message-cleanup|assistant-mode>
 #
 # The database URL comes from the Railway CLI (Postgres service of that environment) unless
 # READONLY_DATABASE_URL is set. Either way the session is forced read-only twice: by the
@@ -17,11 +17,12 @@ case "$check" in
   owner-equality) sql="$here/owner-equality-check.sql" ;;
   owner-columns)  sql="$here/owner-column-check.sql" ;;
   test-message-cleanup) sql="$here/test-message-cleanup-check.sql" ;;
-  *) echo "usage: $0 <staging|production> <owner-equality|owner-columns|test-message-cleanup>" >&2; exit 2 ;;
+  assistant-mode) sql="$here/assistant-mode-check.sql" ;;
+  *) echo "usage: $0 <staging|production> <owner-equality|owner-columns|test-message-cleanup|assistant-mode>" >&2; exit 2 ;;
 esac
 case "$env_name" in
   staging|production) ;;
-  *) echo "usage: $0 <staging|production> <owner-equality|owner-columns|test-message-cleanup>" >&2; exit 2 ;;
+  *) echo "usage: $0 <staging|production> <owner-equality|owner-columns|test-message-cleanup|assistant-mode>" >&2; exit 2 ;;
 esac
 
 # A PG 18 client (both Railway databases run PG 18); fall back to whatever psql is on PATH.

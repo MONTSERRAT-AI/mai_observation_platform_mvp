@@ -171,13 +171,14 @@ Este es el comportamiento más implícito del bot.
 
 ### 3.4 Quién contesta: bot o humano
 
-- MAI guarda el **modo** de cada conversación: `bot`, `pending` (escalada, esperando a una persona) o `human`. El bot lo consulta **tres veces**:
-  1. Al registrar el mensaje.
-  2. Después de la espera de 7 s.
-  3. Justo antes de enviar.
+- MAI guarda el **modo** de cada conversación: `bot`, `pending` (escalada, esperando a una persona) o `human`. El bot lo consulta **cuatro veces**. Corregido en la pieza 2.6 al leer la exportación del workflow: este mapa decía tres, porque no contaba la lectura del contexto.
+  1. Al registrar el mensaje, en la respuesta de POST `/messages` («IF gate»).
+  2. Después de la espera de 7 s, con GET `/mode` («IF re-check»).
+  3. Antes de llamar al agente, en la respuesta de GET `/context` («Contexto listo para bot?»).
+  4. Justo antes de enviar, con GET `/mode` («Conserva control bot?»).
 
-  Si en cualquiera de las tres no está en `bot`, no contesta: termina, o borra el buffer y termina. Si un humano toma la conversación mientras el bot genera, la respuesta se descarta.
-  - **Asimetría:** en las dos primeras comprobaciones, si MAI no responde o la llamada falla, el bot **supone `bot`** (`mode || "bot"`). En la tercera exige `mode === 'bot'`.
+  Si en cualquiera de las cuatro no está en `bot`, no contesta: termina, o borra el buffer y termina. Si un humano toma la conversación mientras el bot genera, la respuesta se descarta. El agente, además, vuelve a validar el contexto y lanza un error si el modo no es `bot`.
+  - **Asimetría:** las dos primeras comprobaciones usan `mode || "bot"`, así que un modo **vacío o ausente** cuenta como `bot`. Lo mismo pasa si MAI no responde o la llamada falla: esos nodos siguen con la salida normal ante un error. La tercera y la cuarta exigen `mode === 'bot'`.
 - **En modo `pending` el bot calla.** Cuando escala, le dice al cliente que pasó el caso al equipo. Desde ese momento no responde nada hasta que un humano conteste y devuelva la conversación, o hasta que MAI la devuelva sola por inactividad (`inbox_settings.auto_return_minutes`, 60 min por defecto).
   - En los datos: 68 devoluciones automáticas (42 desde `human` y 26 desde `pending`) y 50 devoluciones manuales.
   - El prompt tiene una sección para «conversación devuelta al bot»: MAI marca `auto_returned_at` y el bot la trata distinto durante 24 h.
