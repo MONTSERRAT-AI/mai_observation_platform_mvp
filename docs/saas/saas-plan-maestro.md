@@ -140,10 +140,17 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Siguiente: publicación de staging a main (2.3 y 2.4 más lo que haya en staging), después la 2.5.
 - Pieza 2.5 (entrada única endurecida): PR a staging. Idempotencia real y efectos independientes en el registro; la entrada nativa registra todo tipo de mensaje por la función única, con remitentes BSUID, anuncios, usuario, ediciones, borrados y estados. En producción, 0 ids repetidos de n8n en 30 días (0 efectos duplicados) y la entrada nativa sin tráfico. Ningún número se movió.
 - 2026-12-07: 2.5 en staging (PR #160). Punto D (PR #161): desvío por número solo para el número de prueba de MAI hacia staging, aplicado a las 23:58 UTC. Meta hizo la comprobación contra la URL de desvío. El primer mensaje real llegó a staging y la conexión de prueba pasó a «conectada»; 0 ejecuciones de n8n desde ese número; Gallery sin cambios. Limpieza en producción del mensaje de prueba del 7 que había caído en los datos de Gallery: 2 mensajes y 1 identidad borrados, la conversación vuelta a su última actividad real.
+- Pieza 2.6 (interruptor por cliente y puente con n8n): PR a staging, migración 1851400000000 (aditiva, sin filas: un cliente sin fila está en n8n). Solo el equipo de MAI ve y cambia el interruptor; cada intento queda auditado, aplicado o rechazado. Sombra se rechaza hasta que exista el motor; MAI exige conexión «lista para enviar» o «conectada» y motor disponible, que en producción no existe hasta la 3.4 (en staging, solo el cliente de prueba de MAI, variable `MAI_ENGINE_TEST_CLIENT_IDS`). Volver a n8n no tiene requisitos. Con el cliente en MAI, las cuatro comprobaciones del workflow de Gallery (registro, re-chequeo, contexto, antes de enviar) reciben «human» y n8n calla, también en ejecuciones en curso; el modo real de la conversación no cambia. Producción: 3 clientes, 0 conexiones manuales.
 
 ## Deuda pendiente
 
 **Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
+
+**Para la pieza 3.4 (dejadas por la 2.6):**
+- El turno del motor se encola en `afterInboundRegistered` (`src/assistant/bridge.ts`), que hoy no hace nada.
+- `engineAvailability` (`src/assistant/mode.ts`) pasa a medir la salud real del motor en producción.
+- Si el interruptor no se puede leer, n8n responde: el motor debe cancelar su turno en ese caso (regla R5) para que conteste uno solo.
+- Un workflow de n8n compartido por dos clientes (dueño ambiguo) nunca se silencia; hoy hay 0 en producción.
 
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
