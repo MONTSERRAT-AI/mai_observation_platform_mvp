@@ -901,6 +901,8 @@ Hoy no hay rastreo de errores ni alertas. Un envío fallido no deja rastro. El d
 
 ### 12.1 Alertas de negocio, dentro de MAI
 
+> **Hecho en la pieza 2.7.** Catálogo en `src/alerts/catalog.ts`. Conectadas ya: conexión en atención, token por caducar, cambió la entrada, cuentas desconocidas (correo desde 10 mensajes) y salud fallando. El resto queda definido y lo conecta la pieza que crea su fuente (3.4, 4.1, 4.2, 4.3, 4.4, 6.1). Las alertas de toda la instalación (sin cliente) solo las ven los administradores de plataforma (`PLATFORM_ADMIN_USER_IDS`); las de un cliente, la agencia de ese tenant.
+
 Una tabla de alertas, un panel «Alertas» en el inicio de la agencia y un **correo a una lista de guardia de la agencia** (Resend, que ya está configurado). Cada alerta tiene severidad y un tiempo de espera para no repetirse.
 
 | Alerta | Cuándo |
@@ -1318,7 +1320,8 @@ Todo es aditivo. «tc» significa `tenant_id` + `client_id`, con una llave compu
 
 **A-7. Alertas** (PR 2.7)
 - **`ops_alerts`**: `tenant_id`, `client_id NULL`, `kind`, `severity`, `subject_ref`, `detail jsonb`, `first_at`, `last_at`, `count`, `acknowledged_by`, `acknowledged_at`.
-- **`ops_alert_recipients`**.
+- ~~**`ops_alert_recipients`**~~. No se creó: el operador decidió en la pieza 2.7 que la lista de guardia sale de una variable (`OPS_ALERT_EMAILS`). En su lugar, **`ops_alert_notifications`** registra cada intento de correo (enviado, fallido u omitido) con el número de destinatarios, nunca las direcciones. La 2.7 agrega además `notify_threshold`, `last_notified_at`, `resolved_at`, `dedupe_key` y `environment` en `ops_alerts`, y dos tablas para el vigía y la salud: `entry_watch_state` y `ops_heartbeats`.
+- En **`agent_turns`** la 2.7 agrega `inbound_message_ids` y `context_message_ids` (referencias a mensajes del Inbox, nunca texto), para poder mostrar «qué escribió el cliente» y «qué historial vio el bot» después de la purga de 90 días.
 
 **A-8. Salidas** (PR 4.3): en `outbound_destinations` se agrega `kind text NOT NULL DEFAULT 'webhook'` con CHECK en (`webhook`, `whatsapp_connection`) y `channel_account_id uuid NULL`. Los destinos de webhook no cambian.
 

@@ -58,6 +58,7 @@ const meta = {
   numberStatus: 'CONNECTED',
   quality: 'GREEN',
   subscribed: true,
+  expiresAt: 0,
 };
 const realFetch = globalThis.fetch;
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -68,7 +69,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const method = init?.method ?? 'GET';
   meta.calls.push({ method, path });
   if (path === 'debug_token') {
-    return reply(200, { data: { is_valid: meta.valid, app_id: APP, type: 'SYSTEM_USER', expires_at: 0,
+    return reply(200, { data: { is_valid: meta.valid, app_id: APP, type: 'SYSTEM_USER', expires_at: meta.expiresAt,
       scopes: ['whatsapp_business_management', 'whatsapp_business_messaging'],
       granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: [WABA] }, { scope: 'whatsapp_business_messaging', target_ids: [WABA] }] } });
   }
@@ -146,6 +147,7 @@ beforeEach(() => {
   meta.numberStatus = 'CONNECTED';
   meta.quality = 'GREEN';
   meta.subscribed = true;
+  meta.expiresAt = 0;
   setMetaEnv(true);
 });
 
@@ -373,6 +375,11 @@ test('health: quality red → a notice; number disconnected → «requiere atenc
   r = await accountRow();
   assert.equal(r.state, 'attention');
   assert.match(String(r.health_issue), /dejó de estar activo/);
+  // saas-2.7: the demotion raised the `connection_attention` alert, scoped to the client.
+  const openAlert = async () => (await query<{ count: number; detail: Record<string, unknown> }>(
+    `SELECT count, detail FROM ops_alerts WHERE kind='connection_attention' AND tenant_id=$1 AND client_id=$2 AND subject_ref=$3 AND resolved_at IS NULL`,
+    [s.tenantId, s.clientId, row.id])).rows;
+  assert.deepEqual((await openAlert()).map((a) => a.detail), [{ code: 'number_not_connected' }]);
 
   // A connection in attention is not re-checked by health (only staff bring it back).
   meta.calls = [];
@@ -383,6 +390,9 @@ test('health: quality red → a notice; number disconnected → «requiere atenc
   meta.numberStatus = 'CONNECTED';
   asUser(who.agency);
   assert.equal((await call(R.check.POST, 'POST', s.clientId, { account_id: row.id })).body.connection.status, 'ready_to_send');
+  // Staff brought it back: the next health cycle closes the alert as «cleared».
+  await runConnectionHealthOnce();
+  assert.equal((await openAlert()).length, 0, 'the alert resolves once the connection left «requiere atención»');
 
   meta.valid = false;
   await due();
@@ -395,4 +405,22 @@ test('health: quality red → a notice; number disconnected → «requiere atenc
   asUser(who.agency);
   const v = await call(R.view.GET, 'GET', s.clientId);
   assert.ok(v.body.connections[0].recent.some((e: { source: string }) => e.source === 'health_number'), 'health results are shown on the page');
+});
+
+test('saas-2.7 alerts: a token expiring within 7 days raises `token_expiring`; a renewed token resolves it', async () => {
+  const row = await accountRow();
+  asUser(who.agency);
+  assert.equal((await call(R.check.POST, 'POST', s.clientId, { account_id: row.id })).body.connection.status, 'ready_to_send');
+  const due = () => query(`UPDATE inbox_channel_accounts SET health_token_checked_at=now()-interval '25 hours' WHERE id=$1`, [row.id]);
+  const open = async () => (await query<{ severity: string; detail: Record<string, unknown> }>(
+    `SELECT severity, detail FROM ops_alerts WHERE kind='token_expiring' AND tenant_id=$1 AND client_id=$2 AND subject_ref=$3 AND resolved_at IS NULL`,
+    [s.tenantId, s.clientId, row.id])).rows;
+  meta.expiresAt = Math.floor(Date.now() / 1000) + 3 * 86_400 + 3600;
+  await due();
+  await runConnectionHealthOnce();
+  assert.deepEqual(await open(), [{ severity: 'warning', detail: { daysLeft: 3 } }]);
+  meta.expiresAt = 0;
+  await due();
+  await runConnectionHealthOnce();
+  assert.deepEqual(await open(), [], 'resolved once the token no longer expires soon');
 });

@@ -369,6 +369,23 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
      UNION ALL SELECT 1 FROM staff WHERE email IS NOT NULL AND email NOT LIKE '%@staging.invalid'
      UNION ALL SELECT 1 FROM invitations WHERE status <> 'accepted' AND email NOT LIKE '%@staging.invalid'`,
   );
+  // saas-2.7: production's alerts, watcher state and heartbeats are production's. Copied, the staging
+  // notifier would email production incidents to the staging on-call list and the watcher would
+  // compare staging's Meta reads with production's baseline. (Guarded: a copy taken before the
+  // migration reached production has no such tables.)
+  const opsTables = ['ops_alert_notifications', 'ops_alerts', 'entry_watch_state', 'ops_heartbeats'];
+  const present = (await c.query<{ t: string }>(`SELECT t FROM unnest($1::text[]) t WHERE to_regclass('public.' || t) IS NOT NULL`, [opsTables])).rows.map((r) => r.t);
+  if (present.length) {
+    await step(
+      'Alertas, estado del vigía y latidos de producción: borrados',
+      async () => {
+        let n = 0;
+        for (const t of present) n += await run(`DELETE FROM ${t}`);
+        return n;
+      },
+      present.map((t) => `SELECT 1 FROM ${t}`).join(' UNION ALL '),
+    );
+  }
 
   return steps;
 }

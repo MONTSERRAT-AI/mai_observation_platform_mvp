@@ -28,6 +28,8 @@ export interface ConnectionGraph {
   post(path: string, body?: Record<string, unknown>): Promise<GraphResult>;
   /** GET /debug_token for the connection token, authenticated as the app. */
   debugToken(): Promise<GraphResult>;
+  /** saas-2.7, read-only: GET the app's general webhook subscription, as the app. */
+  appSubscriptions(): Promise<GraphResult>;
 }
 
 const ID_PATH_RE = /^[0-9]{1,80}(\/[a-z_]{1,40})?$/;
@@ -111,6 +113,12 @@ export function createConnectionGraph(input: {
       const appToken = `${config.appId}|${config.appSecret}`;
       const url = new URL('debug_token', base);
       url.searchParams.set('input_token', token);
+      url.searchParams.set('appsecret_proof', appSecretProof(config.appSecret, appToken));
+      return send(url, { method: 'GET', headers: { Authorization: `Bearer ${appToken}` } });
+    },
+    appSubscriptions() {
+      const appToken = `${config.appId}|${config.appSecret}`;
+      const url = new URL(`${config.appId}/subscriptions`, base);
       url.searchParams.set('appsecret_proof', appSecretProof(config.appSecret, appToken));
       return send(url, { method: 'GET', headers: { Authorization: `Bearer ${appToken}` } });
     },

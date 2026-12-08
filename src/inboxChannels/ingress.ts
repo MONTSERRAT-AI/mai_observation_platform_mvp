@@ -5,7 +5,7 @@ import { registerInboundMessage, registerMessageUpdate } from '../messaging/regi
 import { markNativeConversationPending } from '../db/repositories/nativeAssistant.js';
 import { recordNativeAssistantDeliveryUsage } from '../db/repositories/nativeAssistantUsage.js';
 import { identityForJob, type NativeAssistantJobRow } from '../nativeAssistant/types.js';
-import { recordNativeEntry } from './entryLog.js';
+import { recordNativeEntry, recordUnknownAccount } from './entryLog.js';
 import {
   parseMetaWebhookEvents,
   type MetaDeliveryStatus,
@@ -101,7 +101,7 @@ async function recordEvent(account: AccountRow, key: string, kind: 'message' | '
 /** Account gate shared by messages and updates. Returns the thread, or the outcome to stop with. */
 async function messageGate(e: MetaInboundMessage | MetaMessageUpdate, item: string): Promise<{ account: AccountRow; thread: Thread } | IngestOutcome> {
   const account = await findAccount(e.phoneNumberId, e.wabaId);
-  if (!account) { recordNativeEntry('unknown_account', ctx(e, null, item)); return 'ignored'; }
+  if (!account) { await recordUnknownAccount(ctx(e, null, item)); return 'ignored'; }
   if (!canReceiveMessages(account)) { recordNativeEntry('account_not_ready', { ...ctx(e, account, item), reason: account.state }); return 'ignored'; }
   if (!(await inboxEnabled(account.tenant_id, account.client_id))) { recordNativeEntry('inbox_disabled', ctx(e, account, item)); return 'ignored'; }
   const thread = await threadFor(account);
@@ -181,7 +181,7 @@ async function ingestUpdate(e: MetaMessageUpdate): Promise<IngestOutcome> {
  */
 async function ingestStatus(e: MetaDeliveryStatus): Promise<IngestOutcome> {
   const account = await findAccount(e.phoneNumberId, e.wabaId);
-  if (!account) { recordNativeEntry('unknown_account', ctx(e, null, 'status')); return 'ignored'; }
+  if (!account) { await recordUnknownAccount(ctx(e, null, 'status')); return 'ignored'; }
   if (!canReceiveStatuses(account)) { recordNativeEntry('account_not_ready', { ...ctx(e, account, 'status'), reason: account.state }); return 'ignored'; }
   const thread = await threadFor(account);
   const native = `inbox-channel:${account.id}`;

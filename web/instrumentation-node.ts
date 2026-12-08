@@ -9,10 +9,13 @@
 import { reconcileLegacySessions } from "@worker/db/repositories/authSessions.js";
 import { IDLE_TIMEOUT_MS } from "./lib/sessionPolicy";
 import { installFetchGuard } from "@worker/egress.js";
+import { initSentry } from "@worker/observability/sentry.js";
 
 // Staging kill switch (src/egress.ts): in staging every server-side fetch passes the egress policy
 // first (a no-op in production). Before anything else, so no request is served unguarded.
 installFetchGuard();
+// saas-2.7: server errors to Sentry, scrubbed (src/observability/sentry.ts). Off without SENTRY_DSN.
+initSentry({ service: "web" });
 
 try {
   const rows = await Promise.race([
