@@ -41,7 +41,13 @@ interface Candidate {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const bogota = new Intl.DateTimeFormat('es-CO', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Bogota' });
+const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const bogotaParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** «8 de diciembre de 2024, 10:04» in Bogotá time — built from parts, so it does not depend on the runtime's ICU wording. */
+export function formatBogota(d: Date): string {
+  const p = Object.fromEntries(bogotaParts.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${Number(p.day)} de ${MONTHS_ES[Number(p.month) - 1]} de ${p.year}, ${p.hour}:${p.minute}`;
+}
 
 /** The email for one alert. Exported for the test that proves it carries no customer data. */
 export function buildAlertEmail(a: { id: string; kind: string; severity: AlertSeverity; client_name: string | null; first_at: Date; count: number; environment: string }, baseUrl: string | null): AlertEmail {
@@ -50,7 +56,7 @@ export function buildAlertEmail(a: { id: string; kind: string; severity: AlertSe
   const env = a.environment === 'staging' ? '[MAI staging] ' : '[MAI] ';
   const who = a.client_name ?? 'Toda la instalación';
   const subject = `${env}${ALERT_SEVERITY_LABEL[a.severity]} · ${label} · ${who}`.slice(0, 200);
-  const when = `${bogota.format(a.first_at)} (hora de Bogotá)`;
+  const when = `${formatBogota(a.first_at)} (hora de Bogotá)`;
   const link = baseUrl ? `${baseUrl}/alertas#alerta-${a.id}` : null;
   const repeats = a.count > 1 ? `Se ha repetido ${a.count} veces.` : null;
   const text = [label, `Cliente: ${who}`, `Desde: ${when}`, repeats, spec?.hint ?? null, link ? `Ver en MAI: ${link}` : null].filter(Boolean).join('\n');
