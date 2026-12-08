@@ -1,0 +1,92 @@
+/**
+ * saas-2.6 — the switch's words and DTOs. Pure (no DB, no env), so the staff UI can import it.
+ * Plain Spanish: what happens to the client's messages, never internal names.
+ */
+import type { AssistantMode } from './mode.js';
+
+export const ASSISTANT_MODE_LABEL: Record<AssistantMode, string> = {
+  n8n: 'n8n responde',
+  shadow: 'Sombra',
+  mai: 'MAI responde',
+};
+
+/** One line: who answers in each mode. */
+export const ASSISTANT_MODE_SUMMARY: Record<AssistantMode, string> = {
+  n8n: 'El bot de n8n contesta los mensajes, como hoy.',
+  shadow: 'n8n sigue contestando. MAI redacta sus respuestas sin enviarlas, para compararlas.',
+  mai: 'MAI contesta. n8n sigue recibiendo y registrando los mensajes, pero se queda callado.',
+};
+
+/** The confirmation step: exactly what will happen to the client's messages from the moment of the change. */
+export function assistantModeConsequence(to: AssistantMode, clientName: string): string[] {
+  switch (to) {
+    case 'n8n':
+      return [
+        `Desde que confirmes, el bot de n8n vuelve a contestar los mensajes de ${clientName} que lleguen por n8n.`,
+        'MAI deja de contestar. Las conversaciones que atiende una persona siguen igual.',
+        'No hace falta nada más: el cambio es inmediato y no toca n8n ni Meta.',
+      ];
+    case 'shadow':
+      return [
+        `n8n sigue contestando los mensajes de ${clientName}, igual que hoy.`,
+        'MAI lee cada mensaje y redacta la respuesta que habría dado, sin enviarla, para compararla.',
+      ];
+    case 'mai':
+      return [
+        `Desde que confirmes, n8n deja de contestar los mensajes de ${clientName}: los sigue registrando en MAI, pero calla, también en las respuestas que esté preparando en ese momento.`,
+        'Contesta el motor de MAI, por la conexión de WhatsApp de este cliente.',
+        'Las conversaciones que atiende una persona siguen igual: el modo de cada conversación no cambia.',
+        'Para volver atrás, cambia a «n8n responde». Es inmediato.',
+        'Hoy el motor todavía no envía respuestas (llega en la pieza 3.4). Por eso solo se puede activar para el cliente de prueba de MAI en staging, que mientras tanto se queda sin respuesta del bot.',
+      ];
+  }
+}
+
+export interface PrerequisiteCheck {
+  key: 'connection' | 'connection_ready' | 'drafts' | 'engine';
+  ok: boolean;
+  /** Plain words. Never a token or a Meta value. */
+  detail: string;
+}
+
+export const PREREQUISITE_LABEL: Record<PrerequisiteCheck['key'], string> = {
+  connection: 'Conexión de WhatsApp del cliente',
+  connection_ready: 'Conexión «Lista para enviar» o «Conectada»',
+  drafts: 'Dónde guardar los borradores',
+  engine: 'Motor de MAI disponible para este cliente',
+};
+
+export interface AssistantModeOption {
+  mode: AssistantMode;
+  label: string;
+  summary: string;
+  checks: PrerequisiteCheck[];
+  /** All prerequisites pass right now (the server checks again when the change is confirmed). */
+  allowed: boolean;
+  consequence: string[];
+}
+
+export interface AssistantAuditEntry {
+  id: string;
+  at: string;
+  actorName: string | null;
+  from: AssistantMode;
+  to: AssistantMode;
+  outcome: 'applied' | 'refused';
+  reason: string | null;
+  refusalCode: string | null;
+  checks: PrerequisiteCheck[];
+  environment: 'production' | 'staging';
+}
+
+export interface AssistantSwitchView {
+  mode: AssistantMode;
+  label: string;
+  summary: string;
+  /** The last APPLIED change; null = never changed (n8n by default). */
+  changedAt: string | null;
+  changedBy: string | null;
+  environment: 'production' | 'staging';
+  options: AssistantModeOption[];
+  audit: AssistantAuditEntry[];
+}
