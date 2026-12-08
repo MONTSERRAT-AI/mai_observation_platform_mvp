@@ -6,6 +6,7 @@ import { readMetaBaseConfiguration } from '../inboxChannels/meta.js';
 import { insertConnectionLog, type ConnectionRow } from '../db/repositories/whatsappConnections.js';
 import { evaluateScopes, evaluateTokenDebug, graphFailureReason, QUALITY_LABEL } from './checks.js';
 import { createConnectionGraph } from './graph.js';
+import { raiseAlertSafely, resolveAlertSafely } from '../alerts/store.js';
 
 /**
  * saas-2.4 — connection health (design saas-1 §4.5), in the worker.
@@ -13,8 +14,9 @@ import { createConnectionGraph } from './graph.js';
  *    «requiere atención». Expiring within 7 days → a notice (health_issue), state unchanged.
  *  - NUMBER, every 6 hours: the number's status and quality. Not CONNECTED → «requiere atención»;
  *    quality RED → a notice. Display name/phone/quality are refreshed.
- * Every result is recorded in inbox_channel_connection_log and shown on the page; the ALERTS for
- * them are piece 2.7. Health only ever demotes: a connection leaves «requiere atención» when MAI
+ * Every result is recorded in inbox_channel_connection_log and shown on the page. saas-2.7: a
+ * demotion raises the `connection_attention` alert and an expiring token `token_expiring`; each
+ * resolves itself when its condition clears (see resolveClearedConnectionAlerts). Health only ever demotes: a connection leaves «requiere atención» when MAI
  * staff re-check it from the page. A transient failure (Meta down, rate limit, staging block) is
  * recorded but never changes the state.
  *
@@ -47,10 +49,24 @@ async function claim(kind: 'token' | 'number'): Promise<ConnectionRow[]> {
       RETURNING a.*`)).rows;
 }
 
-async function demote(row: ConnectionRow, reason: string): Promise<void> {
+async function demote(row: ConnectionRow, reason: string, code: string): Promise<void> {
   await query(`UPDATE inbox_channel_accounts SET state='attention', health_issue=$4, updated_at=now()
     WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state IN ('verification_pending','connected')`,
   [row.tenant_id, row.client_id, row.id, reason.slice(0, 500)]);
+  await raiseAlertSafely({ kind: 'connection_attention', tenantId: row.tenant_id, clientId: row.client_id, subjectRef: row.id, detail: { code } });
+}
+
+/**
+ * saas-2.7: closes `connection_attention` alerts whose connection left «requiere atención» (MAI staff
+ * re-checked it) or no longer exists. Runs every health cycle.
+ */
+export async function resolveClearedConnectionAlerts(): Promise<number> {
+  const r = await query(
+    `UPDATE ops_alerts a SET resolved_at = now(), resolved_reason = 'cleared'
+      WHERE a.kind = 'connection_attention' AND a.resolved_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM inbox_channel_accounts c
+                         WHERE c.id::text = a.subject_ref AND c.tenant_id = a.tenant_id AND c.client_id = a.client_id AND c.state = 'attention')`);
+  return r.rowCount ?? 0;
 }
 /** Token notices start «El token», number notices «La calidad»: each kind replaces only its own. */
 async function notice(row: ConnectionRow, issue: string | null, kind: 'token' | 'number'): Promise<void> {
@@ -82,7 +98,7 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     if (!graph) {
       const reason = 'El token guardado no se puede leer con la clave de este servidor. Pega un token nuevo.';
       await record(row, 'health_token', false, 'token_unreadable', reason);
-      await demote(row, reason);
+      await demote(row, reason, 'token_unreadable');
       continue;
     }
     const r = await graph.debugToken();
@@ -91,13 +107,16 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     const failed = evaluated.result.status !== 'ok' ? evaluated.result : scopeFail;
     if (failed) {
       await record(row, 'health_token', false, failed.code, failed.reason);
-      if (!TRANSIENT.has(failed.code) && failed.code !== 'app_credentials_rejected') await demote(row, failed.reason);
+      if (!TRANSIENT.has(failed.code) && failed.code !== 'app_credentials_rejected') await demote(row, failed.reason, failed.code);
       continue;
     }
     const expiring = evaluated.result.code === 'token_expiring';
     await record(row, 'health_token', true, evaluated.result.code, evaluated.result.reason, evaluated.result.detail);
     const at = evaluated.facts?.expiresAt;
     await notice(row, expiring && at ? `El token vence el ${at.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}. Genera uno nuevo antes de esa fecha.` : null, 'token');
+    const tokenAlert = { kind: 'token_expiring' as const, tenantId: row.tenant_id, clientId: row.client_id, subjectRef: row.id };
+    if (expiring) await raiseAlertSafely({ ...tokenAlert, detail: { daysLeft: at ? Math.max(0, Math.floor((at.getTime() - now.getTime()) / 86_400_000)) : null } });
+    else await resolveAlertSafely(tokenAlert);
   }
 
   const numbers = await claim('number');
@@ -108,7 +127,7 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     if (!r.ok) {
       const f = graphFailureReason(r, 'leer el número');
       await record(row, 'health_number', false, f.code, f.reason);
-      if (!TRANSIENT.has(f.code)) await demote(row, f.reason);
+      if (!TRANSIENT.has(f.code)) await demote(row, f.reason, f.code);
       continue;
     }
     const status = typeof r.body.status === 'string' ? r.body.status : null;
@@ -122,7 +141,7 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     if (status !== 'CONNECTED' || r.body.platform_type !== 'CLOUD_API') {
       const reason = 'El número dejó de estar activo en Meta. MAI no puede enviar por él hasta que se reactive.';
       await record(row, 'health_number', false, 'number_not_connected', reason, detail);
-      await demote(row, reason);
+      await demote(row, reason, 'number_not_connected');
       continue;
     }
     const red = quality === 'RED';
@@ -130,6 +149,7 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     await record(row, 'health_number', true, red ? 'quality_red' : 'number_ok', reason, detail);
     await notice(row, red ? 'La calidad del número está en riesgo: Meta puede limitar los envíos.' : null, 'number');
   }
+  await resolveClearedConnectionAlerts();
   return { token: tokens.length, number: numbers.length };
 }
 

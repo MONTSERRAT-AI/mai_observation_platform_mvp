@@ -1,4 +1,5 @@
 import { logger } from '../logger.js';
+import { raiseAlertSafely } from '../alerts/store.js';
 
 /**
  * saas-2.5 — what the native entry could NOT register, made visible. Every case is one structured
@@ -7,8 +8,11 @@ import { logger } from '../logger.js';
  * or customer phone numbers: only Meta's ids of the BUSINESS assets (phone number id, WABA id), our
  * account id and the reason.
  *
- * Nothing here is stored in the database: the design's place for it is `ops_alerts` (piece 2.7,
- * with its own migration). Unknown accounts still get 200 so Meta does not retry them for 7 days.
+ * saas-2.7: payloads for an UNKNOWN number are also counted in `ops_alerts` (one open alert per
+ * phone-number id, installation-wide); the on-call email goes out only past
+ * UNKNOWN_ACCOUNT_ALERT_THRESHOLD payloads, and the alert closes itself after a quiet day. The other
+ * signals stay in logs and counters. Unknown accounts still get 200 so Meta does not retry them for
+ * 7 days.
  */
 export const NATIVE_ENTRY_SIGNALS = [
   'unknown_account', // no connection has this phone number id + WABA
@@ -49,4 +53,19 @@ export function recordNativeEntry(signal: NativeEntrySignal, context: NativeEntr
 
 export function getNativeEntryCounters(): Readonly<Record<NativeEntrySignal, number>> {
   return { ...counts };
+}
+
+/** Payloads for one unknown number before the on-call list is emailed (the alert counts from 1). */
+export const UNKNOWN_ACCOUNT_ALERT_THRESHOLD = 10;
+
+/** `unknown_account` + its alert. Never throws (the alert is best-effort). */
+export async function recordUnknownAccount(context: NativeEntryContext): Promise<void> {
+  recordNativeEntry('unknown_account', context);
+  const phone = context.phoneNumberId && /^\d{1,80}$/.test(context.phoneNumberId) ? context.phoneNumberId : 'sin-numero';
+  await raiseAlertSafely({
+    kind: 'unknown_account',
+    subjectRef: phone,
+    detail: { wabaId: context.wabaId && /^\d{1,80}$/.test(context.wabaId) ? context.wabaId : null, item: context.item ?? null },
+    notifyThreshold: UNKNOWN_ACCOUNT_ALERT_THRESHOLD,
+  });
 }

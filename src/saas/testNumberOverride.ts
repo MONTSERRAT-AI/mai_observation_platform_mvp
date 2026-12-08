@@ -14,6 +14,14 @@
  * number; (3) it reads everything before and after and reports any change to Gallery's numbers or
  * to the app subscription. It never POSTs to /{app}/subscriptions or /{waba}/subscribed_apps.
  *
+ * THE DATABASE FOLLOWS META (saas-2.7): after a write that Meta confirms (the after-read shows the
+ * expected state), the script records the route on the staging test connection — apply →
+ * webhook_route 'phone_override' + webhook_override_set_at now; remove → 'app' + NULL — so the entry
+ * watcher (src/watcher/entryWatcher.ts) compares Meta with what MAI believes. The UPDATE names the
+ * fixed connection id AND the fixed number; any other row count is reported as a failure. `check`
+ * also says whether the database agrees with Meta. The «Mover entrada a MAI» button of the Gallery
+ * switch must do the same (docs/saas/saas-plan-maestro.md).
+ *
  * Output: HTTP codes, booleans and URL kinds (staging / production / n8n / none). Never a token, the
  * app secret, the verify token or a full URL.
  */
@@ -55,11 +63,28 @@ export function othersUntouched(before: Snapshot, after: Snapshot): boolean {
     && JSON.stringify(before.appSubscription) === JSON.stringify(after.appSubscription);
 }
 
+export type WebhookRoute = 'app' | 'phone_override';
+
+/** The route MAI records for a mode, and the one UPDATE that records it (fixed id AND fixed number). */
+export function routeFor(mode: 'apply' | 'remove'): WebhookRoute {
+  return mode === 'apply' ? 'phone_override' : 'app';
+}
+export const RECORD_ROUTE_SQL = `UPDATE inbox_channel_accounts
+   SET webhook_route = $3,
+       webhook_override_set_at = CASE WHEN $3 = 'phone_override' THEN now() ELSE NULL END,
+       updated_at = now()
+ WHERE id = $1 AND external_account_id = $2`;
+export async function recordTestNumberRoute(db: { query: (sql: string, params: unknown[]) => Promise<{ rowCount: number | null }> }, mode: 'apply' | 'remove'): Promise<number> {
+  return (await db.query(RECORD_ROUTE_SQL, [TEST_ACCOUNT_ID, TEST_PHONE, routeFor(mode)])).rowCount ?? 0;
+}
+
 export interface OverrideDeps {
   env: Record<string, string | undefined>;
   fetch: typeof fetch;
-  /** The staging test connection: its Meta phone number id and its decrypted token. */
-  loadAccount: () => Promise<{ externalAccountId: string; accessToken: string }>;
+  /** The staging test connection: its Meta phone number id, its decrypted token and its recorded route. */
+  loadAccount: () => Promise<{ externalAccountId: string; accessToken: string; webhookRoute?: WebhookRoute | null }>;
+  /** Records the route in the staging database after a confirmed write; returns the rows updated. */
+  recordRoute: (mode: 'apply' | 'remove') => Promise<number>;
   log: (line: string) => void;
 }
 
@@ -69,6 +94,10 @@ export interface OverrideResult {
   post?: { status: number; ok: boolean; errorCode: number | null };
   after?: Snapshot;
   verify?: { testNumberOverride: UrlKind; asExpected: boolean; othersUntouched: boolean };
+  /** check: does the database's recorded route agree with Meta? */
+  database?: { webhookRoute: WebhookRoute | null; matchesMeta: boolean };
+  /** apply/remove: the route recorded after Meta confirmed the write (updated must be 1). */
+  recorded?: { webhookRoute: WebhookRoute; updated: number } | { skipped: 'meta_not_confirmed' };
 }
 
 export async function runTestNumberOverride(mode: OverrideMode, deps: OverrideDeps): Promise<OverrideResult> {
@@ -103,7 +132,13 @@ export async function runTestNumberOverride(mode: OverrideMode, deps: OverrideDe
   }
 
   const before = await snapshot('before');
-  if (mode === 'check') return { before };
+  if (mode === 'check') {
+    const recorded = account.webhookRoute ?? null;
+    const metaRoute: WebhookRoute = before.numbers[TEST_PHONE].phone === 'none' ? 'app' : 'phone_override';
+    const database = { webhookRoute: recorded, matchesMeta: recorded === metaRoute };
+    log(`database ${JSON.stringify(database)}`);
+    return { before, database };
+  }
 
   // The single write. The path is the TEST_PHONE constant; nothing else is ever POSTed.
   const r = await deps.fetch(graph(TEST_PHONE), {
@@ -118,7 +153,15 @@ export async function runTestNumberOverride(mode: OverrideMode, deps: OverrideDe
   const expected: UrlKind = mode === 'apply' ? 'staging' : 'none';
   const verify = { testNumberOverride: after.numbers[TEST_PHONE].phone, asExpected: after.numbers[TEST_PHONE].phone === expected, othersUntouched: othersUntouched(before, after) };
   log(`verify ${JSON.stringify(verify)}`);
-  return { before, post, after, verify };
+  // The database follows Meta only once Meta shows the expected state.
+  let recorded: OverrideResult['recorded'];
+  if (post.ok && verify.asExpected) {
+    recorded = { webhookRoute: routeFor(mode), updated: await deps.recordRoute(mode) };
+  } else {
+    recorded = { skipped: 'meta_not_confirmed' };
+  }
+  log(`recorded ${JSON.stringify(recorded)}`);
+  return { before, post, after, verify, recorded };
 
   function refuse(reason: string): OverrideResult {
     log(`REFUSED, nothing sent: ${reason}`);

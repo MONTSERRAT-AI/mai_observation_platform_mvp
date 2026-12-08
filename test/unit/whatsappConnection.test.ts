@@ -449,9 +449,17 @@ describe('source contracts', () => {
   const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
   test('the connection code never logs and never touches callbacks or overrides', () => {
     for (const p of ['src/connections/graph.ts', 'src/connections/checks.ts', 'src/connections/whatsapp.ts']) {
-      const s = read(p);
+      let s = read(p);
       assert.ok(!/logger\.|console\./.test(s), `${p} logs`);
       assert.ok(!/override_callback_uri['"]?\s*:/.test(s), `${p} sets an override`);
+      if (p === 'src/connections/graph.ts') {
+        // saas-2.7: the entry watcher READS the app's general subscription — one GET, in one method.
+        const m = /\n {4}appSubscriptions\(\) \{([\s\S]*?)\n {4}\},/.exec(s);
+        assert.ok(m, 'graph.ts has the read-only appSubscriptions method');
+        assert.match(m![1], /method: 'GET'/);
+        assert.ok(!/POST|DELETE|body:/.test(m![1]), 'appSubscriptions only reads');
+        s = s.replace(m![0], '');
+      }
       assert.ok(!/\/subscriptions/.test(s), `${p} calls app subscriptions`);
     }
   });
