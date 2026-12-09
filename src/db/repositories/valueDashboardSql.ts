@@ -20,12 +20,17 @@
  */
 import { ownerJoin, ownedUnambiguouslyBy } from '../../conversations/owner.js';
 import { appointmentNotTestWhere, contactNotTestWhere } from '../../metrics/sql.js';
+import { botValueSql } from '../../scheduling/botValues.js';
 
 // saas-2.1: a conversation's client comes from THE owner resolver (src/conversations/owner.ts).
 // The dashboard keeps its own rule on top of it: only conversations owned through an
 // UNAMBIGUOUS workflow row count; a workflow id synced under 2+ clients is excluded, never guessed.
 const OWN = ownerJoin('c');
 const MINE = ownedUnambiguouslyBy('own', ":'client'");
+
+// saas-3.2: the bot is ONE origin/actor, whichever value a row carries (src/scheduling/botValues.ts).
+const BOT_ORIGIN = botValueSql('a.origin');
+const BOT_ACTOR = botValueSql('e.actor_type');
 
 // data-2 / BUG-2: the ONE test-data rule (src/metrics/sql.ts) in every query the dashboard runs.
 const APPT_REAL = appointmentNotTestWhere('a');
@@ -110,7 +115,7 @@ SELECT count(*)                                              AS turnos,
 
 -- ── Q2. Una clase por conversación y la UNIDAD contabilizable ───────────────────────
 -- Desde los mensajes que guarda MAI, siempre visible. Población: conversaciones con algún
--- turno que empieza en el periodo, o con una cita del BOT (origin = 'n8n') creada en el
+-- turno que empieza en el periodo, o con una cita del BOT (origen del bot: n8n o bot, saas-3.2) creada en el
 -- periodo y ligada a ella. Dos dimensiones separadas:
 --   resultado            cita del bot ligada a la conversación
 --   intervención humana  mensaje del equipo en el periodo, transición a pending/human en el
@@ -155,7 +160,7 @@ WITH wfc AS (
 ), bot_appt AS (
   SELECT DISTINCT a.source_conversation_id AS conversation_id
     FROM appointments a JOIN conv ON conv.id = a.source_conversation_id
-   WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
+   WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND ${BOT_ORIGIN}
      AND a.created_at >= :'from' AND a.created_at < :'to'
 ), population AS (
   SELECT conversation_id FROM classified UNION SELECT conversation_id FROM bot_appt
@@ -228,7 +233,7 @@ SELECT count(*) AS reservas_bot_fuera_horario_semanal,
        count(*) - count(a.price_snapshot) AS sin_precio,
        CASE WHEN count(*) = 0 THEN 0 ELSE sum(a.price_snapshot) END AS valor
   FROM appointments a JOIN sites s ON s.id = a.site_id AND s.tenant_id = a.tenant_id
- WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
+ WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND ${BOT_ORIGIN}
    AND a.created_at >= :'from' AND a.created_at < :'to'
    AND NOT EXISTS (
      SELECT 1 FROM jsonb_array_elements(coalesce(s.opening_hours -> (ARRAY['sun','mon','tue','wed','thu','fri','sat'])[extract(dow FROM a.created_at AT TIME ZONE s.timezone)::int + 1], '[]'::jsonb)) r
@@ -239,7 +244,7 @@ SELECT count(*) AS reservas_bot_fuera_horario_semanal,
 -- Q6
 SELECT e.event_type, count(*) AS gestiones
   FROM appointment_events e JOIN appointments a ON a.id = e.appointment_id AND a.tenant_id = e.tenant_id
- WHERE e.tenant_id = :'tenant' AND a.client_id = :'client' AND e.actor_type = 'n8n'
+ WHERE e.tenant_id = :'tenant' AND a.client_id = :'client' AND ${BOT_ACTOR}
    AND e.event_type IN ('appointment_rescheduled','appointment_cancelled','appointment_confirmed')
    AND e.created_at >= :'from' AND e.created_at < :'to'
    AND ${APPT_REAL}
@@ -302,7 +307,7 @@ SELECT count(*) AS ejecuciones,
 WITH bot AS (
   SELECT a.price_snapshot, s.opening_hours, (a.created_at AT TIME ZONE s.timezone) AS local_at
     FROM appointments a JOIN sites s ON s.id = a.site_id AND s.tenant_id = a.tenant_id
-   WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
+   WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND ${BOT_ORIGIN}
      AND a.created_at >= :'from' AND a.created_at < :'to'
      AND ${APPT_REAL}
 ), dayr AS (
@@ -365,7 +370,7 @@ WITH wfc AS (
 ), bot_appt AS (
   SELECT a.source_conversation_id AS conversation_id, min(a.created_at) AS first_at
     FROM appointments a JOIN conv ON conv.id = a.source_conversation_id
-   WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND a.origin = 'n8n'
+   WHERE a.tenant_id = :'tenant' AND a.client_id = :'client' AND ${BOT_ORIGIN}
      AND a.created_at >= :'from' AND a.created_at < :'to'
      AND ${APPT_REAL}
    GROUP BY a.source_conversation_id

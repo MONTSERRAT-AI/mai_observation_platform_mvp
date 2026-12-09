@@ -12,6 +12,7 @@ import {
 import { buildAlternatives, offGridHint } from "../lib/bookingAlternatives.js";
 import { nearestTimesHint, resolveAppointmentTarget, resolveStaffParam, resolveStartParam } from "./params.js";
 import { rescheduleAppointment, transitionStatus } from "../../scheduling/booking.js";
+import { LEGACY_BOT_VALUE } from "../../scheduling/botValues.js";
 import { getSiteById } from "../../db/repositories/scheduling/sites.js";
 import { getAppointmentById } from "../../db/repositories/scheduling/appointments.js";
 
@@ -53,7 +54,7 @@ export async function cancelAppointmentTool(scope: ToolScope, input: CancelAppoi
   const result = await transitionStatus("cancelled", {
     tenantId: scope.tenantId,
     appointmentId: target.value,
-    actorType: "n8n",
+    actorType: LEGACY_BOT_VALUE,
     reason,
     scopeClientId: scope.clientId,
   });
@@ -124,7 +125,7 @@ export async function rescheduleAppointmentTool(scope: ToolScope, input: Resched
     appointmentId: target.value,
     startAt: start.value,
     staffId: stf.value,
-    actorType: "n8n",
+    actorType: LEGACY_BOT_VALUE,
     scopeClientId: scope.clientId,
   });
   if (!result.ok) {

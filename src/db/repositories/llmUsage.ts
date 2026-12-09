@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../client.js';
 import { ownerJoin } from '../../conversations/owner.js';
+import { botValueSql } from '../../scheduling/botValues.js';
 import type { LlmUsageExtraction } from '../../analytics/llmUsage.js';
 import { NATIVE_EXECUTION_ALREADY_ATTRIBUTED, listNativeAssistantAiUsageRows, listNativeAssistantAiCoverage } from './nativeAssistantUsage.js';
 
@@ -201,7 +202,7 @@ export async function listAiClientActivity(p: AiCostPeriod): Promise<AiClientAct
      ), appt AS (
        SELECT client_id, count(*)::int AS n
          FROM appointments
-        WHERE tenant_id = $1 AND origin = 'n8n' AND created_at >= $2 AND created_at < $3
+        WHERE tenant_id = $1 AND ${botValueSql('origin')} AND created_at >= $2 AND created_at < $3
           AND ($4::uuid IS NULL OR client_id = $4)
         GROUP BY client_id
      )

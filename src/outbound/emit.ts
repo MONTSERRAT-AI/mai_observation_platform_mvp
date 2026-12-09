@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import type { ActorType, AppointmentOrigin } from '../db/repositories/scheduling/appointments.js';
+import { isBotValue } from '../scheduling/botValues.js';
 import { buildAppointmentSnapshot, buildConversationSnapshot, buildPaymentSnapshot, type AppointmentExtras, type BuiltSnapshot } from './snapshot.js';
 import type { EventSource, OutboundEntity, OutboundEventType } from './registry.js';
 
@@ -44,7 +45,7 @@ export async function emitOutboundEvent(client: PoolClient, e: EmitInput): Promi
 
 /** Who acted → where the event came from. */
 export function sourceForActor(actor: ActorType): EventSource {
-  if (actor === 'n8n') return 'bot';
+  if (isBotValue(actor)) return 'bot';
   if (actor === 'public') return 'booking_page';
   if (actor === 'agent') return 'agenda';
   return 'system';
@@ -53,7 +54,7 @@ export function sourceForActor(actor: ActorType): EventSource {
 /** How an appointment was created → where the event came from. */
 export function sourceForOrigin(origin: AppointmentOrigin | 'import'): EventSource {
   if (origin === 'import') return 'import';
-  if (origin === 'n8n') return 'bot';
+  if (isBotValue(origin)) return 'bot';
   if (origin === 'public') return 'booking_page';
   return 'agenda';
 }
@@ -61,7 +62,7 @@ export function sourceForOrigin(origin: AppointmentOrigin | 'import'): EventSour
 /** Who cancelled, in the payload's words. */
 export function cancelledByFor(actor: ActorType): 'client' | 'business' | 'bot' | 'system' {
   if (actor === 'public') return 'client';
-  if (actor === 'n8n') return 'bot';
+  if (isBotValue(actor)) return 'bot';
   if (actor === 'agent') return 'business';
   return 'system';
 }

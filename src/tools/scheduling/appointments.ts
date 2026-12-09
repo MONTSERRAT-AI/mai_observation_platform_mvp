@@ -18,6 +18,7 @@ import { dateLabel, localClock24, localDay, timeLabel } from "../lib/localTime.j
 import { isUuid } from "../lib/uuid.js";
 import { identitiesSchema } from "../lib/identities.js";
 import { createAppointment } from "../../scheduling/booking.js";
+import { LEGACY_BOT_VALUE } from "../../scheduling/botValues.js";
 import { listAppointments, type AppointmentStatus } from "../../db/repositories/scheduling/appointments.js";
 import { staffBelongsToClient } from "../../db/repositories/scheduling/staff.js";
 import { findContactIdsByIdentity, contactBelongsToClient } from "../../db/repositories/contactIdentities.js";
@@ -287,8 +288,8 @@ export async function createAppointmentTool(scope: ToolScope, input: CreateAppoi
     identities: b.identities,
     messagingConsent: b.messaging_consent ?? null,
     consentSource: b.consent_source ?? null,
-    origin: "n8n",
-    createdByType: "n8n",
+    origin: LEGACY_BOT_VALUE,
+    createdByType: LEGACY_BOT_VALUE,
     idempotencyKey,
     // Pin to the client — a foreign site → not_found, zero writes.
     scopeClientId: scope.clientId,

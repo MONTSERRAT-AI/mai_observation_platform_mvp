@@ -2,6 +2,7 @@ import { query } from '../client.js';
 import {
   APPT_NOT_TEST,
   AUTOMATION_ORIGINS,
+  originGroupSql,
   BASIS_COLUMN,
   NOT_TEST,
   OPENED_AT,
@@ -96,7 +97,8 @@ const GROUP_COLS: Record<OutcomeGroup, { select: (tzParam: string, basisCol: str
     group: () => 'a.service_id',
   },
   staff: { select: () => `a.staff_id, max(st.name) AS staff_name`, group: () => 'a.staff_id' },
-  origin: { select: () => `a.origin`, group: () => 'a.origin' },
+  // saas-3.2: both bot values group as ONE origin ('bot').
+  origin: { select: () => `${originGroupSql('a.origin')} AS origin`, group: () => originGroupSql('a.origin') },
   state: { select: () => `${STATE} AS state`, group: () => STATE },
   day: {
     select: (tz, col) => `to_char(a.${col} AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day`,

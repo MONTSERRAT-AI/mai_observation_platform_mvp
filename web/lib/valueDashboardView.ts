@@ -91,7 +91,7 @@ export type Tone = "ok" | "warn" | "info" | "est";
 
 /* ---------------------------------------------------------------- channels -- */
 
-export const CHANNEL_LABEL: Record<Channel, string> = { n8n: "Bot de WhatsApp", public: "Página de reservas", team: "Equipo" };
+export const CHANNEL_LABEL: Record<Channel, string> = { bot: "Bot de WhatsApp", public: "Página de reservas", team: "Equipo" };
 /** The five states (D3), named as the dictionary names them (docs/data/metrics.md §2.1). */
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   completed: METRICS.atendidas.label,
@@ -205,7 +205,7 @@ export function kpis(data: ValueDashboardData, ev: EstimateView): KpiView[] {
   const generated = automatedTotal(data.dated);
   const generatedPrev = automatedTotal(data.prevDated);
   const attended = automatedTotal(data.dated, ["completed"]);
-  const bot = channelTotal(data.created.n8n).count;
+  const bot = channelTotal(data.created.bot).count;
   const page = channelTotal(data.created.public).count;
 
   const res: KpiView = {
@@ -338,7 +338,7 @@ export interface ChannelRow {
 
 export function channelRows(data: ValueDashboardData, lens: LensKey, mode: ModeKey): ChannelRow[] {
   const L: Lens = lens === "creadas" ? data.created : data.dated;
-  const raw = (["n8n", "public", "team"] as Channel[]).map((c) => {
+  const raw = (["bot", "public", "team"] as Channel[]).map((c) => {
     const cb = L[c];
     // value mode: «Reservado para después» (list price) for reservations created; cobrado for the dated lens.
     const outcomes: Outcome[] = mode === "value" && lens === "creadas" ? LATER_OUTCOMES : OUTCOMES;
@@ -439,7 +439,7 @@ export function reservationNotes(data: ValueDashboardData, lens: LensKey, mode: 
 /** Is there a group whose saved prices are all $0? The aggregate cannot count $0 prices
  *  mixed among paid ones, so this only says free appointments EXIST — never how many. */
 function hasFreeGroup(L: Lens): boolean {
-  for (const c of ["n8n", "public"] as Channel[]) for (const o of LATER_OUTCOMES) if (L[c][o].withPrice > 0 && L[c][o].value === 0) return true;
+  for (const c of ["bot", "public"] as Channel[]) for (const o of LATER_OUTCOMES) if (L[c][o].withPrice > 0 && L[c][o].value === 0) return true;
   return false;
 }
 
@@ -577,9 +577,9 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
   if (metric === "res") {
     const tot = automatedTotal(cr).count;
     const ch = (c: Channel) => channelTotal(cr[c]).count;
-    const out = (o: Outcome) => cr.n8n[o].count + cr.public[o].count;
+    const out = (o: Outcome) => cr.bot[o].count + cr.public[o].count;
     return [
-      { title: "POR CANAL", rows: (["n8n", "public"] as Channel[]).map((c) => ({ label: CHANNEL_LABEL[c], val: fmtN(ch(c)), widthPct: pct(ch(c), tot), tone: c })) },
+      { title: "POR CANAL", rows: (["bot", "public"] as Channel[]).map((c) => ({ label: CHANNEL_LABEL[c], val: fmtN(ch(c)), widthPct: pct(ch(c), tot), tone: c })) },
       { title: "POR RESULTADO", rows: OUTCOMES.map((o) => ({ label: OUTCOME_LABEL[o], val: fmtN(out(o)), widthPct: pct(out(o), tot), tone: o })) },
     ];
   }
@@ -593,7 +593,7 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
         {
           title: "SIN PRECIO GUARDADO",
           rows: [
-            ...(["n8n", "public"] as Channel[]).map((c) => ({ label: CHANNEL_LABEL[c], val: plural(chLive(c).count, "cita", "citas"), widthPct: null, sub: "Valor desconocido" })),
+            ...(["bot", "public"] as Channel[]).map((c) => ({ label: CHANNEL_LABEL[c], val: plural(chLive(c).count, "cita", "citas"), widthPct: null, sub: "Valor desconocido" })),
             { label: "Cómo se calcula", val: "", widthPct: null, sub: "Se usa el precio guardado en la cita al crearla. Editar hoy un servicio no cambia las citas anteriores." },
           ],
         },
@@ -602,7 +602,7 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
     return [
       {
         title: "POR CANAL",
-        rows: (["n8n", "public"] as Channel[]).map((c) => {
+        rows: (["bot", "public"] as Channel[]).map((c) => {
           const b = chLive(c);
           return { label: CHANNEL_LABEL[c], val: bucketState(b) === "unknown" ? "Valor desconocido" : fmtCOP(b.value ?? 0), widthPct: pct(b.value ?? 0, live.value ?? 0), tone: c };
         }),
@@ -626,11 +626,11 @@ export function detailGroups(data: ValueDashboardData, metric: MetricId, ev: Est
   if (metric === "comp") {
     const gen = automatedTotal(at);
     const est = gen.estimated ?? 0;
-    const sumOf = (o: Outcome) => at.n8n[o].count + at.public[o].count;
+    const sumOf = (o: Outcome) => at.bot[o].count + at.public[o].count;
     return [
       {
         title: "POR CANAL DE ORIGEN",
-        rows: (["n8n", "public"] as Channel[]).map((c) => {
+        rows: (["bot", "public"] as Channel[]).map((c) => {
           const b = channelTotal(at[c]);
           return {
             label: CHANNEL_LABEL[c],
