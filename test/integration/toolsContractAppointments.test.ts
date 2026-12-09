@@ -141,7 +141,9 @@ test('create · slot refusals carry the nearest times + alternatives: taken, off
   await expectCall(c, 'create · after closing 19:00', 'appointments', bookOpts(c, 'wamid.x3', { time: '19:00' }), 409);
   await expectCall(c, 'create · Sunday', 'appointments', bookOpts(c, 'wamid.x4', { day: day(c, 4) }), 409);
   await expectCall(c, 'create · Beto does not do Color', 'appointments', bookOpts(c, 'wamid.x5', { service: 'Color', staff: 'Beto' }), 409);
-  await expectCall(c, 'create · in the past', 'appointments', bookOpts(c, 'wamid.x6', { day: c.today, time: '00:00' }), 409);
+  // A week back, not "today 00:00": today's refusal lists the times still left today, which depend
+  // on the clock (the snapshot held for ~30 min a day). A past day has none, whatever the weekday.
+  await expectCall(c, 'create · in the past', 'appointments', bookOpts(c, 'wamid.x6', { day: addDays(c.today, -7), time: '10:00' }), 409);
   await expectCall(c, 'create · any staff, both busy', 'appointments', bookOpts(c, 'wamid.x7', { staff: undefined, time: '10:00' }), 201);
   await expectCall(c, 'create · any staff, nobody left', 'appointments', bookOpts(c, 'wamid.x8', { staff: undefined, time: '10:00' }), 409);
 }));

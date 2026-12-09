@@ -2515,29 +2515,18 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "That time is no longer available. Other times available with Ana that day: 11:30 a. m., 12:00 p. m., 12:30 p. m., 1:00 p. m., 1:30 p. m.."
+        "message": "That time is no longer available. No other times are available with Ana that day — offer another day, or another staff member."
       },
       "alternatives": {
         "requested": {
-          "day": "<today>",
-          "time": "00:00",
-          "start_label": "12:00 a. m."
+          "day": "<T-7>",
+          "time": "10:00",
+          "start_label": "10:00 a. m."
         },
         "on_grid": true,
         "step_minutes": 30,
         "before": null,
-        "after": {
-          "start_at": "<today 11:30 ss.000Z>",
-          "day": "<today>",
-          "time": "11:30",
-          "start_label": "11:30 a. m.",
-          "staff": [
-            {
-              "id": "<staffA>",
-              "name": "Ana"
-            }
-          ]
-        }
+        "after": null
       }
     },
     "effects": {}
