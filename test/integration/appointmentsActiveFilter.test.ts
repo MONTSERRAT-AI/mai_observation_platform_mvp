@@ -105,7 +105,9 @@ test('the boundary is an ABSOLUTE instant (service_end_at >= now) — tz cannot 
 test('SOURCE CONTRACT: active=true is a time-bounded filter, decoupled from status=', () => {
   const web = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../web/${rel}`, import.meta.url)), 'utf8');
   const src = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../src/${rel}`, import.meta.url)), 'utf8');
-  const route = web('app/api/scheduling/v1/appointments/route.ts');
+  // saas-3.1: GET /appointments is a thin adapter over the ver_mis_citas tool; the filter lives there.
+  assert.ok(web('app/api/scheduling/v1/appointments/route.ts').includes('active: p.get("active")'), 'the route passes active through');
+  const route = src('tools/scheduling/appointments.ts');
   // active no longer aliases into the status set (the conflation that dropped the boundary).
   assert.equal(route.includes('statusSet.add("scheduled")'), false, 'active does not dump into the status set');
   assert.ok(route.includes('activeAt = new Date()'), 'active=true resolves to a now-instant');

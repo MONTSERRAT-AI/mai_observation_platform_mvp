@@ -1,0 +1,2672 @@
+{
+  "escalate · BSUID sender": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:CO.1234567890123456>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {
+      "conversation_mode_transitions": {
+        "inserted": [
+          {
+            "agent_user_id": null,
+            "conversation_id": "<conversation:CO.1234567890123456>",
+            "created_at": "<now>",
+            "detail": "Pide hablar con una persona",
+            "from_mode": "bot",
+            "id": "<conversation_mode_transitions#1>",
+            "reason_code": "user_requested",
+            "source": "workflow",
+            "tenant_id": "<tenant>",
+            "to_mode": "pending"
+          }
+        ]
+      },
+      "conversations": {
+        "updated": [
+          {
+            "key": {
+              "id": "<conversation:CO.1234567890123456>"
+            },
+            "changes": {
+              "mode": [
+                "bot",
+                "pending"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<conversation:CO.1234567890123456>",
+            "entity_type": "conversation",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "contact.first_name": null,
+              "contact.id": "<contact:CO.1234567890123456>",
+              "contact.name": null,
+              "contact.phone": null,
+              "contact.whatsapp_id": "CO.1234567890123456",
+              "conversation.escalated_at": "<now>",
+              "conversation.escalation_reason": "user_requested",
+              "conversation.escalation_summary": "Pide hablar con una persona",
+              "conversation.id": "<conversation:CO.1234567890123456>",
+              "conversation.url": "<app-url>/clients/<client>/inbox/<conversation:CO.1234567890123456>"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "conversation.escalated"
+          }
+        ]
+      }
+    },
+    "emails": []
+  },
+  "escalate · a human is already on it": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:573009990002>",
+        "mode": "human",
+        "assigned_agent": {
+          "id": "<member1>",
+          "name": "<member1-name>"
+        }
+      }
+    },
+    "effects": {},
+    "emails": []
+  },
+  "escalate · alerts disabled": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:573009990003>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {
+      "conversation_mode_transitions": {
+        "inserted": [
+          {
+            "agent_user_id": null,
+            "conversation_id": "<conversation:573009990003>",
+            "created_at": "<now>",
+            "detail": "Queja: \"me cobraron doble\"\nurgente",
+            "from_mode": "bot",
+            "id": "<conversation_mode_transitions#1>",
+            "reason_code": "user_requested",
+            "source": "workflow",
+            "tenant_id": "<tenant>",
+            "to_mode": "pending"
+          }
+        ]
+      },
+      "conversations": {
+        "updated": [
+          {
+            "key": {
+              "id": "<conversation:573009990003>"
+            },
+            "changes": {
+              "mode": [
+                "bot",
+                "pending"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<conversation:573009990003>",
+            "entity_type": "conversation",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "contact.first_name": null,
+              "contact.id": "<contact:573009990003>",
+              "contact.name": null,
+              "contact.phone": null,
+              "contact.whatsapp_id": "573009990003",
+              "conversation.escalated_at": "<now>",
+              "conversation.escalation_reason": "user_requested",
+              "conversation.escalation_summary": "Queja: \"me cobraron doble\"\nurgente",
+              "conversation.id": "<conversation:573009990003>",
+              "conversation.url": "<app-url>/clients/<client>/inbox/<conversation:573009990003>"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "conversation.escalated"
+          }
+        ]
+      }
+    },
+    "emails": []
+  },
+  "escalate · body not JSON": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Request body must be valid JSON."
+      }
+    },
+    "effects": {}
+  },
+  "escalate · conversation never pushed (no recipients)": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversations#1@call1>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {
+      "conversation_mode_transitions": {
+        "inserted": [
+          {
+            "agent_user_id": null,
+            "conversation_id": "<conversations#1>",
+            "created_at": "<now>",
+            "detail": "Pide hablar con una persona",
+            "from_mode": "bot",
+            "id": "<conversation_mode_transitions#1>",
+            "reason_code": "user_requested",
+            "source": "workflow",
+            "tenant_id": "<tenant>",
+            "to_mode": "pending"
+          }
+        ]
+      },
+      "conversations": {
+        "inserted": [
+          {
+            "assigned_agent_user_id": null,
+            "channel_account_id": null,
+            "client_id": "<client>",
+            "contact_id": null,
+            "conversation_ref": "573001234567",
+            "created_at": "<now>",
+            "id": "<conversations#1>",
+            "last_message_at": null,
+            "last_user_message_at": null,
+            "mode": "pending",
+            "n8n_workflow_id": "wf-main",
+            "site_id": null,
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "inbox_settings": {
+        "inserted": [
+          {
+            "auto_return_minutes": 1440,
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "escalation_alert_enabled": true,
+            "escalation_alert_last_sent_at": "<now>",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<conversations#1>",
+            "entity_type": "conversation",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "contact.first_name": null,
+              "contact.id": null,
+              "contact.name": null,
+              "contact.phone": null,
+              "contact.whatsapp_id": null,
+              "conversation.escalated_at": "<now>",
+              "conversation.escalation_reason": "user_requested",
+              "conversation.escalation_summary": "Pide hablar con una persona",
+              "conversation.id": "<conversations#1>",
+              "conversation.url": "<app-url>/clients/<client>/inbox/<conversations#1>"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "conversation.escalated"
+          }
+        ]
+      }
+    },
+    "emails": []
+  },
+  "escalate · conversation_ref too long": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Too big: expected string to have <=256 characters"
+      }
+    },
+    "effects": {}
+  },
+  "escalate · first conversation": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:573001234567>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {
+      "conversation_mode_transitions": {
+        "inserted": [
+          {
+            "agent_user_id": null,
+            "conversation_id": "<conversation:573001234567>",
+            "created_at": "<now>",
+            "detail": null,
+            "from_mode": "bot",
+            "id": "<conversation_mode_transitions#1>",
+            "reason_code": null,
+            "source": "workflow",
+            "tenant_id": "<tenant>",
+            "to_mode": "pending"
+          }
+        ]
+      },
+      "conversations": {
+        "updated": [
+          {
+            "key": {
+              "id": "<conversation:573001234567>"
+            },
+            "changes": {
+              "mode": [
+                "bot",
+                "pending"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "inbox_settings": {
+        "inserted": [
+          {
+            "auto_return_minutes": 1440,
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "escalation_alert_enabled": true,
+            "escalation_alert_last_sent_at": "<now>",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<conversation:573001234567>",
+            "entity_type": "conversation",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "contact.first_name": null,
+              "contact.id": "<contact:573001234567>",
+              "contact.name": null,
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "conversation.escalated_at": "<now>",
+              "conversation.escalation_reason": null,
+              "conversation.escalation_summary": null,
+              "conversation.id": "<conversation:573001234567>",
+              "conversation.url": "<app-url>/clients/<client>/inbox/<conversation:573001234567>"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "conversation.escalated"
+          }
+        ]
+      }
+    },
+    "emails": [
+      {
+        "to": "<member1-email>",
+        "subject": "Te esperan en el inbox — Sin nombre",
+        "html": "\n      <div style=\"font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#111\">\n        <p><strong>Sin nombre</strong> está esperando a una persona en el inbox.</p>\n        <p style=\"color:#444\">Motivo: El bot pidió ayuda.</p>\n        <p><a href=\"<app-url>/clients/<client>/inbox/<conversation:573001234567>\" style=\"color:#2563eb\">Abrir la conversación</a></p>\n        <p style=\"color:#888;font-size:13px\">Si nadie la atiende, el bot la retoma automáticamente en 24 h.</p>\n      </div>",
+        "reason": "test"
+      }
+    ]
+  },
+  "escalate · inbox off": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": "module_disabled",
+      "module": "inbox"
+    },
+    "effects": {},
+    "emails": []
+  },
+  "escalate · n8n call": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:573001234567>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {
+      "conversation_mode_transitions": {
+        "inserted": [
+          {
+            "agent_user_id": null,
+            "conversation_id": "<conversation:573001234567>",
+            "created_at": "<now>",
+            "detail": "Pide hablar con una persona",
+            "from_mode": "bot",
+            "id": "<conversation_mode_transitions#1>",
+            "reason_code": "user_requested",
+            "source": "workflow",
+            "tenant_id": "<tenant>",
+            "to_mode": "pending"
+          }
+        ]
+      },
+      "conversations": {
+        "updated": [
+          {
+            "key": {
+              "id": "<conversation:573001234567>"
+            },
+            "changes": {
+              "mode": [
+                "bot",
+                "pending"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "inbox_settings": {
+        "inserted": [
+          {
+            "auto_return_minutes": 1440,
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "escalation_alert_enabled": true,
+            "escalation_alert_last_sent_at": "<now>",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<conversation:573001234567>",
+            "entity_type": "conversation",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan Perfil",
+              "contact.phone": "+573001234567",
+              "contact.whatsapp_id": null,
+              "conversation.escalated_at": "<now>",
+              "conversation.escalation_reason": "user_requested",
+              "conversation.escalation_summary": "Pide hablar con una persona",
+              "conversation.id": "<conversation:573001234567>",
+              "conversation.url": "<app-url>/clients/<client>/inbox/<conversation:573001234567>"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "conversation.escalated"
+          }
+        ]
+      }
+    },
+    "emails": [
+      {
+        "to": "<member1-email>",
+        "subject": "Te esperan en el inbox — Juan Perfil",
+        "html": "\n      <div style=\"font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#111\">\n        <p><strong>Juan Perfil</strong> está esperando a una persona en el inbox.</p>\n        <p style=\"color:#444\">Motivo: Pide hablar con una persona</p>\n        <p><a href=\"<app-url>/clients/<client>/inbox/<conversation:573001234567>\" style=\"color:#2563eb\">Abrir la conversación</a></p>\n        <p style=\"color:#888;font-size:13px\">Si nadie la atiende, el bot la retoma automáticamente en 24 h.</p>\n      </div>",
+        "reason": "test"
+      }
+    ]
+  },
+  "escalate · n8n call again (already pending)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:573001234567>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {},
+    "emails": []
+  },
+  "escalate · no workflow_ref": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid input: expected string, received undefined"
+      }
+    },
+    "effects": {}
+  },
+  "escalate · reason_code not a string": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid input: expected string, received number"
+      }
+    },
+    "effects": {}
+  },
+  "escalate · second conversation within the cooldown": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "conversation": {
+        "id": "<conversation:573009990002>",
+        "mode": "pending",
+        "assigned_agent": null
+      }
+    },
+    "effects": {
+      "conversation_mode_transitions": {
+        "inserted": [
+          {
+            "agent_user_id": null,
+            "conversation_id": "<conversation:573009990002>",
+            "created_at": "<now>",
+            "detail": "Pide hablar con una persona",
+            "from_mode": "bot",
+            "id": "<conversation_mode_transitions#1>",
+            "reason_code": "user_requested",
+            "source": "workflow",
+            "tenant_id": "<tenant>",
+            "to_mode": "pending"
+          }
+        ]
+      },
+      "conversations": {
+        "updated": [
+          {
+            "key": {
+              "id": "<conversation:573009990002>"
+            },
+            "changes": {
+              "mode": [
+                "bot",
+                "pending"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<conversation:573009990002>",
+            "entity_type": "conversation",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "contact.first_name": null,
+              "contact.id": "<contact:573009990002>",
+              "contact.name": null,
+              "contact.phone": null,
+              "contact.whatsapp_id": "573009990002",
+              "conversation.escalated_at": "<now>",
+              "conversation.escalation_reason": "user_requested",
+              "conversation.escalation_summary": "Pide hablar con una persona",
+              "conversation.id": "<conversation:573009990002>",
+              "conversation.url": "<app-url>/clients/<client>/inbox/<conversation:573009990002>"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "conversation.escalated"
+          }
+        ]
+      }
+    },
+    "emails": []
+  },
+  "escalate · unknown workflow": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "escalate · workflow of another connection": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "escalate · workflow on the default client": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": "module_disabled",
+      "module": "inbox"
+    },
+    "effects": {
+      "conversations": {
+        "inserted": [
+          {
+            "assigned_agent_user_id": null,
+            "channel_account_id": null,
+            "client_id": "<defaultClient>",
+            "contact_id": null,
+            "conversation_ref": "573001234567",
+            "created_at": "<now>",
+            "id": "<conversations#1>",
+            "last_message_at": null,
+            "last_user_message_at": null,
+            "mode": "bot",
+            "n8n_workflow_id": "wf-default",
+            "site_id": null,
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      }
+    }
+  },
+  "escalations · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "escalations · auth · token without handoff → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "escalations · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · +57 phone": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:573001234567>",
+        "name": "Juan Perfil",
+        "stage": "new",
+        "is_customer": true,
+        "visits": 1,
+        "no_shows": 1,
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567"
+          }
+        ],
+        "tags": [
+          "VIP"
+        ],
+        "next_appointment": {
+          "id": "<nextAppointment>",
+          "service_name": "Haircut",
+          "staff_name": "Beto",
+          "start_label": "3:00 p. m.",
+          "date_label": "<label:D+1>",
+          "day": "<D+1>",
+          "status": "scheduled"
+        },
+        "recent_notes": [
+          {
+            "id": "<note1>",
+            "body": "Prefiere la tarde",
+            "author": "automation",
+            "created_at_label": "<label:T-3>, 4:20 p. m."
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · crm module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "CRM module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · token without crm.read → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "CRM module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · by email (case-insensitive)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts~1>",
+        "name": "Ana Cliente",
+        "stage": "new",
+        "is_customer": false,
+        "visits": 0,
+        "no_shows": 0,
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "email",
+            "value": "ana.cliente@example.com"
+          }
+        ],
+        "tags": [],
+        "next_appointment": null,
+        "recent_notes": []
+      }
+    },
+    "effects": {}
+  },
+  "lookup · empty phone": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Provide at least one of phone, email, or external_id."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · full shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:573001234567>",
+        "name": "Juan Perfil",
+        "stage": "new",
+        "is_customer": true,
+        "visits": 1,
+        "no_shows": 1,
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": [
+          "VIP"
+        ],
+        "next_appointment": {
+          "id": "<nextAppointment>",
+          "public_reference": "<unlabeled-uuid>",
+          "service_name": "Haircut",
+          "staff_name": "Beto",
+          "start_at": "<D+1 15:00 ss.000Z>",
+          "start_local": "<D+1 15:00 ss-05:00>",
+          "start_label": "3:00 p. m.",
+          "date_label": "<label:D+1>",
+          "day": "<D+1>",
+          "status": "scheduled"
+        },
+        "recent_notes": [
+          {
+            "id": "<note1>",
+            "body": "Prefiere la tarde",
+            "author": "automation",
+            "created_at": "<T-3 16:20 ss.000Z>",
+            "created_at_local": "<T-3 16:20 ss-05:00>",
+            "created_at_label": "<label:T-3>, 4:20 p. m."
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "lookup · invalid locale": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "locale is not supported: qq-QQ-x"
+      }
+    },
+    "effects": {}
+  },
+  "lookup · invalid tz": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tz is not a valid IANA timezone name: Nope/Nope"
+      }
+    },
+    "effects": {}
+  },
+  "lookup · n8n call compact": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:573001234567>",
+        "name": "Juan Perfil",
+        "stage": "new",
+        "is_customer": true,
+        "visits": 1,
+        "no_shows": 1,
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567"
+          }
+        ],
+        "tags": [
+          "VIP"
+        ],
+        "next_appointment": {
+          "id": "<nextAppointment>",
+          "service_name": "Haircut",
+          "staff_name": "Beto",
+          "start_label": "3:00 p. m.",
+          "date_label": "<label:D+1>",
+          "day": "<D+1>",
+          "status": "scheduled"
+        },
+        "recent_notes": [
+          {
+            "id": "<note1>",
+            "body": "Prefiere la tarde",
+            "author": "automation",
+            "created_at_label": "<label:T-3>, 4:20 p. m."
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "lookup · n8n call external_id": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:CO.1234567890123456>",
+        "name": null,
+        "stage": "new",
+        "is_customer": false,
+        "visits": 0,
+        "no_shows": 0,
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "external",
+            "value": "CO.1234567890123456"
+          }
+        ],
+        "tags": [],
+        "next_appointment": null,
+        "recent_notes": []
+      }
+    },
+    "effects": {}
+  },
+  "lookup · no identity": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Provide at least one of phone, email, or external_id."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · placeholder external_id": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "The lookup value is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · placeholder phone": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "The lookup value is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "lookup · tz + locale": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:573001234567>",
+        "name": "Juan Perfil",
+        "stage": "new",
+        "is_customer": true,
+        "visits": 1,
+        "no_shows": 1,
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567"
+          }
+        ],
+        "tags": [
+          "VIP"
+        ],
+        "next_appointment": {
+          "id": "<nextAppointment>",
+          "service_name": "Haircut",
+          "staff_name": "Beto",
+          "start_label": "3:00 PM",
+          "date_label": "<label:D+1>",
+          "day": "<D+1>",
+          "status": "scheduled"
+        },
+        "recent_notes": [
+          {
+            "id": "<note1>",
+            "body": "Prefiere la tarde",
+            "author": "automation",
+            "created_at_label": "<label:T-3>, 4:20 PM"
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "lookup · unknown sender": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "contact_not_found",
+        "message": "No contact matches that identity. Call POST /api/crm/v1/contacts/upsert to create one, or check the phone/email/external id."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · BSUID sender": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "qualified",
+      "status": "open",
+      "changed": true
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:CO.1234567890123456>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~1>"
+            },
+            "changes": {
+              "qualification_message_id": [
+                null,
+                "<message:wamid.b>"
+              ],
+              "qualification_service": [
+                null,
+                "Corte + barba"
+              ],
+              "qualification_timeframe": [
+                null,
+                "mañana"
+              ],
+              "qualified_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_by": [
+                null,
+                "bot"
+              ],
+              "stage": [
+                "lead",
+                "qualified"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~1>",
+            "reason": "qualified",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      }
+    }
+  },
+  "qualify · after a booking": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "booked",
+      "status": "open",
+      "changed": false
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573009990002>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "qualify · auth · crm module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "CRM module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · token without pipeline.write → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "CRM module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · body not JSON": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Request body must be valid JSON."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · empty timeframe": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Too small: expected string to have >=1 characters"
+      }
+    },
+    "effects": {}
+  },
+  "qualify · message_ref of another conversation": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "qualified",
+      "status": "open",
+      "changed": true
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573009990009>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~2>"
+            },
+            "changes": {
+              "qualification_message_id": [
+                null,
+                "<message:wamid.other>"
+              ],
+              "qualification_service": [
+                null,
+                "Corte + barba"
+              ],
+              "qualification_timeframe": [
+                null,
+                "mañana"
+              ],
+              "qualified_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_by": [
+                null,
+                "bot"
+              ],
+              "stage": [
+                "lead",
+                "qualified"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~2>",
+            "reason": "qualified",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      }
+    }
+  },
+  "qualify · n8n call": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "qualified",
+      "status": "open",
+      "changed": true
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~1>"
+            },
+            "changes": {
+              "qualification_message_id": [
+                null,
+                "<message:wamid.q1>"
+              ],
+              "qualification_service": [
+                null,
+                "Corte + barba"
+              ],
+              "qualification_timeframe": [
+                null,
+                "mañana"
+              ],
+              "qualified_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_by": [
+                null,
+                "bot"
+              ],
+              "stage": [
+                "lead",
+                "qualified"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~1>",
+            "reason": "qualified",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      }
+    }
+  },
+  "qualify · n8n call again": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "qualified",
+      "status": "open",
+      "changed": false
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "qualify · no prior conversation": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "qualified",
+      "status": "open",
+      "changed": true
+    },
+    "effects": {
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "phone",
+            "label": "conversation",
+            "tenant_id": "<tenant>",
+            "value": "+573001234567"
+          }
+        ]
+      },
+      "contacts": {
+        "inserted": [
+          {
+            "bot_human_mode": "bot",
+            "channel": "conversation",
+            "channel_user_id": "573001234567",
+            "client_id": "<client>",
+            "consent_source": null,
+            "consent_updated_at": null,
+            "created_at": "<now>",
+            "custom_fields": {},
+            "customer_type": "sin_visitas",
+            "data_authorization_at": null,
+            "data_authorization_policy_hash": null,
+            "data_authorization_policy_version": null,
+            "data_authorization_reconstructed": false,
+            "data_authorization_source": null,
+            "email": null,
+            "first_contact_at": "<now>",
+            "first_touch_id": null,
+            "id": "<contacts#1>",
+            "last_contact_at": "<now>",
+            "latest_touch_id": null,
+            "message_count": 0,
+            "messaging_consent": "unknown",
+            "name": null,
+            "origin_kind": null,
+            "origin_ref_contact_id": null,
+            "origin_set_at": null,
+            "origin_set_by": null,
+            "phone_e164": null,
+            "preferred_booking_channel": null,
+            "preferred_booking_channel_is_first_contact": false,
+            "stage": "new",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "whatsapp_username": null,
+            "whatsapp_username_seen_at": null
+          }
+        ]
+      },
+      "conversations": {
+        "inserted": [
+          {
+            "assigned_agent_user_id": null,
+            "channel_account_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "conversation_ref": "573001234567",
+            "created_at": "<now>",
+            "id": "<conversations#1>",
+            "last_message_at": null,
+            "last_user_message_at": null,
+            "mode": "bot",
+            "n8n_workflow_id": "wf-main",
+            "site_id": null,
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "opportunities": {
+        "inserted": [
+          {
+            "attended_at": null,
+            "booked_at": null,
+            "client_id": "<client>",
+            "closed_at": null,
+            "contact_id": "<contacts#1>",
+            "conversation_id": "<conversations#1>",
+            "created_at": "<now>",
+            "id": "<opportunities#1>",
+            "lead_at": "<now>",
+            "lost_note": null,
+            "lost_reason": null,
+            "origin_touch_id": null,
+            "paid_at": null,
+            "qualification_message_id": null,
+            "qualification_service": "Corte + barba",
+            "qualification_timeframe": "mañana",
+            "qualified_at": "<now>",
+            "qualified_by": "bot",
+            "qualified_implicitly": false,
+            "stage": "qualified",
+            "status": "open",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": null,
+            "from_status": null,
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities#1>",
+            "reason": "bot_qualify_new",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      }
+    }
+  },
+  "qualify · no service": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid input: expected string, received undefined"
+      }
+    },
+    "effects": {}
+  },
+  "qualify · placeholder conversation_ref": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_conversation_ref",
+        "message": "conversation_ref is empty or a placeholder (e.g. \"undefined\"). Send the customer's wa_id, or their user_id when there is no phone."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · placeholder identity": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "identities: a value is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · placeholder service": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "service and timeframe must be the real evidence (what + when), not a placeholder."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · quarantined conversation_ref": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_conversation_ref",
+        "message": "conversation_ref is empty or a placeholder (e.g. \"undefined\"). Send the customer's wa_id, or their user_id when there is no phone."
+      }
+    },
+    "effects": {}
+  },
+  "qualify · sale lost minutes ago": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "qualified",
+      "status": "open",
+      "changed": true
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573009990004>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~4>"
+            },
+            "changes": {
+              "closed_at": [
+                "<now>",
+                null
+              ],
+              "lost_reason": [
+                "no_respondio",
+                null
+              ],
+              "qualification_message_id": [
+                null,
+                "<message:wamid.4>"
+              ],
+              "qualification_service": [
+                null,
+                "Corte + barba"
+              ],
+              "qualification_timeframe": [
+                null,
+                "mañana"
+              ],
+              "qualified_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_by": [
+                null,
+                "bot"
+              ],
+              "stage": [
+                "lead",
+                "qualified"
+              ],
+              "status": [
+                "lost",
+                "open"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "lost",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~4>",
+            "reason": "bot_qualify_reopen",
+            "tenant_id": "<tenant>",
+            "to_stage": "lead",
+            "to_status": "open"
+          },
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#2>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~4>",
+            "reason": "qualified",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      }
+    }
+  },
+  "qualify · service over 120": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Too big: expected string to have <=120 characters"
+      }
+    },
+    "effects": {}
+  },
+  "qualify · the pipeline write fails → 503": {
+    "status": 503,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "pipeline_unavailable",
+        "message": "Could not record the qualification right now. The conversation is unaffected; retry."
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573009990005>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "qualify · unknown key": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Unrecognized key: \"stage\""
+      }
+    },
+    "effects": {}
+  },
+  "qualify · won sale": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "stage": "attended",
+      "status": "won",
+      "changed": false
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573009990003>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · auth · crm module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "CRM module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · token without crm.write → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "CRM module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · bad consent": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid option: expected one of \"unknown\"|\"opted_in\"|\"opted_out\""
+      }
+    },
+    "effects": {}
+  },
+  "upsert · body not JSON": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Request body must be valid JSON."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · consent opted_out": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts~1>",
+        "name": "Juan",
+        "stage": "new",
+        "consent": "opted_out",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts~1>"
+            },
+            "changes": {
+              "consent_source": [
+                null,
+                "whatsapp"
+              ],
+              "consent_updated_at": [
+                null,
+                "<now>"
+              ],
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "messaging_consent": [
+                "unknown",
+                "opted_out"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "crm_activity_events": {
+        "inserted": [
+          {
+            "actor_kind": "automation",
+            "actor_user_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts~1>",
+            "detail": {
+              "consent": "opted_out",
+              "source": "whatsapp"
+            },
+            "event_type": "consent_changed",
+            "id": "<crm_activity_events#1>",
+            "occurred_at": "<now>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "upsert · custom fields clear one": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts~1>",
+        "name": "Juan",
+        "stage": "new",
+        "consent": "opted_out",
+        "custom_fields": {
+          "barbero_preferido": "Ana"
+        },
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts~1>"
+            },
+            "changes": {
+              "custom_fields": [
+                {
+                  "alergias": "ninguna",
+                  "barbero_preferido": "Ana"
+                },
+                {
+                  "barbero_preferido": "Ana"
+                }
+              ],
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · custom fields set": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts~1>",
+        "name": "Juan",
+        "stage": "new",
+        "consent": "opted_out",
+        "custom_fields": {
+          "alergias": "ninguna",
+          "barbero_preferido": "Ana"
+        },
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts~1>"
+            },
+            "changes": {
+              "custom_fields": [
+                {},
+                {
+                  "alergias": "ninguna",
+                  "barbero_preferido": "Ana"
+                }
+              ],
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · declared name over the profile name": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:573001234567>",
+        "name": "Juancho 🎧",
+        "stage": "new",
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · email only": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contact:573001234567>",
+        "name": "Juancho 🎧",
+        "stage": "new",
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "email",
+            "value": "juan@example.com",
+            "label": "whatsapp"
+          },
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contact:573001234567>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "email",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "juan@example.com"
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "email": [
+                null,
+                "juan@example.com"
+              ],
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · n8n call BSUID sender": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts#1@call3>",
+        "name": "Sofía",
+        "stage": "new",
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "external",
+            "value": "CO.1234567890123456",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "external",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "CO.1234567890123456"
+          }
+        ]
+      },
+      "contacts": {
+        "inserted": [
+          {
+            "bot_human_mode": "bot",
+            "channel": "whatsapp",
+            "channel_user_id": "CO.1234567890123456",
+            "client_id": "<client>",
+            "consent_source": null,
+            "consent_updated_at": null,
+            "created_at": "<now>",
+            "custom_fields": {},
+            "customer_type": "sin_visitas",
+            "data_authorization_at": null,
+            "data_authorization_policy_hash": null,
+            "data_authorization_policy_version": null,
+            "data_authorization_reconstructed": false,
+            "data_authorization_source": null,
+            "email": null,
+            "first_contact_at": "<now>",
+            "first_touch_id": null,
+            "id": "<contacts#1>",
+            "last_contact_at": "<now>",
+            "latest_touch_id": null,
+            "message_count": 0,
+            "messaging_consent": "unknown",
+            "name": "Sofía",
+            "origin_kind": null,
+            "origin_ref_contact_id": null,
+            "origin_set_at": null,
+            "origin_set_by": null,
+            "phone_e164": null,
+            "preferred_booking_channel": null,
+            "preferred_booking_channel_is_first_contact": false,
+            "stage": "new",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "whatsapp_username": null,
+            "whatsapp_username_seen_at": null
+          }
+        ]
+      }
+    }
+  },
+  "upsert · n8n call new contact": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts#1@call1>",
+        "name": "Juan Pérez",
+        "stage": "new",
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "email",
+            "value": "juan.perez@example.com",
+            "label": "whatsapp"
+          },
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "email",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "juan.perez@example.com"
+          },
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#2>",
+            "kind": "phone",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "+573001234567"
+          }
+        ]
+      },
+      "contacts": {
+        "inserted": [
+          {
+            "bot_human_mode": "bot",
+            "channel": "whatsapp",
+            "channel_user_id": "573001234567",
+            "client_id": "<client>",
+            "consent_source": null,
+            "consent_updated_at": null,
+            "created_at": "<now>",
+            "custom_fields": {},
+            "customer_type": "sin_visitas",
+            "data_authorization_at": null,
+            "data_authorization_policy_hash": null,
+            "data_authorization_policy_version": null,
+            "data_authorization_reconstructed": false,
+            "data_authorization_source": null,
+            "email": "juan.perez@example.com",
+            "first_contact_at": "<now>",
+            "first_touch_id": null,
+            "id": "<contacts#1>",
+            "last_contact_at": "<now>",
+            "latest_touch_id": null,
+            "message_count": 0,
+            "messaging_consent": "unknown",
+            "name": "Juan Pérez",
+            "origin_kind": null,
+            "origin_ref_contact_id": null,
+            "origin_set_at": null,
+            "origin_set_by": null,
+            "phone_e164": "+573001234567",
+            "preferred_booking_channel": null,
+            "preferred_booking_channel_is_first_contact": false,
+            "stage": "new",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "whatsapp_username": null,
+            "whatsapp_username_seen_at": null
+          }
+        ]
+      }
+    }
+  },
+  "upsert · n8n call repeated": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts#1@call1>",
+        "name": "Juan Pérez",
+        "stage": "new",
+        "consent": "unknown",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "email",
+            "value": "juan.perez@example.com",
+            "label": "whatsapp"
+          },
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts#1@call1>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · name too long": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Too big: expected string to have <=256 characters"
+      }
+    },
+    "effects": {}
+  },
+  "upsert · no identity at all": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Provide at least one identity: phone, email, or external_id."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · placeholder identity": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "identities: a value is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · placeholder phone": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "phone/email/external_id is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "upsert · same consent again": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts~1>",
+        "name": "Juan",
+        "stage": "new",
+        "consent": "opted_out",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts~1>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "upsert · unknown custom field": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "validation",
+        "message": "unknown custom field: color_favorito"
+      }
+    },
+    "effects": {}
+  },
+  "upsert · unknown key": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Unrecognized key: \"apellido\""
+      }
+    },
+    "effects": {}
+  },
+  "upsert · whatsapp username": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "contact": {
+        "id": "<contacts~1>",
+        "name": "Juan",
+        "stage": "new",
+        "consent": "opted_out",
+        "custom_fields": {},
+        "identities": [
+          {
+            "kind": "phone",
+            "value": "+573001234567",
+            "label": "whatsapp"
+          }
+        ],
+        "tags": []
+      }
+    },
+    "effects": {
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts~1>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "whatsapp_username": [
+                null,
+                "juan.p"
+              ],
+              "whatsapp_username_seen_at": [
+                null,
+                "<now>"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

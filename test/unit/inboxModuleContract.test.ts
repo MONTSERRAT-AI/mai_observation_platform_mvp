@@ -19,11 +19,14 @@ test('registry: inbox is a canonical client module', () => {
 });
 
 test('machine escalation is inbox-gated (race-safe) with the workflow-derived client', () => {
-  const src = read('web/app/api/handoff/v1/escalations/route.ts');
-  assert.ok(src.includes('inboxGate: { clientId: wf.clientId }'), 'gate uses the authenticated workflow client');
-  assert.ok(src.includes('ModuleDisabledError') && src.includes('moduleDisabled("inbox")'), 'disabled → module_disabled');
-  // The client is NEVER a body field — it comes from resolveWorkflowOr404.
-  assert.ok(!/client_id/.test(src.split('const Body')[1]?.split('export async function')[0] ?? ''), 'no client_id body field');
+  // saas-3.1: the route is a thin adapter over the escalar_a_humano tool (src/tools/handoff/escalate.ts).
+  assert.ok(read('web/app/api/handoff/v1/escalations/route.ts').includes('escalateToHumanTool('), 'the route calls the tool');
+  const src = read('src/tools/handoff/escalate.ts');
+  assert.ok(src.includes('const clientId = wf.client_id;') && src.includes('inboxGate: { clientId }'), 'gate uses the authenticated workflow client');
+  assert.ok(src.includes('ModuleDisabledError') && src.includes('body: { error: "module_disabled", module: "inbox" }'), 'disabled → module_disabled');
+  // The client is NEVER a body field — it comes from the token's connection + workflow_ref.
+  const body = src.split('export const EscalationBody')[1]?.split('export interface EscalateInput')[0] ?? '';
+  assert.ok(body.includes('workflow_ref') && !/client_id/.test(body), 'no client_id body field');
 });
 
 test('human actions (take/dismiss/return) are server-side inbox-gated', () => {

@@ -16,12 +16,9 @@ import { isClientModuleKey, type ClientModuleKey } from "../../src/modules/regis
  * web app's path aliases.
  */
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The one UUID validator — reused by the action schema and the modules page. */
-export function isUuid(value: unknown): value is string {
-  return typeof value === "string" && UUID_RE.test(value);
-}
+// The one UUID validator lives in the shared tool layer (saas-3.1); re-exported for its callers.
+import { isUuid } from "../../src/tools/lib/uuid.js";
+export { isUuid };
 
 export const SetClientModuleInput = z.object({
   clientId: z.string().refine(isUuid, "clientId must be a UUID"),
