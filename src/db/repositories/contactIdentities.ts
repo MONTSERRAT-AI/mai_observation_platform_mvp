@@ -557,7 +557,7 @@ export async function getContactCardById(
             (SELECT ci.value FROM contact_identities ci
               WHERE ci.tenant_id = c.tenant_id AND ci.client_id = c.client_id AND ci.contact_id = c.id
                 AND ci.kind IN ('phone','email')
-              ORDER BY (ci.kind = 'phone') DESC, ci.created_at ASC LIMIT 1) AS primary_identity
+              ORDER BY (ci.kind = 'phone') DESC, ci.created_at ASC, ci.id ASC LIMIT 1) AS primary_identity
        FROM contacts c
       WHERE c.id = $1 AND c.tenant_id = $2 AND c.client_id = $3`,
     [contactId, tenantId, clientId],
@@ -721,7 +721,7 @@ export interface IdentityRow {
 export async function listIdentitiesForContact(tenantId: string, clientId: string, contactId: string): Promise<IdentityRow[]> {
   const r = await query<IdentityRow>(
     `SELECT id, kind, value, label, created_at FROM contact_identities
-      WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3 ORDER BY created_at ASC`,
+      WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3 ORDER BY created_at ASC, id ASC`,
     [tenantId, clientId, contactId],
   );
   return r.rows;
