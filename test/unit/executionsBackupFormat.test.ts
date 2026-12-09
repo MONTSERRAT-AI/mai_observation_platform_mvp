@@ -55,9 +55,36 @@ test('the key must be 64 hex chars; errors and the fingerprint never reveal it',
 });
 
 test('object folder is unguessable (128-bit random) and table names are strict', () => {
-  const f = objectFolder('private/executions-backup/production/', new Date(Date.UTC(2026, 0, 2, 3, 4, 5, 678)), Buffer.alloc(16, 0xab));
-  assert.equal(f, `private/executions-backup/production/20260102T030405Z-${'ab'.repeat(16)}`);
+  const f = objectFolder('private/executions-backup/production/', new Date(Date.UTC(2024, 0, 2, 3, 4, 5, 678)), Buffer.alloc(16, 0xab));
+  assert.equal(f, `private/executions-backup/production/20240102T030405Z-${'ab'.repeat(16)}`);
   assert.notEqual(objectFolder('p', new Date()), objectFolder('p', new Date()));
   assert.equal(quoteIdent('executions_restored'), '"executions_restored"');
   for (const bad of ['Executions', 'a;drop table x', 'x"y', '', '1abc']) assert.throws(() => quoteIdent(bad));
+});
+
+test('connections leaving the private network always use TLS', async () => {
+  const { withTransportSecurity } = await import('../../src/saas/executionsBackup.js');
+  const pub = new URL(withTransportSecurity('postgresql://u:p@yamabiko.proxy.rlwy.net:12345/railway'));
+  assert.equal(pub.searchParams.get('sslmode'), 'require');
+  assert.equal(pub.searchParams.get('uselibpqcompat'), 'true');
+  assert.equal(pub.password, 'p', 'credentials kept');
+  for (const local of ['postgres://postgres:postgres@localhost:5432/x', 'postgresql://u:p@postgres.railway.internal:5432/railway', 'postgres://a:b@127.0.0.1/x']) {
+    assert.equal(withTransportSecurity(local), local);
+  }
+  const explicit = 'postgresql://u:p@db.example.com/x?sslmode=verify-full';
+  assert.equal(withTransportSecurity(explicit), explicit, 'an explicit choice is kept');
+});
+
+test('NDJSON lines survive multi-byte characters cut at any chunk boundary', async () => {
+  const { ndjsonLines } = await import('../../src/saas/executionsBackup.js');
+  const lines = ['{"t":"ñandú 🙂 café"}', '{"t":"日本語 — «comillas»"}', '{"t":"x"}'];
+  const bytes = Buffer.from(lines.join('\n') + '\n', 'utf8');
+  for (const size of [1, 2, 3, 5, 7]) {
+    const got: string[] = [];
+    for await (const l of ndjsonLines(chunks(bytes, size))) got.push(l);
+    assert.deepEqual(got, lines, `chunk size ${size}`);
+  }
+  await assert.rejects(async () => {
+    for await (const _ of ndjsonLines(Readable.from([Buffer.from('{"a":1}\n{"b"')]))) void _;
+  }, /middle of a row/);
 });

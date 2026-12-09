@@ -21,11 +21,13 @@ import {
   environmentName,
   keyFingerprint,
   linesSql,
+  ndjsonLines,
   objectFolder,
   parseKey,
   quoteIdent,
   readLines,
   restoreTableDdl,
+  withTransportSecurity,
 } from '../saas/executionsBackup.js';
 
 /**
@@ -46,8 +48,11 @@ import {
  *   <folder> is an R2 folder ("private/executions-backup/production/2026…-<hex>") or a local one.
  *
  * VARIABLES: EXECUTIONS_BACKUP_KEY (64 hex, required to execute/verify/restore), DATABASE_URL (source),
- * R2_ACCOUNT_ID or R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME — or
- * EXECUTIONS_BACKUP_BUCKET to use another bucket with the same keys.
+ * R2_ACCOUNT_ID or R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME. Optional, for a
+ * separate PRIVATE bucket: EXECUTIONS_BACKUP_BUCKET (+ EXECUTIONS_BACKUP_R2_ACCESS_KEY_ID /
+ * EXECUTIONS_BACKUP_R2_SECRET_ACCESS_KEY if its keys are scoped to it). R2_BUCKET_NAME today is the
+ * logo bucket, readable anonymously through its r2.dev URL: there the copy is protected by its
+ * encryption and its unguessable 128-bit folder name, not by the bucket.
  *
  * PRINTS ONLY counts, sizes, dates, hashes, the key fingerprint and object names. Never a row, a
  * value of raw_data, a secret or a connection string.
@@ -89,17 +94,20 @@ interface Store {
 function r2Config(env = process.env) {
   const endpoint = env.R2_ENDPOINT?.trim() || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID.trim()}.r2.cloudflarestorage.com` : '');
   const bucket = env.EXECUTIONS_BACKUP_BUCKET?.trim() || env.R2_BUCKET_NAME?.trim() || '';
+  // A separate (private) bucket may come with its own scoped keys.
+  const accessKeyId = env.EXECUTIONS_BACKUP_R2_ACCESS_KEY_ID?.trim() || env.R2_ACCESS_KEY_ID?.trim() || '';
+  const secretAccessKey = env.EXECUTIONS_BACKUP_R2_SECRET_ACCESS_KEY?.trim() || env.R2_SECRET_ACCESS_KEY?.trim() || '';
   const missing = [
     !endpoint && 'R2_ACCOUNT_ID (or R2_ENDPOINT)',
-    !env.R2_ACCESS_KEY_ID && 'R2_ACCESS_KEY_ID',
-    !env.R2_SECRET_ACCESS_KEY && 'R2_SECRET_ACCESS_KEY',
+    !accessKeyId && 'R2_ACCESS_KEY_ID',
+    !secretAccessKey && 'R2_SECRET_ACCESS_KEY',
     !bucket && 'R2_BUCKET_NAME (or EXECUTIONS_BACKUP_BUCKET)',
   ].filter(Boolean) as string[];
-  return { endpoint, bucket, missing };
+  return { endpoint, bucket, accessKeyId, secretAccessKey, missing };
 }
 
 function r2Store(folder: string): Store {
-  const { endpoint, bucket, missing } = r2Config();
+  const { endpoint, bucket, accessKeyId, secretAccessKey, missing } = r2Config();
   if (missing.length) throw new Error(`R2 is not configured: missing ${missing.join(', ')}`);
   // Staging kill switch (src/egress.ts): a staging copy never writes to R2 — use --out there.
   if (!checkEgress(endpoint, 'executions_backup', { method: 'PUT' })) throw new Error('R2 writes are blocked in this environment (staging): use --out <dir>');
@@ -107,7 +115,7 @@ function r2Store(folder: string): Store {
     region: 'auto',
     endpoint,
     forcePathStyle: true,
-    credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID!, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY! },
+    credentials: { accessKeyId, secretAccessKey },
   });
   const key = (name: string) => `${folder}/${name}`;
   return {
@@ -168,7 +176,7 @@ async function sha256Of(stream: Readable): Promise<{ hex: string; bytes: number 
 // ── source ─────────────────────────────────────────────────────────────────
 
 async function openSnapshot(url: string): Promise<pg.Client> {
-  const c = new pg.Client({ connectionString: url, application_name: 'mai-executions-backup' });
+  const c = new pg.Client({ connectionString: withTransportSecurity(url), application_name: 'mai-executions-backup' });
   await c.connect();
   await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await c.query(`SET LOCAL TIME ZONE 'UTC'`);
@@ -267,20 +275,14 @@ async function backup(a: Args): Promise<void> {
 async function readCopy(store: Store, manifest: Manifest, key: Buffer, onLine?: (line: string) => Promise<void>) {
   const cipher = new HashCounter();
   const plain = new HashCounter();
-  let pending = '';
   const sink = async function (source: AsyncIterable<Buffer>) {
-    for await (const chunk of source) {
-      if (!onLine) continue;
-      pending += chunk.toString('utf8');
-      let i: number;
-      while ((i = pending.indexOf('\n')) >= 0) {
-        await onLine(pending.slice(0, i));
-        pending = pending.slice(i + 1);
-      }
+    if (!onLine) {
+      for await (const _ of source) void _;
+      return;
     }
+    for await (const line of ndjsonLines(source)) await onLine(line);
   };
   await pipeline(await store.get(DATA_FILE), cipher, new DecryptStream(key), createGunzip(), plain, sink);
-  if (pending.length) throw new Error('backup ends in the middle of a row');
   if (cipher.digestHex() !== manifest.ciphertext_sha256) throw new Error('encrypted file checksum does not match the manifest');
   if (plain.digestHex() !== manifest.plaintext_sha256) throw new Error('content checksum does not match the manifest');
   if (plain.lines !== manifest.rows) throw new Error(`row count ${plain.lines} does not match the manifest (${manifest.rows})`);
@@ -318,7 +320,7 @@ async function restore(a: Args): Promise<void> {
   if (!targetUrl) throw new Error('--target-url is required to restore');
   const key = parseKey(process.env[KEY_ENV]);
   const store = await openFolder(str(a, 'from')!);
-  const t = new pg.Client({ connectionString: targetUrl, application_name: 'mai-executions-restore' });
+  const t = new pg.Client({ connectionString: withTransportSecurity(targetUrl), application_name: 'mai-executions-restore' });
   await t.connect();
   try {
     await t.query('BEGIN');

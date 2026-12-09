@@ -50,8 +50,8 @@ before(async () => {
   await query(
     `INSERT INTO executions (tenant_id, n8n_connection_id, n8n_execution_id, n8n_workflow_id, workflow_name, status, mode, started_at, stopped_at, duration_ms, raw_data)
      SELECT $1, $2, 'ex-' || g, 'QgFYQ30VWaup56zH', CASE WHEN g % 7 = 0 THEN NULL ELSE 'Gallery – «bot»' END, 'success', NULL,
-            timestamptz '2026-10-15 10:00:00.123456+00' + g * interval '1 minute 1.000001 second',
-            CASE WHEN g % 5 = 0 THEN NULL ELSE timestamptz '2026-10-15 10:00:09.999999+00' + g * interval '1 minute' END,
+            timestamptz '2024-10-15 10:00:00.123456+00' + g * interval '1 minute 1.000001 second',
+            CASE WHEN g % 5 = 0 THEN NULL ELSE timestamptz '2024-10-15 10:00:09.999999+00' + g * interval '1 minute' END,
             g * 3,
             CASE WHEN g % 11 = 0 THEN NULL ELSE jsonb_build_object(
               'resultData', jsonb_build_object('runData', jsonb_build_object('agendar_cita', jsonb_build_array(jsonb_build_object(

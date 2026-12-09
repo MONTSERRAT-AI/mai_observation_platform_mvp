@@ -227,3 +227,40 @@ export function objectFolder(prefix: string, now: Date, rand: Buffer = randomByt
 export function environmentName(env: NodeJS.ProcessEnv = process.env): string {
   return (env.RAILWAY_ENVIRONMENT_NAME || env.MAI_ENV || 'local').trim().toLowerCase();
 }
+
+/**
+ * node-pg speaks PLAINTEXT unless the URL asks for TLS, and Railway's public proxy accepts that. A
+ * connection to anything but loopback or Railway's private network gets `sslmode=require` (encrypted;
+ * the proxy's certificate is self-signed, so libpq semantics: no chain verification). An explicit
+ * sslmode in the URL is kept.
+ */
+export function withTransportSecurity(url: string): string {
+  const u = new URL(url);
+  const host = u.hostname.toLowerCase();
+  const privateHost = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host.endsWith('.railway.internal');
+  if (privateHost || u.searchParams.has('sslmode')) return url;
+  u.searchParams.set('sslmode', 'require');
+  u.searchParams.set('uselibpqcompat', 'true');
+  return u.toString();
+}
+
+/**
+ * Split a byte stream into NDJSON lines. Decodes with ONE StringDecoder across chunks: a multi-byte
+ * character (ñ, emoji) cut by a chunk boundary is joined, never replaced. (Found by the staging
+ * round trip: per-chunk decoding changed the text, and the restore's checksum refused it.)
+ */
+export async function* ndjsonLines(source: AsyncIterable<Buffer>): AsyncGenerator<string> {
+  const { StringDecoder } = await import('node:string_decoder');
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+  for await (const chunk of source) {
+    pending += decoder.write(chunk);
+    let i: number;
+    while ((i = pending.indexOf('\n')) >= 0) {
+      yield pending.slice(0, i);
+      pending = pending.slice(i + 1);
+    }
+  }
+  pending += decoder.end();
+  if (pending.length) throw new Error('backup ends in the middle of a row');
+}
