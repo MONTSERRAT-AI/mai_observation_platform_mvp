@@ -146,6 +146,9 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 
 ## Deuda pendiente
 
+**Para el inicio de la fase 3 (dejada por la 2.9):**
+- La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Antes de la repetición (3.5) hay que decidir dónde corre (staging, producción o una base aparte) y limpiar staging, en el saneado del refresh y en la copia que ya está allí.
+
 **Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
 
 **Para la pieza 3.4 (dejadas por la 2.7):**

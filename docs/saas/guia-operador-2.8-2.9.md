@@ -161,26 +161,26 @@ herramienta que llamó el bot. Se cifra dentro del proceso antes de escribir nad
 | Variable | Qué es | Dónde |
 |---|---|---|
 | `EXECUTIONS_BACKUP_KEY` | Clave de la copia: 64 caracteres hexadecimales. **Sin ella la copia no se puede abrir.** | Railway → production → **Worker** |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` | Ya existen en el Worker de producción | — |
-| `EXECUTIONS_BACKUP_BUCKET` (opcional) | Otro bucket, por ejemplo uno privado | Railway → production → Worker |
-| `EXECUTIONS_BACKUP_R2_ACCESS_KEY_ID` / `EXECUTIONS_BACKUP_R2_SECRET_ACCESS_KEY` (opcionales) | Llaves de ese otro bucket, si son solo suyas | Railway → production → Worker |
+| `R2_ACCOUNT_ID` | Ya existe en el Worker de producción (la cuenta de R2) | — |
+| `EXECUTIONS_BACKUP_BUCKET` | `mai-executions-backup` (el bucket privado) | Railway → production → Worker, el día de la publicación |
+| `EXECUTIONS_BACKUP_R2_ACCESS_KEY_ID` / `EXECUTIONS_BACKUP_R2_SECRET_ACCESS_KEY` | El token limitado a ese bucket | Railway → production → Worker, el día de la publicación |
 
 **Pasos**
-1. Genera la clave en tu computador y guárdala en tu gestor de contraseñas como «MAI · clave de la copia
-   de ejecuciones»:
-   `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-2. Pégala en Railway como `EXECUTIONS_BACKUP_KEY` en el Worker de producción. Guardar una variable
-   reinicia el Worker unos segundos: hazlo en una hora tranquila.
-3. Registra tu llave SSH en Railway, una sola vez: `railway ssh keys add` (o `railway ssh keys github`).
-   Así la copia corre **dentro** del Worker y los datos sin cifrar nunca salen de la red de Railway.
-4. Ensayo (no lee filas ni escribe nada):
+La copia de producción la corres tú; ninguna sesión de Claude entra a producción.
+
+1. La clave ya está generada y guardada fuera de Railway. Pégala en Railway como `EXECUTIONS_BACKUP_KEY`
+   en el Worker de producción, junto con las tres variables del bucket. Guardar variables reinicia el
+   Worker unos segundos: hazlo en una hora tranquila, todas a la vez.
+2. Tu llave SSH ya está registrada: la copia corre **dentro** del Worker y los datos sin cifrar nunca
+   salen de la red de Railway.
+3. Ensayo (no lee filas ni escribe nada):
    `railway ssh -e production -s Worker -- node dist/scripts/executionsBackup.js backup`
    Debe decir el número de filas, «key EXECUTIONS_BACKUP_KEY: ok (fingerprint xxxxxxxx)» y el destino.
-5. Copia real:
+4. Copia real:
    `railway ssh -e production -s Worker -- node dist/scripts/executionsBackup.js backup --execute`
    Guarda en tus notas la carpeta y las dos sumas sha256 que imprime. Al final lee la copia guardada otra
    vez y comprueba que es idéntica.
-6. Verificación completa (descifra todo y cuenta filas, sin escribir nada):
+5. Verificación completa (descifra todo y cuenta filas, sin escribir nada):
    `railway ssh -e production -s Worker -- node dist/scripts/executionsBackup.js verify --from <carpeta>`
 
 La herramienta nunca imprime filas, mensajes ni secretos: solo conteos, fechas, tamaños y sumas.
@@ -190,9 +190,9 @@ tabla nueva (`executions_restored` por defecto) en la base que digas, inserta to
 transacción y solo confirma si lo restaurado reproduce exactamente la suma de la copia. Nunca escribe en
 `executions` ni sobre una tabla que ya existe.
 
-**Ojo con el bucket.** `R2_BUCKET_NAME` es hoy el bucket de los logos, que se lee sin contraseña por su
-dirección `r2.dev`. Ahí la copia queda protegida por el cifrado y por un nombre de carpeta aleatorio
-imposible de adivinar (128 bits), no por el bucket. El `manifest.json` de al lado (conteos, fechas,
-sumas, sin datos de clientes) también es legible para quien conozca la carpeta. Si prefieres un bucket
-privado, créalo en R2 y pon `EXECUTIONS_BACKUP_BUCKET` (y sus llaves, si son solo suyas): no hace falta
-cambiar código.
+**El bucket.** La copia va al bucket privado **`mai-executions-backup`** (sin acceso público, con un token
+limitado a ese bucket), no al de los logos. El día de la publicación pones en el Worker de producción
+`EXECUTIONS_BACKUP_BUCKET=mai-executions-backup`, `EXECUTIONS_BACKUP_R2_ACCESS_KEY_ID` y
+`EXECUTIONS_BACKUP_R2_SECRET_ACCESS_KEY`. Con esas tres, el script ignora `R2_BUCKET_NAME` y las llaves de
+los logos. En el ensayo (paso 3) la línea «destination» debe decir `bucket mai-executions-backup`; si dice
+otro bucket, no sigas.
