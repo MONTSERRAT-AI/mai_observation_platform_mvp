@@ -11,6 +11,7 @@ also opens the session with `default_transaction_read_only=on`.
 | `assistant-mode-check.sql` | 2.6 | How many clients are on n8n / shadow / mai, and how many switch changes were applied or refused. Counts only. Until piece 3.4, production must show `not_on_n8n = 0`. Run with `run-check.sh <env> assistant-mode`. |
 | `n8n-mode-checks.mjs` | 2.6 | Not SQL: reads a local n8n export (read-only) and prints the four «who is answering?» conditions of Gallery's workflow. `--compare` exits 1 if they differ from `test/fixtures/n8nModeChecks.json` (the bridge tests replay that fixture); `--write` refreshes it. |
 | `test-message-cleanup-check.sql` | 2.5 | Before/after of the 2026-12-07 test-message cleanup (below): 2 / 1 / 1 before, 0 / 0 / 1 after. Run with `run-check.sh <env> test-message-cleanup`. |
+| `meta-wizard-cleanup-check.sql` | — | Before/after of the cleanup of the 2 «Canales» wizard accounts (below): 2 / 2 and 0 references before; 0 / 0 after, `other_*` unchanged. Run with `run-check.sh <env> meta-wizard-cleanup`. |
 
 Both files are generated from the live resolver by `src/scripts/ownerEqualitySql.ts`, so they
 cannot drift from it. `test/unit/saasVerificationSql.test.ts` fails if a committed file no longer
@@ -122,3 +123,21 @@ DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:test-message-clean
 scripts/saas/run-check.sh production test-message-cleanup               # SELECT after
 ```
 
+## `npm run saas:meta-wizard-cleanup` — the 2 accounts left by the archived «Canales» wizard
+
+On 2026-11-19/20 the Inbox «Canales» wizard (removed in ux-1) created one WhatsApp account for Demos
+and one for Gallery, each with one «in progress» wizard row. Neither was ever authorized with Meta
+(no phone-number id, WABA, token or verification) and nothing reads them (every 2.4 reader filters
+`origin IS NOT NULL`). This removes exactly **2 wizard rows and 2 accounts**. Dry-run by default;
+`--apply` is one transaction that refuses unless both accounts and both wizard rows still look
+exactly as on 2026-12-09, the accounts have no other wizard row, no open alert names them, and no
+row in any other table points at them (`REFERENCES` in the module; the integration test fails if a
+new table can point at an account and is not listed). Logic in `src/saas/metaWizardCleanup.ts`;
+tests in `test/integration/saasMetaWizardCleanup.test.ts` and `test/unit/saasMetaWizardCleanup.test.ts`.
+
+```
+scripts/saas/run-check.sh production meta-wizard-cleanup               # SELECT before
+DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:meta-wizard-cleanup              # dry-run
+DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:meta-wizard-cleanup -- --apply   # after OK
+scripts/saas/run-check.sh production meta-wizard-cleanup               # SELECT after
+```

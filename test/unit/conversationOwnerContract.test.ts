@@ -90,6 +90,7 @@ const CHANNEL_LINK_ALLOWED: Record<string, string> = {
   'src/nativeAssistant/handoff.ts': 'native-assistant prototype: locks the channel account for a return',
   'src/nativeAssistant/worker.ts': 'native-assistant prototype: send routing per channel account',
   'src/staging/sanitize.ts': 'staging sanitizer: masks recipient addresses',
+  'src/saas/metaWizardCleanup.ts': 'one-off cleanup: refuses if any link row points at the accounts it deletes (a count, no ownership)',
 };
 
 test('no conversation-owner logic outside src/conversations/owner.ts', () => {
