@@ -133,6 +133,7 @@ export const KNOWN_SECRET_COLUMNS = [
   'outbound_destinations.secret_encrypted',
   'outbound_destinations.previous_secret_encrypted',
   'handoff_webhooks.secret_encrypted',
+  'handoff_webhooks.pending_secret_encrypted', // emptied (saas-2.8)
   'n8n_connections.n8n_api_key_encrypted',
   'openai_connections.admin_key_encrypted',
   'whatsapp_meta_connections.access_token_encrypted',
@@ -215,13 +216,14 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
 
   // ── handoff + integrations ─────────────────────────────────────────────────
   await step(
-    'Webhooks de handoff: URL → https://staging.invalid/…, secreto reemplazado',
+    'Webhooks de handoff: URL → https://staging.invalid/…, secreto reemplazado, clave preparada vaciada',
     async () => {
-      const n = await run(`UPDATE handoff_webhooks SET url = '${STAGING_INVALID_BASE}/handoff/' || id, updated_at = now()`);
+      const n = await run(`UPDATE handoff_webhooks SET url = '${STAGING_INVALID_BASE}/handoff/' || id,
+             pending_secret_encrypted = NULL, pending_secret_created_at = NULL, updated_at = now()`);
       await reencrypt('handoff_webhooks', 'id', 'secret_encrypted');
       return n;
     },
-    `SELECT id FROM handoff_webhooks WHERE url NOT LIKE '${STAGING_INVALID_BASE}/%'`,
+    `SELECT id FROM handoff_webhooks WHERE url NOT LIKE '${STAGING_INVALID_BASE}/%' OR pending_secret_encrypted IS NOT NULL`,
   );
   await step(
     'Conexiones n8n: desactivadas, URL inválida, API key reemplazada (ingesta apagada)',
@@ -369,6 +371,24 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
      UNION ALL SELECT 1 FROM staff WHERE email IS NOT NULL AND email NOT LIKE '%@staging.invalid'
      UNION ALL SELECT 1 FROM invitations WHERE status <> 'accepted' AND email NOT LIKE '%@staging.invalid'`,
   );
+  // saas-2.7: production's alerts, alert recipients, watcher state and heartbeats are production's.
+  // Copied, the staging notifier would email production incidents to production's recipients and the
+  // watcher would compare staging's Meta reads with production's baseline. Staging's recipients are
+  // added in staging's own «Alertas» page. The recipients' audit is insert-only history and stays.
+  // (Guarded: a copy taken before the migration reached production has no such tables.)
+  const opsTables = ['ops_alert_recipients', 'ops_alert_notifications', 'ops_alerts', 'entry_watch_state', 'ops_heartbeats'];
+  const present = (await c.query<{ t: string }>(`SELECT t FROM unnest($1::text[]) t WHERE to_regclass('public.' || t) IS NOT NULL`, [opsTables])).rows.map((r) => r.t);
+  if (present.length) {
+    await step(
+      'Alertas, destinatarios, estado del vigía y latidos de producción: borrados',
+      async () => {
+        let n = 0;
+        for (const t of present) n += await run(`DELETE FROM ${t}`);
+        return n;
+      },
+      present.map((t) => `SELECT 1 FROM ${t}`).join(' UNION ALL '),
+    );
+  }
 
   return steps;
 }

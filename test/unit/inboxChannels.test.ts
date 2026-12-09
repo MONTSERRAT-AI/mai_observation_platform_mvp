@@ -54,13 +54,14 @@ test('official signature covers raw bytes, not reserialized JSON',()=>{
   assert.ok(!verifyMetaWebhookSignature(body,'sha256=bad',secret));
   assert.ok(!verifyMetaWebhookSignature(body,sig,'different'));
 });
-test('live inbound parsing excludes echoes, history, malformed senders and future timestamps',()=>{
+test('live inbound parsing excludes echoes and history, and rejects malformed senders and future timestamps explicitly',()=>{
   const value={messaging_product:'whatsapp',metadata:{phone_number_id:'123'},messages:[{id:'wamid.test',from:'573005550142',type:'text',text:{body:'Hola'},timestamp:String(now.getTime()/1000)}]};
   const payload=(field:string,v= value)=>({object:'whatsapp_business_account',entry:[{id:'456',changes:[{field,value:v}]}]});
   assert.equal(parseMetaWebhookEvents(payload('messages'),now).length,1);
   for(const field of ['history','smb_message_echoes','smb_app_state_sync'])assert.deepEqual(parseMetaWebhookEvents(payload(field),now),[]);
-  assert.deepEqual(parseMetaWebhookEvents(payload('messages',{...value,messages:[{...value.messages[0],from:'CO.bsuid.fake'}]}),now),[]);
-  assert.deepEqual(parseMetaWebhookEvents(payload('messages',{...value,messages:[{...value.messages[0],timestamp:String(now.getTime()/1000+120)}]}),now),[]);
+  // saas-2.5: malformed senders and future timestamps are explicit rejected items (counted by the entry), not silence.
+  assert.deepEqual(parseMetaWebhookEvents(payload('messages',{...value,messages:[{...value.messages[0],from:'not a sender'}]}),now),[{phoneNumberId:'123',wabaId:'456',kind:'rejected',item:'message',reason:'no_sender'}]);
+  assert.deepEqual(parseMetaWebhookEvents(payload('messages',{...value,messages:[{...value.messages[0],timestamp:String(now.getTime()/1000+120)}]}),now),[{phoneNumberId:'123',wabaId:'456',kind:'rejected',item:'message',reason:'bad_timestamp'}]);
   const status=parseMetaWebhookEvents(payload('messages',{...value,messages:[],statuses:[{id:'wamid.sent',status:'sent',timestamp:String(now.getTime()/1000)}]} as typeof value),now)[0];
   assert.equal(status.kind,'status');
 });

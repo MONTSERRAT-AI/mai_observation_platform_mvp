@@ -12,10 +12,19 @@ import {startNativeAssistant,stopNativeAssistant} from './nativeAssistant/worker
 import { startOwnerColumnCheck, stopOwnerColumnCheck } from './conversations/ownerColumnCheck.js';
 import { startConnectionHealth, stopConnectionHealth } from './connections/health.js';
 import { installFetchGuard } from './egress.js';
+import { startAlertNotifier, stopAlertNotifier } from './alerts/notify.js';
+import { startEntryWatcher, stopEntryWatcher } from './watcher/entryWatcher.js';
+import { startHealthMonitor, stopHealthMonitor } from './health/monitor.js';
+import { startOpenAiBilling, stopOpenAiBilling } from './analytics/openaiBillingCycle.js';
+import { initSentry, installProcessErrorReporting } from './observability/sentry.js';
 
 // Staging kill switch (src/egress.ts): in staging, every fetch from this process passes the egress
 // policy first. A no-op in production. Installed before any loop starts.
 installFetchGuard();
+// saas-2.7: errors and stack traces to Sentry, scrubbed. Off without SENTRY_DSN (nothing changes).
+if (initSentry({ service: 'worker' })) {
+  installProcessErrorReporting((err, kind) => logger.fatal({ err }, `worker ${kind}`));
+}
 
 /**
  * Mask the password embedded in a PostgreSQL connection string while keeping
@@ -83,6 +92,14 @@ startOwnerColumnCheck();
 // manual form. Returns at once without the base Meta variables (production today). Records only;
 // alerts are piece 2.7. WHATSAPP_HEALTH_INTERVAL_SECONDS (default 15 min) is how often it looks.
 startConnectionHealth();
+// saas-2.7: the on-call email of business alerts (every 30 s; idle without Resend; recipients from ops_alert_recipients),
+// the read-only entry watcher (every 5 min; inert without the base Meta variables), the worker's look
+// at the health signals (every minute; raises `health_failing`), and OpenAI billing in its own cycle
+// (moved out of the ingestion cycle so it never delays it).
+startAlertNotifier();
+startEntryWatcher();
+startHealthMonitor();
+startOpenAiBilling();
 // El barrido de eliminaciones de Reuniones NO va aquí: tiene su propio
 // entrypoint (`src/maintenanceMain.ts`) y su propio servicio. Este proceso es
 // el de la ingesta de n8n, y mezclarlos haría que reiniciar uno reiniciara el
@@ -108,6 +125,10 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await stopNativeAssistant();
     stopOwnerColumnCheck();
     stopConnectionHealth();
+    stopAlertNotifier();
+    stopEntryWatcher();
+    stopHealthMonitor();
+    await stopOpenAiBilling();
     await closePool();
   } catch (err) {
     logger.error({ err }, 'error during shutdown');

@@ -4,6 +4,8 @@ import Link from "next/link";
 import h from "./agencyHome.module.css";
 import type { AgencyHome, HomeBusiness, HomeReview } from "@/lib/agencyHome";
 import { ClientsWorkflowsView } from "@/components/ClientsWorkflowsView";
+import { AlertsPanel } from "@/components/alerts/AlertsList";
+import type { AlertView } from "@/lib/alertsView";
 
 /**
  * The agency's home: greeting, «Para revisar» (only when something is pending), every business
@@ -36,7 +38,7 @@ const I = {
 };
 const REVIEW_ICON: Record<HomeReview["kind"], React.ReactNode> = { inbox: I.chat, plan: I.warn, openai: I.warn };
 
-export function AgencyHomeView({ home, firstName, today }: { home: AgencyHome; firstName: string | null; today: string }) {
+export function AgencyHomeView({ home, firstName, today, alerts = null }: { home: AgencyHome; firstName: string | null; today: string; alerts?: AlertView[] | null }) {
   const date = dateFmt.format(new Date(today));
   const { plan } = home.agency;
   const byId = new Map<string, HomeBusiness>(home.businesses.map((b) => [b.id, b]));
@@ -75,6 +77,8 @@ export function AgencyHomeView({ home, firstName, today }: { home: AgencyHome; f
           </ul>
         </section>
       ) : null}
+
+      {alerts ? <AlertsPanel alerts={alerts} now={today} /> : null}
 
       <ClientsWorkflowsView
         folders={home.manage.folders}

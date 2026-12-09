@@ -223,3 +223,60 @@ export async function fetchForWhatsappConnection(
   }
   return (fetcher ?? (globalThis as WithUnguarded)[UNGUARDED] ?? globalThis.fetch)(target, init);
 }
+
+// ── saas-2.7: alert email and Sentry, the two other reviewed exceptions ─────────────────────────
+//
+// Design saas-1 §16.1 row 2.7: in staging, alerts go ONLY to the staging on-call list. An alert email
+// carries no customer data (client name, alert type, time, a link). Its recipients come from
+// ops_alert_recipients (src/alerts/recipients.ts), edited in MAI by platform administrators only and
+// wiped by staging:refresh, so staging's list is staging's own. The rule:
+//   - only POST to Resend's emails endpoint (RESEND_EMAILS_URL);
+//   - in staging, only the 'mai_team' audience: a client-scope recipient (a business's own address)
+//     is never emailed from staging.
+// Sentry (§12.2): only the ingest host of the process's own SENTRY_DSN, only its envelope endpoint.
+// Events are scrubbed before they leave (src/observability/sentryScrub.ts).
+// Outside staging both rules still pin the host, so neither path can be pointed elsewhere.
+
+export const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
+export type AlertEmailAudience = 'mai_team' | 'client';
+
+export function alertEmailEgressDecision(target: string | URL, audience: AlertEmailAudience, recipients: string[], env: Env = process.env): EgressDecision {
+  const host = hostOf(target);
+  if (String(target) !== RESEND_EMAILS_URL || recipients.length === 0) return { allowed: false, host };
+  if (!isStagingEnv(env)) return { allowed: true };
+  return audience === 'mai_team' ? { allowed: true } : { allowed: false, host };
+}
+
+/** The ONLY network door of alert emails (src/alerts/mailer.ts). `fetcher` is a test seam. */
+export async function fetchForAlertEmail(init: RequestInit, audience: AlertEmailAudience, recipients: string[], fetcher?: typeof fetch, env: Env = process.env): Promise<Response> {
+  const d = alertEmailEgressDecision(RESEND_EMAILS_URL, audience, recipients, env);
+  if (!d.allowed) {
+    logBlocked('alert_email', d.host);
+    throw new EgressBlockedError('alert_email', d.host);
+  }
+  return (fetcher ?? (globalThis as WithUnguarded)[UNGUARDED] ?? globalThis.fetch)(RESEND_EMAILS_URL, init);
+}
+
+export function sentryEgressDecision(target: string | URL, dsn: string | undefined): EgressDecision {
+  let url: URL, dsnUrl: URL;
+  try {
+    url = target instanceof URL ? target : new URL(String(target));
+    dsnUrl = new URL(dsn ?? '');
+  } catch {
+    return { allowed: false, host: hostOf(target) };
+  }
+  const projectId = dsnUrl.pathname.replace(/^\/+|\/+$/g, '');
+  const ok = url.protocol === 'https:' && url.hostname === dsnUrl.hostname && /^\d+$/.test(projectId)
+    && url.pathname === `/api/${projectId}/envelope/`;
+  return ok ? { allowed: true } : { allowed: false, host: url.hostname };
+}
+
+/** The ONLY network door of Sentry events (src/observability/sentry.ts). */
+export async function fetchForSentry(target: string, init: RequestInit, dsn: string | undefined, fetcher?: typeof fetch): Promise<Response> {
+  const d = sentryEgressDecision(target, dsn);
+  if (!d.allowed) {
+    logBlocked('sentry', d.host);
+    throw new EgressBlockedError('sentry', d.host);
+  }
+  return (fetcher ?? (globalThis as WithUnguarded)[UNGUARDED] ?? globalThis.fetch)(target, init);
+}

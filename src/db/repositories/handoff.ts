@@ -1,4 +1,4 @@
-import { pool, query, firstRowOrThrow } from '../client.js';
+import { pool, query, firstRowOrThrow, withTransaction } from '../client.js';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
@@ -247,47 +247,56 @@ export async function insertMessage(
     throw new Error("insertMessage: agentUserId is only allowed for a 'human_agent' sender");
   }
 
-  const inserted = await query<HandoffMessageRow>(
-    `INSERT INTO handoff_messages
-       (tenant_id, conversation_id, sender, agent_user_id, text, content_type, content_detail,
-        external_message_id, status, failure_code, failure_detail, occurred_at, metadata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-     ON CONFLICT (conversation_id, external_message_id) WHERE external_message_id IS NOT NULL
-       DO NOTHING
-     RETURNING *`,
-    [
-      input.tenantId,
-      input.conversationId,
-      input.sender,
-      input.agentUserId ?? null,
-      input.text ?? null,
-      input.contentType ?? 'text',
-      input.contentDetail ?? null,
-      input.externalMessageId ?? null,
-      input.status,
-      input.failureCode ?? null,
-      input.failureDetail ?? null,
-      input.occurredAt,
-      input.metadata ?? null,
-    ],
-  );
-
-  if (inserted.rows[0]) {
-    // GREATEST ignores NULLs, so the first message sets last_message_at and later
-    // (possibly out-of-order) ones only advance it. last_user_message_at advances the
-    // same way but ONLY for a customer ('user') message — bot/human_agent must not
-    // touch it (it's the activity signal: "the customer wrote").
-    const bumpUser = input.sender === 'user';
-    await query(
-      `UPDATE conversations
-          SET last_message_at = GREATEST(last_message_at, $3),
-              last_user_message_at = CASE WHEN $4 THEN GREATEST(last_user_message_at, $3)
-                                          ELSE last_user_message_at END,
-              updated_at = now()
-        WHERE id = $1 AND tenant_id = $2`,
-      [input.conversationId, input.tenantId, input.occurredAt, bumpUser],
+  // saas-2.5: the row and the conversation's time marks commit TOGETHER. With true idempotency a
+  // retry of the same external id no longer re-runs anything, so a crash between the two writes
+  // must not be able to leave last_message_at / last_user_message_at (the 24-hour window) behind.
+  const fresh = await withTransaction(async (tx) => {
+    const inserted = await tx.query<HandoffMessageRow>(
+      `INSERT INTO handoff_messages
+         (tenant_id, conversation_id, sender, agent_user_id, text, content_type, content_detail,
+          external_message_id, status, failure_code, failure_detail, occurred_at, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       ON CONFLICT (conversation_id, external_message_id) WHERE external_message_id IS NOT NULL
+         DO NOTHING
+       RETURNING *`,
+      [
+        input.tenantId,
+        input.conversationId,
+        input.sender,
+        input.agentUserId ?? null,
+        input.text ?? null,
+        input.contentType ?? 'text',
+        input.contentDetail ?? null,
+        input.externalMessageId ?? null,
+        input.status,
+        input.failureCode ?? null,
+        input.failureDetail ?? null,
+        input.occurredAt,
+        input.metadata ?? null,
+      ],
     );
-    return { message: inserted.rows[0], deduped: false };
+
+    if (inserted.rows[0]) {
+      // GREATEST ignores NULLs, so the first message sets last_message_at and later
+      // (possibly out-of-order) ones only advance it. last_user_message_at advances the
+      // same way but ONLY for a customer ('user') message — bot/human_agent must not
+      // touch it (it's the activity signal: "the customer wrote").
+      const bumpUser = input.sender === 'user';
+      await tx.query(
+        `UPDATE conversations
+            SET last_message_at = GREATEST(last_message_at, $3),
+                last_user_message_at = CASE WHEN $4 THEN GREATEST(last_user_message_at, $3)
+                                            ELSE last_user_message_at END,
+                updated_at = now()
+          WHERE id = $1 AND tenant_id = $2`,
+        [input.conversationId, input.tenantId, input.occurredAt, bumpUser],
+      );
+      return inserted.rows[0];
+    }
+    return null;
+  });
+  if (fresh) {
+    return { message: fresh, deduped: false };
   }
 
   // Conflict → the external id already exists in this conversation; return it.

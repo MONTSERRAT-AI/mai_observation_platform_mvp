@@ -1,0 +1,119 @@
+{
+  "source": {
+    "workflow": "Gallery - Visto y escribiendo",
+    "id": "QgFYQ30VWaup56zH",
+    "versionId": "f60d3659-de9e-40d1-a50f-5a97bad1f7c8",
+    "note": "Conditions only, extracted by scripts/saas/n8n-mode-checks.mjs. No URLs, headers, credentials or workflow file."
+  },
+  "checks": [
+    {
+      "node": "Conserva control bot?",
+      "reads": {
+        "node": "Revalidar control antes de enviar",
+        "method": "GET",
+        "path": "/api/handoff/v1/mode",
+        "onError": "stopWorkflow"
+      },
+      "typeValidation": "strict",
+      "combinator": "and",
+      "conditions": [
+        {
+          "leftValue": "={{ $json.mode === 'bot' }}",
+          "rightValue": "",
+          "operator": {
+            "type": "boolean",
+            "operation": "true",
+            "singleValue": true
+          }
+        }
+      ],
+      "trueBranch": [
+        "¿Llegó un mensaje nuevo?"
+      ],
+      "falseBranch": [
+        "Delete Buffer 1"
+      ]
+    },
+    {
+      "node": "Contexto listo para bot?",
+      "reads": {
+        "node": "Recuperar contexto Inbox",
+        "method": "GET",
+        "path": "/api/handoff/v1/context",
+        "onError": "stopWorkflow"
+      },
+      "typeValidation": "strict",
+      "combinator": "and",
+      "conditions": [
+        {
+          "leftValue": "={{ $json.version === 1 && $json.mode === 'bot' && $json.history_is_authorization === false && $json.conversation_id === $('① Push message + gate').first().json.conversation.id && $json.through_message_id === $('① Push message + gate').first().json.message_id }}",
+          "rightValue": "",
+          "operator": {
+            "type": "boolean",
+            "operation": "true",
+            "singleValue": true
+          }
+        }
+      ],
+      "trueBranch": [
+        "AI Agent"
+      ],
+      "falseBranch": [
+        "Delete Buffer 1"
+      ]
+    },
+    {
+      "node": "IF gate: ¿modo == bot?",
+      "reads": {
+        "node": "① Push message + gate",
+        "method": "POST",
+        "path": "/api/handoff/v1/messages",
+        "onError": "continueRegularOutput"
+      },
+      "typeValidation": "loose",
+      "combinator": "and",
+      "conditions": [
+        {
+          "leftValue": "={{ $json.conversation?.mode || \"bot\" }}",
+          "rightValue": "bot",
+          "operator": {
+            "type": "string",
+            "operation": "equals"
+          }
+        }
+      ],
+      "trueBranch": [
+        "Buffer insert"
+      ],
+      "falseBranch": []
+    },
+    {
+      "node": "IF re-check: ¿sigue en bot?",
+      "reads": {
+        "node": "② Re-check GET mode",
+        "method": "GET",
+        "path": "/api/handoff/v1/mode",
+        "onError": "continueRegularOutput"
+      },
+      "typeValidation": "loose",
+      "combinator": "and",
+      "conditions": [
+        {
+          "leftValue": "={{ $json.mode || \"bot\" }}",
+          "rightValue": "bot",
+          "operator": {
+            "type": "string",
+            "operation": "equals"
+          }
+        }
+      ],
+      "trueBranch": [
+        "Combine messages"
+      ],
+      "falseBranch": [
+        "Delete Buffer 1"
+      ]
+    }
+  ],
+  "agentThrowsUnlessContextModeIsBot": true
+}

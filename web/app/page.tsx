@@ -5,6 +5,7 @@ import { requireFullAccessOrLand } from "@/lib/access";
 import { getServerSession } from "@/lib/session";
 import { buildAgencyHome } from "@/lib/agencyHome";
 import { AgencyHomeView } from "@/components/home/AgencyHomeView";
+import { loadAlerts } from "@/lib/alertsView";
 
 /**
  * `/` — the agency's landing (the header logo links here): what needs attention, each business
@@ -14,7 +15,8 @@ import { AgencyHomeView } from "@/components/home/AgencyHomeView";
  */
 export default async function HomePage() {
   await connection();
-  const { tenantId } = await requireFullAccessOrLand();
+  const scope = await requireFullAccessOrLand();
+  const { tenantId } = scope;
 
   if ((await countActiveConnectionsForTenant(tenantId)) === 0) {
     return (
@@ -39,7 +41,12 @@ export default async function HomePage() {
     );
   }
 
-  const [home, session] = await Promise.all([buildAgencyHome(tenantId), getServerSession()]);
+  const [home, session, alerts] = await Promise.all([
+    buildAgencyHome(tenantId),
+    getServerSession(),
+    // saas-2.7: the «Alertas» panel (open alerts only; web/lib/alertsView.ts decides the audience).
+    loadAlerts(scope, { limit: 5, openOnly: true }).catch(() => null),
+  ]);
   const firstName = session?.user?.name?.trim().split(/\s+/)[0] ?? null;
-  return <AgencyHomeView home={home} firstName={firstName} today={new Date().toISOString()} />;
+  return <AgencyHomeView home={home} firstName={firstName} today={new Date().toISOString()} alerts={alerts} />;
 }

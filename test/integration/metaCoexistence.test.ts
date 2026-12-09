@@ -9,6 +9,7 @@ import {getChannelCredentials,getChannelCatalogCredentials} from '../../src/inbo
 import {parseMetaCoexistenceEvents} from '../../src/inboxChannels/coexistenceWebhook.js';
 import {ingestMetaCoexistenceEvent,processPendingCoexistenceEvents} from '../../src/inboxChannels/coexistenceIngress.js';
 import {requestCoexistenceSync} from '../../src/inboxChannels/coexistence.js';
+import {ingestMetaPayload} from '../../src/inboxChannels/ingress.js';
 import {seedScenario,cleanupTenant,closeDb} from './fixtures.js';
 const tenants:string[]=[];
 after(async()=>{for(const t of tenants)await cleanupTenant(t);await closeDb();});
@@ -105,22 +106,29 @@ test('catalog authorization is independent of live reception; revocation immedia
   assert.equal(await getChannelCatalogCredentials(s.tenantId,s.clientId,s.accountId),null);
   assert.equal((await getChannelAccount(s.tenantId,s.clientId,s.accountId))!.access_token_encrypted,null);
 });
-test('edit/revoke and no-phone live text are preserved for manual review without live reception evidence or window',async()=>{
+// saas-2.5: live `messages` never go through the coexistence queue any more. Edits, deletions and
+// no-phone (BSUID) senders are registered by the single entry: an edit/deletion is recorded on the
+// original (its text is kept), and a BSUID sender gets its own thread like any other customer.
+test('edit/revoke and no-phone live text go to the single entry, not the manual coexistence queue',async()=>{
   const s=await setup(),original=`wamid.${randomUUID()}`,timestamp=String(Math.floor(Date.now()/1000));
-  const message=(body:Record<string,unknown>)=>event(s,'messages',{messages:[{timestamp,...body}]});
-  await ingestMetaCoexistenceEvent(message({id:`edit.${randomUUID()}`,from:sender,type:'edit',edit:{original_message_id:original,message:{type:'text',text:{body:'Texto corregido de prueba'}}}}));
-  await processPendingCoexistenceEvents(100);
-  const edited=(await query(`SELECT * FROM handoff_messages WHERE tenant_id=$1 AND external_message_id=$2`,[s.tenantId,original])).rows[0];
-  assert.equal(edited.text,'Texto corregido de prueba');
-  await ingestMetaCoexistenceEvent(message({id:`revoke.${randomUUID()}`,from:sender,type:'revoke',revoke:{original_message_id:original}}));await processPendingCoexistenceEvents(100);
-  const revoked=(await query(`SELECT * FROM handoff_messages WHERE tenant_id=$1 AND external_message_id=$2`,[s.tenantId,original])).rows[0];
-  assert.equal(revoked.content_type,'revoked');assert.equal(revoked.text,'[Mensaje eliminado en WhatsApp]');
+  const value=(body:Record<string,unknown>,contacts:unknown[]=[{wa_id:sender,profile:{name:'Prueba'}}])=>({messaging_product:'whatsapp',metadata:{phone_number_id:s.phone},contacts,messages:[{timestamp,...body}]});
+  const payload=(v:Record<string,unknown>)=>({object:'whatsapp_business_account',entry:[{id:s.waba,time:Math.floor(Date.now()/1000),changes:[{field:'messages',value:v}]}]});
+  const edit=payload(value({id:`edit.${randomUUID()}`,from:sender,type:'edit',edit:{original_message_id:original,message:{type:'text',text:{body:'Texto corregido de prueba'}}}}));
+  assert.deepEqual(parseMetaCoexistenceEvents(edit),[],'the coexistence parser no longer queues live messages');
+  assert.equal((await ingestMetaPayload(payload(value({id:original,from:sender,type:'text',text:{body:'Texto original de prueba'}})))).retry,false);
+  assert.equal((await ingestMetaPayload(edit)).retry,false);
+  assert.equal((await ingestMetaPayload(payload(value({id:`revoke.${randomUUID()}`,from:sender,type:'revoke',revoke:{original_message_id:original}})))).retry,false);
+  const row=(await query(`SELECT text,content_type,metadata FROM handoff_messages WHERE tenant_id=$1 AND external_message_id=$2`,[s.tenantId,original])).rows[0];
+  assert.equal(row.text,'Texto original de prueba','the original text is kept');
+  assert.equal(row.metadata.whatsapp_update.edits.length,1);
+  assert.equal(row.metadata.whatsapp_update.edits[0].text,'Texto corregido de prueba');
+  assert.ok(row.metadata.whatsapp_update.revoked_at);
   const bsuid='CO.ENT.11815799212886844830';
-  await ingestMetaCoexistenceEvent(message({id:`bsuid.${randomUUID()}`,from_user_id:bsuid,type:'text',text:{body:'Mensaje sin teléfono'}}));await processPendingCoexistenceEvents(100);
-  const conversations=(await query(`SELECT conversation_ref,last_user_message_at,mode FROM conversations WHERE tenant_id=$1 AND n8n_workflow_id=$2`,[s.tenantId,`inbox-channel:${s.accountId}`])).rows;
+  await ingestMetaPayload(payload(value({id:`bsuid.${randomUUID()}`,from_user_id:bsuid,type:'text',text:{body:'Mensaje sin teléfono'}},[{user_id:bsuid,profile:{name:'Prueba'}}])));
+  const conversations=(await query(`SELECT conversation_ref,last_user_message_at FROM conversations WHERE tenant_id=$1 AND n8n_workflow_id=$2`,[s.tenantId,`inbox-channel:${s.accountId}`])).rows;
   assert.equal(conversations.length,2);assert.ok(conversations.some(c=>c.conversation_ref===bsuid));
-  for(const c of conversations){assert.equal(c.last_user_message_at,null);assert.equal(c.mode,'pending');}
-  assert.equal((await getChannelAccount(s.tenantId,s.clientId,s.accountId))!.state,'verification_pending');
+  for(const c of conversations)assert.ok(c.last_user_message_at,'live messages open the reply window');
+  assert.equal(Number((await query(`SELECT count(*) FROM inbox_channel_sync_events WHERE account_id=$1`,[s.accountId])).rows[0].count),0);
 });
 test('large history commits 100-message checkpoints and safely resumes an expired lease after restart',async()=>{
   const s=await setup(),messages=Array.from({length:101},(_,i)=>({id:`wamid.batch.${randomUUID()}`,from:sender,type:'text',text:{body:`Historia ${i}`},timestamp:String(Math.floor(Date.now()/1000)-3600)}));

@@ -125,8 +125,58 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Cuánto historial de ejecuciones de n8n se conserva después del retiro.
 - Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.
 - Los 6 medios de pago de Gallery en MAI: se confirman antes de la versión 2.
-- A quién le llegan las alertas: se decide en la pieza 2.7.
+- ~~A quién le llegan las alertas~~: decidido en la 2.7, una tabla de destinatarios (`ops_alert_recipients`) que el equipo de MAI edita en «Alertas», con cada cambio auditado. Alcance «equipo de MAI» (recibe todas) o un cliente (solo las de ese cliente; listo, sin pantalla para el dueño todavía). Cada entorno tiene su propia lista: `staging:refresh` borra la copiada de producción.
 
 ## Registro
 
 - 2026-11-28: fase 0 cerrada; fase 1 cerrada con D1 a D12 aprobadas; Gallery confirma medio de pago en Meta.
+- 2026-11-28: pieza 2.1 (dueño único de la conversación) en staging, PR #123. 741 de 741 conversaciones iguales; 34 lectores movidos.
+- 2026-11-28: revisión de 2.1 en staging aprobada; desempate del orden de citas en PR #127.
+- 2026-11-28: pieza 2.2 (columnas de dueño) en staging, PR #125, Postgres 18.6. Relleno en staging 609 de 609, 0 desacuerdos. Pendientes: punto B (producción) y C (relleno en producción).
+- 2026-12-03: punto B en producción con la PR #132 (main 2ac5fb7). Igualdad 838 de 838.
+- 2026-12-04: punto C hecho. 856 de 856 conversaciones con dueño guardado, 0 desacuerdos. **Pieza 2.2 cerrada.** El refactor se pausa hasta que terminen los fixes de UI y datos; la siguiente pieza es la 2.3.
+- Pieza 2.3 (función única de registro): PR #156. 59 pruebas de contrato sin editar; 640 de 640 llamadas idénticas en staging; sin diferencia de tiempos.
+- Pieza 2.4 (conexión manual de WhatsApp): PR #157. Número de prueba de MAI «Lista para enviar» en staging; usuario del sistema «MAI Motor» con solo la cuenta MontserratAI; Gallery sin cambios. Primera vez que MAI envía un WhatsApp sin n8n.
+- Siguiente: publicación de staging a main (2.3 y 2.4 más lo que haya en staging), después la 2.5.
+- Pieza 2.5 (entrada única endurecida): PR a staging. Idempotencia real y efectos independientes en el registro; la entrada nativa registra todo tipo de mensaje por la función única, con remitentes BSUID, anuncios, usuario, ediciones, borrados y estados. En producción, 0 ids repetidos de n8n en 30 días (0 efectos duplicados) y la entrada nativa sin tráfico. Ningún número se movió.
+- 2026-12-07: 2.5 en staging (PR #160). Punto D (PR #161): desvío por número solo para el número de prueba de MAI hacia staging, aplicado a las 23:58 UTC. Meta hizo la comprobación contra la URL de desvío. El primer mensaje real llegó a staging y la conexión de prueba pasó a «conectada»; 0 ejecuciones de n8n desde ese número; Gallery sin cambios. Limpieza en producción del mensaje de prueba del 7 que había caído en los datos de Gallery: 2 mensajes y 1 identidad borrados, la conversación vuelta a su última actividad real.
+- Pieza 2.6 (interruptor por cliente y puente con n8n): PR a staging, migración 1851400000000 (aditiva, sin filas: un cliente sin fila está en n8n). Solo el equipo de MAI ve y cambia el interruptor; cada intento queda auditado, aplicado o rechazado. Sombra se rechaza hasta que exista el motor; MAI exige conexión «lista para enviar» o «conectada» y motor disponible, que en producción no existe hasta la 3.4 (en staging, solo el cliente de prueba de MAI, variable `MAI_ENGINE_TEST_CLIENT_IDS`). Volver a n8n no tiene requisitos. Con el cliente en MAI, las cuatro comprobaciones del workflow de Gallery (registro, re-chequeo, contexto, antes de enviar) reciben «human» y n8n calla, también en ejecuciones en curso; el modo real de la conversación no cambia. Producción: 3 clientes, 0 conexiones manuales.
+- Pieza 2.7 (registro de turnos, alertas, salud y vigía): PR a staging, migración 1851500000000 (aditiva, sin filas). Tablas de turnos listas para la 3.4 (nada escribe en ellas todavía). Alertas con tiempo de espera y correo a los destinatarios de la tabla `ops_alert_recipients`, editable en «Alertas» por los administradores de plataforma y auditada; desde staging nunca se escribe a los destinatarios de un cliente. Sentry para web y worker, solo errores y trazas, con los datos de clientes borrados antes de salir. `/api/health` en staging ya no da 503 por n8n. El vigía revisa cada 5 minutos, solo lectura, el desvío del número de prueba, la suscripción de la app a su cuenta y la suscripción general de la app; en producción queda inerte mientras Meta no esté configurado. La facturación de OpenAI sale del ciclo de ingesta.
+- Piezas 2.8 y 2.9 (un PR a staging, migración 1851600000000, aditiva). **2.8:** el nodo de n8n de respuestas humanas compara la cabecera entera con una sola firma, así que el solapamiento de 24 horas del recordatorio no sirve aquí; decisión del operador: cambio rápido en dos pasos («Preparar clave nueva», que no firma, y «Activar clave nueva»), con las respuestas humanas de los últimos 30 minutos a la vista y auditoría sin secretos. Una respuesta rechazada por la firma queda «No se envió.» con `INVALID_SIGNATURE` y «Reintentar». Ninguno de los dos workflows tiene disparador de WhatsApp; ningún commit de la historia tuvo exportaciones ni los valores. **2.9:** prueba en CI que impide borrar o reescribir `executions` (y las tablas que la borran en cascada) y copia cifrada con verificación y restauración (`npm run executions:backup`, clave `EXECUTIONS_BACKUP_KEY`). Las reglas de retención existentes no tocan el material de la repetición. Guía: `docs/saas/guia-operador-2.8-2.9.md`.
+
+## Deuda pendiente
+
+**Para el inicio de la fase 3 (dejada por la 2.9):**
+- La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Antes de la repetición (3.5) hay que decidir dónde corre (staging, producción o una base aparte) y limpiar staging, en el saneado del refresh y en la copia que ya está allí.
+
+**Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
+
+**Para la pieza 3.4 (dejadas por la 2.7):**
+- Escribir cada turno con `src/agentTurns/repository.ts` (crear, pasos, cerrar); la apertura ya exige que el resolvedor dé la conversación al cliente.
+- Conectar las alertas que nacen con el motor: envío fallido del bot, turno fallido o atascado, respuesta lenta, silencio raro, ráfaga de 429 y tope de uso (`raiseAlert` con su tipo del catálogo).
+- La purga de textos de 90 días (`purgeTurnPayloads`) existe pero no está programada: el diseño los conserva hasta la fase 7.
+
+**Para la pieza 3.4 (dejadas por la 2.6):**
+- El turno del motor se encola en `afterInboundRegistered` (`src/assistant/bridge.ts`), que hoy no hace nada.
+- `engineAvailability` (`src/assistant/mode.ts`) pasa a medir la salud real del motor en producción.
+- Si el interruptor no se puede leer, n8n responde: el motor debe cancelar su turno en ese caso (regla R5) para que conteste uno solo.
+- Un workflow de n8n compartido por dos clientes (dueño ambiguo) nunca se silencia; hoy hay 0 en producción.
+
+**Antes de mover cualquier número a la entrada nativa (C2):**
+- La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
+- El workflow de Gallery en n8n tiene una rama para el número de prueba de MAI. Con el desvío D ya no le llega nada desde ese número; si se quita D, vuelve a escribir en los datos de Gallery.
+- Los contadores de la entrada nativa viven en memoria y en los logs. Desde la 2.7 los mensajes para números desconocidos también se cuentan en `ops_alerts`; las demás señales siguen solo en logs.
+- Opcional: un índice único de wamid por tenant como segunda barrera contra registro doble (necesita migración).
+- El botón «Mover entrada a MAI» (C2) debe, igual que `scripts/saas/test-number-override.sh` desde la 2.7, guardar en la conexión `webhook_route = 'phone_override'` y `webhook_override_set_at` cuando Meta confirme el desvío, y volver a `'app'` con la fecha vacía al quitarlo. Si no, el vigía ve un desvío que MAI no registró y abre «cambió la entrada».
+
+**Para cuando MAI sea Tech Provider:**
+- Reconstruir Embedded Signup (se retiró en ux-1 el 2026-11-24), llamando a la función de guardado compartida de la 2.4.
+
+**Versión 2:**
+- Un mensaje simple en un chat ya vinculado no guarda el nombre de usuario de WhatsApp ni el origen.
+- Comparar tiempos de la ruta en producción después de publicar la 2.3 (hoy p50 70 ms y p95 988 ms, con solo 25 muestras).
+
+
+- ~~`/api/health` en staging responde 503 siempre~~ Resuelto en la 2.7: en staging la ingesta de n8n se informa (`ingestion_enforced: false`) pero no da 503.
+- En integración local, a veces faltan los enlaces a las dependencias de `web/` en la primera corrida.
+- El script de pruebas del tablero de valor solo funciona con `NODE_OPTIONS=--test-reporter=tap`. Arreglo pequeño, fuera del camino crítico.

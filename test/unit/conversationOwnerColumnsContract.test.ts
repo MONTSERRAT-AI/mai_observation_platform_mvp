@@ -78,12 +78,12 @@ test('only src/conversations/owner.ts writes the owner columns', () => {
 
 test('every place that creates a conversation stamps it', () => {
   const creators = FILES.filter((f) => /INSERT\s+INTO\s+conversations\b/i.test(read(f)));
-  // The three INSERT sites; getOrCreateConversation (handoff.ts) serves the n8n registration,
-  // escalations, qualification, booking and the reminder record.
+  // The two INSERT sites; getOrCreateConversation (handoff.ts) serves the single registration (the
+  // n8n route AND, since saas-2.5, the native Meta entry), escalations, qualification, booking and
+  // the reminder record. coexistenceIngress creates threads for history/echo imports only.
   assert.deepEqual(creators.sort(), [
     'src/db/repositories/handoff.ts',
     'src/inboxChannels/coexistenceIngress.ts',
-    'src/inboxChannels/ingress.ts',
   ]);
   for (const f of creators) assert.match(read(f), /await stampConversationOwner\(/, `${f} creates conversations without stamping them`);
   const handoff = read('src/db/repositories/handoff.ts');

@@ -309,7 +309,8 @@ Condiciones que exige Meta:
 - La app debe seguir suscrita a la WABA.
 - El campo `messages` debe seguir suscrito a nivel de app.
 - **Los avisos de plantillas y de cuenta no siguen ningún desvío**: van siempre a la URL general.
-- **NO CONFIRMADO:** si Meta hace la comprobación (`hub.challenge`) contra la URL de desvío, y cuánto tarda en aplicarlo. El diseño trata las dos cosas como posibles: la entrada responde la comprobación, y el procedimiento espera la confirmación antes de seguir.
+- **CONFIRMADO (2026-12-07, punto D de la 2.5):** Meta sí hace la comprobación (`hub.challenge`) contra la URL de desvío: llegó un GET a la entrada de staging 11 s después de poner el desvío del número de prueba, y la entrada respondió 200. El cambio se aplicó en menos de 10 minutos: el primer mensaje real ya llegó a staging y no a n8n. El procedimiento sigue esperando la confirmación leyendo la configuración antes de seguir.
+- **El token de MAI no protege a Gallery:** el usuario del sistema de MAI alcanza todas las cuentas compartidas con la app, incluida la de Gallery. La protección está en el procedimiento: número fijo en el script, comparación de antes y después (`scripts/saas/test-number-override.sh`).
 
 ### 5.3 El cambio de Gallery
 
@@ -319,8 +320,19 @@ El cambio se hace en dos movimientos **separados y reversibles**:
 
 Entre los dos hay un **puente**: mientras el interruptor está en MAI y los mensajes siguen llegando a n8n, n8n se vuelve un **retransmisor mudo**.
 
-- **Cómo funciona el puente.** n8n registra cada mensaje en MAI y pregunta el modo de la conversación (sección 3.4 de `saas-0`). Con el interruptor en MAI, el registro y las consultas de modo le responden a n8n **«no es bot»**. Las tres comprobaciones del workflow de n8n fallan, así que n8n no contesta. A la vez, el registro dispara un turno del motor, que responde por la conexión de MAI.
-- **Por qué lo cubre todo.** El workflow de n8n trata cualquier valor distinto de `bot` como «no contestar». Además, la comprobación justo antes de enviar es estricta, así que también las ejecuciones que estén en curso se callan.
+- **Cómo funciona el puente.** n8n registra cada mensaje en MAI y pregunta el modo de la conversación (sección 3.4 de `saas-0`). Con el interruptor en MAI, el registro, las consultas de modo y la lectura del contexto le responden a n8n **`human`**. Las **cuatro** comprobaciones del workflow de n8n fallan, así que n8n no contesta. A la vez, el registro dispara un turno del motor, que responde por la conexión de MAI.
+- **Las cuatro comprobaciones** (corregido en la pieza 2.6, leídas de la exportación del workflow; antes este documento decía tres):
+
+  | # | Nodo de n8n | Ruta de MAI | Condición para contestar |
+  |---|---|---|---|
+  | ① | «IF gate: ¿modo == bot?» | POST `/messages` | `conversation.mode \|\| "bot"` igual a `bot` |
+  | ② | «IF re-check: ¿sigue en bot?», después de la espera de 7 s | GET `/mode` | `mode \|\| "bot"` igual a `bot` |
+  | ③ | «Contexto listo para bot?», antes del agente | GET `/context` | `mode === 'bot'`, estricta, más versión, ids y `history_is_authorization` |
+  | ④ | «Conserva control bot?», justo antes de enviar | GET `/mode` | `mode === 'bot'`, estricta |
+
+  El agente vuelve a validar el contexto y lanza un error si `mode` no es `bot`.
+- **Por qué lo cubre todo, y el detalle que importa.** Las comprobaciones ① y ② toman un modo **vacío o ausente** como `bot`. También ocurre cuando la llamada falla, porque esos dos nodos siguen con la salida normal ante un error. Por eso el puente responde un valor **no vacío** distinto de `bot`: `human`, que todo consumidor del contrato ya conoce. Nunca responde vacío ni nulo. Las comprobaciones ③ y ④ son estrictas, así que también las ejecuciones que estén en curso se callan en su siguiente comprobación.
+- **Si MAI falla al responder.** Si la ruta da error o no responde, ① y ② dejan seguir a n8n. Por eso el puente nunca debe hacer fallar el registro: si no puede leer el interruptor, responde el modo real y contesta n8n. El motor de la 3.4 cancela su turno en ese caso (regla R5), para que conteste uno solo.
 - **Nada se escribe en n8n.** El puente está hecho del lado de MAI, detrás del interruptor y apagado por defecto.
 
 **Requisitos previos:**
@@ -394,7 +406,7 @@ Hoy cada mensaje abre una ejecución de n8n, y varias ejecuciones compiten entre
 | R2 | **Uno a la vez.** Un turno vencido se toma solo si no hay otro corriendo en esa conversación. Lo garantiza la base de datos con un índice único, no una convención. | No existía: era la causa de las dos respuestas seguidas |
 | R3 | **Qué recibe el modelo.** El último mensaje del cliente va como mensaje actual, y los anteriores de la ráfaga como historial. Los límites del historial son los mismos de hoy: 50 mensajes, 2.000 caracteres por mensaje y 24.000 en total. | Idéntico, incluido el detalle de que el modelo ve solo el último mensaje como actual |
 | R4 | **Visto y «escribiendo».** Al tomar el turno se marca como leído el último mensaje, que marca también los anteriores, y se activa «escribiendo». Si el turno dura más de 20 s, se renueva, porque Meta lo apaga a los 25 s. | Hoy cada mensaje recibe su «visto» a los 7 s de llegar; ahora todos lo reciben juntos al empezar la respuesta. El cliente ve lo mismo. |
-| R5 | **Quién atiende, tres veces.** Al tomar el turno, durante la generación, justo antes de enviar. Si la conversación deja de estar en modo bot, o el interruptor del cliente deja de estar en MAI, el turno se cancela sin enviar. | Las tres comprobaciones de hoy, pero todas estrictas: si no se puede leer el modo, no se responde. Hoy dos de las tres suponen «bot» si falla la consulta. |
+| R5 | **Quién atiende, tres veces.** Al tomar el turno, durante la generación, justo antes de enviar. Si la conversación deja de estar en modo bot, o el interruptor del cliente deja de estar en MAI, el turno se cancela sin enviar. | Las cuatro comprobaciones de hoy (5.3) caben en estos tres momentos, pero todas estrictas: si no se puede leer el modo, no se responde. Hoy dos de las cuatro suponen «bot» si el modo llega vacío o si falla la consulta. |
 | R6 | **Punto de confirmación.** Antes de enviar, en una sola transacción con la conversación bloqueada, se comprueba: «¿llegó un mensaje del cliente después del último que vio este turno?». Si llegó, el turno se descarta y el turno nuevo responde todo. Si no, se marca «enviando» y se envía. | Igual que «Descartar: la responde la ejecución nueva» |
 | R7 | **Lo que llega después de confirmar** abre un turno nuevo, que ya ve en su historial la respuesta enviada. Así deja de existir el hueco de hoy, donde dos ejecuciones responden a lo mismo (82 casos en el Inbox). Solo puede haber dos respuestas seguidas si el cliente escribió algo nuevo entre ellas. | Cierra el hueco conocido |
 | R8 | **Orden.** Los mensajes se ordenan por la hora de Meta y, si empatan, por orden de llegada. | Hoy, por id del buffer |
@@ -889,6 +901,8 @@ Hoy no hay rastreo de errores ni alertas. Un envío fallido no deja rastro. El d
 
 ### 12.1 Alertas de negocio, dentro de MAI
 
+> **Hecho en la pieza 2.7.** Catálogo en `src/alerts/catalog.ts`. Conectadas ya: conexión en atención, token por caducar, cambió la entrada, cuentas desconocidas (correo desde 10 mensajes) y salud fallando. El resto queda definido y lo conecta la pieza que crea su fuente (3.4, 4.1, 4.2, 4.3, 4.4, 6.1). Las alertas de toda la instalación (sin cliente) solo las ven los administradores de plataforma (`PLATFORM_ADMIN_USER_IDS`); las de un cliente, la agencia de ese tenant. Los correos van a la tabla `ops_alert_recipients` (abajo, A-7), no a una variable.
+
 Una tabla de alertas, un panel «Alertas» en el inicio de la agencia y un **correo a una lista de guardia de la agencia** (Resend, que ya está configurado). Cada alerta tiene severidad y un tiempo de espera para no repetirse.
 
 | Alerta | Cuándo |
@@ -1120,7 +1134,7 @@ Cada PR sale apagado y se verifica en staging. Las migraciones son solo aditivas
 | 2.3 | **Función de registro única**, extraída de la ruta de n8n; la ruta la usa | — | No | M | Pruebas de contrato: la ruta responde igual y hace los mismos efectos | — |
 | 2.4 | **Conexión de WhatsApp manual**: columnas nuevas, formulario de agencia, las 6 comprobaciones, la configuración de Meta partida en base y signup, y la versión de clave en el cifrado | — | **Sí** | M | Sin variables de Meta en producción, la página dice «no configurado» | Operador: cargar el id y el secreto de la app y el token de verificación en staging; preparar el número de prueba |
 | 2.5 | **Entrada única endurecida**: BSUID, referral, nombre de usuario, datos de archivo y botón, edición y borrado, espacio de nombres por conexión, registro único; cuentas desconocidas → 200 | 2.3, 2.4 | No | M | En producción la entrada sigue sin recibir nada: ningún número desviado | — |
-| 2.6 | **Interruptor por cliente** (n8n / sombra / MAI) con auditoría, y el **puente** (la ruta de n8n responde «no es bot» con el cliente en MAI) | 2.2 | **Sí** | S | Todos en «n8n»; pruebas del puente con el workflow de n8n exportado | — |
+| 2.6 | **Interruptor por cliente** (n8n / sombra / MAI) con auditoría, y el **puente** (las rutas de n8n responden `human` con el cliente en MAI, en las cuatro comprobaciones) | 2.2 | **Sí** | S | Todos en «n8n»; pruebas del puente con el workflow de n8n exportado | — |
 | 2.7 | **Registro de turnos** (tablas), **alertas** (tabla, panel, correo), salud ampliada, **vigía** de entrada, facturación de OpenAI en su propio ciclo | 2.4 | **Sí** | M | Alertas solo a la lista de guardia de staging | Decisión D3; si se aprueba, crear las cuentas de Sentry y del monitor |
 | 2.8 | Doble secreto en el webhook de respuesta humana; guía de rotación | — | **Sí** | S | — | **Operador:** rotar los dos secretos en MAI y en n8n en una hora tranquila |
 | 2.9 | Protección de `executions` (prueba en CI) y script de copia cifrada | — | No | S | — | Operador: correr la copia |
@@ -1306,7 +1320,8 @@ Todo es aditivo. «tc» significa `tenant_id` + `client_id`, con una llave compu
 
 **A-7. Alertas** (PR 2.7)
 - **`ops_alerts`**: `tenant_id`, `client_id NULL`, `kind`, `severity`, `subject_ref`, `detail jsonb`, `first_at`, `last_at`, `count`, `acknowledged_by`, `acknowledged_at`.
-- **`ops_alert_recipients`**.
+- **`ops_alert_recipients`**: `scope` («equipo de MAI», que recibe todas, o «cliente», que recibe solo las de ese cliente), `tenant_id` y `client_id` (solo para el alcance de cliente), `email` en minúsculas, `created_by`. La editan en «Alertas» solo los administradores de plataforma, porque esas direcciones ven alertas de todos los tenants. El alcance de cliente queda listo, sin pantalla para el dueño, y desde staging nunca recibe correos. Cada alta y baja queda en **`ops_alert_recipients_audit`** (solo inserción: quién, cuándo, qué dirección y qué alcance). **`ops_alert_notifications`** registra cada intento de correo por audiencia (enviado, fallido u omitido) con el número de destinatarios, nunca las direcciones. La 2.7 agrega además `notify_threshold`, `last_notified_at`, `resolved_at`, `dedupe_key` y `environment` en `ops_alerts`, y dos tablas para el vigía y la salud: `entry_watch_state` y `ops_heartbeats`.
+- En **`agent_turns`** la 2.7 agrega `inbound_message_ids` y `context_message_ids` (referencias a mensajes del Inbox, nunca texto), para poder mostrar «qué escribió el cliente» y «qué historial vio el bot» después de la purga de 90 días.
 
 **A-8. Salidas** (PR 4.3): en `outbound_destinations` se agrega `kind text NOT NULL DEFAULT 'webhook'` con CHECK en (`webhook`, `whatsapp_connection`) y `channel_account_id uuid NULL`. Los destinos de webhook no cambian.
 

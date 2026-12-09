@@ -32,6 +32,22 @@ export type SendOutcome =
 
 const TIMEOUT_MS = 10_000;
 
+/**
+ * saas-2.8: the workflow refused our SIGNATURE, so it sent nothing. Gallery's n8n answers this with
+ * HTTP 200 and the plain text "invalid signature" (its «Responder: 401» node has no status code
+ * set); a receiver that follows the contract answers 401. Either way the message is an explicit
+ * rejection — status 'failed' with this code keeps «Reintentar» visible, which is how a reply that
+ * falls in the seconds of a secret rotation gets resent (same idempotency key).
+ */
+export const INVALID_SIGNATURE_CODE = "INVALID_SIGNATURE";
+export const INVALID_SIGNATURE_DETAIL =
+  "El flujo rechazó la firma: la clave de n8n no coincide con la de MAI. No se envió; usa «Reintentar».";
+
+function isInvalidSignature(status: number, text: string): boolean {
+  if (status === 401) return true;
+  return status === 200 && text.trim().toLowerCase() === "invalid signature";
+}
+
 export async function sendToWebhook(params: {
   url: string;
   secret: string;
@@ -59,13 +75,23 @@ export async function sendToWebhook(params: {
       signal: controller.signal,
     });
 
+    // Read once as text: the invalid-signature answer is plain text, the contract's is JSON.
+    let text = "";
+    try {
+      text = await res.text();
+    } catch {
+      text = "";
+    }
+    if (isInvalidSignature(res.status, text)) {
+      return { kind: "rejected", code: INVALID_SIGNATURE_CODE, detail: INVALID_SIGNATURE_DETAIL };
+    }
     if (res.status !== 200) {
       return { kind: "failed", detail: `Webhook returned HTTP ${res.status}.` };
     }
 
     let parsed: unknown;
     try {
-      parsed = await res.json();
+      parsed = JSON.parse(text);
     } catch {
       return { kind: "failed", detail: "Webhook returned an unreadable response." };
     }

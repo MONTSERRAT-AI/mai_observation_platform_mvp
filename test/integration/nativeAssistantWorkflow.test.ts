@@ -8,6 +8,7 @@ import {configureNativeAssistantAccount,getNativeAssistantJob} from '../../src/d
 import {dispatchNativeAssistantOnce,sendNativeAssistantReplyOnce} from '../../src/nativeAssistant/worker.js';
 import type {NativeAssistantJobRow} from '../../src/nativeAssistant/types.js';
 import {POST as WebhookPOST} from '../../web/app/api/inbox-channels/meta/route.js';
+import {prototypeIntake} from './support/nativeAssistantIntake.js';
 import {cleanupTenant,closeDb,seedScenario,seedMember,seedSiteForClient} from './fixtures.js';
 import {startNativeAssistantWorkflow,type WorkflowRun} from './support/nativeAssistantWorkflow.js';
 
@@ -31,9 +32,12 @@ async function setup(){
 type Setup=Awaited<ReturnType<typeof setup>>;
 type Account=Awaited<ReturnType<Setup['account']>>;
 async function receive(a:Account){
-  const payload={object:'whatsapp_business_account',entry:[{id:a.waba,changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:a.phone},messages:[{id:'wamid.synthetic-json-'+randomUUID(),from:recipient,type:'text',text:{body:'¿Cuál es el precio del servicio?'},timestamp:String(Math.floor(Date.now()/1000))}]}}]}]};
+  const wamid='wamid.synthetic-json-'+randomUUID();
+  const payload={object:'whatsapp_business_account',entry:[{id:a.waba,changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:a.phone},messages:[{id:wamid,from:recipient,type:'text',text:{body:'¿Cuál es el precio del servicio?'},timestamp:String(Math.floor(Date.now()/1000))}]}}]}]};
   const body=JSON.stringify(payload),signature='sha256='+createHmac('sha256',env.META_APP_SECRET).update(body).digest('hex');
   assert.equal((await WebhookPOST(new Request('https://mai.example.test/api/inbox-channels/meta',{method:'POST',body,headers:{'x-hub-signature-256':signature}}))).status,200);
+  // saas-2.5: the live entry never enqueues a prototype job; the retired intake runs from the test helper.
+  await prototypeIntake(a.id,wamid);
   const job=(await query<NativeAssistantJobRow>('SELECT * FROM native_assistant_jobs WHERE channel_account_id=$1',[a.id])).rows[0];assert.ok(job);return job;
 }
 function providerFor(siteId:string,serviceId:string,expectedPrice:number,mode:'reply'|'429'|'network'='reply'){
