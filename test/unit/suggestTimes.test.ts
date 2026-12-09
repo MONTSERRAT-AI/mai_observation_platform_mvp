@@ -57,10 +57,11 @@ test('fewer slots than the cap → all, still spread (near-duplicates dropped)',
 });
 
 // ── SOURCE CONTRACT: nearestTimesHint is server-only (can't import here), so guard its wiring ──
-const web = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../web/${rel}`, import.meta.url)), 'utf8');
+// saas-3.1: it moved with the rest of the tools' logic to src/tools.
+const tools = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../src/tools/${rel}`, import.meta.url)), 'utf8');
 
 test('nearestTimesHint builds from the CANONICAL availability path, spread + labelled + staff-named', () => {
-  const src = web('lib/semanticParams.ts');
+  const src = tools('scheduling/params.ts');
   const fn = src.slice(src.indexOf('export async function nearestTimesHint'));
   assert.ok(fn.includes('loadAvailability('), 'uses the same loadAvailability as GET /availability');
   assert.ok(fn.includes('staffId,'), 'passes the SAME staff filter into availability');
@@ -73,8 +74,8 @@ test('nearestTimesHint builds from the CANONICAL availability path, spread + lab
 });
 
 test('both callers pass the resolved staff AND the locale to nearestTimesHint', () => {
-  const book = web('app/api/scheduling/v1/appointments/route.ts');
-  assert.ok(/nearestTimesHint\(auth\.auth, site\.site\.id, svc\.value, stf\.value, startAt, site\.site\.timezone, labels\.locale\)/.test(book), 'booking passes stf.value + labels.locale');
-  const resched = web('app/api/scheduling/v1/appointments/[id]/reschedule/route.ts');
-  assert.ok(/nearestTimesHint\(auth\.auth, appt\.site_id, appt\.service_id, stf\.value, start\.value, siteTz, labels\.locale\)/.test(resched), 'reschedule passes stf.value + labels.locale');
+  const book = tools('scheduling/appointments.ts');
+  assert.ok(/nearestTimesHint\(scope, site\.site\.id, svc\.value, stf\.value, startAt, site\.site\.timezone, labels\.locale\)/.test(book), 'booking passes stf.value + labels.locale');
+  const resched = tools('scheduling/changes.ts');
+  assert.ok(/nearestTimesHint\(scope, appt\.site_id, appt\.service_id, stf\.value, start\.value, siteTz, labels\.locale\)/.test(resched), 'reschedule passes stf.value + labels.locale');
 });

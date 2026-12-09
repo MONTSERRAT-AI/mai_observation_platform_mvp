@@ -1,4 +1,3 @@
-import type { AppointmentStatus } from "@worker/db/repositories/scheduling/appointments.js";
 import type { ContactStage, CustomerType, MessagingConsent, PreferredBookingChannel } from "@worker/db/repositories/contacts.js";
 import type { IdentityKind } from "@worker/db/repositories/contactIdentities.js";
 import { personTitle } from "./ficha/rules";
@@ -17,18 +16,9 @@ export interface IdentityView {
   label: string | null;
 }
 
-export interface AppointmentView {
-  id: string;
-  publicReference: string;
-  serviceName: string;
-  staffName: string | null;
-  startAt: string; // ISO
-  endAt: string; // ISO
-  status: AppointmentStatus;
-  /** The appointment's SITE timezone — so a machine caller can label start_at locally
-   *  (an appointment happens at a physical place). */
-  siteTimezone: string;
-}
+// saas-3.1: AppointmentView + AppointmentSummary live in the shared tool layer (src/tools/lib/appointmentSummary.ts).
+import type { AppointmentView, AppointmentSummary } from "@worker/tools/lib/appointmentSummary.js";
+export type { AppointmentView, AppointmentSummary };
 
 export interface NoteView {
   id: string;
@@ -72,14 +62,6 @@ export interface ContactSummary {
 }
 
 /** Derived-status + appointment split computed once from a contact's appointments. */
-export interface AppointmentSummary {
-  next: AppointmentView | null;
-  upcoming: AppointmentView[];
-  past: AppointmentView[];
-  visitCount: number; // completed
-  noShowCount: number;
-  isCustomer: boolean; // ≥1 completed
-}
 
 /**
  * The contact-edit drawer's pre-filled state. It lives HERE, with the other wire

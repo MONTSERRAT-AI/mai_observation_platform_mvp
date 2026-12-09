@@ -69,7 +69,11 @@ test('reads require crm.read, writes require crm.write (no over-grant)', () => {
 });
 
 test('upsert is the only route that resolves-or-creates a contact; lookup creates nothing', () => {
-  assert.ok(read('contacts/upsert/route.ts').includes('resolveContactByIdentity('), 'upsert uses the C-2 chokepoint');
-  assert.ok(!read('contacts/lookup/route.ts').includes('resolveContactByIdentity('), 'lookup must not create');
-  assert.ok(read('contacts/lookup/route.ts').includes('findContactIdsByIdentity('), 'lookup is a read-only identity lookup');
+  // saas-3.1: the two routes are thin adapters over src/tools/crm/{upsert,lookup}.ts.
+  const tool = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../src/tools/crm/${rel}`, import.meta.url)), 'utf8');
+  assert.ok(read('contacts/upsert/route.ts').includes('upsertContactTool('), 'upsert route calls its tool');
+  assert.ok(tool('upsert.ts').includes('resolveContactByIdentity('), 'upsert uses the C-2 chokepoint');
+  assert.ok(read('contacts/lookup/route.ts').includes('lookupContactTool('), 'lookup route calls its tool');
+  assert.ok(!read('contacts/lookup/route.ts').includes('resolveContactByIdentity(') && !tool('lookup.ts').includes('resolveContactByIdentity('), 'lookup must not create');
+  assert.ok(tool('lookup.ts').includes('findContactIdsByIdentity('), 'lookup is a read-only identity lookup');
 });

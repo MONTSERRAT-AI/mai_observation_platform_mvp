@@ -18,6 +18,47 @@ import { fileURLToPath } from 'node:url';
 const v1 = fileURLToPath(new URL('../../web/app/api/scheduling/v1/', import.meta.url));
 const read = (rel: string): string => readFileSync(`${v1}${rel}`, 'utf8');
 
+/**
+ * saas-3.1: the bot's tool routes are thin adapters over src/tools — the route authenticates and
+ * passes the RESOLVED scope (auth.auth) to its tool, which holds the logic and only ever reads that
+ * scope (`scope.clientId`, `scope.workflowRef`). `logic(route)` is that tool function's source.
+ */
+const TOOL: Record<string, [file: string, fn: string]> = {
+  'services/route.ts': ['scheduling/services.ts', 'servicesTool'],
+  'staff/route.ts': ['scheduling/staff.ts', 'staffTool'],
+  'staff/status/route.ts': ['scheduling/staffStatus.ts', 'staffStatusTool'],
+  'availability/route.ts': ['scheduling/availability.ts', 'availabilityTool'],
+  'appointments/route.ts#GET': ['scheduling/appointments.ts', 'listAppointmentsTool'],
+  'appointments/route.ts#POST': ['scheduling/appointments.ts', 'createAppointmentTool'],
+  'appointments/[id]/cancel/route.ts': ['scheduling/changes.ts', 'cancelAppointmentTool'],
+  'appointments/[id]/reschedule/route.ts': ['scheduling/changes.ts', 'rescheduleAppointmentTool'],
+};
+function logic(key: string): string {
+  const [file, fn] = TOOL[key];
+  const src = readFileSync(fileURLToPath(new URL(`../../src/tools/${file}`, import.meta.url)), 'utf8');
+  const start = src.indexOf(`export async function ${fn}(`);
+  assert.ok(start >= 0, `${file}: ${fn} exists`);
+  const end = src.indexOf('\nexport ', start + 1);
+  return src.slice(start, end < 0 ? undefined : end);
+}
+function assertLogicContains(key: string, needle: string): void {
+  assert.ok(logic(key).includes(needle), `${TOOL[key][1]}: expected to contain ${JSON.stringify(needle)}`);
+}
+function assertLogicBefore(key: string, a: string, b: string): void {
+  const src = logic(key);
+  const ia = src.indexOf(a);
+  const ib = src.indexOf(b);
+  assert.ok(ia >= 0, `${TOOL[key][1]}: expected ${JSON.stringify(a)}`);
+  assert.ok(ib >= 0, `${TOOL[key][1]}: expected ${JSON.stringify(b)}`);
+  assert.ok(ia < ib, `${TOOL[key][1]}: ${JSON.stringify(a)} must precede ${JSON.stringify(b)}`);
+}
+
+test('each tool route hands its tool the RESOLVED scope (auth.auth), never request data', () => {
+  for (const [key, [, fn]] of Object.entries(TOOL)) {
+    assertContains(key.split('#')[0], `${fn}(auth.auth, `);
+  }
+});
+
 /** Per-handler segments (one per `export async function GET/POST`). */
 function handlerSegments(src: string): string[] {
   return src.split(/export async function /).slice(1);
@@ -39,9 +80,6 @@ function assertAuthBeforeInput(rel: string): void {
 
 function assertContains(rel: string, needle: string): void {
   assert.ok(read(rel).includes(needle), `${rel}: expected to contain ${JSON.stringify(needle)}`);
-}
-function assertAbsent(rel: string, needle: string): void {
-  assert.ok(!read(rel).includes(needle), `${rel}: must NOT contain ${JSON.stringify(needle)}`);
 }
 
 const ALL = [
@@ -69,30 +107,34 @@ test('sites lists ONLY the resolved client', () => {
 
 test('services/staff/availability resolve the site as OWNED by the client', () => {
   for (const rel of ['services/route.ts', 'staff/route.ts', 'availability/route.ts', 'staff/status/route.ts']) {
-    assertContains(rel, 'resolveOwnedSite(auth.auth');
+    assertLogicContains(rel, 'resolveOwnedSite(scope');
   }
 });
 
 test('appointments GET forces the client filter; POST pins scope + uses header workflowRef, never a body field', () => {
   const rel = 'appointments/route.ts';
-  assertContains(rel, 'clientId: auth.auth.clientId'); // GET mandatory filter
-  assertContains(rel, 'scopeClientId: auth.auth.clientId'); // POST scope
-  assertContains(rel, 'workflowRef: auth.auth.workflowRef'); // POST provenance = header
+  assertLogicContains(`${rel}#GET`, 'clientId: scope.clientId, // MANDATORY'); // GET mandatory filter
+  assertLogicContains(`${rel}#POST`, 'scopeClientId: scope.clientId'); // POST scope
+  assertLogicContains(`${rel}#POST`, 'workflowRef: scope.workflowRef'); // POST provenance = the scope (header)
   // No BODY provenance: neither a schema field nor a read of it (a prose comment
   // mentioning the removed field is fine — we check the code shapes precisely).
-  assertAbsent(rel, 'workflow_ref:'); // not a zod schema field
-  assertAbsent(rel, '.workflow_ref'); // not read off the parsed body
+  const tool = readFileSync(fileURLToPath(new URL('../../src/tools/scheduling/appointments.ts', import.meta.url)), 'utf8');
+  for (const src of [read(rel), tool]) {
+    assert.ok(!src.includes('workflow_ref:'), 'not a zod schema field');
+    assert.ok(!src.includes('.workflow_ref'), 'not read off the parsed body');
+  }
 });
 
 test('every transition/reschedule route pins scopeClientId to the resolved client', () => {
   for (const rel of [
-    'appointments/[id]/cancel/route.ts',
     'appointments/[id]/confirm/route.ts',
     'appointments/[id]/complete/route.ts',
     'appointments/[id]/no-show/route.ts',
-    'appointments/[id]/reschedule/route.ts',
   ]) {
     assertContains(rel, 'scopeClientId: auth.auth.clientId');
+  }
+  for (const key of ['appointments/[id]/cancel/route.ts', 'appointments/[id]/reschedule/route.ts']) {
+    assertLogicContains(key, 'scopeClientId: scope.clientId');
   }
 });
 
@@ -130,8 +172,8 @@ test('cancel and reschedule resolve the appointment target (UUID or by-time) BEF
     ['appointments/[id]/cancel/route.ts', 'transitionStatus('],
     ['appointments/[id]/reschedule/route.ts', 'rescheduleAppointment('],
   ] as const) {
-    assertBefore(rel, 'resolveAppointmentTarget(', domain);
-    assertBefore(rel, 'if (!target.ok) return target.response', domain);
+    assertLogicBefore(rel, 'resolveAppointmentTarget(', domain);
+    assertLogicBefore(rel, 'if (!target.ok) return target;', domain);
   }
 });
 
@@ -139,13 +181,13 @@ test('staff/availability resolve service/staff (id OR name) before the engine', 
   // E-1: shape + membership + name resolution now live in the shared resolveServiceParam/
   // resolveStaffParam (which enforce the enabled-at-site / active-staff checks), and run
   // before the engine call.
-  assertContains('availability/route.ts', 'resolveServiceParam(');
-  assertContains('availability/route.ts', 'resolveStaffParam(');
+  assertLogicContains('availability/route.ts', 'resolveServiceParam(');
+  assertLogicContains('availability/route.ts', 'resolveStaffParam(');
   // prepareAvailability + computeAvailability IS loadAvailability (same reads, same engine).
-  assertBefore('availability/route.ts', 'resolveServiceParam(', 'prepareAvailability(');
-  assertBefore('availability/route.ts', 'resolveStaffParam(', 'prepareAvailability(');
-  assertContains('staff/route.ts', 'resolveServiceParam(');
-  assertBefore('staff/route.ts', 'resolveServiceParam(', 'listStaffForService(');
+  assertLogicBefore('availability/route.ts', 'resolveServiceParam(', 'prepareAvailability(');
+  assertLogicBefore('availability/route.ts', 'resolveStaffParam(', 'prepareAvailability(');
+  assertLogicContains('staff/route.ts', 'resolveServiceParam(');
+  assertLogicBefore('staff/route.ts', 'resolveServiceParam(', 'listStaffForService(');
 });
 
 // ── C-7 wiring guards (the handler can't run here; guard the source shapes) ──────
@@ -156,36 +198,38 @@ test('appointments GET rejects unknown + empty params instead of silently droppi
   // query to the whole client. Both must now be LOUD 400s.
   assertContains(rel, 'unknown_parameter');
   assertContains(rel, 'empty_parameter');
-  // The allowlist gate + the empty-value gate both run BEFORE listAppointments.
-  assertBefore(rel, 'unknown_parameter', 'listAppointments(');
-  assertBefore(rel, 'empty_parameter', 'listAppointments(');
+  // The allowlist gate + the empty-value gate both run BEFORE the list (saas-3.1: the route
+  // checks the URL's shape, then calls the tool that lists).
+  assertBefore(rel, 'unknown_parameter', 'listAppointmentsTool(');
+  assertBefore(rel, 'empty_parameter', 'listAppointmentsTool(');
 });
 
 test('appointments GET resolves identity filters through the C-2 spine (never trusts a raw filter)', () => {
-  const rel = 'appointments/route.ts';
+  const key = 'appointments/route.ts#GET';
   // phone/email/external_id resolve to a contact-id SET; an empty set → 0 rows.
-  assertContains(rel, 'findContactIdsByIdentity(');
-  assertContains(rel, 'contactIds');
+  assertLogicContains(key, 'findContactIdsByIdentity(');
+  assertLogicContains(key, 'contactIds');
   // resolution feeds the mandatory-client list (clientId is still forced).
-  assertBefore(rel, 'findContactIdsByIdentity(', 'listAppointments(');
-  assertContains(rel, 'clientId: auth.auth.clientId');
+  assertLogicBefore(key, 'findContactIdsByIdentity(', 'listAppointments(');
+  assertLogicContains(key, 'clientId: scope.clientId');
 });
 
 test('every appointment-returning route projects the contact identity + staff_name (Task 2 / E-4)', () => {
   // The list builds the contact inline from its join (and passes r.staff_name); the
   // single-appointment routes go through projectSingleAppointment, which resolves the
   // contact card AND the staff name in one lookup each. Either way the caller gets both.
-  assertContains('appointments/route.ts', 'primary_identity');
+  assertLogicContains('appointments/route.ts#GET', 'primary_identity');
   for (const rel of [
-    'appointments/[id]/cancel/route.ts',
     'appointments/[id]/confirm/route.ts',
     'appointments/[id]/complete/route.ts',
     'appointments/[id]/no-show/route.ts',
-    'appointments/[id]/reschedule/route.ts',
   ]) {
     assertContains(rel, 'projectSingleAppointment(');
   }
+  for (const key of ['appointments/[id]/cancel/route.ts', 'appointments/[id]/reschedule/route.ts']) {
+    assertLogicContains(key, 'projectSingleAppointment(scope, result.value');
+  }
   // Create also uses it; the list passes the row's staff_name (no per-row lookup).
-  assertContains('appointments/route.ts', 'projectSingleAppointment(auth.auth, result.value');
-  assertContains('appointments/route.ts', 'r.staff_name');
+  assertLogicContains('appointments/route.ts#POST', 'projectSingleAppointment(scope, result.value');
+  assertLogicContains('appointments/route.ts#GET', 'r.staff_name');
 });

@@ -8,9 +8,11 @@ import { fileURLToPath } from 'node:url';
  * local label beside it". Guards the wiring the pure/live tests can't (server-only modules).
  */
 const web = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../web/${rel}`, import.meta.url)), 'utf8');
+// saas-3.1: the bot tools' logic lives in src/tools (the routes are thin adapters over it).
+const tools = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../src/tools/${rel}`, import.meta.url)), 'utf8');
 
 test('CRM contact summary labels next_appointment and note timestamps', () => {
-  const src = web('lib/crmApi.ts');
+  const src = tools('crm/contacts.ts');
   for (const f of ['start_local', 'start_label', 'date_label', 'day']) {
     assert.ok(src.includes(f), `next_appointment carries ${f}`);
   }
@@ -24,7 +26,7 @@ test('notes POST response labels created_at', () => {
 });
 
 test('availability exposes free_blocks, has_availability and a compact mode', () => {
-  const src = web('app/api/scheduling/v1/availability/route.ts');
+  const src = tools('scheduling/availability.ts');
   assert.ok(src.includes('free_blocks'), 'free_blocks in the response');
   assert.ok(src.includes('has_availability'), 'has_availability in the response');
   assert.ok(src.includes('compact') && src.includes('computeFreeBlocks('), 'compact param + engine-side grouping');
@@ -37,9 +39,11 @@ test('CRM routes that emit timestamps honor the tz/locale presentation params', 
   // there being NO timestamp. The reads (GET contact, lookup) and the note timestamp still do.
   for (const rel of [
     'app/api/crm/v1/contacts/[contactId]/route.ts', // GET (read) labels next_appointment
-    'app/api/crm/v1/contacts/lookup/route.ts',
     'app/api/crm/v1/contacts/[contactId]/notes/route.ts', // note created_at label
   ]) {
     assert.ok(web(rel).includes('resolveLabelParams('), `${rel} resolves tz/locale`);
   }
+  // lookup (buscar_cliente): the route passes tz/locale through and the tool resolves them.
+  assert.ok(/tz: p\.get\("tz"\), locale: p\.get\("locale"\)/.test(web('app/api/crm/v1/contacts/lookup/route.ts')), 'lookup passes tz/locale');
+  assert.ok(tools('crm/lookup.ts').includes('resolveLabels(input.tz, input.locale)'), 'lookup resolves tz/locale');
 });
