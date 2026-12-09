@@ -23,7 +23,8 @@ import { cleanupTenant, closeDb, seedScenario, type Scenario } from './fixtures.
  *
  * Health: watcher ok / changed / stale / inert; the turn queue late; ingestion enforced in production
  * and reported-only in staging; production's old body fields kept; the monitor raising
- * `health_failing` after FAILING_RUNS and resolving it.
+ * `health_failing` after FAILING_RUNS and resolving it, but never for a watcher change alone (that
+ * change has its own alert: one incident, one email — stop point B).
  */
 
 const APP = String(Math.floor(1e12 + Math.random() * 8e12));
@@ -331,22 +332,82 @@ test('health: the body names signals only (no ids, URLs, names); the route answe
   assert.ok('watcher' in body && 'turns' in body && 'ingestion_enforced' in body && 'last_inbound_age_seconds' in body);
 });
 
-test(`health monitor: failing ${FAILING_RUNS} runs in a row raises health_failing; a healthy run resolves it`, async () => {
+const openHealth = async () =>
+  (await query<{ id: string; count: number; detail: Record<string, unknown> }>(`SELECT id, count, detail FROM ops_alerts WHERE kind='health_failing' AND subject_ref='health' AND resolved_at IS NULL`)).rows;
+
+test(`health monitor: a failing signal for ${FAILING_RUNS} runs in a row raises health_failing (a stopped watcher); a healthy run resolves it`, async () => {
   resetHealthMonitorForTests();
-  const open = async () => (await query<{ count: number; detail: Record<string, unknown> }>(`SELECT count, detail FROM ops_alerts WHERE kind='health_failing' AND subject_ref='health' AND resolved_at IS NULL`)).rows;
+  await beat('entry_watcher', 'ok', {});
+  await query(`UPDATE ops_heartbeats SET last_run_at = now() - interval '20 minutes' WHERE name = 'entry_watcher'`);
+  assert.equal((await computeHealth({ env: STAGING })).body.watcher, 'stale');
+  for (let i = 1; i < FAILING_RUNS; i++) assert.equal((await runHealthMonitorOnce({ env: STAGING })).alerted, false);
+  assert.deepEqual(await openHealth(), []);
+  const r = await runHealthMonitorOnce({ env: STAGING });
+  assert.equal(r.alerted, true, 'a stopped watcher has no other alert: the monitor raises it');
+  const rows = await openHealth();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].detail.failing, ['watcher']);
+  await beat('entry_watcher', 'ok', {});
+  const ok = await runHealthMonitorOnce({ env: STAGING });
+  assert.equal(ok.healthy, true, `still failing: ${ok.failing.join(',')}`);
+  assert.deepEqual(await openHealth(), [], 'resolved by the first healthy run');
+});
+
+test('stop point B regression: a watcher change sends ONE email — the health monitor does not raise a second alert for it', async () => {
+  resetHealthMonitorForTests();
+  clearRecordedAlertEmails();
+  const notifyEnv = { NODE_ENV: 'test', MAI_PUBLIC_URL: 'https://mai.test' } as NodeJS.ProcessEnv;
+  // The notifier's clock two hours ahead: past the cooldown of the email an earlier test sent for
+  // this same number, so this incident gets its own first email.
+  const t0 = Date.now() + 2 * 60 * 60_000;
   meta.overrides.set(PHONE_OVERRIDE, null);
   await runEntryWatcherOnce({ env: ENV, fetcher });
   await beat('entry_watcher', 'ok', {});
-  for (let i = 1; i < FAILING_RUNS; i++) assert.equal((await runHealthMonitorOnce({ env: STAGING })).alerted, false);
-  assert.deepEqual(await open(), []);
-  const r = await runHealthMonitorOnce({ env: STAGING });
-  assert.equal(r.alerted, true);
-  const rows = await open();
-  assert.equal(rows.length, 1);
-  assert.ok((rows[0].detail.failing as string[]).includes('watcher'));
+  await runAlertNotifierOnce({ env: notifyEnv, now: new Date(t0) });
+  const [entry] = await openAlerts();
+  assert.ok(entry, 'the watcher raised entry_changed');
+
+  // Well past FAILING_RUNS minutes of /api/health answering 503 «watcher: changed».
+  for (let i = 1; i <= FAILING_RUNS + 2; i++) {
+    const h = await computeHealth({ env: STAGING });
+    assert.equal(h.httpStatus, 503, '/api/health still reports the change');
+    assert.deepEqual(h.failing, ['watcher']);
+    const r = await runHealthMonitorOnce({ env: STAGING });
+    assert.equal(r.alerted, false);
+    assert.equal(r.healthy, true, 'the change is covered by its own alert');
+    await runAlertNotifierOnce({ env: notifyEnv, now: new Date(t0 + i * 60_000) });
+  }
+  assert.deepEqual(await openHealth(), [], 'no health_failing for a change that already alerted');
+  const mails = recordedAlertEmails();
+  assert.equal(mails.filter((m) => m.text.includes(entry.id)).length, 1, 'exactly one email for the change');
+  assert.equal(mails.filter((m) => m.subject.includes('La salud de MAI está fallando')).length, 0, 'and no second email');
+
   meta.overrides.set(PHONE_OVERRIDE, OWN);
   await runEntryWatcherOnce({ env: ENV, fetcher });
-  const ok = await runHealthMonitorOnce({ env: STAGING });
-  if (ok.healthy) assert.deepEqual(await open(), [], 'resolved by the first healthy run');
-  else assert.fail(`still failing: ${ok.failing.join(',')}`);
+  assert.deepEqual(await openAlerts(), []);
+});
+
+test('health monitor: a watcher change plus another failing signal still raises health_failing, naming only the other one', async () => {
+  resetHealthMonitorForTests();
+  meta.overrides.set(PHONE_OVERRIDE, null);
+  await runEntryWatcherOnce({ env: ENV, fetcher });
+  await beat('entry_watcher', 'ok', {});
+  const conv = (await query<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref) VALUES ($1, 'wf-health', $2) RETURNING id`, [s.tenantId, randomUUID()])).rows[0].id;
+  const turn = (await query<{ id: string }>(
+    `INSERT INTO agent_turns (tenant_id, client_id, conversation_id, due_at, first_inbound_at, last_inbound_at)
+     VALUES ($1, $2, $3, now() - interval '5 minutes', now() - interval '6 minutes', now() - interval '6 minutes') RETURNING id`,
+    [s.tenantId, s.clientId, conv])).rows[0].id;
+  try {
+    assert.deepEqual((await computeHealth({ env: STAGING })).failing.sort(), ['turns', 'watcher']);
+    let r = await runHealthMonitorOnce({ env: STAGING });
+    for (let i = 1; i < FAILING_RUNS; i++) r = await runHealthMonitorOnce({ env: STAGING });
+    assert.equal(r.alerted, true);
+    assert.deepEqual((await openHealth())[0].detail.failing, ['turns']);
+  } finally {
+    await query(`DELETE FROM agent_turns WHERE id = $1`, [turn]);
+    meta.overrides.set(PHONE_OVERRIDE, OWN);
+    await runEntryWatcherOnce({ env: ENV, fetcher });
+  }
+  assert.equal((await runHealthMonitorOnce({ env: STAGING })).healthy, true);
+  assert.deepEqual(await openHealth(), []);
 });
