@@ -3,11 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  activateWebhookSecretAction,
   configureWebhookAction,
   deleteWebhookAction,
-  regenerateWebhookSecretAction,
+  discardWebhookSecretAction,
+  prepareWebhookSecretAction,
   revealWebhookSecretAction,
   setWebhookEnabledAction,
+  webhookReplyActivityAction,
+  type ReplyActivity,
 } from "@/lib/webhookActions";
 import { validateWebhookUrl } from "@/lib/webhookUrl";
 
@@ -16,18 +20,40 @@ export interface WebhookView {
   enabled: boolean;
   lastDeliveryAt: string | null; // ISO
   lastDeliveryStatus: "sent" | "rejected" | "failed" | null;
+  /** When the current secret was activated; null = never rotated. */
+  secretRotatedAt: string | null;
+  /** A prepared (not yet active) secret that can still be activated; null = none. */
+  pendingPreparedAt: string | null;
+  /** Human replies through this workflow in the last 30 minutes (counts only). */
+  replies: ReplyActivity;
 }
 
-function fmtDelivery(iso: string): string {
+/** UTC on purpose: no locale/ICU differences between the server, CI and the browser. */
+function fmtUtc(iso: string): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
+const DELIVERY_LABEL: Record<NonNullable<WebhookView["lastDeliveryStatus"]>, string> = {
+  sent: "enviado",
+  rejected: "rechazado",
+  failed: "fallido",
+};
+
+const btn =
+  "rounded-lg border border-black/10 px-3 py-1.5 text-sm transition-colors hover:bg-black/[0.04] disabled:opacity-50 dark:border-line-strong dark:hover:bg-subtle";
+const btnSmall =
+  "rounded-lg border border-black/10 px-2.5 py-1 text-xs transition-colors hover:bg-black/[0.04] disabled:opacity-50 dark:border-line-strong dark:hover:bg-subtle";
+
 /**
- * The "Human Handoff" registration section on the workflow settings surface. Owner/
+ * The «Respuestas humanas» registration section on the workflow settings surface. Owner/
  * admin only (the settings page renders it only for full-access users; every action
- * re-checks server-side). Configure the send URL, generate/reveal/regenerate the
- * signing secret, toggle enabled, and delete. The secret is shown ONLY right after
- * generate/regenerate or on an explicit reveal.
+ * re-checks server-side and is audited).
+ *
+ * ROTATION (saas-2.8) is two steps because Gallery's n8n receiver accepts one signature only —
+ * there is no overlap: «Preparar clave nueva» shows the value once while MAI keeps signing
+ * with the current one; the operator pastes it into n8n without saving; «Activar clave nueva»
+ * swaps it in MAI and the operator saves n8n right away. The card shows the human replies of
+ * the last 30 minutes so the rotation happens when nobody is replying.
  */
 export function HandoffWebhook({
   workflowId,
@@ -40,99 +66,106 @@ export function HandoffWebhook({
   const [url, setUrl] = useState(initial?.url ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [secret, setSecret] = useState<string | null>(null); // shown once
+  const [notice, setNotice] = useState<string | null>(null);
+  // A secret on screen: the first one, a revealed one, or a freshly prepared one (pending=true).
+  const [shown, setShown] = useState<{ value: string; pending: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [confirmRegen, setConfirmRegen] = useState(false);
+  const [activity, setActivity] = useState<ReplyActivity | null>(initial?.replies ?? null);
+  const [confirmActivate, setConfirmActivate] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const configured = initial !== null;
+  const hasPending = shown?.pending === true || Boolean(initial?.pendingPreparedAt);
 
-  async function save() {
+  async function run(key: string, fn: () => Promise<void>) {
     setError(null);
-    const v = validateWebhookUrl(url);
-    if (!v.ok) {
-      setError(v.error);
-      return;
-    }
-    setBusy("save");
+    setNotice(null);
+    setBusy(key);
     try {
+      await fn();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const save = () =>
+    run("save", async () => {
+      const v = validateWebhookUrl(url);
+      if (!v.ok) return setError(v.error);
       const res = await configureWebhookAction(workflowId, url);
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
+      if (!res.ok) return setError(res.error);
       if (res.createdSecret) {
-        setSecret(res.createdSecret);
+        setShown({ value: res.createdSecret, pending: false });
         setCopied(false);
       }
       router.refresh();
-    } finally {
-      setBusy(null);
-    }
-  }
+    });
 
-  async function reveal() {
-    setError(null);
-    setBusy("reveal");
-    try {
+  const reveal = () =>
+    run("reveal", async () => {
       const res = await revealWebhookSecretAction(workflowId);
-      if (!res.ok || !res.secret) {
-        setError(res.error ?? "Could not reveal the secret.");
-        return;
-      }
-      setSecret(res.secret);
+      if (!res.ok || !res.secret) return setError(res.error ?? "No se pudo mostrar la clave.");
+      setShown({ value: res.secret, pending: false });
       setCopied(false);
-    } finally {
-      setBusy(null);
-    }
-  }
+    });
 
-  async function regenerate() {
-    setError(null);
-    setConfirmRegen(false);
-    setBusy("regen");
-    try {
-      const res = await regenerateWebhookSecretAction(workflowId);
-      if (!res.ok || !res.secret) {
-        setError(res.error ?? "Could not regenerate the secret.");
-        return;
-      }
-      setSecret(res.secret);
+  const prepare = () =>
+    run("prepare", async () => {
+      const res = await prepareWebhookSecretAction(workflowId);
+      if (!res.ok) return setError(res.error);
+      setShown({ value: res.secret, pending: true });
+      setActivity(res.activity);
       setCopied(false);
+      setConfirmActivate(false);
       router.refresh();
-    } finally {
-      setBusy(null);
-    }
-  }
+    });
 
-  async function toggle() {
-    if (!initial) return;
-    setBusy("toggle");
-    try {
+  const askActivate = () =>
+    run("check", async () => {
+      setActivity(await webhookReplyActivityAction(workflowId));
+      setConfirmActivate(true);
+    });
+
+  const activate = () =>
+    run("activate", async () => {
+      setConfirmActivate(false);
+      const res = await activateWebhookSecretAction(workflowId);
+      if (!res.ok) return setError(res.error);
+      setShown(null);
+      setNotice(
+        `Clave nueva activa desde ${fmtUtc(res.rotatedAt)}. Guarda ya el workflow en n8n y prueba con una respuesta humana a tu propia conversación.`,
+      );
+      router.refresh();
+    });
+
+  const discard = () =>
+    run("discard", async () => {
+      await discardWebhookSecretAction(workflowId);
+      setShown(null);
+      setConfirmActivate(false);
+      router.refresh();
+    });
+
+  const toggle = () =>
+    run("toggle", async () => {
+      if (!initial) return;
       await setWebhookEnabledAction(workflowId, !initial.enabled);
       router.refresh();
-    } finally {
-      setBusy(null);
-    }
-  }
+    });
 
-  async function remove() {
-    setConfirmDelete(false);
-    setBusy("delete");
-    try {
+  const remove = () =>
+    run("delete", async () => {
+      setConfirmDelete(false);
       await deleteWebhookAction(workflowId);
-      setSecret(null);
+      setShown(null);
       setUrl("");
       router.refresh();
-    } finally {
-      setBusy(null);
-    }
-  }
+    });
 
   async function copySecret() {
-    if (!secret) return;
+    if (!shown) return;
     try {
-      await navigator.clipboard.writeText(secret);
+      await navigator.clipboard.writeText(shown.value);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -142,22 +175,22 @@ export function HandoffWebhook({
   return (
     <section className="flex flex-col gap-4 border-t border-line pt-6">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight">Human Handoff</h2>
+        <h2 className="text-lg font-semibold tracking-tight">Respuestas humanas</h2>
         <p className="text-sm text-neutral-500">
-          Where the platform delivers agent replies for this workflow. The platform
-          POSTs each message to your URL, signed with a shared secret (header{" "}
-          <code className="font-mono text-xs">X-Handoff-Signature: sha256=…</code>).
-          Verify that signature on your side.
+          Adónde envía MAI las respuestas del equipo para este flujo. Cada mensaje va firmado con una
+          clave compartida (cabecera{" "}
+          <code className="font-mono text-xs">X-Handoff-Signature: sha256=…</code>), y el flujo debe
+          comprobar esa firma antes de enviar.
         </p>
       </div>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-muted">Send webhook URL</span>
+        <span className="text-muted">URL del webhook de envío</span>
         <div className="flex gap-2">
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://your-n8n.example.com/webhook/handoff-send"
+            placeholder="https://tu-n8n.example.com/webhook/handoff-send"
             className="flex-1 rounded-lg border border-line bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-line-strong"
           />
           <button
@@ -166,38 +199,38 @@ export function HandoffWebhook({
             onClick={save}
             className="shrink-0 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
           >
-            {busy === "save" ? "Saving…" : configured ? "Update URL" : "Save"}
+            {busy === "save" ? "Guardando…" : configured ? "Actualizar URL" : "Guardar"}
           </button>
         </div>
-        <span className="text-xs text-faint">
-          Must be https:// (http:// only for localhost during development).
-        </span>
+        <span className="text-xs text-faint">Debe ser https:// (http:// solo para localhost en desarrollo).</span>
       </label>
 
       {error ? (
-        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-danger">
+        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-danger">
           {error}
         </p>
       ) : null}
+      {notice ? (
+        <p role="status" className="rounded-lg border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-success">
+          {notice}
+        </p>
+      ) : null}
 
-      {secret ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+      {shown ? (
+        <div data-testid="webhook-secret" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-              Signing secret
+              {shown.pending ? "Clave nueva — todavía NO está activa" : "Clave de firma actual"}
             </span>
-            <button
-              type="button"
-              onClick={copySecret}
-              className="rounded-lg border border-black/10 px-2.5 py-1 text-xs transition-colors hover:bg-black/[0.04] dark:border-line-strong dark:hover:bg-subtle"
-            >
-              {copied ? "Copied ✓" : "Copy"}
+            <button type="button" onClick={copySecret} className={btnSmall}>
+              {copied ? "Copiada ✓" : "Copiar"}
             </button>
           </div>
-          <div className="mt-1 break-all font-mono text-xs">{secret}</div>
+          <div className="mt-1 break-all font-mono text-xs">{shown.value}</div>
           <p className="mt-1 text-[11px] text-faint">
-            Store this in your workflow&rsquo;s signature check. Both sides hold the same
-            secret; you can reveal it again anytime as an owner/admin.
+            {shown.pending
+              ? "Se muestra una sola vez. MAI sigue firmando con la clave actual hasta que pulses «Activar clave nueva»."
+              : "Pégala en la comprobación de firma del flujo. Las dos partes guardan la misma clave."}
           </p>
         </div>
       ) : null}
@@ -205,92 +238,105 @@ export function HandoffWebhook({
       {configured ? (
         <div className="flex flex-col gap-3 rounded-xl border border-black/10 p-4 dark:border-line">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
-                  initial.enabled
-                    ? "bg-green-500/15 text-success"
-                    : "bg-subtle text-neutral-500"
+                  initial.enabled ? "bg-green-500/15 text-success" : "bg-subtle text-neutral-500"
                 }`}
               >
-                {initial.enabled ? "enabled" : "disabled"}
+                {initial.enabled ? "activo" : "desactivado"}
               </span>
               {initial.lastDeliveryStatus ? (
                 <span className="text-xs text-faint">
-                  last delivery: {initial.lastDeliveryStatus}
-                  {initial.lastDeliveryAt ? ` · ${fmtDelivery(initial.lastDeliveryAt)}` : ""}
+                  último envío: {DELIVERY_LABEL[initial.lastDeliveryStatus]}
+                  {initial.lastDeliveryAt ? ` · ${fmtUtc(initial.lastDeliveryAt)}` : ""}
                 </span>
               ) : (
-                <span className="text-xs text-faint">no deliveries yet</span>
+                <span className="text-xs text-faint">sin envíos todavía</span>
               )}
+              <span className="text-xs text-faint">
+                · clave {initial.secretRotatedAt ? `rotada el ${fmtUtc(initial.secretRotatedAt)}` : "original (nunca rotada)"}
+              </span>
             </div>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={toggle}
-              className="rounded-lg border border-black/10 px-3 py-1.5 text-sm transition-colors hover:bg-black/[0.04] disabled:opacity-50 dark:border-line-strong dark:hover:bg-subtle"
-            >
-              {busy === "toggle" ? "…" : initial.enabled ? "Disable" : "Enable"}
+            <button type="button" disabled={busy !== null} onClick={toggle} className={btn}>
+              {busy === "toggle" ? "…" : initial.enabled ? "Desactivar" : "Activar"}
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={reveal}
-              className="rounded-lg border border-black/10 px-3 py-1.5 text-sm transition-colors hover:bg-black/[0.04] disabled:opacity-50 dark:border-line-strong dark:hover:bg-subtle"
-            >
-              {busy === "reveal" ? "…" : "Reveal secret"}
-            </button>
-
-            {confirmRegen ? (
-              <span className="flex items-center gap-2">
-                <span className="text-xs text-muted">Existing webhook config will stop validating.</span>
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={regenerate}
-                  className="rounded-lg border border-amber-500/40 px-2.5 py-1 text-xs text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-400"
-                >
-                  {busy === "regen" ? "…" : "Regenerate"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmRegen(false)}
-                  className="rounded-lg border border-black/10 px-2.5 py-1 text-xs transition-colors hover:bg-black/[0.04] dark:border-line-strong dark:hover:bg-subtle"
-                >
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => setConfirmRegen(true)}
-                className="rounded-lg border border-black/10 px-3 py-1.5 text-sm transition-colors hover:bg-black/[0.04] disabled:opacity-50 dark:border-line-strong dark:hover:bg-subtle"
-              >
-                Regenerate secret
+          <div className="flex flex-col gap-2 rounded-lg bg-subtle/60 p-3">
+            <span className="text-sm font-medium">Rotar la clave</span>
+            <ol className="list-decimal space-y-0.5 pl-5 text-xs text-muted">
+              <li>Elige un momento sin respuestas humanas en los últimos 30 minutos.</li>
+              <li>«Preparar clave nueva» y cópiala. MAI todavía firma con la actual.</li>
+              <li>Pégala en n8n, en el nodo de la firma, sin guardar.</li>
+              <li>«Activar clave nueva» y, enseguida, guarda el workflow en n8n.</li>
+            </ol>
+            <p data-testid="reply-activity" className={`text-xs ${activity && activity.last30m > 0 ? "text-danger" : "text-faint"}`}>
+              Respuestas humanas en los últimos 30 minutos: <strong>{activity?.last30m ?? 0}</strong>
+              {activity?.lastAt ? ` · la última, ${fmtUtc(activity.lastAt)}` : " · ninguna registrada"}
+            </p>
+            {hasPending && !shown ? (
+              <p className="text-xs text-muted">
+                Hay una clave nueva preparada{initial.pendingPreparedAt ? ` el ${fmtUtc(initial.pendingPreparedAt)}` : ""}. Ya no se
+                puede volver a mostrar: si no la copiaste, prepara otra.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={busy !== null} onClick={prepare} className={btn}>
+                {busy === "prepare" ? "…" : hasPending ? "Preparar otra clave" : "Preparar clave nueva"}
               </button>
-            )}
+              {hasPending ? (
+                confirmActivate ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted">
+                      {activity && activity.last30m > 0
+                        ? `Hubo ${activity.last30m} respuesta(s) humana(s) en los últimos 30 minutos. ¿Activar igualmente?`
+                        : "La clave actual deja de valer al instante."}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={activate}
+                      className="rounded-lg border border-amber-500/40 px-2.5 py-1 text-xs text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-400"
+                    >
+                      {busy === "activate" ? "…" : "Activar ahora"}
+                    </button>
+                    <button type="button" onClick={() => setConfirmActivate(false)} className={btnSmall}>
+                      Cancelar
+                    </button>
+                  </span>
+                ) : (
+                  <>
+                    <button type="button" disabled={busy !== null} onClick={askActivate} className={btn}>
+                      {busy === "check" ? "…" : "Activar clave nueva"}
+                    </button>
+                    <button type="button" disabled={busy !== null} onClick={discard} className="rounded-lg px-3 py-1.5 text-sm text-neutral-500 transition-colors hover:text-danger disabled:opacity-50">
+                      {busy === "discard" ? "…" : "Descartar"}
+                    </button>
+                  </>
+                )
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy !== null} onClick={reveal} className={btn}>
+              {busy === "reveal" ? "…" : "Mostrar clave actual"}
+            </button>
 
             {confirmDelete ? (
               <span className="flex items-center gap-2">
-                <span className="text-xs text-muted">Delete this webhook?</span>
+                <span className="text-xs text-muted">¿Borrar este webhook?</span>
                 <button
                   type="button"
                   disabled={busy !== null}
                   onClick={remove}
                   className="rounded-lg border border-red-500/40 px-2.5 py-1 text-xs text-danger transition-colors hover:bg-red-500/10 disabled:opacity-50"
                 >
-                  {busy === "delete" ? "…" : "Delete"}
+                  {busy === "delete" ? "…" : "Borrar"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="rounded-lg border border-black/10 px-2.5 py-1 text-xs transition-colors hover:bg-black/[0.04] dark:border-line-strong dark:hover:bg-subtle"
-                >
-                  Cancel
+                <button type="button" onClick={() => setConfirmDelete(false)} className={btnSmall}>
+                  Cancelar
                 </button>
               </span>
             ) : (
@@ -300,7 +346,7 @@ export function HandoffWebhook({
                 onClick={() => setConfirmDelete(true)}
                 className="rounded-lg px-3 py-1.5 text-sm text-neutral-500 transition-colors hover:text-danger disabled:opacity-50"
               >
-                Delete
+                Borrar
               </button>
             )}
           </div>

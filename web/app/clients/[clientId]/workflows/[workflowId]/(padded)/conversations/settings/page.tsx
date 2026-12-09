@@ -6,7 +6,7 @@ import type { ConversationRole } from "@worker/db/types.js";
 import { getCurrentTenantId } from "@/lib/tenant";
 import { getAccessScope, hasFullAccess } from "@/lib/access";
 import { requireWorkflowInsights, requireWorkflowUnderClient } from "@/lib/clientWorkflow";
-import { getWebhookRow } from "@worker/db/repositories/webhooks.js";
+import { getWebhookStatus, recentHumanReplies } from "@worker/db/repositories/webhooks.js";
 import {
   buildExecutionResolver,
   extractMapping,
@@ -50,10 +50,11 @@ export default async function ConversationSettingsPage({
   // a member never even receives the webhook config (the actions also re-check).
   const scope = await getAccessScope();
   const isFullAccess = hasFullAccess(scope);
-  const [mappings, raws, webhookRow] = await Promise.all([
+  const [mappings, raws, webhookRow, replies] = await Promise.all([
     listConversationMappings({ tenantId, n8nWorkflowId: workflowId }),
     listRecentRawForWorkflow({ tenantId, n8nWorkflowId: workflowId, limit: SAMPLE_SIZE }),
-    isFullAccess ? getWebhookRow(tenantId, workflowId) : Promise.resolve(null),
+    isFullAccess ? getWebhookStatus(tenantId, workflowId) : Promise.resolve(null),
+    isFullAccess ? recentHumanReplies(tenantId, workflowId, 30) : Promise.resolve(null),
   ]);
   const webhookView: WebhookView | null = webhookRow
     ? {
@@ -61,6 +62,9 @@ export default async function ConversationSettingsPage({
         enabled: webhookRow.enabled,
         lastDeliveryAt: webhookRow.last_delivery_at?.toISOString() ?? null,
         lastDeliveryStatus: webhookRow.last_delivery_status,
+        secretRotatedAt: webhookRow.secret_rotated_at?.toISOString() ?? null,
+        pendingPreparedAt: webhookRow.pending_secret_created_at?.toISOString() ?? null,
+        replies: { last30m: replies?.count ?? 0, lastAt: replies?.lastAt?.toISOString() ?? null },
       }
     : null;
 

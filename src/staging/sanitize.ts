@@ -133,6 +133,7 @@ export const KNOWN_SECRET_COLUMNS = [
   'outbound_destinations.secret_encrypted',
   'outbound_destinations.previous_secret_encrypted',
   'handoff_webhooks.secret_encrypted',
+  'handoff_webhooks.pending_secret_encrypted', // emptied (saas-2.8)
   'n8n_connections.n8n_api_key_encrypted',
   'openai_connections.admin_key_encrypted',
   'whatsapp_meta_connections.access_token_encrypted',
@@ -215,13 +216,14 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
 
   // ── handoff + integrations ─────────────────────────────────────────────────
   await step(
-    'Webhooks de handoff: URL → https://staging.invalid/…, secreto reemplazado',
+    'Webhooks de handoff: URL → https://staging.invalid/…, secreto reemplazado, clave preparada vaciada',
     async () => {
-      const n = await run(`UPDATE handoff_webhooks SET url = '${STAGING_INVALID_BASE}/handoff/' || id, updated_at = now()`);
+      const n = await run(`UPDATE handoff_webhooks SET url = '${STAGING_INVALID_BASE}/handoff/' || id,
+             pending_secret_encrypted = NULL, pending_secret_created_at = NULL, updated_at = now()`);
       await reencrypt('handoff_webhooks', 'id', 'secret_encrypted');
       return n;
     },
-    `SELECT id FROM handoff_webhooks WHERE url NOT LIKE '${STAGING_INVALID_BASE}/%'`,
+    `SELECT id FROM handoff_webhooks WHERE url NOT LIKE '${STAGING_INVALID_BASE}/%' OR pending_secret_encrypted IS NOT NULL`,
   );
   await step(
     'Conexiones n8n: desactivadas, URL inválida, API key reemplazada (ingesta apagada)',
