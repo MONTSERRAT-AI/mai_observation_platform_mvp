@@ -715,7 +715,7 @@
           "id": "<nextAppointment>",
           "service_name": "Haircut",
           "staff_name": "Beto",
-          "start_label": "3:00 p. m.",
+          "start_label": "3:00 p. m.",
           "date_label": "<label:D+1>",
           "day": "<D+1>",
           "status": "scheduled"
@@ -725,7 +725,7 @@
             "id": "<note1>",
             "body": "Prefiere la tarde",
             "author": "automation",
-            "created_at_label": "<label:T-3>, 4:20 p. m."
+            "created_at_label": "<label:T-3>, 4:20 p. m."
           }
         ]
       }
@@ -887,7 +887,7 @@
           "staff_name": "Beto",
           "start_at": "<D+1 15:00 ss.000Z>",
           "start_local": "<D+1 15:00 ss-05:00>",
-          "start_label": "3:00 p. m.",
+          "start_label": "3:00 p. m.",
           "date_label": "<label:D+1>",
           "day": "<D+1>",
           "status": "scheduled"
@@ -899,7 +899,7 @@
             "author": "automation",
             "created_at": "<T-3 16:20 ss.000Z>",
             "created_at_local": "<T-3 16:20 ss-05:00>",
-            "created_at_label": "<label:T-3>, 4:20 p. m."
+            "created_at_label": "<label:T-3>, 4:20 p. m."
           }
         ]
       }
@@ -954,7 +954,7 @@
           "id": "<nextAppointment>",
           "service_name": "Haircut",
           "staff_name": "Beto",
-          "start_label": "3:00 p. m.",
+          "start_label": "3:00 p. m.",
           "date_label": "<label:D+1>",
           "day": "<D+1>",
           "status": "scheduled"
@@ -964,7 +964,7 @@
             "id": "<note1>",
             "body": "Prefiere la tarde",
             "author": "automation",
-            "created_at_label": "<label:T-3>, 4:20 p. m."
+            "created_at_label": "<label:T-3>, 4:20 p. m."
           }
         ]
       }

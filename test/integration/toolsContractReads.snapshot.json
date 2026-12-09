@@ -50,7 +50,7 @@
               "service_end_at": "<D+2 10:00 ss.000Z>",
               "day": "<D+2>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             }
           }
         ],
@@ -64,7 +64,7 @@
               "service_end_at": "<D+1 10:00 ss.000Z>",
               "day": "<D+1>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             },
             "slots_checked": true
           },
@@ -77,7 +77,7 @@
               "service_end_at": "<D+1 10:00 ss.000Z>",
               "day": "<D+1>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             },
             "slots_checked": true
           }
@@ -137,7 +137,7 @@
               "service_end_at": "<D+5 10:00 ss.000Z>",
               "day": "<D+5>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             }
           }
         ],
@@ -197,7 +197,7 @@
               "service_end_at": "<D+5 10:00 ss.000Z>",
               "day": "<D+5>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             }
           },
           {
@@ -232,7 +232,7 @@
               "service_end_at": "<D+5 10:00 ss.000Z>",
               "day": "<D+5>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             }
           },
           {
@@ -267,7 +267,7 @@
               "service_end_at": "<D+5 10:00 ss.000Z>",
               "day": "<D+5>",
               "time": "09:00",
-              "start_label": "9:00 a. m."
+              "start_label": "9:00 a. m."
             }
           }
         ],
@@ -304,8 +304,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Beto",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -318,8 +318,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -328,7 +328,7 @@
       "start_windows_truncated": false,
       "exact_time": {
         "at": "10:00",
-        "at_label": "10:00 a. m.",
+        "at_label": "10:00 a. m.",
         "at_start_at": "<D+0 10:00 ss.000Z>",
         "can_start": true,
         "staff": [
@@ -348,7 +348,7 @@
             "start_at": "<D+0 09:30 ss.000Z>",
             "day": "<D+0>",
             "time": "09:30",
-            "start_label": "9:30 a. m.",
+            "start_label": "9:30 a. m.",
             "staff": [
               {
                 "id": "<staffB>",
@@ -364,7 +364,7 @@
             "start_at": "<D+0 10:30 ss.000Z>",
             "day": "<D+0>",
             "time": "10:30",
-            "start_label": "10:30 a. m.",
+            "start_label": "10:30 a. m.",
             "staff": [
               {
                 "id": "<staffB>",
@@ -381,120 +381,120 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Beto"
         }
@@ -598,8 +598,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ana",
-          "from_label": "9:00 a. m.",
-          "to_label": "10:00 a. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "10:00 a. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -608,8 +608,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ana",
-          "from_label": "11:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "11:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 11:00 ss.000Z>",
           "first_start_local": "<D+0 11:00 ss-05:00>",
           "first_time": "11:00"
@@ -622,8 +622,8 @@
           "staff_name": "Ana",
           "from": "09:00",
           "until": "09:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "9:00 a. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "9:00 a. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 09:00 ss.000Z>"
@@ -634,8 +634,8 @@
           "staff_name": "Ana",
           "from": "11:00",
           "until": "17:00",
-          "from_label": "11:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "11:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 11:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -644,7 +644,7 @@
       "start_windows_truncated": false,
       "exact_time": {
         "at": "10:00",
-        "at_label": "10:00 a. m.",
+        "at_label": "10:00 a. m.",
         "at_start_at": "<D+0 10:00 ss.000Z>",
         "can_start": false,
         "staff": [],
@@ -655,7 +655,7 @@
             "start_at": "<D+0 09:00 ss.000Z>",
             "day": "<D+0>",
             "time": "09:00",
-            "start_label": "9:00 a. m.",
+            "start_label": "9:00 a. m.",
             "staff": [
               {
                 "id": "<staffA>",
@@ -667,7 +667,7 @@
             "start_at": "<D+0 11:00 ss.000Z>",
             "day": "<D+0>",
             "time": "11:00",
-            "start_label": "11:00 a. m.",
+            "start_label": "11:00 a. m.",
             "staff": [
               {
                 "id": "<staffA>",
@@ -680,99 +680,99 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ana"
         }
@@ -832,8 +832,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Beto",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -846,8 +846,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -856,7 +856,7 @@
       "start_windows_truncated": false,
       "exact_time": {
         "at": "10:15",
-        "at_label": "10:15 a. m.",
+        "at_label": "10:15 a. m.",
         "at_start_at": "<D+0 10:15 ss.000Z>",
         "can_start": false,
         "staff": [],
@@ -867,7 +867,7 @@
             "start_at": "<D+0 10:00 ss.000Z>",
             "day": "<D+0>",
             "time": "10:00",
-            "start_label": "10:00 a. m.",
+            "start_label": "10:00 a. m.",
             "staff": [
               {
                 "id": "<staffB>",
@@ -883,7 +883,7 @@
             "start_at": "<D+0 10:30 ss.000Z>",
             "day": "<D+0>",
             "time": "10:30",
-            "start_label": "10:30 a. m.",
+            "start_label": "10:30 a. m.",
             "staff": [
               {
                 "id": "<staffB>",
@@ -900,120 +900,120 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Beto"
         }
@@ -1227,8 +1227,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Beto",
-          "from_label": "1:00 p. m.",
-          "to_label": "3:40 p. m.",
+          "from_label": "1:00 p. m.",
+          "to_label": "3:40 p. m.",
           "first_start_at": "<D+0 13:00 ss.000Z>",
           "first_start_local": "<D+0 13:00 ss-05:00>",
           "first_time": "13:00"
@@ -1241,8 +1241,8 @@
           "staff_name": "Beto",
           "from": "13:00",
           "until": "15:00",
-          "from_label": "1:00 p. m.",
-          "until_label": "3:00 p. m.",
+          "from_label": "1:00 p. m.",
+          "until_label": "3:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 13:00 ss.000Z>",
           "until_start_at": "<D+0 15:00 ss.000Z>"
@@ -1252,36 +1252,36 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "1:40 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "1:40 p. m.",
           "time": "13:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:10 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:10 p. m.",
           "time": "13:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "2:40 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "2:40 p. m.",
           "time": "14:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:10 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:10 p. m.",
           "time": "14:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "3:40 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "3:40 p. m.",
           "time": "15:00",
           "staff_name": "Beto"
         }
@@ -1306,8 +1306,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Beto",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -1320,8 +1320,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -1331,120 +1331,120 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Beto"
         }
@@ -1535,8 +1535,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ana",
-          "from_label": "1:00 p. m.",
-          "to_label": "3:40 p. m.",
+          "from_label": "1:00 p. m.",
+          "to_label": "3:40 p. m.",
           "first_start_at": "<D+0 13:00 ss.000Z>",
           "first_start_local": "<D+0 13:00 ss-05:00>",
           "first_time": "13:00"
@@ -1549,8 +1549,8 @@
           "staff_name": null,
           "from": "13:00",
           "until": "15:00",
-          "from_label": "1:00 p. m.",
-          "until_label": "3:00 p. m.",
+          "from_label": "1:00 p. m.",
+          "until_label": "3:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 13:00 ss.000Z>",
           "until_start_at": "<D+0 15:00 ss.000Z>"
@@ -1563,8 +1563,8 @@
           "service_end_at": "<D+0 13:40 ss.000Z>",
           "start_local": "<D+0 13:00 ss-05:00>",
           "end_local": "<D+0 13:40 ss-05:00>",
-          "start_label": "1:00 p. m.",
-          "end_label": "1:40 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "1:40 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "staff_id": "<staffA>",
@@ -1599,8 +1599,8 @@
           "service_end_at": "<D+0 14:10 ss.000Z>",
           "start_local": "<D+0 13:30 ss-05:00>",
           "end_local": "<D+0 14:10 ss-05:00>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:10 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:10 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "staff_id": "<staffA>",
@@ -1635,8 +1635,8 @@
           "service_end_at": "<D+0 14:40 ss.000Z>",
           "start_local": "<D+0 14:00 ss-05:00>",
           "end_local": "<D+0 14:40 ss-05:00>",
-          "start_label": "2:00 p. m.",
-          "end_label": "2:40 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "2:40 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "staff_id": "<staffA>",
@@ -1671,8 +1671,8 @@
           "service_end_at": "<D+0 15:10 ss.000Z>",
           "start_local": "<D+0 14:30 ss-05:00>",
           "end_local": "<D+0 15:10 ss-05:00>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:10 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:10 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "staff_id": "<staffA>",
@@ -1707,8 +1707,8 @@
           "service_end_at": "<D+0 15:40 ss.000Z>",
           "start_local": "<D+0 15:00 ss-05:00>",
           "end_local": "<D+0 15:40 ss-05:00>",
-          "start_label": "3:00 p. m.",
-          "end_label": "3:40 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "3:40 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "staff_id": "<staffA>",
@@ -1870,8 +1870,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Beto",
-          "from_label": "9:00 a. m.",
-          "to_label": "2:40 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "2:40 p. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -1880,8 +1880,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Beto",
-          "from_label": "4:00 p. m.",
-          "to_label": "5:40 p. m.",
+          "from_label": "4:00 p. m.",
+          "to_label": "5:40 p. m.",
           "first_start_at": "<D+0 16:00 ss.000Z>",
           "first_start_local": "<D+0 16:00 ss-05:00>",
           "first_time": "16:00"
@@ -1894,8 +1894,8 @@
           "staff_name": "Beto",
           "from": "09:00",
           "until": "14:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "2:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "2:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 14:00 ss.000Z>"
@@ -1906,8 +1906,8 @@
           "staff_name": "Beto",
           "from": "16:00",
           "until": "17:00",
-          "from_label": "4:00 p. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "4:00 p. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 16:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -1917,99 +1917,99 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "9:40 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:40 a. m.",
           "time": "09:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:10 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:10 a. m.",
           "time": "09:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:00 a. m.",
-          "end_label": "10:40 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "10:40 a. m.",
           "time": "10:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:10 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:10 a. m.",
           "time": "10:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "11:40 a. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "11:40 a. m.",
           "time": "11:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:10 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:10 p. m.",
           "time": "11:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "12:40 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "12:40 p. m.",
           "time": "12:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:10 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:10 p. m.",
           "time": "12:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "1:40 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "1:40 p. m.",
           "time": "13:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:10 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:10 p. m.",
           "time": "13:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "2:40 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "2:40 p. m.",
           "time": "14:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "4:40 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "4:40 p. m.",
           "time": "16:00",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:10 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:10 p. m.",
           "time": "16:30",
           "staff_name": "Beto"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "5:40 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "5:40 p. m.",
           "time": "17:00",
           "staff_name": "Beto"
         }
@@ -2069,8 +2069,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ángel",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -2083,8 +2083,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -2094,120 +2094,120 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ángel"
         }
@@ -2322,8 +2322,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ángel",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -2332,8 +2332,8 @@
           "day": "<D+1>",
           "date_label": "<label:D+1>",
           "staff_name": "Ana",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+1 09:00 ss.000Z>",
           "first_start_local": "<D+1 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -2342,8 +2342,8 @@
           "day": "<D+2>",
           "date_label": "<label:D+2>",
           "staff_name": "Ana",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+2 09:00 ss.000Z>",
           "first_start_local": "<D+2 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -2352,8 +2352,8 @@
           "day": "<D+3>",
           "date_label": "<label:D+3>",
           "staff_name": "Ana",
-          "from_label": "9:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+3 09:00 ss.000Z>",
           "first_start_local": "<D+3 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -2366,8 +2366,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -2378,8 +2378,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+1 09:00 ss.000Z>",
           "until_start_at": "<D+1 17:00 ss.000Z>"
@@ -2390,8 +2390,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+2 09:00 ss.000Z>",
           "until_start_at": "<D+2 17:00 ss.000Z>"
@@ -2402,8 +2402,8 @@
           "staff_name": null,
           "from": "09:00",
           "until": "17:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+3 09:00 ss.000Z>",
           "until_start_at": "<D+3 17:00 ss.000Z>"
@@ -2413,477 +2413,477 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ángel"
         },
         {
           "day": "<D+1>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+1>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+2>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "9:30 a. m.",
-          "end_label": "10:30 a. m.",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
           "time": "09:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "10:30 a. m.",
-          "end_label": "11:30 a. m.",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
           "time": "10:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+3>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ana"
         }
@@ -3135,8 +3135,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ana",
-          "from_label": "9:00 a. m.",
-          "to_label": "10:00 a. m.",
+          "from_label": "9:00 a. m.",
+          "to_label": "10:00 a. m.",
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "first_start_local": "<D+0 09:00 ss-05:00>",
           "first_time": "09:00"
@@ -3145,8 +3145,8 @@
           "day": "<D+0>",
           "date_label": "<label:D+0>",
           "staff_name": "Ana",
-          "from_label": "11:00 a. m.",
-          "to_label": "6:00 p. m.",
+          "from_label": "11:00 a. m.",
+          "to_label": "6:00 p. m.",
           "first_start_at": "<D+0 11:00 ss.000Z>",
           "first_start_local": "<D+0 11:00 ss-05:00>",
           "first_time": "11:00"
@@ -3159,8 +3159,8 @@
           "staff_name": "Ana",
           "from": "09:00",
           "until": "09:00",
-          "from_label": "9:00 a. m.",
-          "until_label": "9:00 a. m.",
+          "from_label": "9:00 a. m.",
+          "until_label": "9:00 a. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 09:00 ss.000Z>",
           "until_start_at": "<D+0 09:00 ss.000Z>"
@@ -3171,8 +3171,8 @@
           "staff_name": "Ana",
           "from": "11:00",
           "until": "17:00",
-          "from_label": "11:00 a. m.",
-          "until_label": "5:00 p. m.",
+          "from_label": "11:00 a. m.",
+          "until_label": "5:00 p. m.",
           "step_minutes": 30,
           "first_start_at": "<D+0 11:00 ss.000Z>",
           "until_start_at": "<D+0 17:00 ss.000Z>"
@@ -3182,99 +3182,99 @@
       "slots": [
         {
           "day": "<D+0>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "11:30 a. m.",
-          "end_label": "12:30 p. m.",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
           "time": "11:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "12:30 p. m.",
-          "end_label": "1:30 p. m.",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
           "time": "12:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:00 p. m.",
-          "end_label": "2:00 p. m.",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
           "time": "13:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "1:30 p. m.",
-          "end_label": "2:30 p. m.",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
           "time": "13:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:00 p. m.",
-          "end_label": "3:00 p. m.",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
           "time": "14:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "2:30 p. m.",
-          "end_label": "3:30 p. m.",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
           "time": "14:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:00 p. m.",
-          "end_label": "4:00 p. m.",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
           "time": "15:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "3:30 p. m.",
-          "end_label": "4:30 p. m.",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
           "time": "15:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:00 p. m.",
-          "end_label": "5:00 p. m.",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
           "time": "16:00",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "4:30 p. m.",
-          "end_label": "5:30 p. m.",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
           "time": "16:30",
           "staff_name": "Ana"
         },
         {
           "day": "<D+0>",
-          "start_label": "5:00 p. m.",
-          "end_label": "6:00 p. m.",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
           "time": "17:00",
           "staff_name": "Ana"
         }

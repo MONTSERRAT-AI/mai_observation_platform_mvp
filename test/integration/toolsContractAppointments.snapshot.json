@@ -269,7 +269,7 @@
     "body": {
       "error": {
         "code": "ambiguous_match",
-        "message": "More than one active appointment matches: <label:D+0> at 11:00 a. m. — Haircut (<appt:c-1>); <label:D+0> at 11:00 a. m. — Haircut (<appt:c-3>). Pass the appointment id to choose."
+        "message": "More than one active appointment matches: <label:D+0> at 11:00 a. m. — Haircut (<appt:c-1>); <label:D+0> at 11:00 a. m. — Haircut (<appt:c-3>). Pass the appointment id to choose."
       }
     },
     "effects": {}
@@ -340,8 +340,8 @@
         "service_end_at": "<D+1 16:30 ss.000Z>",
         "start_local": "<D+1 15:30 ss-05:00>",
         "end_local": "<D+1 16:30 ss-05:00>",
-        "start_label": "3:30 p. m.",
-        "end_label": "4:30 p. m.",
+        "start_label": "3:30 p. m.",
+        "end_label": "4:30 p. m.",
         "date_label": "<label:D+1>",
         "day": "<D+1>",
         "status": "cancelled",
@@ -563,8 +563,8 @@
         "service_end_at": "<D+0 12:00 ss.000Z>",
         "start_local": "<D+0 11:00 ss-05:00>",
         "end_local": "<D+0 12:00 ss-05:00>",
-        "start_label": "11:00 a. m.",
-        "end_label": "12:00 p. m.",
+        "start_label": "11:00 a. m.",
+        "end_label": "12:00 p. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "cancelled",
@@ -714,7 +714,7 @@
     "body": {
       "error": {
         "code": "appointment_not_found",
-        "message": "No active appointment for that contact at <D+0> 10:00. That contact's active appointments: <label:D+0> at 11:00 a. m. — Haircut; <label:D+1> at 3:30 p. m. — Haircut."
+        "message": "No active appointment for that contact at <D+0> 10:00. That contact's active appointments: <label:D+0> at 11:00 a. m. — Haircut; <label:D+1> at 3:30 p. m. — Haircut."
       }
     },
     "effects": {}
@@ -796,8 +796,8 @@
         "service_end_at": "<D+2 10:00 ss.000Z>",
         "start_local": "<D+2 09:00 ss-05:00>",
         "end_local": "<D+2 10:00 ss-05:00>",
-        "start_label": "9:00 a. m.",
-        "end_label": "10:00 a. m.",
+        "start_label": "9:00 a. m.",
+        "end_label": "10:00 a. m.",
         "date_label": "<label:D+2>",
         "day": "<D+2>",
         "status": "cancelled",
@@ -1019,8 +1019,8 @@
         "service_end_at": "<D+0 16:00 ss.000Z>",
         "start_local": "<D+0 15:00 ss-05:00>",
         "end_local": "<D+0 16:00 ss-05:00>",
-        "start_label": "3:00 p. m.",
-        "end_label": "4:00 p. m.",
+        "start_label": "3:00 p. m.",
+        "end_label": "4:00 p. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -1271,7 +1271,7 @@
         "requested": {
           "day": "<D+0>",
           "time": "10:00",
-          "start_label": "10:00 a. m."
+          "start_label": "10:00 a. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -1293,7 +1293,7 @@
         "requested": {
           "day": "<D+4>",
           "time": "10:00",
-          "start_label": "10:00 a. m."
+          "start_label": "10:00 a. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -1309,13 +1309,13 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "That time is no longer available. Other times available with Ana that day: 3:00 p. m., 3:30 p. m., 4:00 p. m., 4:30 p. m., 5:00 p. m.."
+        "message": "That time is no longer available. Other times available with Ana that day: 3:00 p. m., 3:30 p. m., 4:00 p. m., 4:30 p. m., 5:00 p. m.."
       },
       "alternatives": {
         "requested": {
           "day": "<D+0>",
           "time": "19:00",
-          "start_label": "7:00 p. m."
+          "start_label": "7:00 p. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -1323,7 +1323,7 @@
           "start_at": "<D+0 17:00 ss.000Z>",
           "day": "<D+0>",
           "time": "17:00",
-          "start_label": "5:00 p. m.",
+          "start_label": "5:00 p. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -1369,8 +1369,8 @@
         "service_end_at": "<D+0 11:00 ss.000Z>",
         "start_local": "<D+0 10:00 ss-05:00>",
         "end_local": "<D+0 11:00 ss-05:00>",
-        "start_label": "10:00 a. m.",
-        "end_label": "11:00 a. m.",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -1671,13 +1671,13 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "That time is no longer available. Other times available (any staff) that day: 9:00 a. m., 11:00 a. m., 11:30 a. m., 12:00 p. m., 12:30 p. m.."
+        "message": "That time is no longer available. Other times available (any staff) that day: 9:00 a. m., 11:00 a. m., 11:30 a. m., 12:00 p. m., 12:30 p. m.."
       },
       "alternatives": {
         "requested": {
           "day": "<D+0>",
           "time": "10:00",
-          "start_label": "10:00 a. m."
+          "start_label": "10:00 a. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -1685,7 +1685,7 @@
           "start_at": "<D+0 09:00 ss.000Z>",
           "day": "<D+0>",
           "time": "09:00",
-          "start_label": "9:00 a. m.",
+          "start_label": "9:00 a. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -1701,7 +1701,7 @@
           "start_at": "<D+0 11:00 ss.000Z>",
           "day": "<D+0>",
           "time": "11:00",
-          "start_label": "11:00 a. m.",
+          "start_label": "11:00 a. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -2007,8 +2007,8 @@
         "service_end_at": "<D+0 15:00 ss.000Z>",
         "start_local": "<D+0 14:00 ss-05:00>",
         "end_local": "<D+0 15:00 ss-05:00>",
-        "start_label": "2:00 p. m.",
-        "end_label": "3:00 p. m.",
+        "start_label": "2:00 p. m.",
+        "end_label": "3:00 p. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -2257,8 +2257,8 @@
         "service_end_at": "<D+0 13:00 ss.000Z>",
         "start_local": "<D+0 12:00 ss-05:00>",
         "end_local": "<D+0 13:00 ss-05:00>",
-        "start_label": "12:00 p. m.",
-        "end_label": "1:00 p. m.",
+        "start_label": "12:00 p. m.",
+        "end_label": "1:00 p. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -2521,7 +2521,7 @@
         "requested": {
           "day": "<T-7>",
           "time": "10:00",
-          "start_label": "10:00 a. m."
+          "start_label": "10:00 a. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -2586,8 +2586,8 @@
         "service_end_at": "<D+0 11:00 ss.000Z>",
         "start_local": "<D+0 10:00 ss-05:00>",
         "end_local": "<D+0 11:00 ss-05:00>",
-        "start_label": "10:00 a. m.",
-        "end_label": "11:00 a. m.",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -2848,8 +2848,8 @@
         "service_end_at": "<D+0 11:00 ss.000Z>",
         "start_local": "<D+0 10:00 ss-05:00>",
         "end_local": "<D+0 11:00 ss-05:00>",
-        "start_label": "10:00 a. m.",
-        "end_label": "11:00 a. m.",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -3172,13 +3172,13 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 10:00 and 10:30. Other times available with Beto that day: 9:00 a. m., 9:30 a. m., 10:00 a. m., 10:30 a. m., 11:00 a. m.."
+        "message": "That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 10:00 and 10:30. Other times available with Beto that day: 9:00 a. m., 9:30 a. m., 10:00 a. m., 10:30 a. m., 11:00 a. m.."
       },
       "alternatives": {
         "requested": {
           "day": "<D+0>",
           "time": "10:15",
-          "start_label": "10:15 a. m."
+          "start_label": "10:15 a. m."
         },
         "on_grid": false,
         "step_minutes": 30,
@@ -3186,7 +3186,7 @@
           "start_at": "<D+0 10:00 ss.000Z>",
           "day": "<D+0>",
           "time": "10:00",
-          "start_label": "10:00 a. m.",
+          "start_label": "10:00 a. m.",
           "staff": [
             {
               "id": "<staffB>",
@@ -3198,7 +3198,7 @@
           "start_at": "<D+0 10:30 ss.000Z>",
           "day": "<D+0>",
           "time": "10:30",
-          "start_label": "10:30 a. m.",
+          "start_label": "10:30 a. m.",
           "staff": [
             {
               "id": "<staffB>",
@@ -3276,8 +3276,8 @@
         "service_end_at": "<D+0 11:00 ss.000Z>",
         "start_local": "<D+0 10:00 ss-05:00>",
         "end_local": "<D+0 11:00 ss-05:00>",
-        "start_label": "10:00 a. m.",
-        "end_label": "11:00 a. m.",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
         "date_label": "<label:D+0>",
         "day": "<D+0>",
         "status": "scheduled",
@@ -3320,13 +3320,13 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "That time is no longer available. Other times available with Ana that day: 9:00 a. m., 11:00 a. m., 11:30 a. m., 12:00 p. m., 12:30 p. m.."
+        "message": "That time is no longer available. Other times available with Ana that day: 9:00 a. m., 11:00 a. m., 11:30 a. m., 12:00 p. m., 12:30 p. m.."
       },
       "alternatives": {
         "requested": {
           "day": "<D+0>",
           "time": "10:00",
-          "start_label": "10:00 a. m."
+          "start_label": "10:00 a. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -3334,7 +3334,7 @@
           "start_at": "<D+0 09:00 ss.000Z>",
           "day": "<D+0>",
           "time": "09:00",
-          "start_label": "9:00 a. m.",
+          "start_label": "9:00 a. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -3346,7 +3346,7 @@
           "start_at": "<D+0 11:00 ss.000Z>",
           "day": "<D+0>",
           "time": "11:00",
-          "start_label": "11:00 a. m.",
+          "start_label": "11:00 a. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -3436,8 +3436,8 @@
           "staff_name": "Ana",
           "day": "<T-10>",
           "date_label": "<label:T-10>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "time": "10:00",
           "contact": {
             "name": "Juan"
@@ -3450,8 +3450,8 @@
           "staff_name": "Ana",
           "day": "<D+0>",
           "date_label": "<label:D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "contact": {
             "name": "Juan"
@@ -3464,8 +3464,8 @@
           "staff_name": "Beto",
           "day": "<D+1>",
           "date_label": "<label:D+1>",
-          "start_label": "9:00 a. m.",
-          "end_label": "9:30 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
           "time": "09:00",
           "contact": {
             "name": "Juan"
@@ -3478,8 +3478,8 @@
           "staff_name": "Ana",
           "day": "<D+2>",
           "date_label": "<label:D+2>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "time": "09:00",
           "contact": {
             "name": "Juan"
@@ -3643,8 +3643,8 @@
           "service_end_at": "<T-10 11:00 ss.000Z>",
           "start_local": "<T-10 10:00 ss-05:00>",
           "end_local": "<T-10 11:00 ss-05:00>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "date_label": "<label:T-10>",
           "day": "<T-10>",
           "status": "completed",
@@ -3674,8 +3674,8 @@
           "service_end_at": "<D+0 12:00 ss.000Z>",
           "start_local": "<D+0 11:00 ss-05:00>",
           "end_local": "<D+0 12:00 ss-05:00>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "status": "scheduled",
@@ -3705,8 +3705,8 @@
           "service_end_at": "<D+1 09:30 ss.000Z>",
           "start_local": "<D+1 09:00 ss-05:00>",
           "end_local": "<D+1 09:30 ss-05:00>",
-          "start_label": "9:00 a. m.",
-          "end_label": "9:30 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
           "date_label": "<label:D+1>",
           "day": "<D+1>",
           "status": "scheduled",
@@ -3736,8 +3736,8 @@
           "service_end_at": "<D+2 10:00 ss.000Z>",
           "start_local": "<D+2 09:00 ss-05:00>",
           "end_local": "<D+2 10:00 ss-05:00>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "date_label": "<label:D+2>",
           "day": "<D+2>",
           "status": "cancelled",
@@ -3787,8 +3787,8 @@
           "staff_name": "Ana",
           "day": "<D+0>",
           "date_label": "<label:D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "contact": {
             "name": "Juan"
@@ -3801,8 +3801,8 @@
           "staff_name": "Beto",
           "day": "<D+1>",
           "date_label": "<label:D+1>",
-          "start_label": "9:00 a. m.",
-          "end_label": "9:30 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
           "time": "09:00",
           "contact": {
             "name": "Juan"
@@ -3824,8 +3824,8 @@
           "staff_name": "Ana",
           "day": "<D+0>",
           "date_label": "<label:D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "contact": {
             "name": "Juan"
@@ -3847,8 +3847,8 @@
           "staff_name": "Ana",
           "day": "<D+0>",
           "date_label": "<label:D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "contact": {
             "name": "Juan"
@@ -3861,8 +3861,8 @@
           "staff_name": "Beto",
           "day": "<D+1>",
           "date_label": "<label:D+1>",
-          "start_label": "9:00 a. m.",
-          "end_label": "9:30 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
           "time": "09:00",
           "contact": {
             "name": "Juan"
@@ -3914,8 +3914,8 @@
           "service_end_at": "<T-10 11:00 ss.000Z>",
           "start_local": "<T-10 10:00 ss-05:00>",
           "end_local": "<T-10 11:00 ss-05:00>",
-          "start_label": "10:00 a. m.",
-          "end_label": "11:00 a. m.",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
           "date_label": "<label:T-10>",
           "day": "<T-10>",
           "status": "completed",
@@ -3945,8 +3945,8 @@
           "service_end_at": "<D+0 12:00 ss.000Z>",
           "start_local": "<D+0 11:00 ss-05:00>",
           "end_local": "<D+0 12:00 ss-05:00>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "date_label": "<label:D+0>",
           "day": "<D+0>",
           "status": "scheduled",
@@ -3976,8 +3976,8 @@
           "service_end_at": "<D+1 09:30 ss.000Z>",
           "start_local": "<D+1 09:00 ss-05:00>",
           "end_local": "<D+1 09:30 ss-05:00>",
-          "start_label": "9:00 a. m.",
-          "end_label": "9:30 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
           "date_label": "<label:D+1>",
           "day": "<D+1>",
           "status": "scheduled",
@@ -4007,8 +4007,8 @@
           "service_end_at": "<D+2 10:00 ss.000Z>",
           "start_local": "<D+2 09:00 ss-05:00>",
           "end_local": "<D+2 10:00 ss-05:00>",
-          "start_label": "9:00 a. m.",
-          "end_label": "10:00 a. m.",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
           "date_label": "<label:D+2>",
           "day": "<D+2>",
           "status": "cancelled",
@@ -4069,8 +4069,8 @@
           "staff_name": "Ana",
           "day": "<D+0>",
           "date_label": "<label:D+0>",
-          "start_label": "11:00 a. m.",
-          "end_label": "12:00 p. m.",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
           "time": "11:00",
           "contact": {
             "name": "Juan"
@@ -4083,8 +4083,8 @@
           "staff_name": "Ana",
           "day": "<D+0>",
           "date_label": "<label:D+0>",
-          "start_label": "12:00 p. m.",
-          "end_label": "1:00 p. m.",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
           "time": "12:00",
           "contact": {
             "name": "Juan"
@@ -4237,8 +4237,8 @@
         "service_end_at": "<D+2 11:00 ss.000Z>",
         "start_local": "<D+2 10:00 ss-05:00>",
         "end_local": "<D+2 11:00 ss-05:00>",
-        "start_label": "10:00 a. m.",
-        "end_label": "11:00 a. m.",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
         "date_label": "<label:D+2>",
         "day": "<D+2>",
         "status": "scheduled",
@@ -4436,8 +4436,8 @@
         "service_end_at": "<D+1 12:00 ss.000Z>",
         "start_local": "<D+1 11:00 ss-05:00>",
         "end_local": "<D+1 12:00 ss-05:00>",
-        "start_label": "11:00 a. m.",
-        "end_label": "12:00 p. m.",
+        "start_label": "11:00 a. m.",
+        "end_label": "12:00 p. m.",
         "date_label": "<label:D+1>",
         "day": "<D+1>",
         "status": "scheduled",
@@ -4664,13 +4664,13 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 13:00 and 15:00. Other times available (any staff) that day: 1:00 p. m., 1:30 p. m., 2:00 p. m., 2:30 p. m., 3:00 p. m.."
+        "message": "That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 13:00 and 15:00. Other times available (any staff) that day: 1:00 p. m., 1:30 p. m., 2:00 p. m., 2:30 p. m., 3:00 p. m.."
       },
       "alternatives": {
         "requested": {
           "day": "<D+1>",
           "time": "14:10",
-          "start_label": "2:10 p. m."
+          "start_label": "2:10 p. m."
         },
         "on_grid": false,
         "step_minutes": 30,
@@ -4678,7 +4678,7 @@
           "start_at": "<D+1 13:00 ss.000Z>",
           "day": "<D+1>",
           "time": "13:00",
-          "start_label": "1:00 p. m.",
+          "start_label": "1:00 p. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -4690,7 +4690,7 @@
           "start_at": "<D+1 15:00 ss.000Z>",
           "day": "<D+1>",
           "time": "15:00",
-          "start_label": "3:00 p. m.",
+          "start_label": "3:00 p. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -4719,13 +4719,13 @@
     "body": {
       "error": {
         "code": "unavailable",
-        "message": "The new time is not available. Other times available (any staff) that day: 1:00 p. m., 1:30 p. m., 2:00 p. m., 2:30 p. m., 3:00 p. m.."
+        "message": "The new time is not available. Other times available (any staff) that day: 1:00 p. m., 1:30 p. m., 2:00 p. m., 2:30 p. m., 3:00 p. m.."
       },
       "alternatives": {
         "requested": {
           "day": "<D+1>",
           "time": "14:00",
-          "start_label": "2:00 p. m."
+          "start_label": "2:00 p. m."
         },
         "on_grid": true,
         "step_minutes": 30,
@@ -4733,7 +4733,7 @@
           "start_at": "<D+1 13:00 ss.000Z>",
           "day": "<D+1>",
           "time": "13:00",
-          "start_label": "1:00 p. m.",
+          "start_label": "1:00 p. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -4745,7 +4745,7 @@
           "start_at": "<D+1 15:00 ss.000Z>",
           "day": "<D+1>",
           "time": "15:00",
-          "start_label": "3:00 p. m.",
+          "start_label": "3:00 p. m.",
           "staff": [
             {
               "id": "<staffA>",
@@ -4812,8 +4812,8 @@
         "service_end_at": "<D+2 13:00 ss.000Z>",
         "start_local": "<D+2 12:00 ss-05:00>",
         "end_local": "<D+2 13:00 ss-05:00>",
-        "start_label": "12:00 p. m.",
-        "end_label": "1:00 p. m.",
+        "start_label": "12:00 p. m.",
+        "end_label": "1:00 p. m.",
         "date_label": "<label:D+2>",
         "day": "<D+2>",
         "status": "scheduled",
