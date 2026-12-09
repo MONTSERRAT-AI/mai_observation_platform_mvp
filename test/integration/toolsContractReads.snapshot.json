@@ -1,0 +1,4735 @@
+{
+  "availability · Ana on vacation D0+1": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+1>": false
+      },
+      "free_blocks": [],
+      "start_windows": [],
+      "start_windows_truncated": false,
+      "slots": [],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "unavailable",
+            "summary": "absence",
+            "public_reason": "vacation",
+            "public_reason_label": "Vacaciones",
+            "customer_message": "Ana está de vacaciones en esa fecha.",
+            "days": [
+              {
+                "date": "<D+1>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "absence",
+                "public_reason": "vacation",
+                "public_reason_label": "Vacaciones",
+                "customer_message": "Ana está de vacaciones en esa fecha.",
+                "causes": [
+                  {
+                    "code": "absence",
+                    "coverage": "all",
+                    "minutes": 540,
+                    "public_reason": "vacation"
+                  }
+                ]
+              }
+            ],
+            "next_available": {
+              "start_at": "<D+2 09:00 ss.000Z>",
+              "service_end_at": "<D+2 10:00 ss.000Z>",
+              "day": "<D+2>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            }
+          }
+        ],
+        "alternatives": [
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "slot_count": 17,
+            "first_slot": {
+              "start_at": "<D+1 09:00 ss.000Z>",
+              "service_end_at": "<D+1 10:00 ss.000Z>",
+              "day": "<D+1>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            },
+            "slots_checked": true
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "slot_count": 17,
+            "first_slot": {
+              "start_at": "<D+1 09:00 ss.000Z>",
+              "service_end_at": "<D+1 10:00 ss.000Z>",
+              "day": "<D+1>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            },
+            "slots_checked": true
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "availability · Sunday D0+4 Ana": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+4>": false
+      },
+      "free_blocks": [],
+      "start_windows": [],
+      "start_windows_truncated": false,
+      "slots": [],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "unavailable",
+            "summary": "site_closed_day",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "La sede no abre ese día.",
+            "days": [
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": {
+              "start_at": "<D+5 09:00 ss.000Z>",
+              "service_end_at": "<D+5 10:00 ss.000Z>",
+              "day": "<D+5>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            }
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · Sunday D0+4 any staff": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+4>": false
+      },
+      "free_blocks": [],
+      "start_windows": [],
+      "start_windows_truncated": false,
+      "slots": [],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "unavailable",
+            "summary": "site_closed_day",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "La sede no abre ese día.",
+            "days": [
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": {
+              "start_at": "<D+5 09:00 ss.000Z>",
+              "service_end_at": "<D+5 10:00 ss.000Z>",
+              "day": "<D+5>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            }
+          },
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "unavailable",
+            "summary": "site_closed_day",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "La sede no abre ese día.",
+            "days": [
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": {
+              "start_at": "<D+5 09:00 ss.000Z>",
+              "service_end_at": "<D+5 10:00 ss.000Z>",
+              "day": "<D+5>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            }
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "status": "unavailable",
+            "summary": "site_closed_day",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "La sede no abre ese día.",
+            "days": [
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": {
+              "start_at": "<D+5 09:00 ss.000Z>",
+              "service_end_at": "<D+5 10:00 ss.000Z>",
+              "day": "<D+5>",
+              "time": "09:00",
+              "start_label": "9:00 a. m."
+            }
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · another client site": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_not_found",
+        "message": "No site with that id exists for this client. Call GET /api/scheduling/v1/sites to list valid site ids."
+      }
+    },
+    "effects": {}
+  },
+  "availability · at=10:00 (Ana taken, Beto free)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "exact_time": {
+        "at": "10:00",
+        "at_label": "10:00 a. m.",
+        "at_start_at": "<D+0 10:00 ss.000Z>",
+        "can_start": true,
+        "staff": [
+          {
+            "id": "<staffB>",
+            "name": "Beto"
+          },
+          {
+            "id": "<staffAngel>",
+            "name": "Ángel"
+          }
+        ],
+        "on_grid": true,
+        "step_minutes": 30,
+        "alternatives": {
+          "before": {
+            "start_at": "<D+0 09:30 ss.000Z>",
+            "day": "<D+0>",
+            "time": "09:30",
+            "start_label": "9:30 a. m.",
+            "staff": [
+              {
+                "id": "<staffB>",
+                "name": "Beto"
+              },
+              {
+                "id": "<staffAngel>",
+                "name": "Ángel"
+              }
+            ]
+          },
+          "after": {
+            "start_at": "<D+0 10:30 ss.000Z>",
+            "day": "<D+0>",
+            "time": "10:30",
+            "start_label": "10:30 a. m.",
+            "staff": [
+              {
+                "id": "<staffB>",
+                "name": "Beto"
+              },
+              {
+                "id": "<staffAngel>",
+                "name": "Ángel"
+              }
+            ]
+          }
+        }
+      },
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Beto"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ana tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 60,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Beto tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 17 horarios disponibles ese día.",
+                "causes": []
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ángel tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · at=10:00 Ana": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from_label": "9:00 a. m.",
+          "to_label": "10:00 a. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        },
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from_label": "11:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 11:00 ss.000Z>",
+          "first_start_local": "<D+0 11:00 ss-05:00>",
+          "first_time": "11:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from": "09:00",
+          "until": "09:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "9:00 a. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 09:00 ss.000Z>"
+        },
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from": "11:00",
+          "until": "17:00",
+          "from_label": "11:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 11:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "exact_time": {
+        "at": "10:00",
+        "at_label": "10:00 a. m.",
+        "at_start_at": "<D+0 10:00 ss.000Z>",
+        "can_start": false,
+        "staff": [],
+        "on_grid": true,
+        "step_minutes": 30,
+        "alternatives": {
+          "before": {
+            "start_at": "<D+0 09:00 ss.000Z>",
+            "day": "<D+0>",
+            "time": "09:00",
+            "start_label": "9:00 a. m.",
+            "staff": [
+              {
+                "id": "<staffA>",
+                "name": "Ana"
+              }
+            ]
+          },
+          "after": {
+            "start_at": "<D+0 11:00 ss.000Z>",
+            "day": "<D+0>",
+            "time": "11:00",
+            "start_label": "11:00 a. m.",
+            "staff": [
+              {
+                "id": "<staffA>",
+                "name": "Ana"
+              }
+            ]
+          }
+        }
+      },
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ana"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ana tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 60,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · at=10:15 off grid": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "exact_time": {
+        "at": "10:15",
+        "at_label": "10:15 a. m.",
+        "at_start_at": "<D+0 10:15 ss.000Z>",
+        "can_start": false,
+        "staff": [],
+        "on_grid": false,
+        "step_minutes": 30,
+        "alternatives": {
+          "before": {
+            "start_at": "<D+0 10:00 ss.000Z>",
+            "day": "<D+0>",
+            "time": "10:00",
+            "start_label": "10:00 a. m.",
+            "staff": [
+              {
+                "id": "<staffB>",
+                "name": "Beto"
+              },
+              {
+                "id": "<staffAngel>",
+                "name": "Ángel"
+              }
+            ]
+          },
+          "after": {
+            "start_at": "<D+0 10:30 ss.000Z>",
+            "day": "<D+0>",
+            "time": "10:30",
+            "start_label": "10:30 a. m.",
+            "staff": [
+              {
+                "id": "<staffB>",
+                "name": "Beto"
+              },
+              {
+                "id": "<staffAngel>",
+                "name": "Ángel"
+              }
+            ]
+          }
+        }
+      },
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Beto"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ana tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 60,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Beto tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 17 horarios disponibles ese día.",
+                "causes": []
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ángel tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · at=25:00": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be a 24-hour time, HH:MM (e.g. 14:30)."
+      }
+    },
+    "effects": {}
+  },
+  "availability · at=9:5": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be a 24-hour time, HH:MM (e.g. 14:30)."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · token without scheduling.read → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "availability · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "availability · by service_id + staff_id": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from_label": "1:00 p. m.",
+          "to_label": "3:40 p. m.",
+          "first_start_at": "<D+0 13:00 ss.000Z>",
+          "first_start_local": "<D+0 13:00 ss-05:00>",
+          "first_time": "13:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from": "13:00",
+          "until": "15:00",
+          "from_label": "1:00 p. m.",
+          "until_label": "3:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 13:00 ss.000Z>",
+          "until_start_at": "<D+0 15:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "1:40 p. m.",
+          "time": "13:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:10 p. m.",
+          "time": "13:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "2:40 p. m.",
+          "time": "14:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:10 p. m.",
+          "time": "14:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "3:40 p. m.",
+          "time": "15:00",
+          "staff_name": "Beto"
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "availability · explain=false": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Beto"
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "availability · explain=yes": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "explain must be true or false."
+      }
+    },
+    "effects": {}
+  },
+  "availability · from not ISO": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "from and to must be ISO-8601 datetimes."
+      }
+    },
+    "effects": {}
+  },
+  "availability · front desk (not bookable) with explain": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_service_mismatch",
+        "message": "Caja doesn’t perform Haircut. Staff who do: Ana, Beto, Ángel. Omit the staff filter to see all availability, or pick a service Caja performs."
+      },
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffCaja>",
+            "staff_name": "Caja",
+            "status": "unavailable",
+            "summary": "not_bookable",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Caja no tiene reservas disponibles por este medio.",
+            "days": [],
+            "next_available": null
+          }
+        ],
+        "alternatives": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "slots_checked": false
+          },
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "slots_checked": false
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "slots_checked": false
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "availability · full shape (no compact)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from_label": "1:00 p. m.",
+          "to_label": "3:40 p. m.",
+          "first_start_at": "<D+0 13:00 ss.000Z>",
+          "first_start_local": "<D+0 13:00 ss-05:00>",
+          "first_time": "13:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "13:00",
+          "until": "15:00",
+          "from_label": "1:00 p. m.",
+          "until_label": "3:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 13:00 ss.000Z>",
+          "until_start_at": "<D+0 15:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "start_at": "<D+0 13:00 ss.000Z>",
+          "service_end_at": "<D+0 13:40 ss.000Z>",
+          "start_local": "<D+0 13:00 ss-05:00>",
+          "end_local": "<D+0 13:40 ss-05:00>",
+          "start_label": "1:00 p. m.",
+          "end_label": "1:40 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "available_staff_ids": [
+            "<staffA>",
+            "<staffB>"
+          ],
+          "available_staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ],
+          "candidates": [
+            {
+              "staff_id": "<staffA>",
+              "service_end_at": "<D+0 13:40 ss.000Z>"
+            },
+            {
+              "staff_id": "<staffB>",
+              "service_end_at": "<D+0 13:40 ss.000Z>"
+            }
+          ]
+        },
+        {
+          "start_at": "<D+0 13:30 ss.000Z>",
+          "service_end_at": "<D+0 14:10 ss.000Z>",
+          "start_local": "<D+0 13:30 ss-05:00>",
+          "end_local": "<D+0 14:10 ss-05:00>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:10 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "available_staff_ids": [
+            "<staffA>",
+            "<staffB>"
+          ],
+          "available_staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ],
+          "candidates": [
+            {
+              "staff_id": "<staffA>",
+              "service_end_at": "<D+0 14:10 ss.000Z>"
+            },
+            {
+              "staff_id": "<staffB>",
+              "service_end_at": "<D+0 14:10 ss.000Z>"
+            }
+          ]
+        },
+        {
+          "start_at": "<D+0 14:00 ss.000Z>",
+          "service_end_at": "<D+0 14:40 ss.000Z>",
+          "start_local": "<D+0 14:00 ss-05:00>",
+          "end_local": "<D+0 14:40 ss-05:00>",
+          "start_label": "2:00 p. m.",
+          "end_label": "2:40 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "available_staff_ids": [
+            "<staffA>",
+            "<staffB>"
+          ],
+          "available_staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ],
+          "candidates": [
+            {
+              "staff_id": "<staffA>",
+              "service_end_at": "<D+0 14:40 ss.000Z>"
+            },
+            {
+              "staff_id": "<staffB>",
+              "service_end_at": "<D+0 14:40 ss.000Z>"
+            }
+          ]
+        },
+        {
+          "start_at": "<D+0 14:30 ss.000Z>",
+          "service_end_at": "<D+0 15:10 ss.000Z>",
+          "start_local": "<D+0 14:30 ss-05:00>",
+          "end_local": "<D+0 15:10 ss-05:00>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:10 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "available_staff_ids": [
+            "<staffA>",
+            "<staffB>"
+          ],
+          "available_staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ],
+          "candidates": [
+            {
+              "staff_id": "<staffA>",
+              "service_end_at": "<D+0 15:10 ss.000Z>"
+            },
+            {
+              "staff_id": "<staffB>",
+              "service_end_at": "<D+0 15:10 ss.000Z>"
+            }
+          ]
+        },
+        {
+          "start_at": "<D+0 15:00 ss.000Z>",
+          "service_end_at": "<D+0 15:40 ss.000Z>",
+          "start_local": "<D+0 15:00 ss-05:00>",
+          "end_local": "<D+0 15:40 ss-05:00>",
+          "start_label": "3:00 p. m.",
+          "end_label": "3:40 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "available_staff_ids": [
+            "<staffA>",
+            "<staffB>"
+          ],
+          "available_staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ],
+          "candidates": [
+            {
+              "staff_id": "<staffA>",
+              "service_end_at": "<D+0 15:40 ss.000Z>"
+            },
+            {
+              "staff_id": "<staffB>",
+              "service_end_at": "<D+0 15:40 ss.000Z>"
+            }
+          ]
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "availability · inactive site": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_inactive",
+        "message": "This site exists but is deactivated, so it can’t be used for availability or new bookings. Reactivate it in scheduling settings, or use a different site_id (GET /api/scheduling/v1/sites lists active sites)."
+      }
+    },
+    "effects": {}
+  },
+  "availability · invalid locale": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "locale is not supported: xx-INVALID-zz"
+      }
+    },
+    "effects": {}
+  },
+  "availability · invalid tz": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tz is not a valid IANA timezone name: Mars/Base"
+      }
+    },
+    "effects": {}
+  },
+  "availability · malformed service_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "service_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "availability · malformed site_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "site_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "availability · malformed staff_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "staff_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "availability · mismatch with explain": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_service_mismatch",
+        "message": "Beto doesn’t perform Color. Staff who do: Ana. Omit the staff filter to see all availability, or pick a service Beto performs."
+      },
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "unavailable",
+            "summary": "staff_does_not_perform_service",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Beto no realiza Color.",
+            "days": [],
+            "next_available": null
+          }
+        ],
+        "alternatives": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "slots_checked": false
+          }
+        ]
+      }
+    },
+    "effects": {}
+  },
+  "availability · mismatch without explain": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_service_mismatch",
+        "message": "Beto doesn’t perform Color. Staff who do: Ana. Omit the staff filter to see all availability, or pick a service Beto performs."
+      }
+    },
+    "effects": {}
+  },
+  "availability · n8n barbero by lower-case name": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from_label": "9:00 a. m.",
+          "to_label": "2:40 p. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        },
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from_label": "4:00 p. m.",
+          "to_label": "5:40 p. m.",
+          "first_start_at": "<D+0 16:00 ss.000Z>",
+          "first_start_local": "<D+0 16:00 ss-05:00>",
+          "first_time": "16:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from": "09:00",
+          "until": "14:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "2:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 14:00 ss.000Z>"
+        },
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Beto",
+          "from": "16:00",
+          "until": "17:00",
+          "from_label": "4:00 p. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 16:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:40 a. m.",
+          "time": "09:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:10 a. m.",
+          "time": "09:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:00 a. m.",
+          "end_label": "10:40 a. m.",
+          "time": "10:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:10 a. m.",
+          "time": "10:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "11:40 a. m.",
+          "time": "11:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:10 p. m.",
+          "time": "11:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "12:40 p. m.",
+          "time": "12:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:10 p. m.",
+          "time": "12:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "1:40 p. m.",
+          "time": "13:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:10 p. m.",
+          "time": "13:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "2:40 p. m.",
+          "time": "14:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "4:40 p. m.",
+          "time": "16:00",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:10 p. m.",
+          "time": "16:30",
+          "staff_name": "Beto"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "5:40 p. m.",
+          "time": "17:00",
+          "staff_name": "Beto"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Beto tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 40,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · n8n ver_disponibilidad D0": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ángel",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ángel"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ana tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 60,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Beto tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 40,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ángel tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · n8n ver_disponibilidad D0..D0+4 (to Sunday)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true,
+        "<D+1>": true,
+        "<D+2>": true,
+        "<D+3>": true,
+        "<D+4>": false
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ángel",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        },
+        {
+          "day": "<D+1>",
+          "date_label": "<label:D+1>",
+          "staff_name": "Ana",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+1 09:00 ss.000Z>",
+          "first_start_local": "<D+1 09:00 ss-05:00>",
+          "first_time": "09:00"
+        },
+        {
+          "day": "<D+2>",
+          "date_label": "<label:D+2>",
+          "staff_name": "Ana",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+2 09:00 ss.000Z>",
+          "first_start_local": "<D+2 09:00 ss-05:00>",
+          "first_time": "09:00"
+        },
+        {
+          "day": "<D+3>",
+          "date_label": "<label:D+3>",
+          "staff_name": "Ana",
+          "from_label": "9:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+3 09:00 ss.000Z>",
+          "first_start_local": "<D+3 09:00 ss-05:00>",
+          "first_time": "09:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        },
+        {
+          "day": "<D+1>",
+          "date_label": "<label:D+1>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+1 09:00 ss.000Z>",
+          "until_start_at": "<D+1 17:00 ss.000Z>"
+        },
+        {
+          "day": "<D+2>",
+          "date_label": "<label:D+2>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+2 09:00 ss.000Z>",
+          "until_start_at": "<D+2 17:00 ss.000Z>"
+        },
+        {
+          "day": "<D+3>",
+          "date_label": "<label:D+3>",
+          "staff_name": null,
+          "from": "09:00",
+          "until": "17:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+3 09:00 ss.000Z>",
+          "until_start_at": "<D+3 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ángel"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+1>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+2>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "9:30 a. m.",
+          "end_label": "10:30 a. m.",
+          "time": "09:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "10:30 a. m.",
+          "end_label": "11:30 a. m.",
+          "time": "10:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+3>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ana"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "partial",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ana tiene disponibilidad solo algunos días de ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 60,
+                    "public_reason": null
+                  }
+                ]
+              },
+              {
+                "date": "<D+1>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+2>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+3>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffB>",
+            "staff_name": "Beto",
+            "status": "partial",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Beto tiene disponibilidad solo algunos días de ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 40,
+                    "public_reason": null
+                  }
+                ]
+              },
+              {
+                "date": "<D+1>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+2>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+3>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Beto tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          },
+          {
+            "staff_id": "<staffAngel>",
+            "staff_name": "Ángel",
+            "status": "partial",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ángel tiene disponibilidad solo algunos días de ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+1>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+2>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+3>",
+                "status": "available",
+                "slot_count": 17,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ángel tiene 17 horarios disponibles ese día.",
+                "causes": []
+              },
+              {
+                "date": "<D+4>",
+                "status": "unavailable",
+                "slot_count": 0,
+                "summary": "site_closed_day",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "La sede no abre ese día.",
+                "causes": [
+                  {
+                    "code": "site_closed_day",
+                    "coverage": "all",
+                    "minutes": 1440,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · n8n ver_disponibilidad_barbero Ana D0": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/Bogota"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from_label": "9:00 a. m.",
+          "to_label": "10:00 a. m.",
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "first_start_local": "<D+0 09:00 ss-05:00>",
+          "first_time": "09:00"
+        },
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from_label": "11:00 a. m.",
+          "to_label": "6:00 p. m.",
+          "first_start_at": "<D+0 11:00 ss.000Z>",
+          "first_start_local": "<D+0 11:00 ss-05:00>",
+          "first_time": "11:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from": "09:00",
+          "until": "09:00",
+          "from_label": "9:00 a. m.",
+          "until_label": "9:00 a. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 09:00 ss.000Z>",
+          "until_start_at": "<D+0 09:00 ss.000Z>"
+        },
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from": "11:00",
+          "until": "17:00",
+          "from_label": "11:00 a. m.",
+          "until_label": "5:00 p. m.",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 11:00 ss.000Z>",
+          "until_start_at": "<D+0 17:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "11:30 a. m.",
+          "end_label": "12:30 p. m.",
+          "time": "11:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "12:30 p. m.",
+          "end_label": "1:30 p. m.",
+          "time": "12:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 p. m.",
+          "end_label": "2:00 p. m.",
+          "time": "13:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 p. m.",
+          "end_label": "2:30 p. m.",
+          "time": "13:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 p. m.",
+          "end_label": "3:00 p. m.",
+          "time": "14:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 p. m.",
+          "end_label": "3:30 p. m.",
+          "time": "14:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 p. m.",
+          "end_label": "4:00 p. m.",
+          "time": "15:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:30 p. m.",
+          "end_label": "4:30 p. m.",
+          "time": "15:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:00 p. m.",
+          "end_label": "5:00 p. m.",
+          "time": "16:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "4:30 p. m.",
+          "end_label": "5:30 p. m.",
+          "time": "16:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "5:00 p. m.",
+          "end_label": "6:00 p. m.",
+          "time": "17:00",
+          "staff_name": "Ana"
+        }
+      ],
+      "explanation": {
+        "version": 1,
+        "staff": [
+          {
+            "staff_id": "<staffA>",
+            "staff_name": "Ana",
+            "status": "available",
+            "summary": "available",
+            "public_reason": null,
+            "public_reason_label": null,
+            "customer_message": "Ana tiene disponibilidad en ese periodo.",
+            "days": [
+              {
+                "date": "<D+0>",
+                "status": "available",
+                "slot_count": 14,
+                "summary": "available",
+                "public_reason": null,
+                "public_reason_label": null,
+                "customer_message": "Ana tiene 14 horarios disponibles ese día.",
+                "causes": [
+                  {
+                    "code": "booked",
+                    "coverage": "part",
+                    "minutes": 60,
+                    "public_reason": null
+                  }
+                ]
+              }
+            ],
+            "next_available": null
+          }
+        ],
+        "alternatives": []
+      }
+    },
+    "effects": {}
+  },
+  "availability · no from": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "from and to must be ISO-8601 datetimes."
+      }
+    },
+    "effects": {}
+  },
+  "availability · no service": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Provide service_id or service (the service name)."
+      }
+    },
+    "effects": {}
+  },
+  "availability · no site_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "site_id is required."
+      }
+    },
+    "effects": {}
+  },
+  "availability · service_id and service disagree": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "param_conflict",
+        "message": "service_id and service refer to different services — send only one."
+      }
+    },
+    "effects": {}
+  },
+  "availability · service_id of another client": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "service_not_found",
+        "message": "No service with that id is offered at this site. Call GET /api/scheduling/v1/services?site_id=… for valid ids."
+      }
+    },
+    "effects": {}
+  },
+  "availability · to before from": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "to must be after from."
+      }
+    },
+    "effects": {}
+  },
+  "availability · tz New York + en-US": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota",
+        "timezone_used": "America/New_York"
+      },
+      "has_availability": {
+        "<D+0>": true
+      },
+      "free_blocks": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": "Ana",
+          "from_label": "1:00 PM",
+          "to_label": "3:40 PM",
+          "first_start_at": "<D+0 13:00 ss.000Z>",
+          "first_start_local": "<D+0 13:00 ss-05:00>",
+          "first_time": "13:00"
+        }
+      ],
+      "start_windows": [
+        {
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "staff_name": null,
+          "from": "13:00",
+          "until": "15:00",
+          "from_label": "1:00 PM",
+          "until_label": "3:00 PM",
+          "step_minutes": 30,
+          "first_start_at": "<D+0 13:00 ss.000Z>",
+          "until_start_at": "<D+0 15:00 ss.000Z>"
+        }
+      ],
+      "start_windows_truncated": false,
+      "slots": [
+        {
+          "day": "<D+0>",
+          "start_label": "1:00 PM",
+          "end_label": "1:40 PM",
+          "time": "13:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "1:30 PM",
+          "end_label": "2:10 PM",
+          "time": "13:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:00 PM",
+          "end_label": "2:40 PM",
+          "time": "14:00",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "2:30 PM",
+          "end_label": "3:10 PM",
+          "time": "14:30",
+          "staff_name": "Ana"
+        },
+        {
+          "day": "<D+0>",
+          "start_label": "3:00 PM",
+          "end_label": "3:40 PM",
+          "time": "15:00",
+          "staff_name": "Ana"
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "availability · unknown service name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "service_not_found",
+        "message": "No service named “Masaje” at this site. Valid services: Beard trim, Color, Haircut."
+      }
+    },
+    "effects": {}
+  },
+  "availability · unknown staff name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_not_found",
+        "message": "No staff named “Falla” at this site. Valid staff: Ana, Beto."
+      }
+    },
+    "effects": {}
+  },
+  "availability · window over 45 days": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Requested window is too large (max 45 days)."
+      }
+    },
+    "effects": {}
+  },
+  "services · another client site": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_not_found",
+        "message": "No site with that id exists for this client. Call GET /api/scheduling/v1/sites to list valid site ids."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · token without scheduling.read → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "services · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "services · featured=false": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "services": [
+        {
+          "id": "<svcBeard>",
+          "name": "Beard trim",
+          "description": null,
+          "duration_min": 40,
+          "price": "17500.50",
+          "price_label": "$17.500,50",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcColor>",
+          "name": "Color",
+          "description": null,
+          "duration_min": 90,
+          "price": "80.00",
+          "price_label": "$80",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcCorteClasico>",
+          "name": "Corte clásico",
+          "description": null,
+          "duration_min": 45,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcCorteFade>",
+          "name": "Corte fade",
+          "description": null,
+          "duration_min": 45,
+          "price": "40000.00",
+          "price_label": "$40.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcHaircut>",
+          "name": "Haircut",
+          "description": "Corte con tijera y máquina",
+          "duration_min": 60,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "services · featured=true": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "services": [
+        {
+          "id": "<svcHaircut>",
+          "name": "Haircut",
+          "description": "Corte con tijera y máquina",
+          "duration_min": 60,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": true
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "services · featured=true with none featured": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "services": [
+        {
+          "id": "<svcBeard>",
+          "name": "Beard trim",
+          "description": null,
+          "duration_min": 40,
+          "price": "17500.50",
+          "price_label": "$17.500,50",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcColor>",
+          "name": "Color",
+          "description": null,
+          "duration_min": 90,
+          "price": "80.00",
+          "price_label": "$80",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcCorteClasico>",
+          "name": "Corte clásico",
+          "description": null,
+          "duration_min": 45,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcCorteFade>",
+          "name": "Corte fade",
+          "description": null,
+          "duration_min": 45,
+          "price": "40000.00",
+          "price_label": "$40.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcHaircut>",
+          "name": "Haircut",
+          "description": "Corte con tijera y máquina",
+          "duration_min": 60,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "services · inactive site": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_inactive",
+        "message": "This site exists but is deactivated, so it can’t be used for availability or new bookings. Reactivate it in scheduling settings, or use a different site_id (GET /api/scheduling/v1/sites lists active sites)."
+      }
+    },
+    "effects": {}
+  },
+  "services · malformed site_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "site_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "services · n8n call": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "services": [
+        {
+          "id": "<svcHaircut>",
+          "name": "Haircut",
+          "description": "Corte con tijera y máquina",
+          "duration_min": 60,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": true
+        },
+        {
+          "id": "<svcBeard>",
+          "name": "Beard trim",
+          "description": null,
+          "duration_min": 40,
+          "price": "17500.50",
+          "price_label": "$17.500,50",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcColor>",
+          "name": "Color",
+          "description": null,
+          "duration_min": 90,
+          "price": "80.00",
+          "price_label": "$80",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcCorteClasico>",
+          "name": "Corte clásico",
+          "description": null,
+          "duration_min": 45,
+          "price": "35000.00",
+          "price_label": "$35.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        },
+        {
+          "id": "<svcCorteFade>",
+          "name": "Corte fade",
+          "description": null,
+          "duration_min": 45,
+          "price": "40000.00",
+          "price_label": "$40.000",
+          "buffer_before_min": 0,
+          "buffer_after_min": 0,
+          "featured": false
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "services · no site_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "site_id is required."
+      }
+    },
+    "effects": {}
+  },
+  "staff · another client site": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_not_found",
+        "message": "No site with that id exists for this client. Call GET /api/scheduling/v1/sites to list valid site ids."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · token without scheduling.read → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "staff · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "staff · bookable=false": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "bookable must be 'true' when provided."
+      }
+    },
+    "effects": {}
+  },
+  "staff · bookable=yes": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "bookable must be 'true' when provided."
+      }
+    },
+    "effects": {}
+  },
+  "staff · inactive site": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_inactive",
+        "message": "This site exists but is deactivated, so it can’t be used for availability or new bookings. Reactivate it in scheduling settings, or use a different site_id (GET /api/scheduling/v1/sites lists active sites)."
+      }
+    },
+    "effects": {}
+  },
+  "staff · malformed service_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "service_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "staff · n8n call bookable=true": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "staff": [
+        {
+          "id": "<staffA>",
+          "name": "Ana",
+          "site_id": "<site>",
+          "public_title": "Barbero senior",
+          "public_bio": "Fades y diseño"
+        },
+        {
+          "id": "<staffAngel>",
+          "name": "Ángel",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        },
+        {
+          "id": "<staffB>",
+          "name": "Beto",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "staff · no site_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "site_id is required."
+      }
+    },
+    "effects": {}
+  },
+  "staff · service=Color": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "staff": [
+        {
+          "id": "<staffA>",
+          "name": "Ana",
+          "site_id": "<site>",
+          "public_title": "Barbero senior",
+          "public_bio": "Fades y diseño"
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "staff · service=Corte (two match)": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "service_not_found",
+        "message": "No service named “Corte” at this site. Valid services: Beard trim, Color, Corte clásico, Corte fade, Haircut, Kids cut."
+      }
+    },
+    "effects": {}
+  },
+  "staff · service=haircut (case)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "staff": [
+        {
+          "id": "<staffA>",
+          "name": "Ana",
+          "site_id": "<site>",
+          "public_title": "Barbero senior",
+          "public_bio": "Fades y diseño"
+        },
+        {
+          "id": "<staffAngel>",
+          "name": "Ángel",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        },
+        {
+          "id": "<staffB>",
+          "name": "Beto",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "staff · service_id and service disagree": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "param_conflict",
+        "message": "service_id and service refer to different services — send only one."
+      }
+    },
+    "effects": {}
+  },
+  "staff · service_id of another client": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "service_not_found",
+        "message": "No service with that id is offered at this site. Call GET /api/scheduling/v1/services?site_id=… for valid ids."
+      }
+    },
+    "effects": {}
+  },
+  "staff · service_id=Haircut": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "staff": [
+        {
+          "id": "<staffA>",
+          "name": "Ana",
+          "site_id": "<site>",
+          "public_title": "Barbero senior",
+          "public_bio": "Fades y diseño"
+        },
+        {
+          "id": "<staffAngel>",
+          "name": "Ángel",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        },
+        {
+          "id": "<staffB>",
+          "name": "Beto",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "staff · unknown service name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "service_not_found",
+        "message": "No service named “Masaje” at this site. Valid services: Beard trim, Color, Corte clásico, Corte fade, Haircut, Kids cut."
+      }
+    },
+    "effects": {}
+  },
+  "staff · without bookable (front desk included)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "staff": [
+        {
+          "id": "<staffA>",
+          "name": "Ana",
+          "site_id": "<site>",
+          "public_title": "Barbero senior",
+          "public_bio": "Fades y diseño"
+        },
+        {
+          "id": "<staffAngel>",
+          "name": "Ángel",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        },
+        {
+          "id": "<staffB>",
+          "name": "Beto",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        },
+        {
+          "id": "<staffCaja>",
+          "name": "Caja",
+          "site_id": "<site>",
+          "public_title": null,
+          "public_bio": null
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "staffStatus · Ana days=7": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota"
+      },
+      "staff": {
+        "id": "<staffA>",
+        "name": "Ana",
+        "takes_bookings": true
+      },
+      "days": [
+        {
+          "date": "<D+0>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Ana trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        },
+        {
+          "date": "<D+1>",
+          "status": "not_working",
+          "summary": "absence",
+          "public_reason": "vacation",
+          "public_reason_label": "Vacaciones",
+          "customer_message": "Ana está de vacaciones en esa fecha.",
+          "shift": [],
+          "causes": [
+            {
+              "code": "absence",
+              "coverage": "all",
+              "public_reason": "vacation"
+            }
+          ]
+        },
+        {
+          "date": "<D+2>",
+          "status": "partly_working",
+          "summary": "absence",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Ana trabaja solo parte de ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "10:00"
+            },
+            {
+              "from": "12:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": [
+            {
+              "code": "absence",
+              "coverage": "part",
+              "public_reason": null
+            }
+          ]
+        },
+        {
+          "date": "<D+3>",
+          "status": "not_working",
+          "summary": "site_closure",
+          "public_reason": "site_closed",
+          "public_reason_label": "Cierre de la sede",
+          "customer_message": "La sede está cerrada en esa fecha.",
+          "shift": [],
+          "causes": [
+            {
+              "code": "site_closure",
+              "coverage": "all",
+              "public_reason": "site_closed"
+            }
+          ]
+        },
+        {
+          "date": "<D+4>",
+          "status": "not_working",
+          "summary": "site_closed_day",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "La sede no abre ese día.",
+          "shift": [],
+          "causes": [
+            {
+              "code": "site_closed_day",
+              "coverage": "all",
+              "public_reason": null
+            }
+          ]
+        },
+        {
+          "date": "<D+5>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Ana trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        },
+        {
+          "date": "<D+6>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Ana trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        }
+      ],
+      "note": "Status only: whether the professional has a shift that day. 'working' does not guarantee bookable slots (call /availability with a service) nor physical presence."
+    },
+    "effects": {}
+  },
+  "staffStatus · Beto days=7 (off Fridays)": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota"
+      },
+      "staff": {
+        "id": "<staffB>",
+        "name": "Beto",
+        "takes_bookings": true
+      },
+      "days": [
+        {
+          "date": "<D+0>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Beto trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        },
+        {
+          "date": "<D+1>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Beto trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        },
+        {
+          "date": "<D+2>",
+          "status": "not_working",
+          "summary": "off_shift",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Beto no trabaja ese día.",
+          "shift": [],
+          "causes": [
+            {
+              "code": "off_shift",
+              "coverage": "all",
+              "public_reason": null
+            }
+          ]
+        },
+        {
+          "date": "<D+3>",
+          "status": "not_working",
+          "summary": "site_closure",
+          "public_reason": "site_closed",
+          "public_reason_label": "Cierre de la sede",
+          "customer_message": "La sede está cerrada en esa fecha.",
+          "shift": [],
+          "causes": [
+            {
+              "code": "site_closure",
+              "coverage": "all",
+              "public_reason": "site_closed"
+            }
+          ]
+        },
+        {
+          "date": "<D+4>",
+          "status": "not_working",
+          "summary": "site_closed_day",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "La sede no abre ese día.",
+          "shift": [],
+          "causes": [
+            {
+              "code": "site_closed_day",
+              "coverage": "all",
+              "public_reason": null
+            }
+          ]
+        },
+        {
+          "date": "<D+5>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Beto trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        },
+        {
+          "date": "<D+6>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Beto trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        }
+      ],
+      "note": "Status only: whether the professional has a shift that day. 'working' does not guarantee bookable slots (call /availability with a service) nor physical presence."
+    },
+    "effects": {}
+  },
+  "staffStatus · another client site": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_not_found",
+        "message": "No site with that id exists for this client. Call GET /api/scheduling/v1/sites to list valid site ids."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · token without scheduling.read → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · by staff_id": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota"
+      },
+      "staff": {
+        "id": "<staffB>",
+        "name": "Beto",
+        "takes_bookings": true
+      },
+      "days": [
+        {
+          "date": "<D+1>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Beto trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        }
+      ],
+      "note": "Status only: whether the professional has a shift that day. 'working' does not guarantee bookable slots (call /availability with a service) nor physical presence."
+    },
+    "effects": {}
+  },
+  "staffStatus · date not YYYY-MM-DD": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "date must be YYYY-MM-DD (site-local)."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · date not a real day": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "date is not a real day."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · days=0": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "days must be an integer from 1 to 14."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · days=1.5": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "days must be an integer from 1 to 14."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · days=15": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "days must be an integer from 1 to 14."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · days=abc": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "days must be an integer from 1 to 14."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · inactive staff name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_not_found",
+        "message": "No staff named “Dario” at this site. Valid staff: Ana, Ángel, Beto, Caja."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · malformed site_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "site_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · malformed staff_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "staff_id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · n8n call Ana D0": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "site": {
+        "id": "<site>",
+        "timezone": "America/Bogota"
+      },
+      "staff": {
+        "id": "<staffA>",
+        "name": "Ana",
+        "takes_bookings": true
+      },
+      "days": [
+        {
+          "date": "<D+0>",
+          "status": "working",
+          "summary": "working",
+          "public_reason": null,
+          "public_reason_label": null,
+          "customer_message": "Ana trabaja ese día.",
+          "shift": [
+            {
+              "from": "09:00",
+              "until": "18:00"
+            }
+          ],
+          "causes": []
+        }
+      ],
+      "note": "Status only: whether the professional has a shift that day. 'working' does not guarantee bookable slots (call /availability with a service) nor physical presence."
+    },
+    "effects": {}
+  },
+  "staffStatus · no staff": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "staff_id or staff is required."
+      }
+    },
+    "effects": {}
+  },
+  "staffStatus · unknown staff name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_not_found",
+        "message": "No staff named “Falla” at this site. Valid staff: Ana, Ángel, Beto, Caja."
+      }
+    },
+    "effects": {}
+  }
+}

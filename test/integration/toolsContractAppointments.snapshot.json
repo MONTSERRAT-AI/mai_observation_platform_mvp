@@ -1,0 +1,4989 @@
+{
+  "appointments (scheduling.read) · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · token without scheduling.read → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.read) · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · token without scheduling.write → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "appointments (scheduling.write) · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · token without scheduling.write → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "cancel (scheduling.write) · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · ambiguous": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "ambiguous_match",
+        "message": "More than one active appointment matches: <label:D+0> at 11:00 a. m. — Haircut (<appt:c-1>); <label:D+0> at 11:00 a. m. — Haircut (<appt:c-3>). Pass the appointment id to choose."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · body not JSON on by-time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Provide phone, email, or external_id (with current_day + current_time) to identify the appointment by time."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · by-time without current_day": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "current_day (YYYY-MM-DD) and current_time are required to find the appointment by time."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · by-time without identity": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Provide phone, email, or external_id (with current_day + current_time) to identify the appointment by time."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · invalid locale": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "locale is not supported: zz-ZZ-x"
+      }
+    },
+    "effects": {}
+  },
+  "cancel · n8n call 12h clock, no motivo": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:c-2>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffB>",
+        "staff_name": "Beto",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+1 15:30 ss.000Z>",
+        "service_end_at": "<D+1 16:30 ss.000Z>",
+        "start_local": "<D+1 15:30 ss-05:00>",
+        "end_local": "<D+1 16:30 ss-05:00>",
+        "start_label": "3:30 p. m.",
+        "end_label": "4:30 p. m.",
+        "date_label": "<label:D+1>",
+        "day": "<D+1>",
+        "status": "cancelled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:c-2>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": null,
+              "to": "cancelled"
+            },
+            "event_type": "appointment_cancelled",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:c-2>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "cancelled"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "preferred_booking_channel": [
+                "whatsapp",
+                null
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+1>",
+              "site_id": "<site>",
+              "staff_id": "<staffB>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~1>"
+            },
+            "changes": {
+              "stage": [
+                "booked",
+                "qualified"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "booked",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~1>",
+            "reason": "appointment_cancelled",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appt:c-2>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": "bot",
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+1 16:30>",
+              "appointment.id": "<appt:c-2>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+1 15:30>",
+              "appointment.starts_at_local_date": "jueves 17 de diciembre",
+              "appointment.starts_at_local_text": "jueves 17 de diciembre a las 3:30 p. m.",
+              "appointment.starts_at_local_time": "3:30 p. m.",
+              "appointment.status": "cancelled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffB>",
+              "staff.name": "Beto"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.cancelled"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.cancelled",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:c-2>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+1 15:30>",
+              "status": "cancelled"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "cancel · n8n call with motivo": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:c-1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+0 11:00 ss.000Z>",
+        "service_end_at": "<D+0 12:00 ss.000Z>",
+        "start_local": "<D+0 11:00 ss-05:00>",
+        "end_local": "<D+0 12:00 ss-05:00>",
+        "start_label": "11:00 a. m.",
+        "end_label": "12:00 p. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "cancelled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:c-1>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": "viaje",
+              "to": "cancelled"
+            },
+            "event_type": "appointment_cancelled",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:c-1>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "cancelled"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appt:c-1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": "viaje",
+              "appointment.cancelled_by": "bot",
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 12:00>",
+              "appointment.id": "<appt:c-1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 11:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 11:00 a. m.",
+              "appointment.starts_at_local_time": "11:00 a. m.",
+              "appointment.status": "cancelled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.cancelled"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.cancelled",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:c-1>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 11:00>",
+              "status": "cancelled"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "cancel · no match, listing the active ones": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No active appointment for that contact at <D+0> 10:00. That contact's active appointments: <label:D+0> at 11:00 a. m. — Haircut; <label:D+1> at 3:30 p. m. — Haircut."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · no match, unknown sender": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No active appointment for that contact at <D+0> 10:00. That contact has no active appointments."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · path id neither uuid nor by-time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "appointment id must be a valid UUID, or “by-time” with phone/email/external_id + current_day + current_time."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · unreadable current_time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Could not read current_time “tardecita”. Use “14:30” (24h) or “9:00 am”."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · uuid of nothing → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No appointment with that id exists for this client. Call GET /api/scheduling/v1/appointments to list valid ids."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · uuid path, already cancelled → 409": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_transition",
+        "message": "Cannot move a cancelled appointment to cancelled."
+      }
+    },
+    "effects": {}
+  },
+  "cancel · uuid path, no body": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:c-3>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+2 09:00 ss.000Z>",
+        "service_end_at": "<D+2 10:00 ss.000Z>",
+        "start_local": "<D+2 09:00 ss-05:00>",
+        "end_local": "<D+2 10:00 ss-05:00>",
+        "start_label": "9:00 a. m.",
+        "end_label": "10:00 a. m.",
+        "date_label": "<label:D+2>",
+        "day": "<D+2>",
+        "status": "cancelled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:c-3>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": null,
+              "to": "cancelled"
+            },
+            "event_type": "appointment_cancelled",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:c-3>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "cancelled"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "preferred_booking_channel": [
+                "whatsapp",
+                null
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+2>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~1>"
+            },
+            "changes": {
+              "stage": [
+                "booked",
+                "qualified"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "booked",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~1>",
+            "reason": "appointment_cancelled",
+            "tenant_id": "<tenant>",
+            "to_stage": "qualified",
+            "to_status": "open"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appt:c-3>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": "bot",
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+2 10:00>",
+              "appointment.id": "<appt:c-3>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+2 09:00>",
+              "appointment.starts_at_local_date": "viernes 18 de diciembre",
+              "appointment.starts_at_local_text": "viernes 18 de diciembre a las 9:00 a. m.",
+              "appointment.starts_at_local_time": "9:00 a. m.",
+              "appointment.status": "cancelled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.cancelled"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.cancelled",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:c-3>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+2 09:00>",
+              "status": "cancelled"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · BSUID sender": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call4>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:CO.1234567890123456>",
+        "contact": {
+          "id": "<contact:CO.1234567890123456>",
+          "name": "Juan",
+          "primary_identity": null
+        },
+        "source_conversation_id": "<conversation:CO.1234567890123456>",
+        "start_at": "<D+0 15:00 ss.000Z>",
+        "service_end_at": "<D+0 16:00 ss.000Z>",
+        "start_local": "<D+0 15:00 ss-05:00>",
+        "end_local": "<D+0 16:00 ss-05:00>",
+        "start_label": "3:00 p. m.",
+        "end_label": "4:00 p. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": "<staffA>",
+              "service_end_at": "<D+0 16:00>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 15:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 15:00>",
+            "blocked_until": "<D+0 16:00>",
+            "booked_by_contact_id": null,
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contact:CO.1234567890123456>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 60,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.bs",
+            "opportunity_id": "<opportunities~1>",
+            "origin": "n8n",
+            "price_snapshot": "30.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 16:00>",
+            "service_id": "<svcHaircut>",
+            "service_name_snapshot": "Haircut",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversation:CO.1234567890123456>",
+            "staff_id": "<staffA>",
+            "start_at": "<D+0 15:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:CO.1234567890123456>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "name": [
+                null,
+                "Juan"
+              ],
+              "preferred_booking_channel": [
+                null,
+                "whatsapp"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~1>"
+            },
+            "changes": {
+              "booked_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_implicitly": [
+                false,
+                true
+              ],
+              "stage": [
+                "lead",
+                "booked"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~1>",
+            "reason": "booking",
+            "tenant_id": "<tenant>",
+            "to_stage": "booked",
+            "to_status": "open"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 16:00>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 15:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 3:00 p. m.",
+              "appointment.starts_at_local_time": "3:00 p. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:CO.1234567890123456>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "CO.1234567890123456",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contact:CO.1234567890123456>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 15:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · Beto does not do Color": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is no longer available. No other times are available with Beto that day — offer another day, or another staff member."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+0>",
+          "time": "10:00",
+          "start_label": "10:00 a. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": null,
+        "after": null
+      }
+    },
+    "effects": {}
+  },
+  "create · Sunday": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is no longer available. No other times are available with Ana that day — offer another day, or another staff member."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+4>",
+          "time": "10:00",
+          "start_label": "10:00 a. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": null,
+        "after": null
+      }
+    },
+    "effects": {}
+  },
+  "create · after closing 19:00": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is no longer available. Other times available with Ana that day: 3:00 p. m., 3:30 p. m., 4:00 p. m., 4:30 p. m., 5:00 p. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+0>",
+          "time": "19:00",
+          "start_label": "7:00 p. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": {
+          "start_at": "<D+0 17:00 ss.000Z>",
+          "day": "<D+0>",
+          "time": "17:00",
+          "start_label": "5:00 p. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        },
+        "after": null
+      }
+    },
+    "effects": {}
+  },
+  "create · another client site": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_not_found",
+        "message": "No site with that id exists for this client. Call GET /api/scheduling/v1/sites to list valid site ids."
+      }
+    },
+    "effects": {}
+  },
+  "create · any staff, both busy": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call7>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffB>",
+        "staff_name": "Beto",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts#1@call7>",
+        "contact": {
+          "id": "<contacts#1@call7>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations#1@call7>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": null,
+              "service_end_at": "<D+0 11:00>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+0 10:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 10:00>",
+            "blocked_until": "<D+0 11:00>",
+            "booked_by_contact_id": null,
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 60,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.x7",
+            "opportunity_id": "<opportunities#1>",
+            "origin": "n8n",
+            "price_snapshot": "30.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 11:00>",
+            "service_id": "<svcHaircut>",
+            "service_name_snapshot": "Haircut",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversations#1>",
+            "staff_id": "<staffB>",
+            "start_at": "<D+0 10:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "phone",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "+573001234567"
+          }
+        ]
+      },
+      "contacts": {
+        "inserted": [
+          {
+            "bot_human_mode": "bot",
+            "channel": "whatsapp",
+            "channel_user_id": "573001234567",
+            "client_id": "<client>",
+            "consent_source": null,
+            "consent_updated_at": null,
+            "created_at": "<now>",
+            "custom_fields": {},
+            "customer_type": "sin_visitas",
+            "data_authorization_at": null,
+            "data_authorization_policy_hash": null,
+            "data_authorization_policy_version": null,
+            "data_authorization_reconstructed": false,
+            "data_authorization_source": null,
+            "email": null,
+            "first_contact_at": "<now>",
+            "first_touch_id": null,
+            "id": "<contacts#1>",
+            "last_contact_at": "<now>",
+            "latest_touch_id": null,
+            "message_count": 0,
+            "messaging_consent": "unknown",
+            "name": "Juan",
+            "origin_kind": "unknown",
+            "origin_ref_contact_id": null,
+            "origin_set_at": "<now>",
+            "origin_set_by": "system",
+            "phone_e164": null,
+            "preferred_booking_channel": "whatsapp",
+            "preferred_booking_channel_is_first_contact": false,
+            "stage": "new",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "whatsapp_username": null,
+            "whatsapp_username_seen_at": null
+          }
+        ]
+      },
+      "conversations": {
+        "inserted": [
+          {
+            "assigned_agent_user_id": null,
+            "channel_account_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "conversation_ref": "573001234567",
+            "created_at": "<now>",
+            "id": "<conversations#1>",
+            "last_message_at": null,
+            "last_user_message_at": null,
+            "mode": "bot",
+            "n8n_workflow_id": "wf-main",
+            "site_id": null,
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "crm_activity_events": {
+        "inserted": [
+          {
+            "actor_kind": "automation",
+            "actor_user_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "detail": {
+              "origin_kind": "unknown"
+            },
+            "event_type": "origin_set",
+            "id": "<crm_activity_events#1>",
+            "occurred_at": "<now>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "day": "<date D+0>",
+            "enqueued_at": "<now>",
+            "site_id": "<site>",
+            "staff_id": "<staffB>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "opportunities": {
+        "inserted": [
+          {
+            "attended_at": null,
+            "booked_at": "<now>",
+            "client_id": "<client>",
+            "closed_at": null,
+            "contact_id": "<contacts#1>",
+            "conversation_id": "<conversations#1>",
+            "created_at": "<now>",
+            "id": "<opportunities#1>",
+            "lead_at": "<now>",
+            "lost_note": null,
+            "lost_reason": null,
+            "origin_touch_id": null,
+            "paid_at": null,
+            "qualification_message_id": null,
+            "qualification_service": null,
+            "qualification_timeframe": null,
+            "qualified_at": "<now>",
+            "qualified_by": null,
+            "qualified_implicitly": true,
+            "stage": "booked",
+            "status": "open",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": null,
+            "from_status": null,
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities#1>",
+            "reason": "booking_new",
+            "tenant_id": "<tenant>",
+            "to_stage": "booked",
+            "to_status": "open"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 11:00>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 10:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 10:00 a. m.",
+              "appointment.starts_at_local_time": "10:00 a. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contacts#1>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffB>",
+              "staff.name": "Beto"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contacts#1>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+0 10:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · any staff, nobody left": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is no longer available. Other times available (any staff) that day: 9:00 a. m., 11:00 a. m., 11:30 a. m., 12:00 p. m., 12:30 p. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+0>",
+          "time": "10:00",
+          "start_label": "10:00 a. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": {
+          "start_at": "<D+0 09:00 ss.000Z>",
+          "day": "<D+0>",
+          "time": "09:00",
+          "start_label": "9:00 a. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ]
+        },
+        "after": {
+          "start_at": "<D+0 11:00 ss.000Z>",
+          "day": "<D+0>",
+          "time": "11:00",
+          "start_label": "11:00 a. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            },
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ]
+        }
+      }
+    },
+    "effects": {}
+  },
+  "create · bad messaging_consent": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid option: expected one of \"unknown\"|\"opted_in\"|\"opted_out\""
+      }
+    },
+    "effects": {}
+  },
+  "create · blank Idempotency-Key": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "idempotency_key_required",
+        "message": "An Idempotency-Key header is required."
+      }
+    },
+    "effects": {}
+  },
+  "create · body not JSON": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Request body must be valid JSON."
+      }
+    },
+    "effects": {}
+  },
+  "create · by service_id + staff_id, tz + locale labels": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call5>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffB>",
+        "staff_name": "Beto",
+        "service_id": "<svcBeard>",
+        "contact_id": "<contacts#1@call1>",
+        "contact": {
+          "id": "<contacts#1@call1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations#1@call1>",
+        "start_at": "<D+0 16:00 ss.000Z>",
+        "service_end_at": "<D+0 16:30 ss.000Z>",
+        "start_local": "<D+0 16:00 ss-05:00>",
+        "end_local": "<D+0 16:30 ss-05:00>",
+        "start_label": "4:00 PM",
+        "end_label": "4:30 PM",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Beard trim",
+        "duration_min": 30,
+        "price": "15.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": "<staffB>",
+              "service_end_at": "<D+0 16:30>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+0 16:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 16:00>",
+            "blocked_until": "<D+0 16:30>",
+            "booked_by_contact_id": null,
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contacts#1@call1>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 30,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.d",
+            "opportunity_id": "<opportunities#1@call1>",
+            "origin": "n8n",
+            "price_snapshot": "15.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 16:30>",
+            "service_id": "<svcBeard>",
+            "service_name_snapshot": "Beard trim",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversations#1@call1>",
+            "staff_id": "<staffB>",
+            "start_at": "<D+0 16:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts#1@call1>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "day": "<date D+0>",
+            "enqueued_at": "<now>",
+            "site_id": "<site>",
+            "staff_id": "<staffB>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities#1@call1>"
+            },
+            "changes": {
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 30,
+              "appointment.ends_at": "<D+0 16:30>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 16:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 4:00 p. m.",
+              "appointment.starts_at_local_time": "4:00 p. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contacts#1@call1>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcBeard>",
+              "service.name": "Beard trim",
+              "service.price": 15,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffB>",
+              "staff.name": "Beto"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contacts#1@call1>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+0 16:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · customer_name too long": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Too big: expected string to have <=256 characters"
+      }
+    },
+    "effects": {}
+  },
+  "create · day without time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "day and time must be provided together."
+      }
+    },
+    "effects": {}
+  },
+  "create · email + consent + start_at": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call3>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts#1@call1>",
+        "contact": {
+          "id": "<contacts#1@call1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations#1@call1>",
+        "start_at": "<D+0 14:00 ss.000Z>",
+        "service_end_at": "<D+0 15:00 ss.000Z>",
+        "start_local": "<D+0 14:00 ss-05:00>",
+        "end_local": "<D+0 15:00 ss-05:00>",
+        "start_label": "2:00 p. m.",
+        "end_label": "3:00 p. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": "<staffA>",
+              "service_end_at": "<D+0 15:00>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 14:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 14:00>",
+            "blocked_until": "<D+0 15:00>",
+            "booked_by_contact_id": null,
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contacts#1@call1>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 60,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.c",
+            "opportunity_id": "<opportunities#1@call1>",
+            "origin": "n8n",
+            "price_snapshot": "30.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 15:00>",
+            "service_id": "<svcHaircut>",
+            "service_name_snapshot": "Haircut",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversations#1@call1>",
+            "staff_id": "<staffA>",
+            "start_at": "<D+0 14:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1@call1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "email",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "juan@example.com"
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contacts#1@call1>"
+            },
+            "changes": {
+              "consent_source": [
+                null,
+                "whatsapp"
+              ],
+              "consent_updated_at": [
+                null,
+                "<now>"
+              ],
+              "email": [
+                null,
+                "Juan@Example.com"
+              ],
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "messaging_consent": [
+                "unknown",
+                "opted_in"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities#1@call1>"
+            },
+            "changes": {
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 15:00>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 14:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 2:00 p. m.",
+              "appointment.starts_at_local_time": "2:00 p. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contacts#1@call1>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contacts#1@call1>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 14:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · for someone else (customer_phone)": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call2>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts#1@call2>",
+        "contact": {
+          "id": "<contacts#1@call2>",
+          "name": "Hijo",
+          "primary_identity": "+573015550101"
+        },
+        "source_conversation_id": "<conversations#1@call1>",
+        "start_at": "<D+0 12:00 ss.000Z>",
+        "service_end_at": "<D+0 13:00 ss.000Z>",
+        "start_local": "<D+0 12:00 ss-05:00>",
+        "end_local": "<D+0 13:00 ss-05:00>",
+        "start_label": "12:00 p. m.",
+        "end_label": "1:00 p. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": "<staffA>",
+              "service_end_at": "<D+0 13:00>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 12:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 12:00>",
+            "blocked_until": "<D+0 13:00>",
+            "booked_by_contact_id": "<contacts#1@call1>",
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 60,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.b",
+            "opportunity_id": "<opportunities#1@call1>",
+            "origin": "n8n",
+            "price_snapshot": "30.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 13:00>",
+            "service_id": "<svcHaircut>",
+            "service_name_snapshot": "Haircut",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversations#1@call1>",
+            "staff_id": "<staffA>",
+            "start_at": "<D+0 12:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "phone",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "+573015550101"
+          }
+        ]
+      },
+      "contacts": {
+        "inserted": [
+          {
+            "bot_human_mode": "bot",
+            "channel": "whatsapp",
+            "channel_user_id": "+573015550101",
+            "client_id": "<client>",
+            "consent_source": null,
+            "consent_updated_at": null,
+            "created_at": "<now>",
+            "custom_fields": {},
+            "customer_type": "sin_visitas",
+            "data_authorization_at": null,
+            "data_authorization_policy_hash": null,
+            "data_authorization_policy_version": null,
+            "data_authorization_reconstructed": false,
+            "data_authorization_source": null,
+            "email": null,
+            "first_contact_at": "<now>",
+            "first_touch_id": null,
+            "id": "<contacts#1>",
+            "last_contact_at": "<now>",
+            "latest_touch_id": null,
+            "message_count": 0,
+            "messaging_consent": "unknown",
+            "name": "Hijo",
+            "origin_kind": "booked_by_contact",
+            "origin_ref_contact_id": "<contacts#1@call1>",
+            "origin_set_at": "<now>",
+            "origin_set_by": "system",
+            "phone_e164": "+573015550101",
+            "preferred_booking_channel": "whatsapp",
+            "preferred_booking_channel_is_first_contact": false,
+            "stage": "new",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "whatsapp_username": null,
+            "whatsapp_username_seen_at": null
+          }
+        ]
+      },
+      "crm_activity_events": {
+        "inserted": [
+          {
+            "actor_kind": "automation",
+            "actor_user_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "detail": {
+              "origin_kind": "booked_by_contact",
+              "origin_ref_contact_id": "<contacts#1@call1>"
+            },
+            "event_type": "origin_set",
+            "id": "<crm_activity_events#1>",
+            "occurred_at": "<now>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities#1@call1>"
+            },
+            "changes": {
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 13:00>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 12:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 12:00 p. m.",
+              "appointment.starts_at_local_time": "12:00 p. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Hijo",
+              "contact.id": "<contacts#1>",
+              "contact.name": "Hijo",
+              "contact.phone": "+573015550101",
+              "contact.whatsapp_id": null,
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contacts#1>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 12:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · in the past": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is no longer available. Other times available with Ana that day: 11:30 a. m., 12:00 p. m., 12:30 p. m., 1:00 p. m., 1:30 p. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<today>",
+          "time": "00:00",
+          "start_label": "12:00 a. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": null,
+        "after": {
+          "start_at": "<today 11:30 ss.000Z>",
+          "day": "<today>",
+          "time": "11:30",
+          "start_label": "11:30 a. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "effects": {}
+  },
+  "create · inactive site": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_inactive",
+        "message": "This site exists but is deactivated, so it can’t be used for availability or new bookings. Reactivate it in scheduling settings, or use a different site_id (GET /api/scheduling/v1/sites lists active sites)."
+      }
+    },
+    "effects": {}
+  },
+  "create · invalid tz": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tz is not a valid IANA timezone name: Nope/Zone"
+      }
+    },
+    "effects": {}
+  },
+  "create · malformed customer_email": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_email",
+        "message": "customer_email is not a valid email address."
+      }
+    },
+    "effects": {}
+  },
+  "create · n8n call after push": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan Perfil",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": "<staffA>",
+              "service_end_at": "<D+0 11:00>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 10:00>",
+            "blocked_until": "<D+0 11:00>",
+            "booked_by_contact_id": null,
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contact:573001234567>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 60,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.in1",
+            "opportunity_id": "<opportunities~1>",
+            "origin": "n8n",
+            "price_snapshot": "30.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 11:00>",
+            "service_id": "<svcHaircut>",
+            "service_name_snapshot": "Haircut",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversation:573001234567>",
+            "staff_id": "<staffA>",
+            "start_at": "<D+0 10:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contacts": {
+        "updated": [
+          {
+            "key": {
+              "id": "<contact:573001234567>"
+            },
+            "changes": {
+              "last_contact_at": [
+                "<now>",
+                "<now>"
+              ],
+              "preferred_booking_channel": [
+                null,
+                "whatsapp"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "day": "<date D+0>",
+            "enqueued_at": "<now>",
+            "site_id": "<site>",
+            "staff_id": "<staffA>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "opportunities": {
+        "updated": [
+          {
+            "key": {
+              "id": "<opportunities~1>"
+            },
+            "changes": {
+              "booked_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_at": [
+                null,
+                "<now>"
+              ],
+              "qualified_implicitly": [
+                false,
+                true
+              ],
+              "stage": [
+                "lead",
+                "booked"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": "lead",
+            "from_status": "open",
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities~1>",
+            "reason": "booking",
+            "tenant_id": "<tenant>",
+            "to_stage": "booked",
+            "to_status": "open"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 11:00>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 10:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 10:00 a. m.",
+              "appointment.starts_at_local_time": "10:00 a. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan Perfil",
+              "contact.phone": "+573001234567",
+              "contact.whatsapp_id": null,
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contact:573001234567>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · no Idempotency-Key": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "idempotency_key_required",
+        "message": "An Idempotency-Key header is required."
+      }
+    },
+    "effects": {}
+  },
+  "create · no prior conversation": {
+    "status": 201,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts#1@call1>",
+        "contact": {
+          "id": "<contacts#1@call1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations#1@call1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appointments#1>",
+            "created_at": "<now>",
+            "detail": {
+              "origin": "n8n",
+              "requested_staff_id": null,
+              "service_end_at": "<D+0 11:00>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>"
+            },
+            "event_type": "appointment_created",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "inserted": [
+          {
+            "blocked_from": "<D+0 10:00>",
+            "blocked_until": "<D+0 11:00>",
+            "booked_by_contact_id": null,
+            "buffer_after_min_snapshot": 0,
+            "buffer_before_min_snapshot": 0,
+            "client_id": "<client>",
+            "completed_at": null,
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "created_by_type": "n8n",
+            "created_by_user_id": null,
+            "duration_min_snapshot": 60,
+            "guest_email": null,
+            "guest_name": null,
+            "guest_phone": null,
+            "id": "<appointments#1>",
+            "idempotency_key": "wamid.a",
+            "opportunity_id": "<opportunities#1>",
+            "origin": "n8n",
+            "price_snapshot": "30.00",
+            "promotion_id": null,
+            "promotion_snapshot": null,
+            "public_reference": "<unlabeled-uuid>",
+            "service_end_at": "<D+0 11:00>",
+            "service_id": "<svcHaircut>",
+            "service_name_snapshot": "Haircut",
+            "site_id": "<site>",
+            "source_conversation_id": "<conversations#1>",
+            "staff_id": "<staffA>",
+            "start_at": "<D+0 10:00>",
+            "status": "scheduled",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "version": 1
+          }
+        ]
+      },
+      "contact_identities": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "created_at": "<now>",
+            "id": "<contact_identities#1>",
+            "kind": "phone",
+            "label": "whatsapp",
+            "tenant_id": "<tenant>",
+            "value": "+573001234567"
+          }
+        ]
+      },
+      "contacts": {
+        "inserted": [
+          {
+            "bot_human_mode": "bot",
+            "channel": "whatsapp",
+            "channel_user_id": "573001234567",
+            "client_id": "<client>",
+            "consent_source": null,
+            "consent_updated_at": null,
+            "created_at": "<now>",
+            "custom_fields": {},
+            "customer_type": "sin_visitas",
+            "data_authorization_at": null,
+            "data_authorization_policy_hash": null,
+            "data_authorization_policy_version": null,
+            "data_authorization_reconstructed": false,
+            "data_authorization_source": null,
+            "email": null,
+            "first_contact_at": "<now>",
+            "first_touch_id": null,
+            "id": "<contacts#1>",
+            "last_contact_at": "<now>",
+            "latest_touch_id": null,
+            "message_count": 0,
+            "messaging_consent": "unknown",
+            "name": "Juan",
+            "origin_kind": "unknown",
+            "origin_ref_contact_id": null,
+            "origin_set_at": "<now>",
+            "origin_set_by": "system",
+            "phone_e164": null,
+            "preferred_booking_channel": "whatsapp",
+            "preferred_booking_channel_is_first_contact": false,
+            "stage": "new",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>",
+            "whatsapp_username": null,
+            "whatsapp_username_seen_at": null
+          }
+        ]
+      },
+      "conversations": {
+        "inserted": [
+          {
+            "assigned_agent_user_id": null,
+            "channel_account_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "conversation_ref": "573001234567",
+            "created_at": "<now>",
+            "id": "<conversations#1>",
+            "last_message_at": null,
+            "last_user_message_at": null,
+            "mode": "bot",
+            "n8n_workflow_id": "wf-main",
+            "site_id": null,
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "crm_activity_events": {
+        "inserted": [
+          {
+            "actor_kind": "automation",
+            "actor_user_id": null,
+            "client_id": "<client>",
+            "contact_id": "<contacts#1>",
+            "detail": {
+              "origin_kind": "unknown"
+            },
+            "event_type": "origin_set",
+            "id": "<crm_activity_events#1>",
+            "occurred_at": "<now>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "day": "<date D+0>",
+            "enqueued_at": "<now>",
+            "site_id": "<site>",
+            "staff_id": "<staffA>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "opportunities": {
+        "inserted": [
+          {
+            "attended_at": null,
+            "booked_at": "<now>",
+            "client_id": "<client>",
+            "closed_at": null,
+            "contact_id": "<contacts#1>",
+            "conversation_id": "<conversations#1>",
+            "created_at": "<now>",
+            "id": "<opportunities#1>",
+            "lead_at": "<now>",
+            "lost_note": null,
+            "lost_reason": null,
+            "origin_touch_id": null,
+            "paid_at": null,
+            "qualification_message_id": null,
+            "qualification_service": null,
+            "qualification_timeframe": null,
+            "qualified_at": "<now>",
+            "qualified_by": null,
+            "qualified_implicitly": true,
+            "stage": "booked",
+            "status": "open",
+            "tenant_id": "<tenant>",
+            "updated_at": "<now>"
+          }
+        ]
+      },
+      "opportunity_stage_events": {
+        "inserted": [
+          {
+            "actor": "bot",
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "from_stage": null,
+            "from_status": null,
+            "id": "<opportunity_stage_events#1>",
+            "occurred_at": "<now>",
+            "opportunity_id": "<opportunities#1>",
+            "reason": "booking_new",
+            "tenant_id": "<tenant>",
+            "to_stage": "booked",
+            "to_status": "open"
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appointments#1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+0 11:00>",
+              "appointment.id": "<appointments#1>",
+              "appointment.previous_starts_at": null,
+              "appointment.previous_starts_at_local_date": null,
+              "appointment.previous_starts_at_local_text": null,
+              "appointment.previous_starts_at_local_time": null,
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+0 10:00>",
+              "appointment.starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.starts_at_local_text": "miércoles 16 de diciembre a las 10:00 a. m.",
+              "appointment.starts_at_local_time": "10:00 a. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contacts#1>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.created"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.created",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appointments#1>",
+              "contact_id": "<contacts#1>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "create · no site_id": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid input: expected string, received undefined"
+      }
+    },
+    "effects": {}
+  },
+  "create · no start": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Provide start_at (ISO-8601) or day + time (site-local)."
+      }
+    },
+    "effects": {}
+  },
+  "create · off grid 10:15": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 10:00 and 10:30. Other times available with Beto that day: 9:00 a. m., 9:30 a. m., 10:00 a. m., 10:30 a. m., 11:00 a. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+0>",
+          "time": "10:15",
+          "start_label": "10:15 a. m."
+        },
+        "on_grid": false,
+        "step_minutes": 30,
+        "before": {
+          "start_at": "<D+0 10:00 ss.000Z>",
+          "day": "<D+0>",
+          "time": "10:00",
+          "start_label": "10:00 a. m.",
+          "staff": [
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ]
+        },
+        "after": {
+          "start_at": "<D+0 10:30 ss.000Z>",
+          "day": "<D+0>",
+          "time": "10:30",
+          "start_label": "10:30 a. m.",
+          "staff": [
+            {
+              "id": "<staffB>",
+              "name": "Beto"
+            }
+          ]
+        }
+      }
+    },
+    "effects": {}
+  },
+  "create · placeholder channel_user_id": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "customer_phone/channel_user_id is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "create · placeholder customer_phone": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "customer_phone/channel_user_id is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "create · placeholder identity": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_identity",
+        "message": "identities: a value is empty or a placeholder, not a real identifier."
+      }
+    },
+    "effects": {}
+  },
+  "create · same key other body → 409": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "conflict_idempotency",
+        "message": "Idempotency-Key reused with a different payload."
+      }
+    },
+    "effects": {}
+  },
+  "create · same key same body → 200": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appointments#1@call1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan Perfil",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 1,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {}
+  },
+  "create · service_id and service disagree": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "param_conflict",
+        "message": "service_id and service refer to different services — send only one."
+      }
+    },
+    "effects": {}
+  },
+  "create · site_id not a uuid": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid UUID"
+      }
+    },
+    "effects": {}
+  },
+  "create · slot taken (Ana 10:00)": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is no longer available. Other times available with Ana that day: 9:00 a. m., 11:00 a. m., 11:30 a. m., 12:00 p. m., 12:30 p. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+0>",
+          "time": "10:00",
+          "start_label": "10:00 a. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": {
+          "start_at": "<D+0 09:00 ss.000Z>",
+          "day": "<D+0>",
+          "time": "09:00",
+          "start_label": "9:00 a. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        },
+        "after": {
+          "start_at": "<D+0 11:00 ss.000Z>",
+          "day": "<D+0>",
+          "time": "11:00",
+          "start_label": "11:00 a. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "effects": {}
+  },
+  "create · start_at and day+time disagree": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "param_conflict",
+        "message": "start_at and day+time refer to different times — send only one."
+      }
+    },
+    "effects": {}
+  },
+  "create · start_at not ISO": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "start_at must be an ISO-8601 datetime."
+      }
+    },
+    "effects": {}
+  },
+  "create · unknown service name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "service_not_found",
+        "message": "No service named “Masaje” at this site. Valid services: Beard trim, Color, Haircut."
+      }
+    },
+    "effects": {}
+  },
+  "create · unknown staff name": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_not_found",
+        "message": "No staff named “Falla” at this site. Valid staff: Ana, Beto."
+      }
+    },
+    "effects": {}
+  },
+  "create · unreadable day": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Could not read day “mañana” + time “10:00”. Use day=YYYY-MM-DD and time as “14:30” (24h) or “9:00 am”."
+      }
+    },
+    "effects": {}
+  },
+  "create · unreadable time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Could not read day “<D+0>” + time “tarde”. Use day=YYYY-MM-DD and time as “14:30” (24h) or “9:00 am”."
+      }
+    },
+    "effects": {}
+  },
+  "list · active=false is a no-op": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appointments~1>",
+          "status": "completed",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<T-10>",
+          "date_label": "<label:T-10>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "time": "10:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-1>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-2>",
+          "status": "scheduled",
+          "service_name": "Beard trim",
+          "staff_name": "Beto",
+          "day": "<D+1>",
+          "date_label": "<label:D+1>",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
+          "time": "09:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-3>",
+          "status": "cancelled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+2>",
+          "date_label": "<label:D+2>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "time": "09:00",
+          "contact": {
+            "name": "Juan"
+          }
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · active=yes": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "active must be 'true' or 'false'."
+      }
+    },
+    "effects": {}
+  },
+  "list · another client site": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "site_not_found",
+        "message": "No site with that id exists for this client. Call GET /api/scheduling/v1/sites to list valid site ids."
+      }
+    },
+    "effects": {}
+  },
+  "list · contact_id + tz + locale": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appointments~1>",
+          "status": "completed",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<T-10>",
+          "date_label": "<label:T-10>",
+          "start_label": "10:00 AM",
+          "end_label": "11:00 AM",
+          "time": "10:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-1>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "11:00 AM",
+          "end_label": "12:00 PM",
+          "time": "11:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-2>",
+          "status": "scheduled",
+          "service_name": "Beard trim",
+          "staff_name": "Beto",
+          "day": "<D+1>",
+          "date_label": "<label:D+1>",
+          "start_label": "9:00 AM",
+          "end_label": "9:30 AM",
+          "time": "09:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-3>",
+          "status": "cancelled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+2>",
+          "date_label": "<label:D+2>",
+          "start_label": "9:00 AM",
+          "end_label": "10:00 AM",
+          "time": "09:00",
+          "contact": {
+            "name": "Juan"
+          }
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · contact_id nobody has": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "contact_not_found",
+        "message": "No contact with that id exists for this client. Resolve it via GET /api/crm/v1/contacts/lookup or POST /api/crm/v1/contacts/upsert."
+      }
+    },
+    "effects": {}
+  },
+  "list · empty phone": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "empty_parameter",
+        "message": "Parameter(s) sent with an empty value: phone."
+      }
+    },
+    "effects": {}
+  },
+  "list · empty values (two)": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "empty_parameter",
+        "message": "Parameter(s) sent with an empty value: status, phone."
+      }
+    },
+    "effects": {}
+  },
+  "list · from not ISO": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "from must be an ISO-8601 datetime."
+      }
+    },
+    "effects": {}
+  },
+  "list · full shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appointments~1>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "service_id": "<svcHaircut>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": null,
+          "start_at": "<T-10 10:00 ss.000Z>",
+          "service_end_at": "<T-10 11:00 ss.000Z>",
+          "start_local": "<T-10 10:00 ss-05:00>",
+          "end_local": "<T-10 11:00 ss-05:00>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "date_label": "<label:T-10>",
+          "day": "<T-10>",
+          "status": "completed",
+          "origin": "n8n",
+          "service_name": "Haircut",
+          "duration_min": 60,
+          "price": "30.00",
+          "version": 1,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        },
+        {
+          "id": "<appt:l-1>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "service_id": "<svcHaircut>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": "<conversation:573001234567>",
+          "start_at": "<D+0 11:00 ss.000Z>",
+          "service_end_at": "<D+0 12:00 ss.000Z>",
+          "start_local": "<D+0 11:00 ss-05:00>",
+          "end_local": "<D+0 12:00 ss-05:00>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "status": "scheduled",
+          "origin": "n8n",
+          "service_name": "Haircut",
+          "duration_min": 60,
+          "price": "30.00",
+          "version": 1,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        },
+        {
+          "id": "<appt:l-2>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffB>",
+          "staff_name": "Beto",
+          "service_id": "<svcBeard>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": "<conversation:573001234567>",
+          "start_at": "<D+1 09:00 ss.000Z>",
+          "service_end_at": "<D+1 09:30 ss.000Z>",
+          "start_local": "<D+1 09:00 ss-05:00>",
+          "end_local": "<D+1 09:30 ss-05:00>",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
+          "date_label": "<label:D+1>",
+          "day": "<D+1>",
+          "status": "scheduled",
+          "origin": "n8n",
+          "service_name": "Beard trim",
+          "duration_min": 30,
+          "price": "15.00",
+          "version": 1,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        },
+        {
+          "id": "<appt:l-3>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "service_id": "<svcHaircut>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": "<conversation:573001234567>",
+          "start_at": "<D+2 09:00 ss.000Z>",
+          "service_end_at": "<D+2 10:00 ss.000Z>",
+          "start_local": "<D+2 09:00 ss-05:00>",
+          "end_local": "<D+2 10:00 ss-05:00>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "date_label": "<label:D+2>",
+          "day": "<D+2>",
+          "status": "cancelled",
+          "origin": "n8n",
+          "service_name": "Haircut",
+          "duration_min": 60,
+          "price": "30.00",
+          "version": 2,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · invalid tz": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tz is not a valid IANA timezone name: X/Y"
+      }
+    },
+    "effects": {}
+  },
+  "list · malformed staff_id": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Filter ids must be UUIDs."
+      }
+    },
+    "effects": {}
+  },
+  "list · n8n call": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appt:l-1>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-2>",
+          "status": "scheduled",
+          "service_name": "Beard trim",
+          "staff_name": "Beto",
+          "day": "<D+1>",
+          "date_label": "<label:D+1>",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
+          "time": "09:00",
+          "contact": {
+            "name": "Juan"
+          }
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · n8n call external_id": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appt:b-1>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "contact": {
+            "name": "Juan"
+          }
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · n8n call with +57": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appt:l-1>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-2>",
+          "status": "scheduled",
+          "service_name": "Beard trim",
+          "staff_name": "Beto",
+          "day": "<D+1>",
+          "date_label": "<label:D+1>",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
+          "time": "09:00",
+          "contact": {
+            "name": "Juan"
+          }
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · n8n call, nobody known": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": []
+    },
+    "effects": {}
+  },
+  "list · staff of another client": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_not_found",
+        "message": "No staff with that id exists for this client. Call GET /api/scheduling/v1/staff?site_id=… to get valid staff ids."
+      }
+    },
+    "effects": {}
+  },
+  "list · status repeated + comma": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appointments~1>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "service_id": "<svcHaircut>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": null,
+          "start_at": "<T-10 10:00 ss.000Z>",
+          "service_end_at": "<T-10 11:00 ss.000Z>",
+          "start_local": "<T-10 10:00 ss-05:00>",
+          "end_local": "<T-10 11:00 ss-05:00>",
+          "start_label": "10:00 a. m.",
+          "end_label": "11:00 a. m.",
+          "date_label": "<label:T-10>",
+          "day": "<T-10>",
+          "status": "completed",
+          "origin": "n8n",
+          "service_name": "Haircut",
+          "duration_min": 60,
+          "price": "30.00",
+          "version": 1,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        },
+        {
+          "id": "<appt:l-1>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "service_id": "<svcHaircut>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": "<conversation:573001234567>",
+          "start_at": "<D+0 11:00 ss.000Z>",
+          "service_end_at": "<D+0 12:00 ss.000Z>",
+          "start_local": "<D+0 11:00 ss-05:00>",
+          "end_local": "<D+0 12:00 ss-05:00>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "date_label": "<label:D+0>",
+          "day": "<D+0>",
+          "status": "scheduled",
+          "origin": "n8n",
+          "service_name": "Haircut",
+          "duration_min": 60,
+          "price": "30.00",
+          "version": 1,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        },
+        {
+          "id": "<appt:l-2>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffB>",
+          "staff_name": "Beto",
+          "service_id": "<svcBeard>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": "<conversation:573001234567>",
+          "start_at": "<D+1 09:00 ss.000Z>",
+          "service_end_at": "<D+1 09:30 ss.000Z>",
+          "start_local": "<D+1 09:00 ss-05:00>",
+          "end_local": "<D+1 09:30 ss-05:00>",
+          "start_label": "9:00 a. m.",
+          "end_label": "9:30 a. m.",
+          "date_label": "<label:D+1>",
+          "day": "<D+1>",
+          "status": "scheduled",
+          "origin": "n8n",
+          "service_name": "Beard trim",
+          "duration_min": 30,
+          "price": "15.00",
+          "version": 1,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        },
+        {
+          "id": "<appt:l-3>",
+          "public_reference": "<unlabeled-uuid>",
+          "site_id": "<site>",
+          "staff_id": "<staffA>",
+          "staff_name": "Ana",
+          "service_id": "<svcHaircut>",
+          "contact_id": "<contact:573001234567>",
+          "contact": {
+            "id": "<contact:573001234567>",
+            "name": "Juan",
+            "primary_identity": "+573001234567"
+          },
+          "source_conversation_id": "<conversation:573001234567>",
+          "start_at": "<D+2 09:00 ss.000Z>",
+          "service_end_at": "<D+2 10:00 ss.000Z>",
+          "start_local": "<D+2 09:00 ss-05:00>",
+          "end_local": "<D+2 10:00 ss-05:00>",
+          "start_label": "9:00 a. m.",
+          "end_label": "10:00 a. m.",
+          "date_label": "<label:D+2>",
+          "day": "<D+2>",
+          "status": "cancelled",
+          "origin": "n8n",
+          "service_name": "Haircut",
+          "duration_min": 60,
+          "price": "30.00",
+          "version": 2,
+          "created_at": "<now>",
+          "updated_at": "<now>"
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "list · to not ISO": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "to must be an ISO-8601 datetime."
+      }
+    },
+    "effects": {}
+  },
+  "list · unknown params": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unknown_parameter",
+        "message": "Unknown query parameter(s): phonee, zzz."
+      }
+    },
+    "effects": {}
+  },
+  "list · unknown status": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Unknown status value: done."
+      }
+    },
+    "effects": {}
+  },
+  "list · window + site + staff": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointments": [
+        {
+          "id": "<appt:l-1>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "11:00 a. m.",
+          "end_label": "12:00 p. m.",
+          "time": "11:00",
+          "contact": {
+            "name": "Juan"
+          }
+        },
+        {
+          "id": "<appt:l-other>",
+          "status": "scheduled",
+          "service_name": "Haircut",
+          "staff_name": "Ana",
+          "day": "<D+0>",
+          "date_label": "<label:D+0>",
+          "start_label": "12:00 p. m.",
+          "end_label": "1:00 p. m.",
+          "time": "12:00",
+          "contact": {
+            "name": "Juan"
+          }
+        }
+      ]
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · token without scheduling.write → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule (scheduling.write) · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · a cancelled appointment by uuid": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_transition",
+        "message": "Cannot reschedule a cancelled appointment."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · body not JSON": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Request body must be valid JSON."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · current_day too long": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Too big: expected string to have <=10 characters"
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · n8n call with a new staff": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:r-1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffB>",
+        "staff_name": "Beto",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+2 10:00 ss.000Z>",
+        "service_end_at": "<D+2 11:00 ss.000Z>",
+        "start_local": "<D+2 10:00 ss-05:00>",
+        "end_local": "<D+2 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+2>",
+        "day": "<D+2>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 3,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:r-1>",
+            "created_at": "<now>",
+            "detail": {
+              "from": {
+                "service_end_at": "<D+1 12:00>",
+                "staff_id": "<staffA>",
+                "start_at": "<D+1 11:00>"
+              },
+              "to": {
+                "service_end_at": "<D+2 11:00>",
+                "staff_id": "<staffB>",
+                "start_at": "<D+2 10:00>"
+              }
+            },
+            "event_type": "appointment_rescheduled",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:r-1>"
+            },
+            "changes": {
+              "blocked_from": [
+                "<D+1 11:00>",
+                "<D+2 10:00>"
+              ],
+              "blocked_until": [
+                "<D+1 12:00>",
+                "<D+2 11:00>"
+              ],
+              "service_end_at": [
+                "<D+1 12:00>",
+                "<D+2 11:00>"
+              ],
+              "staff_id": [
+                "<staffA>",
+                "<staffB>"
+              ],
+              "start_at": [
+                "<D+1 11:00>",
+                "<D+2 10:00>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                2,
+                3
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "day": "<date D+2>",
+            "enqueued_at": "<now>",
+            "site_id": "<site>",
+            "staff_id": "<staffB>",
+            "tenant_id": "<tenant>"
+          }
+        ],
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+1>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appt:r-1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+2 11:00>",
+              "appointment.id": "<appt:r-1>",
+              "appointment.previous_starts_at": "<D+1 11:00>",
+              "appointment.previous_starts_at_local_date": "jueves 17 de diciembre",
+              "appointment.previous_starts_at_local_text": "jueves 17 de diciembre a las 11:00 a. m.",
+              "appointment.previous_starts_at_local_time": "11:00 a. m.",
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+2 10:00>",
+              "appointment.starts_at_local_date": "viernes 18 de diciembre",
+              "appointment.starts_at_local_text": "viernes 18 de diciembre a las 10:00 a. m.",
+              "appointment.starts_at_local_time": "10:00 a. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffB>",
+              "staff.name": "Beto"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.rescheduled"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.rescheduled",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:r-1>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+2 10:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "reschedule · n8n call, keeps the staff": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:r-1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+1 11:00 ss.000Z>",
+        "service_end_at": "<D+1 12:00 ss.000Z>",
+        "start_local": "<D+1 11:00 ss-05:00>",
+        "end_local": "<D+1 12:00 ss-05:00>",
+        "start_label": "11:00 a. m.",
+        "end_label": "12:00 p. m.",
+        "date_label": "<label:D+1>",
+        "day": "<D+1>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:r-1>",
+            "created_at": "<now>",
+            "detail": {
+              "from": {
+                "service_end_at": "<D+0 12:00>",
+                "staff_id": "<staffA>",
+                "start_at": "<D+0 11:00>"
+              },
+              "to": {
+                "service_end_at": "<D+1 12:00>",
+                "staff_id": "<staffA>",
+                "start_at": "<D+1 11:00>"
+              }
+            },
+            "event_type": "appointment_rescheduled",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:r-1>"
+            },
+            "changes": {
+              "blocked_from": [
+                "<D+0 11:00>",
+                "<D+1 11:00>"
+              ],
+              "blocked_until": [
+                "<D+0 12:00>",
+                "<D+1 12:00>"
+              ],
+              "service_end_at": [
+                "<D+0 12:00>",
+                "<D+1 12:00>"
+              ],
+              "start_at": [
+                "<D+0 11:00>",
+                "<D+1 11:00>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          },
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+1>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appt:r-1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+1 12:00>",
+              "appointment.id": "<appt:r-1>",
+              "appointment.previous_starts_at": "<D+0 11:00>",
+              "appointment.previous_starts_at_local_date": "miércoles 16 de diciembre",
+              "appointment.previous_starts_at_local_text": "miércoles 16 de diciembre a las 11:00 a. m.",
+              "appointment.previous_starts_at_local_time": "11:00 a. m.",
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+1 11:00>",
+              "appointment.starts_at_local_date": "jueves 17 de diciembre",
+              "appointment.starts_at_local_text": "jueves 17 de diciembre a las 11:00 a. m.",
+              "appointment.starts_at_local_time": "11:00 a. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffA>",
+              "staff.name": "Ana"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.rescheduled"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.rescheduled",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:r-1>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+1 11:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "reschedule · new day without time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "day and time must be provided together."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · no identity": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Provide phone, email, or external_id (with current_day + current_time) to identify the appointment by time."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · no match": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No active appointment for that contact at <D+0> 11:00. That contact has no active appointments."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · no new start": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Provide start_at (ISO-8601) or day + time (site-local)."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · off grid → 409": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "That time is not on the booking grid: appointments start every 30 minutes. Nearest valid times: 13:00 and 15:00. Other times available (any staff) that day: 1:00 p. m., 1:30 p. m., 2:00 p. m., 2:30 p. m., 3:00 p. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+1>",
+          "time": "14:10",
+          "start_label": "2:10 p. m."
+        },
+        "on_grid": false,
+        "step_minutes": 30,
+        "before": {
+          "start_at": "<D+1 13:00 ss.000Z>",
+          "day": "<D+1>",
+          "time": "13:00",
+          "start_label": "1:00 p. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        },
+        "after": {
+          "start_at": "<D+1 15:00 ss.000Z>",
+          "day": "<D+1>",
+          "time": "15:00",
+          "start_label": "3:00 p. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · path id neither uuid nor by-time": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "appointment id must be a valid UUID, or “by-time” with phone/email/external_id + current_day + current_time."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · slot taken → 409 + alternatives": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unavailable",
+        "message": "The new time is not available. Other times available (any staff) that day: 1:00 p. m., 1:30 p. m., 2:00 p. m., 2:30 p. m., 3:00 p. m.."
+      },
+      "alternatives": {
+        "requested": {
+          "day": "<D+1>",
+          "time": "14:00",
+          "start_label": "2:00 p. m."
+        },
+        "on_grid": true,
+        "step_minutes": 30,
+        "before": {
+          "start_at": "<D+1 13:00 ss.000Z>",
+          "day": "<D+1>",
+          "time": "13:00",
+          "start_label": "1:00 p. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        },
+        "after": {
+          "start_at": "<D+1 15:00 ss.000Z>",
+          "day": "<D+1>",
+          "time": "15:00",
+          "start_label": "3:00 p. m.",
+          "staff": [
+            {
+              "id": "<staffA>",
+              "name": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · staff_id not uuid": {
+    "status": 422,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_body",
+        "message": "Invalid UUID"
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · unknown new staff": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "staff_not_found",
+        "message": "No staff named “Falla” at this site. Valid staff: Ana, Beto."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · uuid of nothing → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No appointment with that id exists for this client. Call GET /api/scheduling/v1/appointments to list valid ids."
+      }
+    },
+    "effects": {}
+  },
+  "reschedule · uuid path with start_at": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:r-1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffB>",
+        "staff_name": "Beto",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contact:573001234567>",
+        "contact": {
+          "id": "<contact:573001234567>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversation:573001234567>",
+        "start_at": "<D+2 12:00 ss.000Z>",
+        "service_end_at": "<D+2 13:00 ss.000Z>",
+        "start_local": "<D+2 12:00 ss-05:00>",
+        "end_local": "<D+2 13:00 ss-05:00>",
+        "start_label": "12:00 p. m.",
+        "end_label": "1:00 p. m.",
+        "date_label": "<label:D+2>",
+        "day": "<D+2>",
+        "status": "scheduled",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 4,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      }
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:r-1>",
+            "created_at": "<now>",
+            "detail": {
+              "from": {
+                "service_end_at": "<D+2 11:00>",
+                "staff_id": "<staffB>",
+                "start_at": "<D+2 10:00>"
+              },
+              "to": {
+                "service_end_at": "<D+2 13:00>",
+                "staff_id": "<staffB>",
+                "start_at": "<D+2 12:00>"
+              }
+            },
+            "event_type": "appointment_rescheduled",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:r-1>"
+            },
+            "changes": {
+              "blocked_from": [
+                "<D+2 10:00>",
+                "<D+2 12:00>"
+              ],
+              "blocked_until": [
+                "<D+2 11:00>",
+                "<D+2 13:00>"
+              ],
+              "service_end_at": [
+                "<D+2 11:00>",
+                "<D+2 13:00>"
+              ],
+              "start_at": [
+                "<D+2 10:00>",
+                "<D+2 12:00>"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                3,
+                4
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+2>",
+              "site_id": "<site>",
+              "staff_id": "<staffB>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "outbound_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "entity_id": "<appt:r-1>",
+            "entity_type": "appointment",
+            "fanned_out_at": null,
+            "id": "<outbound_events#1>",
+            "is_test_data": false,
+            "occurred_at": "<now>",
+            "snapshot": {
+              "appointment.booking_channel": "whatsapp",
+              "appointment.cancellation_reason": null,
+              "appointment.cancelled_by": null,
+              "appointment.duration_minutes": 60,
+              "appointment.ends_at": "<D+2 13:00>",
+              "appointment.id": "<appt:r-1>",
+              "appointment.previous_starts_at": "<D+2 10:00>",
+              "appointment.previous_starts_at_local_date": "viernes 18 de diciembre",
+              "appointment.previous_starts_at_local_text": "viernes 18 de diciembre a las 10:00 a. m.",
+              "appointment.previous_starts_at_local_time": "10:00 a. m.",
+              "appointment.reference": "<unlabeled-uuid>",
+              "appointment.starts_at": "<D+2 12:00>",
+              "appointment.starts_at_local_date": "viernes 18 de diciembre",
+              "appointment.starts_at_local_text": "viernes 18 de diciembre a las 12:00 p. m.",
+              "appointment.starts_at_local_time": "12:00 p. m.",
+              "appointment.status": "scheduled",
+              "contact.first_name": "Juan",
+              "contact.id": "<contact:573001234567>",
+              "contact.name": "Juan",
+              "contact.phone": null,
+              "contact.whatsapp_id": "573001234567",
+              "service.id": "<svcHaircut>",
+              "service.name": "Haircut",
+              "service.price": 30,
+              "site.address": null,
+              "site.id": "<site>",
+              "site.name": "Test Barbershop",
+              "site.timezone": "America/Bogota",
+              "staff.id": "<staffB>",
+              "staff.name": "Beto"
+            },
+            "snapshot_purged_at": null,
+            "source": "bot",
+            "tenant_id": "<tenant>",
+            "type": "appointment.rescheduled"
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.rescheduled",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:r-1>",
+              "staff_id": "<staffB>",
+              "start_at": "<D+2 12:00>"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  }
+}

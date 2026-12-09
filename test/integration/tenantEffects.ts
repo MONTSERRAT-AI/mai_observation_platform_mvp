@@ -107,6 +107,15 @@ export interface NormalizeOpts {
   since: Date;
   /** Called once per id of an inserted row with its label (without brackets). */
   onNewId?: (id: string, label: string) => void;
+  /** saas-3.1: render an instant (a Date column, or an ISO string inside a value) yourself.
+   *  Return undefined to fall back to the default `<now>` / ISO rule. Absent → unchanged. */
+  instant?: (d: Date, col: string) => string | undefined;
+  /** saas-3.1: rewrite any other string value (e.g. local day strings) after uuid labelling. */
+  text?: (s: string, col: string) => string;
+  /** saas-3.1: tables whose inserted rows are ordered (and so labelled) by content only. node-pg
+   *  truncates timestamps to milliseconds, so two rows written microseconds apart tie or not
+   *  depending on timing, and the `#n` labels flip. Absent → created_at, then content (unchanged). */
+  contentOrder?: (table: string) => boolean;
 }
 
 export type NormalizedDiff = Record<string, {
@@ -135,7 +144,9 @@ export function normalizeDiff(raw: Map<string, RawTableDiff>, opts: NormalizeOpt
   // 1) label the primary key of every inserted row (single-column pk only).
   const sortedInserted = new Map<string, Row[]>();
   for (const [table, d] of raw) {
+    const byContent = opts.contentOrder?.(table) ?? false;
     const rows = [...d.inserted].sort((x, y) => {
+      if (byContent) return contentKey(x).localeCompare(contentKey(y));
       const cx = x.created_at instanceof Date ? x.created_at.getTime() : 0;
       const cy = y.created_at instanceof Date ? y.created_at.getTime() : 0;
       return cx - cy || contentKey(x).localeCompare(contentKey(y));
@@ -157,12 +168,19 @@ export function normalizeDiff(raw: Map<string, RawTableDiff>, opts: NormalizeOpt
     if (v instanceof Date) {
       const named = names.get(v.toISOString().toLowerCase());
       if (named) return named;
+      const custom = opts.instant?.(v, col);
+      if (custom !== undefined) return custom;
       return v.getTime() >= opts.since.getTime() ? '<now>' : v.toISOString();
     }
     if (typeof v === 'string') {
       if ((col === 'id' || col.endsWith('_id')) && names.has(v.toLowerCase())) return names.get(v.toLowerCase());
-      if (/^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v)) && Date.parse(v) >= opts.since.getTime()) return '<now>';
-      return v.replace(UUID_RE, (m) => names.get(m.toLowerCase()) ?? '<unlabeled-uuid>');
+      if (/^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v))) {
+        const custom = opts.instant?.(new Date(v), col);
+        if (custom !== undefined) return custom;
+        if (Date.parse(v) >= opts.since.getTime()) return '<now>';
+      }
+      const labelled = v.replace(UUID_RE, (m) => names.get(m.toLowerCase()) ?? '<unlabeled-uuid>');
+      return opts.text ? opts.text(labelled, col) : labelled;
     }
     if ((typeof v === 'number' || typeof v === 'bigint') && (col === 'id' || col.endsWith('_id'))) {
       return names.get(String(v)) ?? v;
