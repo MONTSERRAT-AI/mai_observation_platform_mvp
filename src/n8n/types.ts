@@ -72,6 +72,9 @@ export const n8nWorkflowSummarySchema = z.object({
   id: idLike,
   name: z.string(),
   active: z.boolean().nullish().transform((v) => v ?? false),
+  // saas-3.4-0 drift watch: the latest saved version and, on an n8n with publishing, the running one.
+  versionId: z.string().nullish().transform((v) => v ?? null),
+  activeVersionId: z.string().nullish().transform((v) => v ?? null),
 });
 
 export type N8nWorkflowSummary = z.infer<typeof n8nWorkflowSummarySchema>;
