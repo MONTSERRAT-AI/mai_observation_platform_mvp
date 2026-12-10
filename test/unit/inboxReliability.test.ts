@@ -157,9 +157,11 @@ test('restored visual filters keep accessible names, counts and selection; searc
     const button = d.getButton(name, segments);
     // ux-1 B: words, not bare icons — the visible text names the segment (ux-1b: the short word;
     // the accessible name keeps the full one).
-    assert.match(d.textOf(button), new RegExp(`^${word}\\s*\\d`));
+    // Todas carries no number (it would only count the whole history).
+    assert.match(d.textOf(button), name === 'Todas' ? /^Todas$/ : new RegExp(`^${word}\\s*\\d`));
     assert.equal(button.querySelector('svg'), null, 'no bare icon stands in for the word');
-    assert.match(button.getAttribute('aria-label')!, new RegExp(`^${name}, \\d`));
+    if (name === 'Todas') assert.equal(button.getAttribute('aria-label'), 'Todas');
+    else assert.match(button.getAttribute('aria-label')!, new RegExp(`^${name}, \\d`));
     assert.match(button.className, /focus-visible:outline-focus-neutral/, 'keyboard-only neutral focus');
     assert.equal(button.getAttribute('aria-pressed'), name === 'Escaladas' ? 'true' : 'false');
   }
@@ -391,18 +393,18 @@ test('open WhatsApp window: one bar with channel, quick replies and template ico
   assert.equal(d.findButton(/Usar plantilla/,host),null);
 });
 
-test('ux-1 B: no channel row; a conversation still names its channel on its row', async () => {
+test('channel row: «Todos» plus one mark per channel; choosing one narrows the list and names it', async () => {
   const ig={...conversations[1],channelAccount:{...conversations[1].channelAccount!,accountId:'test-ig-account',kind:'instagram' as const,address:'@prueba'}};
   const data={...grid,conversations:[conversations[0],ig,conversations[2]]};
   globals.fetch=async()=>new Response(JSON.stringify(data));
   const host=await workspace(data);
   const head=host.querySelector('[data-ib-list-head]')!;
   const groups=[...head.querySelectorAll('[role="group"]')].map(g=>g.getAttribute('aria-label'));
-  assert.ok(!groups.includes('Filtrar por canal'),'the channel row is gone');
-  assert.equal(d.findButton('Todos los canales',head),null);
+  assert.ok(groups.includes('Filtrar por canal'),'the channel row is back');
   assert.equal(head.querySelector('select[aria-label="Filtrar por cuenta"]'),null);
-  assert.doesNotMatch(d.textOf(head),/Mostrando solo el flujo/,'no explanatory sentence');
   await d.click(d.getButton('Todas',head));
   assert.equal(host.querySelectorAll('[data-ib-row]').length,3);
   assert.ok([...host.querySelectorAll('[data-ib-row-channel]')].some(n=>/Instagram · @prueba/.test(d.textOf(n))));
+  await d.click(head.querySelector<HTMLElement>('[data-ib-channels] button[aria-label^="Instagram"]')!);
+  assert.equal(host.querySelectorAll('[data-ib-row]').length,1);
 });

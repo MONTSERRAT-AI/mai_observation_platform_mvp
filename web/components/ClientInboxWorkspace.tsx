@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChannelBadge, ChannelMark, CHANNEL_LABEL } from "./inbox/ChannelBadge";
-import { activeInboxFilters, activeFiltersLabel, flowFilterAvailable, type ActiveInboxFilter } from "@/lib/inboxFilters";
+import type { ChannelKind } from "@worker/inboxChannels/types.js";
+import { activeInboxFilters, activeFiltersLabel, conversationChannelKind, flowFilterAvailable, type ActiveInboxFilter } from "@/lib/inboxFilters";
 import { InboxThread } from "./InboxThread";
 import { InboxFicha } from "./inbox/InboxFicha";
 import { FichaDock } from "@/components/ficha/FichaDock";
@@ -23,6 +24,9 @@ import { groupConversations } from "@/lib/inboxGroups";
 import {
   avatarText,
   capCount,
+  tabShowsCount,
+  tabBadgeCounts,
+  tabCountLabel,
   conversationTitle,
   dayBuckets,
   DEFAULT_INBOX_TAB,
@@ -32,7 +36,6 @@ import {
   matchesSearch,
   previewLines,
   responder,
-  tabCounts,
   windowState,
   type InboxTab,
 } from "@/lib/inboxPresent";
@@ -121,6 +124,10 @@ export function ClientInboxWorkspace({
   const [stale, setStale] = useState(false);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<InboxTab>(() => INBOX_TABS.find((candidate) => candidate.key === requestedTab)?.key ?? DEFAULT_INBOX_TAB);
+  const [channel, setChannel] = useState<"all" | ChannelKind>(() => {
+    const kind = searchParams.get("channel");
+    return kind === "whatsapp" || kind === "instagram" || kind === "messenger" ? kind : "all";
+  });
 
   // MAI and other deep links may select a state without losing the saved drafts.
   useEffect(() => {
@@ -174,10 +181,10 @@ export function ClientInboxWorkspace({
 
   const now = new Date(data.asOf);
   const unfiltered = data.conversations;
-  const all = unfiltered;
-  // Workflow-scoped at the data layer; here only the search and the tab narrow it.
+  // Workflow-scoped at the data layer; here the channel, the search and the tab narrow it.
+  const all = useMemo(() => (channel === "all" ? unfiltered : unfiltered.filter((v) => conversationChannelKind(v) === channel)), [unfiltered, channel]);
   const searched = useMemo(() => all.filter((v) => matchesSearch(v, search)), [all, search]);
-  const counts = tabCounts(searched);
+  const counts = tabBadgeCounts(searched, now);
   const inView = useMemo(() => searched.filter((v) => inTab(v.mode, tab)), [searched, tab]);
   const groups = useMemo(() => groupConversations(inView), [inView]);
   const selectedView = selectedId ? unfiltered.find((v) => v.id === selectedId) ?? null : null;
@@ -190,10 +197,11 @@ export function ClientInboxWorkspace({
     if (!selectedView || revealedFor.current === selectedView.id) return;
     revealedFor.current = selectedView.id;
     /* eslint-disable react-hooks/set-state-in-effect -- one-off reveal of an externally opened conversation */
+    if (channel !== "all" && conversationChannelKind(selectedView) !== channel) setChannel("all");
     if (!matchesSearch(selectedView, search)) setSearch("");
     if (!inTab(selectedView.mode, tab)) setTab("all");
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [selectedView, search, tab]);
+  }, [selectedView, channel, search, tab]);
 
   const hrefFor = useCallback(
     (id: string) => {
@@ -253,6 +261,7 @@ export function ClientInboxWorkspace({
   const openDetails = () => setDetailsOpen((o) => !o);
 
   const clearFilters = () => {
+    setChannel("all");
     setSearch("");
     setTab("all");
   };
@@ -327,6 +336,7 @@ export function ClientInboxWorkspace({
             </div>
             <p id={searchHelpId} className="sr-only">Por nombre, número o último mensaje. No busca en todo el historial.</p>
             <InboxTabs tab={tab} counts={counts} onChange={setTab} />
+            <ChannelFilter channel={channel} conversations={unfiltered} onChange={(kind) => { setChannel(kind); setTab("all"); }} />
             {/* Only when something beyond the default narrows the list: one compact line of
                 removable chips and a single «Limpiar». No sentence, no empty line. */}
             {filters.length > 0 ? <ActiveFilters filters={filters} onRemove={clearFilter} onClear={clearAllFilters} /> : null}
@@ -345,7 +355,7 @@ export function ClientInboxWorkspace({
               scope !== "all" && workflowHandoffActive === false ? (
                 <WorkflowNotSetUp settingsHref={viewerIsFullAccess ? scopeHref(clientId, "settings", scope) : null} />
               ) : (
-                <EmptyNote title="Todavía no hay conversaciones" body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
+                <EmptyNote title={channel === "all" ? "Todavía no hay conversaciones" : `Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
               )
             ) : search.trim() && searched.length === 0 ? (
               <div className="flex flex-col items-start gap-2 px-4 py-6">
@@ -455,13 +465,34 @@ export function ClientInboxWorkspace({
   );
 }
 
+/** The channel row: «Todos» plus one brand mark per channel with its count («Todos» carries none:
+ *  it would only repeat the whole history). Four equal cells, aligned with the tabs above; the name is in the label. */
+function ChannelFilter({ channel, conversations, onChange }: { channel: "all" | ChannelKind; conversations: ReadonlyArray<{ channelAccount?: { kind: ChannelKind } | null; channel?: string | null }>; onChange: (kind: "all" | ChannelKind) => void }) {
+  return (
+    <div role="group" aria-label="Filtrar por canal" data-ib-channels="" className="grid w-full grid-cols-4 gap-1.5">
+      {(["all", "whatsapp", "instagram", "messenger"] as const).map((kind) => {
+        const on = channel === kind;
+        const n = kind === "all" ? conversations.length : conversations.filter((v) => conversationChannelKind(v) === kind).length;
+        const label = kind === "all" ? "Todos los canales" : CHANNEL_LABEL[kind];
+        return (
+          <button key={kind} type="button" aria-pressed={on} aria-label={kind === "all" ? label : `${label}, ${n}`} title={label} onClick={() => onChange(kind)}
+            className={`u-focus inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-[10px] border px-2 text-[13px] transition-colors md:h-8 ${on ? "border-line-strong bg-subtle font-semibold text-foreground" : "border-line text-muted hover:bg-subtle"}`}>
+            {kind === "all" ? <span>Todos</span> : <ChannelMark kind={kind} />}
+            {kind !== "all" ? <span className="font-normal tabular-nums text-faint">{capCount(n)}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
- * ux-1 B — the conversation state as ONE segmented control with words: Escaladas · Persona ·
- * Bot · Todas. ux-1b: ONE line per segment at every width — the word and its count side by side
- * on the same baseline, the count smaller and muted. The selected segment is a raised neutral
- * surface (--surface-elevated) with the word in the primary text colour; never a coloured border.
- * Focus shows only for the keyboard (:focus-visible) in the neutral focus colour, so a click
- * leaves no outline. The urgent colour is only the «Escaladas» count, and only while it has any.
+ * The conversation state as ONE segmented control with words: Escaladas · Persona · Bot · Todas.
+ * ONE line per segment at every width, the word and its count side by side on the same baseline,
+ * the count smaller. The selected segment is a raised neutral surface with the word in the primary
+ * text colour. Focus
+ * shows only for the keyboard (:focus-visible) in the neutral focus colour, so a click leaves no
+ * outline. The urgent colour is the «Escaladas» count, only while it has any.
  */
 export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Record<InboxTab, number>; onChange: (t: InboxTab) => void }) {
   return (
@@ -476,18 +507,21 @@ export function InboxTabs({ tab, counts, onChange }: { tab: InboxTab; counts: Re
             aria-pressed={on}
             data-ib-segment=""
             data-urgent={urgent ? "" : undefined}
-            aria-label={`${t.name}, ${counts[t.key]}`}
+            aria-label={tabCountLabel(t.key, t.name, counts[t.key])}
+            title={t.key === "bot" ? "Conversaciones con el bot y la ventana de 24 h de Meta abierta" : undefined}
             onClick={() => onChange(t.key)}
             className={`inline-flex h-9 min-w-0 flex-[1_1_auto] items-center justify-center whitespace-nowrap rounded-[8px] px-1.5 text-[0.8125rem] leading-none outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-focus-neutral motion-reduce:transition-none md:h-8 ${on ? "bg-surface-elevated font-semibold text-foreground shadow-[var(--shadow-card)]" : "font-medium text-muted hover:text-foreground"}`}
           >
             <span className="inline-flex items-baseline gap-1">
               <span>{t.label}</span>
-              <span
-                data-ib-count=""
-                className={`text-[0.6875rem] tabular-nums ${urgent ? "font-semibold text-danger" : "font-normal text-faint"}`}
-              >
-                {capCount(counts[t.key])}
-              </span>
+              {tabShowsCount(t.key) ? (
+                <span
+                  data-ib-count=""
+                  className={`text-[0.6875rem] tabular-nums ${urgent ? "font-semibold text-danger" : "font-normal text-faint"}`}
+                >
+                  {capCount(counts[t.key])}
+                </span>
+              ) : null}
             </span>
           </button>
         );

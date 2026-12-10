@@ -50,3 +50,15 @@ export function activeInboxFilters({
 export function activeFiltersLabel(n: number): string {
   return n === 0 ? "Filtros" : `Filtros, ${n} ${n === 1 ? "activo" : "activos"}`;
 }
+
+/**
+ * Which channel a conversation belongs to, for the channel filter only. A conversation that came
+ * through a direct MAI connection carries its channel account. One that came through an n8n
+ * automation (Gallery today) has no account linked, but its contact records the channel it
+ * arrived on («whatsapp»): use that, so those conversations are not counted as zero. This is a
+ * reading aid; sending rules still follow `channelAccount` alone.
+ */
+export function conversationChannelKind(v: { channelAccount?: { kind: "whatsapp" | "instagram" | "messenger" } | null; channel?: string | null }): "whatsapp" | "instagram" | "messenger" | null {
+  if (v.channelAccount) return v.channelAccount.kind;
+  return v.channel === "whatsapp" || v.channel === "instagram" || v.channel === "messenger" ? v.channel : null;
+}
