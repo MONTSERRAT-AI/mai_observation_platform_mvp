@@ -66,6 +66,8 @@ const PUBLIC_PREFIXES = [
   "/book",
   "/api/resena",
   "/resena",
+  // The public privacy policy — Meta requires it reachable to keep the app Live.
+  "/privacidad",
   "/api/meetings/v1/jobs",
   "/api/meetings/v1/maintenance",
   // Per-job HMAC grant, checked by every handler before accessing a business.
