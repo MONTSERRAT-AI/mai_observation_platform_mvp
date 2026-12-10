@@ -1114,7 +1114,7 @@ test('inbox: the real groups and the real pending count still drive the queue', 
   assert.ok(src.includes('groupConversations('), 'grouping comes from the pure state mapping');
   // The pending count is shown ONCE in the list: on the «Escalado» state button (tabCounts),
   // not again as a chip beside the title (UX audit: the same number appeared in four places).
-  assert.ok(src.includes('tabCounts('), 'the state buttons count the real list');
+  assert.ok(src.includes('tabBadgeCounts('), 'the state buttons count the real list');
   assert.ok(!src.includes('data-ib-pending-chip'), 'no duplicate pending chip beside the title');
 });
 

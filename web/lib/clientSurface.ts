@@ -18,6 +18,8 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   // The bare Workflows LIST page only (…/workflows exactly) — a specific workflow
   // (…/workflows/<id>/…) is a workflow route, handled by parseWorkflowRoute, not here.
   { pattern: /^\/clients\/([^/]+)\/workflows$/, label: "Actividad de automatizaciones" },
+  { pattern: /^\/clients\/([^/]+)\/inbox\/canales(?:\/|$)/, label: "Canales" },
+  { pattern: /^\/clients\/([^/]+)\/inbox\/plantillas(?:\/|$)/, label: "Plantillas" },
   { pattern: /^\/clients\/([^/]+)\/inbox(?:\/|$)/, label: "Inbox" },
   // The client's Analytics: the value dashboard (workflow analytics live under Workflows).
   { pattern: /^\/clients\/([^/]+)\/analytics(?:\/|$)/, label: "Valor de la automatización" },
