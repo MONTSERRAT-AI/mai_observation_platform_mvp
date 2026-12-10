@@ -28,7 +28,7 @@ when the operator (or Santiago) says so. Every session, human or AI, follows thi
 ## Staging lane (only when the operator or Santiago says so)
 
 1. Branch from the latest `origin/staging`.
-2. Open a PR to `staging`. Merge it on green CI.
+2. Open a PR to `staging`. Merge it on green CI, within the limits of «What needs the operator's OK» below.
 3. Verify the staging deploy with the Railway CLI (`-e staging`).
 4. Give the operator the staging URL and exactly what to look at.
 5. Fixes go to staging again, the same way.
@@ -54,6 +54,18 @@ git merge origin/main        # on a conflict in RELEASE.md / CLAUDE.md, keep mai
 ```
 
 Then open a PR to `staging` and merge it on green CI.
+
+## What needs the operator's OK (confirmed by the operator, 2026-12-10)
+
+- **Only tests or documentation:** a PR that touches nothing but tests (`test/`, including
+  fixtures and snapshots) or documentation (`docs/`, `*.md`) may be merged into `staging` on green
+  CI (unit, build and integration), with a merge commit and `--match-head-commit`, **without
+  asking first**. Tell the operator right after: the PR, what changed, and the staging commit.
+- **Everything else needs the operator's OK before merging:** any code change (`src/`, `web/`,
+  `scripts/`, configuration, CI workflows, dependencies), any migration, and any promotion to
+  production. CI being green is never enough on its own.
+- **The rule files are not "documentation" here:** a change to `RELEASE.md`, `CLAUDE.md` or
+  `AGENTS.md` also needs the operator's OK, so no session can widen its own permissions.
 
 ## Always
 
