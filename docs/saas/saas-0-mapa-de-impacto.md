@@ -906,7 +906,8 @@ No cambiaron parámetros, rutas ni nodos. Como las descripciones no quedan en la
   - n8n lee «no es 200» y toma su otra rama, que registra el toque por la comprobación ①. El puente responde «human», así que **n8n no envía nada**.
   - El motor confirma con la misma función compartida y responde.
   - La opción A (editar n8n) queda de respaldo; la B (sin cambios y con una heurística) se descartó.
-- **Con una persona atendiendo** (modo humano o pendiente), el motor confirma la cita, **no envía el texto automático** y deja una nota interna en el Inbox.
+- **Con una persona atendiendo** (modo humano o pendiente), el motor confirma la cita, **no envía el texto automático** y deja una nota en la franja de citas del Inbox. Las notas internas de verdad quedan para la fase 5.
+- **Si `/confirm` no puede leer el interruptor**, confirma como siempre y n8n contesta. El registro de ese toque queda marcado `answered_by_n8n` y el motor no responde también (#182, con prueba).
 - **El trabajo:**
   - #179 (vigilancia de los caminos de envío: una prueba falla si aparece un envío nuevo sin comprobación);
   - #180 (`/confirm` en `src/tools`);

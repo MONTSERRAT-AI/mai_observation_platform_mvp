@@ -176,6 +176,10 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
     - #182 la regla del puente, migración 1851900000000, aditiva, sin filas;
     - #184 vigía de versiones de n8n: alerta «Cambió el bot de un cliente en n8n» cuando n8n corre otra versión de un workflow que atiende conversaciones. Usa la misma lista que la sincronización, sin llamadas nuevas. Migración 1852000000000, aditiva; va después de la #182.
   - La copia vigente del bot es la exportación «(21) + botones recordatorio», fuera del repositorio; `n8n/exports/…(21).json` está una versión atrás.
+- 2026-12-10: el operador aprueba unir #179, #180, #181, #182 y #184. Antes pidió una prueba: si `/confirm` no puede leer el interruptor y confirma como siempre, el motor no debe responder también. La prueba encontró que sí respondería; se corrigió en la #182 (`answered_by_n8n`, con la confirmación misma como marca). Decisiones:
+  - nota interna en la franja de citas;
+  - contexto de «Necesito cambiarla» en la 3.4;
+  - concurrencia de las pruebas de unidad limitada en CI (#186).
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
@@ -192,11 +196,13 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
     - Persona atendiendo: sin texto, con nota interna. Lo dice `planReminderTap` (`src/assistant/reminderTaps.ts`).
   - «Necesito cambiarla»: el turno con el contexto de la cita.
   - Se registran el toque y la respuesta.
-- **Durante el puente:** `afterInboundRegistered` devuelve `reminderTap` cuando el texto registrado es un toque que `/confirm` dejó al motor. El motor lo confirma y responde con esas reglas.
+- **Durante el puente:**
+  - `afterInboundRegistered` devuelve `reminderTap` cuando el texto registrado es un toque que `/confirm` dejó al motor. El motor lo confirma y responde con esas reglas.
+  - Devuelve `answered_by_n8n` cuando n8n ya confirmó y contestó ese «Confirmo». Pasa si `/confirm` no pudo leer el interruptor y confirmó como siempre (lo que pide la salvaguarda), o si el interruptor cambió entre las dos llamadas. **El motor no responde ese texto.** El siguiente mensaje del cliente sí le llega normal.
 - **Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`).
-- **«Necesito cambiarla» o un «Confirmo» rechazado que entran por n8n** llegan como texto plano, sin el contexto de la cita. El motor puede rearmarlo con las citas activas del contacto.
+- **«Necesito cambiarla» o un «Confirmo» rechazado que entran por n8n** llegan como texto plano, sin el contexto de la cita. **Decisión del operador (2026-12-10):** el motor arma ese contexto en la 3.4, con las citas activas del contacto.
 - **La prueba dorada** de los botones hoy compara con lo que produjo n8n. Con el motor, MAI produce los textos: repetir la comparación sobre los turnos del motor.
-- **Pendiente del operador:** el Inbox no tiene notas internas (los remitentes son solo cliente, bot y agente humano). Propuesta: mostrar la nota en la franja de citas del Inbox, como el evento de confirmación con su motivo. La otra opción es construir notas en la 3.4.
+- **La nota interna** (persona atendiendo) va en la **franja de citas del Inbox**, como el evento de confirmación con su motivo (decisión del operador, 2026-12-10). Las notas internas de verdad quedan para la fase 5.
 
 ## Deuda pendiente
 
@@ -225,6 +231,9 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Las descripciones de las 13 herramientas (menos la de base de conocimiento, que se retira) pasan al núcleo. Hoy llevan escritos el `site_id` de Gallery y los nombres de ejemplo; salen de los datos y de la configuración.
 - Gallery v1 vive en código (`src/agentProfile/galleryV1.ts`); nada la guarda todavía en la base. Se publica para el cliente de Gallery cuando el motor la necesite, con el OK del operador.
 - Cada turno guarda `prompt_hash`, `core_version`, `pack_version` y `config_version_id` del resultado de `assemblePrompt`.
+
+**Fase 5 (decisión del operador en la 3.4-0):**
+- Notas internas de verdad en el Inbox. Hasta entonces, la nota de un toque con una persona atendiendo va en la franja de citas.
 
 **Fase 5 (decisión del operador en la 3.2):**
 - La franja de citas del Inbox dice «Agendada» sin actor para los eventos del bot (el código comparaba con «bot», que nunca existió). Pasar a «Agendada por el bot» es un cambio de una línea en `MessageTranscript.tsx`.
