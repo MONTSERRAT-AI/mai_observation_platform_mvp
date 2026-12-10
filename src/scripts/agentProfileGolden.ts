@@ -9,6 +9,12 @@
  * text, the turn's clock), undoes the decided differences (decisionDiffs.ts) and compares character
  * by character. Prints COUNTS ONLY: never a prompt, a message or an id. The connection is forced
  * read-only twice (connection option + BEGIN READ ONLY … ROLLBACK).
+ *
+ * saas-3.4-0 — the reminder's buttons. On a button turn the agent's current message is NOT read from
+ * n8n's «Contexto del botón»: it is recomputed with buttonAgentTurn() from what MAI's routes answered
+ * in that run («Cita del recordatorio», «Confirmar cita (recordatorio)»), and compared with n8n's. The
+ * fixed «Confirmo» reply is recomputed too (confirmationReply() vs «Texto de confirmación»), on every
+ * run where n8n sent it — those runs have no model call, so they are counted apart («buttons»).
  */
 import pg from 'pg';
 import { assemblePrompt } from '../agentProfile/assemble.js';
@@ -16,6 +22,7 @@ import type { BusinessSnapshot } from '../agentProfile/business.js';
 import { revertDecisionDiffs } from '../agentProfile/decisionDiffs.js';
 import { GALLERY_V1_PAYLOAD } from '../agentProfile/galleryV1.js';
 import { TurnInputError } from '../agentProfile/userMessage.js';
+import { buttonAgentTurn, confirmationReply } from '../agentProfile/reminderButton.js';
 
 const GALLERY_WORKFLOW = 'QgFYQ30VWaup56zH';
 /** The first turn whose prompt equals today's (the template was last changed on 2026-11-05). */
@@ -30,6 +37,17 @@ function arg(name: string): string | undefined {
 type Any = any;
 type Clock = 'input_end' | 'agent' | 'model';
 const firstJson = (rd: Any, node: string): Any => rd?.[node]?.[0]?.data?.main?.[0]?.[0]?.json;
+
+/** The button turn as MAI computes it from the run's own route answers (null: not a button turn). */
+function buttonTurnOf(rd: Any): { textoInbox: string; textoAgente: string } | null {
+  if (!rd?.['Contexto del botón']) return null;
+  const tap = firstJson(rd, 'WhatsApp Trigger')?.messages?.[0]?.button ?? {};
+  return buttonAgentTurn({
+    tap,
+    appointments: firstJson(rd, 'Cita del recordatorio')?.appointments,
+    confirmErrorCode: firstJson(rd, 'Confirmar cita (recordatorio)')?.body?.error?.code ?? null,
+  });
+}
 
 /** The heading of the section where two prompts first differ. */
 function sectionOfFirstDiff(a: string, b: string): string {
@@ -68,6 +86,10 @@ async function main(): Promise<void> {
       decided: {} as Record<string, number>,
       unexplained_system_by_section: {} as Record<string, number>,
       unexplained_user: 0,
+      buttons: {
+        agent_turns: 0, agent_text_identical: 0, inbox_text_identical: 0,
+        confirm_replies: 0, confirm_reply_identical: 0,
+      },
     };
     let after: string | null = since;
     let afterId = '';
@@ -92,8 +114,9 @@ async function main(): Promise<void> {
         const storedSystem = stored.slice('System: '.length, cut);
         const storedUser = stored.slice(cut + '\nHuman: '.length);
         const gate = firstJson(rd, '① Push message + gate');
-        const button = firstJson(rd, 'Contexto del botón');
-        const currentText = button ? button.texto_agente : firstJson(rd, 'WhatsApp Trigger')?.messages?.[0]?.text?.body;
+        // A button turn: MAI recomputes the agent's message; a difference shows up as a user mismatch.
+        const button = buttonTurnOf(rd);
+        const currentText = button ? button.textoAgente : firstJson(rd, 'WhatsApp Trigger')?.messages?.[0]?.text?.body;
         const business: BusinessSnapshot = {
           clientName: b.client_name, siteId: b.site_id, siteAddress: b.address, timeZone: b.timezone,
           activeSites: b.active_sites, sites: firstJson(rd, 'Datos de la sede') ?? {},
@@ -143,6 +166,36 @@ async function main(): Promise<void> {
         }
       }
       if (counts.sample >= limit) break;
+    }
+
+    // The reminder's buttons, on every run that reached either button node (with or without a model call).
+    let bAfter: string = since;
+    let bAfterId = '';
+    for (;;) {
+      const page: pg.QueryResult<{ id: string; started_at: string; rd: Any }> = await client.query(
+        `SELECT id, started_at, raw_data->'resultData'->'runData' AS rd FROM executions
+          WHERE n8n_workflow_id = $1
+            AND (raw_data->'resultData'->'runData' ? 'Contexto del botón' OR raw_data->'resultData'->'runData' ? 'Texto de confirmación')
+            AND (started_at, id::text) > ($2::timestamptz, $3)
+          ORDER BY started_at, id::text LIMIT 100`, [GALLERY_WORKFLOW, bAfter, bAfterId]);
+      if (page.rows.length === 0) break;
+      for (const row of page.rows) {
+        bAfter = row.started_at;
+        bAfterId = row.id;
+        const rd = row.rd;
+        const stored = firstJson(rd, 'Contexto del botón');
+        const mine = buttonTurnOf(rd);
+        if (stored && mine) {
+          counts.buttons.agent_turns++;
+          if (mine.textoAgente === stored.texto_agente) counts.buttons.agent_text_identical++;
+          if (mine.textoInbox === stored.texto_inbox) counts.buttons.inbox_text_identical++;
+        }
+        const reply = firstJson(rd, 'Texto de confirmación');
+        if (reply) {
+          counts.buttons.confirm_replies++;
+          if (confirmationReply(firstJson(rd, 'Confirmar cita (recordatorio)')?.body?.appointment) === reply.respuesta) counts.buttons.confirm_reply_identical++;
+        }
+      }
     }
     console.log(JSON.stringify({ since, ...counts }, null, 1));
   } finally {
