@@ -30,7 +30,8 @@ import { addDays, localToday, upcomingWeekday, WED } from './clock.js';
  *   - days → `<today>` / `<T-n>` (on or before today) or `<D+n>` (relative to D0, the first
  *     Wednesday at least 7 days ahead — always a working day, always in the future);
  *   - instants → `<D+n HH:MM[:SS] fmt>` in Bogotá wall clock, or `<now>` for "now" timestamps;
- *   - spoken date labels («miércoles, 16 de diciembre») → `<label:D+n>`, computed here with Intl
+ *   - spoken date labels («miércoles, 16 de diciembre», and the outbound «miércoles 16 de diciembre»)
+ *     → `<label:D+n>`, computed here with Intl
  *     directly (NOT with the code under test, so a format change still fails).
  * A day strictly between today and D0 would make a snapshot depend on the weekday the suite runs,
  * so the harness refuses it loudly instead of rendering it.
@@ -299,6 +300,9 @@ function dateLabels(c: ToolCtx): Array<[string, string]> {
     for (const loc of LABEL_LOCALES) {
       const l = new Intl.DateTimeFormat(loc, { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(noon);
       out.push([l, `<label:${dayRef(c, d)}>`]);
+      // The outbound form has no comma («miércoles 16 de diciembre»). Without it that literal day
+      // froze into the snapshot and the suite failed as soon as D0 moved to the next Wednesday.
+      if (loc === 'es-CO') out.push([l.replace(', ', ' '), `<label:${dayRef(c, d)}>`]);
     }
   }
   out.sort((a, b) => b[0].length - a[0].length);
