@@ -303,7 +303,7 @@ test('Reservó cards: amber «Sin cerrar», neutral «Próxima · …»; Perdida
  ]});
  const tagOf=(name:string)=>{const row=Array.from(host.querySelectorAll('.pc-sale')).find(r=>d.textOf(r).includes(name))!;const t=row.querySelector('[data-sale-tag]');return t?[t.getAttribute('data-sale-tag'),d.textOf(t)]:null;};
  assert.deepEqual(tagOf('Ana'),['warn','Sin cerrar']);
- const [tone,text]=tagOf('Bea')!;assert.equal(tone,'neutral');assert.match(text!,/^Próxima · [a-zé]{3} \d{1,2} [a-z]{3}, \d{1,2}:\d{2} [ap]\. m\.$/);
+ const [tone,text]=tagOf('Bea')!;assert.equal(tone,'neutral');assert.match(text!,/^Próxima · (?:dom|lun|mar|mié|jue|vie|sáb) \d{1,2} [a-z]{3}, \d{1,2}:\d{2} [ap]\. m\.$/);
  assert.match(d.textOf(Array.from(host.querySelectorAll('.pc-sale')).find(r=>d.textOf(r).includes('Bea'))!.querySelector('.pc-context p')),/^Corte · Confirmada$/,'the day lives in the tag, not twice');
  assert.deepEqual(tagOf('Cris'),['danger','No asistió']);
  assert.equal(tagOf('Dani'),null,'other losses keep their plain line');
