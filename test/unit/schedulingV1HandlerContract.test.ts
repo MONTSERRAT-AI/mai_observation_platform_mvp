@@ -32,6 +32,8 @@ const TOOL: Record<string, [file: string, fn: string]> = {
   'appointments/route.ts#POST': ['scheduling/appointments.ts', 'createAppointmentTool'],
   'appointments/[id]/cancel/route.ts': ['scheduling/changes.ts', 'cancelAppointmentTool'],
   'appointments/[id]/reschedule/route.ts': ['scheduling/changes.ts', 'rescheduleAppointmentTool'],
+  // saas-3.4-0: the reminder's «Confirmo» moved too (the engine confirms through the same function)
+  'appointments/[id]/confirm/route.ts': ['scheduling/confirm.ts', 'confirmAppointmentTool'],
 };
 function logic(key: string): string {
   const [file, fn] = TOOL[key];
@@ -127,13 +129,12 @@ test('appointments GET forces the client filter; POST pins scope + uses header w
 
 test('every transition/reschedule route pins scopeClientId to the resolved client', () => {
   for (const rel of [
-    'appointments/[id]/confirm/route.ts',
     'appointments/[id]/complete/route.ts',
     'appointments/[id]/no-show/route.ts',
   ]) {
     assertContains(rel, 'scopeClientId: auth.auth.clientId');
   }
-  for (const key of ['appointments/[id]/cancel/route.ts', 'appointments/[id]/reschedule/route.ts']) {
+  for (const key of ['appointments/[id]/cancel/route.ts', 'appointments/[id]/reschedule/route.ts', 'appointments/[id]/confirm/route.ts']) {
     assertLogicContains(key, 'scopeClientId: scope.clientId');
   }
 });
@@ -150,7 +151,7 @@ function assertBefore(rel: string, a: string, b: string): void {
 
 test('confirm/complete/no-show validate the id (isUuid) BEFORE calling the domain', () => {
   // These have no semantic alternative, so the id must still be a UUID validated up front.
-  assertBefore('appointments/[id]/confirm/route.ts', 'isUuid(id)', 'transitionStatus(');
+  assertLogicBefore('appointments/[id]/confirm/route.ts', 'isUuid(input.appointmentId)', 'transitionStatus(');
   assertBefore('appointments/[id]/complete/route.ts', 'isUuid(id)', 'transitionStatus(');
   assertBefore('appointments/[id]/no-show/route.ts', 'isUuid(id)', 'transitionStatus(');
 });
@@ -220,13 +221,12 @@ test('every appointment-returning route projects the contact identity + staff_na
   // contact card AND the staff name in one lookup each. Either way the caller gets both.
   assertLogicContains('appointments/route.ts#GET', 'primary_identity');
   for (const rel of [
-    'appointments/[id]/confirm/route.ts',
     'appointments/[id]/complete/route.ts',
     'appointments/[id]/no-show/route.ts',
   ]) {
     assertContains(rel, 'projectSingleAppointment(');
   }
-  for (const key of ['appointments/[id]/cancel/route.ts', 'appointments/[id]/reschedule/route.ts']) {
+  for (const key of ['appointments/[id]/cancel/route.ts', 'appointments/[id]/reschedule/route.ts', 'appointments/[id]/confirm/route.ts']) {
     assertLogicContains(key, 'projectSingleAppointment(scope, result.value');
   }
   // Create also uses it; the list passes the row's staff_name (no per-row lookup).

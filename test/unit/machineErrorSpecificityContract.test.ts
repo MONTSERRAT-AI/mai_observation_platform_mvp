@@ -80,7 +80,12 @@ test('appointments LIST: site WITHOUT requireActive; nonexistent contact/staff f
 
 test('transition routes: malformed id → 400; not-found → appointment_not_found', () => {
   // confirm/complete/no-show still validate the id directly (no semantic alternative).
-  for (const t of ['confirm', 'complete', 'no-show']) {
+  // saas-3.4-0: confirm's logic lives in src/tools/scheduling/confirm.ts.
+  const confirm = tools('scheduling/confirm.ts');
+  assert.ok(confirm.includes('"invalid_request", "appointment id must be a valid UUID."'), 'confirm: malformed id → 400');
+  assert.ok(confirm.includes('return appointmentFailure(result)'), 'confirm: not-found → appointment_not_found');
+  assert.ok(!confirm.includes('"not_found", "Not found."'), 'confirm: no generic not_found');
+  for (const t of ['complete', 'no-show']) {
     const src = web(`app/api/scheduling/v1/appointments/[id]/${t}/route.ts`);
     assert.ok(src.includes('"invalid_request", "appointment id must be a valid UUID."'), `${t}: malformed id → 400`);
   }
@@ -91,7 +96,7 @@ test('transition routes: malformed id → 400; not-found → appointment_not_fou
   assert.equal(changes.match(/resolveAppointmentTarget\(scope, input\.appointmentId/g)?.length, 2, 'cancel + reschedule: id resolved via resolveAppointmentTarget');
   assert.equal(changes.match(/return appointmentFailure\(result\)/g)?.length, 2, 'cancel + reschedule: not-found → appointment_not_found');
   assert.ok(!changes.includes('"not_found", "Not found."'), 'cancel/reschedule: no generic not_found');
-  for (const t of ['confirm', 'complete', 'no-show']) {
+  for (const t of ['complete', 'no-show']) {
     const src = web(`app/api/scheduling/v1/appointments/[id]/${t}/route.ts`);
     assert.ok(src.includes('appointmentErrorResponse(result)'), `${t}: not-found → appointment_not_found`);
     assert.ok(!src.includes('"not_found", "Not found."'), `${t}: no generic not_found`);
