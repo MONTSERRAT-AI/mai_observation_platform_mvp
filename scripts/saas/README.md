@@ -79,6 +79,13 @@ Last known result: production 1,800 / 1,800 identical (2026-11-05 18:58 UTC to 2
 decided differences in every turn, nothing unexplained. Earlier turns used older versions of the
 prompt and are outside the sample by design (`--since`).
 
+3.4-0 — the reminder's buttons (since 2026-12-07). On a button turn the agent's current message is
+recomputed by MAI (`buttonAgentTurn`, src/agentProfile/reminderButton.ts) from what MAI's routes
+answered in that run, instead of being read from n8n. The `buttons` block counts it against n8n's
+«Contexto del botón», plus the fixed «Confirmo» reply (`confirmationReply` against «Texto de
+confirmación») on runs with no model call. Last known result (2026-12-10): 1,843 / 1,843 prompts;
+buttons 7 / 7 agent turns, 7 / 7 Inbox texts, 16 / 16 replies.
+
 ## Privacy
 
 The output is counts plus, only when something differs, conversation ids. It never prints names,
