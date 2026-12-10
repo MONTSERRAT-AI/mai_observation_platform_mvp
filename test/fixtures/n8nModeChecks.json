@@ -115,5 +115,301 @@
       ]
     }
   ],
-  "agentThrowsUnlessContextModeIsBot": true
+  "agentThrowsUnlessContextModeIsBot": true,
+  "sends": [
+    {
+      "node": "Enviar confirmación GALLERY",
+      "kind": "message",
+      "paths": 1,
+      "modeChecksOnEveryPath": [],
+      "pathsWithoutAnyCheck": 1,
+      "uncheckedGates": [
+        [
+          {
+            "node": "¿Botón del recordatorio?",
+            "kind": "switch",
+            "branch": "confirmar",
+            "typeValidation": "strict",
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ (($json.messages || [])[0] || {}).type === 'button' && String(((($json.messages || [])[0] || {}).button || {}).payload || '').startsWith('confirm:') }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "reads": null,
+            "otherBranches": [
+              {
+                "branch": "cambiar",
+                "to": [
+                  "Cita del recordatorio"
+                ],
+                "firstModeChecks": [
+                  "IF gate: ¿modo == bot?"
+                ],
+                "sendsBeforeAnyCheck": []
+              },
+              {
+                "branch": "normal",
+                "to": [
+                  "Filter messages types"
+                ],
+                "firstModeChecks": [
+                  "IF gate: ¿modo == bot?"
+                ],
+                "sendsBeforeAnyCheck": []
+              }
+            ]
+          },
+          {
+            "node": "¿Cita confirmada?",
+            "kind": "if",
+            "branch": "true",
+            "typeValidation": "strict",
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ $json.statusCode === 200 }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "reads": {
+              "node": "Confirmar cita (recordatorio)",
+              "method": "POST",
+              "path": "/api/scheduling/v1/appointments/:param/confirm",
+              "fullResponse": true,
+              "neverError": true,
+              "onError": "continueRegularOutput"
+            },
+            "otherBranches": [
+              {
+                "branch": "false",
+                "to": [
+                  "Contexto del botón"
+                ],
+                "firstModeChecks": [
+                  "IF gate: ¿modo == bot?"
+                ],
+                "sendsBeforeAnyCheck": []
+              }
+            ]
+          },
+          {
+            "node": "Confirmación: ¿qué número?",
+            "kind": "switch",
+            "branch": "GALLERY",
+            "typeValidation": "strict",
+            "combinator": "or",
+            "conditions": [
+              {
+                "leftValue": "={{ $('WhatsApp Trigger').item.json.metadata.phone_number_id }}",
+                "rightValue": "<meta-id>",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              },
+              {
+                "leftValue": "={{ $('WhatsApp Trigger').item.json.metadata.phone_number_id }}",
+                "rightValue": "<meta-id>",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "reads": null,
+            "otherBranches": [
+              {
+                "branch": "MAI",
+                "to": [
+                  "Enviar confirmación MAI"
+                ],
+                "firstModeChecks": [],
+                "sendsBeforeAnyCheck": [
+                  "Enviar confirmación MAI"
+                ]
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "node": "Enviar confirmación MAI",
+      "kind": "message",
+      "paths": 1,
+      "modeChecksOnEveryPath": [],
+      "pathsWithoutAnyCheck": 1,
+      "uncheckedGates": [
+        [
+          {
+            "node": "¿Botón del recordatorio?",
+            "kind": "switch",
+            "branch": "confirmar",
+            "typeValidation": "strict",
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ (($json.messages || [])[0] || {}).type === 'button' && String(((($json.messages || [])[0] || {}).button || {}).payload || '').startsWith('confirm:') }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "reads": null,
+            "otherBranches": [
+              {
+                "branch": "cambiar",
+                "to": [
+                  "Cita del recordatorio"
+                ],
+                "firstModeChecks": [
+                  "IF gate: ¿modo == bot?"
+                ],
+                "sendsBeforeAnyCheck": []
+              },
+              {
+                "branch": "normal",
+                "to": [
+                  "Filter messages types"
+                ],
+                "firstModeChecks": [
+                  "IF gate: ¿modo == bot?"
+                ],
+                "sendsBeforeAnyCheck": []
+              }
+            ]
+          },
+          {
+            "node": "¿Cita confirmada?",
+            "kind": "if",
+            "branch": "true",
+            "typeValidation": "strict",
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ $json.statusCode === 200 }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "reads": {
+              "node": "Confirmar cita (recordatorio)",
+              "method": "POST",
+              "path": "/api/scheduling/v1/appointments/:param/confirm",
+              "fullResponse": true,
+              "neverError": true,
+              "onError": "continueRegularOutput"
+            },
+            "otherBranches": [
+              {
+                "branch": "false",
+                "to": [
+                  "Contexto del botón"
+                ],
+                "firstModeChecks": [
+                  "IF gate: ¿modo == bot?"
+                ],
+                "sendsBeforeAnyCheck": []
+              }
+            ]
+          },
+          {
+            "node": "Confirmación: ¿qué número?",
+            "kind": "switch",
+            "branch": "MAI",
+            "typeValidation": "strict",
+            "combinator": "and",
+            "conditions": [
+              {
+                "leftValue": "={{ $('WhatsApp Trigger').item.json.metadata.phone_number_id }}",
+                "rightValue": "<meta-id>",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "reads": null,
+            "otherBranches": [
+              {
+                "branch": "GALLERY",
+                "to": [
+                  "Enviar confirmación GALLERY"
+                ],
+                "firstModeChecks": [],
+                "sendsBeforeAnyCheck": [
+                  "Enviar confirmación GALLERY"
+                ]
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "node": "Send message GALLERY",
+      "kind": "message",
+      "paths": 12,
+      "modeChecksOnEveryPath": [
+        "Conserva control bot?",
+        "Contexto listo para bot?",
+        "IF gate: ¿modo == bot?",
+        "IF re-check: ¿sigue en bot?"
+      ],
+      "pathsWithoutAnyCheck": 0,
+      "uncheckedGates": []
+    },
+    {
+      "node": "Send message MAI",
+      "kind": "message",
+      "paths": 12,
+      "modeChecksOnEveryPath": [
+        "Conserva control bot?",
+        "Contexto listo para bot?",
+        "IF gate: ¿modo == bot?",
+        "IF re-check: ¿sigue en bot?"
+      ],
+      "pathsWithoutAnyCheck": 0,
+      "uncheckedGates": []
+    },
+    {
+      "node": "Visto + escribiendo GALLERY",
+      "kind": "receipt",
+      "paths": 6,
+      "modeChecksOnEveryPath": [
+        "IF gate: ¿modo == bot?"
+      ],
+      "pathsWithoutAnyCheck": 0,
+      "uncheckedGates": []
+    },
+    {
+      "node": "Visto + escribiendo MAI",
+      "kind": "receipt",
+      "paths": 6,
+      "modeChecksOnEveryPath": [
+        "IF gate: ¿modo == bot?"
+      ],
+      "pathsWithoutAnyCheck": 0,
+      "uncheckedGates": []
+    }
+  ]
 }

@@ -13,8 +13,9 @@ import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from '
 /**
  * saas-2.6 — THE N8N BRIDGE, proven against the real conditions of Gallery's n8n workflow.
  *
- * test/fixtures/n8nModeChecks.json holds ONLY the four «who is answering?» checks of «Gallery - Visto
- * y escribiendo» (QgFYQ30VWaup56zH), extracted read-only from its export by
+ * test/fixtures/n8nModeChecks.json holds the four «who is answering?» checks of «Gallery - Visto
+ * y escribiendo» (QgFYQ30VWaup56zH) — and, since 3.4-0, its WhatsApp sends, replayed by
+ * test/unit/n8nSendPaths.test.ts — extracted read-only from its export by
  * scripts/saas/n8n-mode-checks.mjs: each IF node's expression, operator and type validation and the
  * MAI route it reads. This file replays one n8n run per scenario through the REAL route handlers
  * (POST /messages, GET /mode, GET /context, GET /mode) and evaluates each expression exactly as
