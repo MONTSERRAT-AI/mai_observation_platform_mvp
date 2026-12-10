@@ -75,7 +75,7 @@ test('the root and web lockfiles pin the same zod', () => {
 // module must be added to its stub too — or a web caller silently gets undefined.
 const MOVED_STUBS = [
   'money', 'localTime', 'suggestTimes', 'availabilityView', 'startWindows', 'availabilityExplanation',
-  'publicAbsenceReason', 'availabilityExplainBuild', 'bookingAlternatives', 'identities', 'contactName',
+  'publicAbsenceReason', 'availabilityExplainBuild', 'bookingAlternatives', 'identities', 'contactName', 'siteClosures',
 ];
 
 test('every moved web/lib stub re-exports exactly the shared module’s values', async () => {
