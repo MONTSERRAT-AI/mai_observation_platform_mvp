@@ -2,6 +2,7 @@ import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { ownerJoin, resolveNamespaceOwner } from '../conversations/owner.js';
 import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, type AssistantMode } from './mode.js';
+import { linkReminderTap, type LinkedReminderTap } from './reminderTaps.js';
 
 /**
  * saas-2.6 — THE N8N BRIDGE («retransmisor mudo», design saas-1 §5.3).
@@ -17,6 +18,10 @@ import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, type Assis
  * The bridge answers BRIDGE_MODE ('human') to all of them, so runs already in progress also stop at
  * their next check. 'human' is a value every consumer of the handoff contract already knows; an
  * empty or missing mode would read as 'bot' in checks ① and ②.
+ *
+ * saas-3.4-0 — one path sends with NO check: the reminder's «Confirmo» (/confirm → 200 → fixed text).
+ * While the bridge is active, /confirm defers the tap to the engine and answers 202 instead
+ * (src/assistant/reminderTaps.ts), so n8n takes its other branch, which stops at check ①.
  *
  * What the bridge never does: write the conversation's real mode (the Inbox keeps showing it), write
  * to n8n or Meta, or change what gets registered.
@@ -62,21 +67,40 @@ export async function assistantRoutingFor(tenantId: string, threadNamespace: str
          LEFT JOIN client_assistant_settings s ON s.tenant_id = c.tenant_id AND s.client_id = own.client_id
         WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND c.conversation_ref = $3`,
       [tenantId, threadNamespace, conversationRef]);
-    let row = r.rows[0];
-    if (!row) {
-      // No conversation yet (e.g. a mode check before the first push): the client that WOULD own it.
-      const owner = await resolveNamespaceOwner(tenantId, threadNamespace);
-      const s = owner.clientId
-        ? (await query<{ mode: string }>(`SELECT mode FROM client_assistant_settings WHERE tenant_id=$1 AND client_id=$2`, [tenantId, owner.clientId])).rows[0]
-        : undefined;
-      row = { client_id: owner.clientId, ambiguous: owner.ambiguous, mode: s?.mode ?? null };
-    }
-    return decide(tenantId, row);
+    // No conversation yet (e.g. a mode check before the first push): the client that WOULD own it.
+    return decide(tenantId, r.rows[0] ?? await namespaceRow(tenantId, threadNamespace));
   } catch (err) {
-    counters.readFailures += 1;
-    logger.warn({ event: 'assistant_routing_read_failed', tenantId, err: String(err) }, 'assistant switch unreadable — n8n answers');
-    return N8N_ANSWERS(null);
+    return readFailed(tenantId, err);
   }
+}
+
+/**
+ * saas-3.4-0 — who answers the conversations of a thread namespace, for a call that names no
+ * conversation: n8n's «Confirmar cita (recordatorio)» (POST /appointments/:id/confirm carries only
+ * the X-Workflow-Ref). The owner a NEW conversation of the namespace would get — the same resolver,
+ * so for an n8n workflow it is the same client every conversation of it resolves to. Never throws;
+ * unreadable → n8n answers.
+ */
+export async function assistantRoutingForNamespace(tenantId: string, threadNamespace: string): Promise<AssistantRouting> {
+  try {
+    return decide(tenantId, await namespaceRow(tenantId, threadNamespace));
+  } catch (err) {
+    return readFailed(tenantId, err);
+  }
+}
+
+async function namespaceRow(tenantId: string, threadNamespace: string): Promise<{ client_id: string | null; ambiguous: boolean; mode: string | null }> {
+  const owner = await resolveNamespaceOwner(tenantId, threadNamespace);
+  const s = owner.clientId
+    ? (await query<{ mode: string }>(`SELECT mode FROM client_assistant_settings WHERE tenant_id=$1 AND client_id=$2`, [tenantId, owner.clientId])).rows[0]
+    : undefined;
+  return { client_id: owner.clientId, ambiguous: owner.ambiguous, mode: s?.mode ?? null };
+}
+
+function readFailed(tenantId: string, err: unknown): AssistantRouting {
+  counters.readFailures += 1;
+  logger.warn({ event: 'assistant_routing_read_failed', tenantId, err: String(err) }, 'assistant switch unreadable — n8n answers');
+  return N8N_ANSWERS(null);
 }
 
 function decide(tenantId: string, row: { client_id: string | null; ambiguous: boolean; mode: string | null }): AssistantRouting {
@@ -119,16 +143,21 @@ export interface InboundRegisteredEvent {
 }
 
 export type EngineHookResult =
-  | { triggered: false; reason: 'not_on_mai' | 'duplicate' | 'not_customer_text' | 'engine_not_built' };
+  | { triggered: false; reason: 'not_on_mai' | 'duplicate' | 'not_customer_text' }
+  /** reminderTap (saas-3.4-0): this text is a reminder «Confirmo» the bridge deferred
+   *  (src/assistant/reminderTaps.ts) — the engine confirms it and answers per planReminderTap. */
+  | { triggered: false; reason: 'engine_not_built'; reminderTap?: LinkedReminderTap };
 
 /**
  * Called once after every registration (n8n route and native entry, via registerInboundMessage).
  * Piece 3.4 enqueues the engine turn HERE (rules R1/R9/R10: only a new customer text opens or
- * extends a turn). Today it decides nothing and writes nothing.
+ * extends a turn). Today it decides nothing; its only write links a deferred reminder tap (3.4-0).
  */
 export async function afterInboundRegistered(event: InboundRegisteredEvent): Promise<EngineHookResult> {
   if (!event.routing.relay) return { triggered: false, reason: 'not_on_mai' };
   if (event.deduped) return { triggered: false, reason: 'duplicate' };
   if (event.sender !== 'user' || event.contentType !== 'text') return { triggered: false, reason: 'not_customer_text' };
-  return { triggered: false, reason: 'engine_not_built' };
+  // The only write here: linking a deferred reminder tap to its registration (never throws).
+  const reminderTap = await linkReminderTap(event.tenantId, event.conversationId, event.messageId);
+  return reminderTap ? { triggered: false, reason: 'engine_not_built', reminderTap } : { triggered: false, reason: 'engine_not_built' };
 }

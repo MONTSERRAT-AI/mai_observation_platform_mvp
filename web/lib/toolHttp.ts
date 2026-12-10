@@ -19,10 +19,11 @@ export function toolFailureResponse(f: ToolFailure): Response {
   return Response.json(f.body, { status: KIND_STATUS[f.kind] });
 }
 
-/** Success → 200 (201 when the tool wrote a new resource); refusal → its status. */
+/** Success → 200 (201 when the tool wrote a new resource, 202 when it was accepted for later);
+ *  refusal → its status. */
 export function toolResponse(o: ToolOutcome): Response {
   if (!o.ok) return toolFailureResponse(o);
-  return Response.json(o.body, { status: o.created ? 201 : 200 });
+  return Response.json(o.body, { status: o.created ? 201 : o.accepted ? 202 : 200 });
 }
 
 /** The request's JSON body, or INVALID_JSON when it isn't valid JSON (the tool decides when that

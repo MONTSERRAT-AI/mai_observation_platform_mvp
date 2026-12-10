@@ -23,7 +23,7 @@ const read = (rel: string): string => readFileSync(`${v1}${rel}`, 'utf8');
  * passes the RESOLVED scope (auth.auth) to its tool, which holds the logic and only ever reads that
  * scope (`scope.clientId`, `scope.workflowRef`). `logic(route)` is that tool function's source.
  */
-const TOOL: Record<string, [file: string, fn: string]> = {
+const TOOL: Record<string, [file: string, fn: string, logicFrom?: string]> = {
   'services/route.ts': ['scheduling/services.ts', 'servicesTool'],
   'staff/route.ts': ['scheduling/staff.ts', 'staffTool'],
   'staff/status/route.ts': ['scheduling/staffStatus.ts', 'staffStatusTool'],
@@ -32,14 +32,21 @@ const TOOL: Record<string, [file: string, fn: string]> = {
   'appointments/route.ts#POST': ['scheduling/appointments.ts', 'createAppointmentTool'],
   'appointments/[id]/cancel/route.ts': ['scheduling/changes.ts', 'cancelAppointmentTool'],
   'appointments/[id]/reschedule/route.ts': ['scheduling/changes.ts', 'rescheduleAppointmentTool'],
-  // saas-3.4-0: the reminder's «Confirmo» moved too (the engine confirms through the same function)
-  'appointments/[id]/confirm/route.ts': ['scheduling/confirm.ts', 'confirmAppointmentTool'],
+  // saas-3.4-0: the reminder's «Confirmo» moved too (the engine confirms through the same function).
+  // The route calls confirmFromN8nTool (confirm, or defer to the engine while the bridge is active);
+  // the confirmation logic checked below is validateConfirmInput + confirmAppointmentTool.
+  'appointments/[id]/confirm/route.ts': ['scheduling/confirm.ts', 'confirmFromN8nTool', 'function validateConfirmInput('],
 };
 function logic(key: string): string {
-  const [file, fn] = TOOL[key];
+  const [file, fn, logicFrom] = TOOL[key];
   const src = readFileSync(fileURLToPath(new URL(`../../src/tools/${file}`, import.meta.url)), 'utf8');
+  assert.ok(src.includes(`export async function ${fn}(`), `${file}: ${fn} exists`);
+  if (logicFrom) {
+    const from = src.indexOf(logicFrom);
+    assert.ok(from >= 0, `${file}: ${logicFrom} exists`);
+    return src.slice(from);
+  }
   const start = src.indexOf(`export async function ${fn}(`);
-  assert.ok(start >= 0, `${file}: ${fn} exists`);
   const end = src.indexOf('\nexport ', start + 1);
   return src.slice(start, end < 0 ? undefined : end);
 }
@@ -154,6 +161,19 @@ test('confirm/complete/no-show validate the id (isUuid) BEFORE calling the domai
   assertLogicBefore('appointments/[id]/confirm/route.ts', 'isUuid(input.appointmentId)', 'transitionStatus(');
   assertBefore('appointments/[id]/complete/route.ts', 'isUuid(id)', 'transitionStatus(');
   assertBefore('appointments/[id]/no-show/route.ts', 'isUuid(id)', 'transitionStatus(');
+});
+
+test('saas-3.4-0: the n8n /confirm validates first, then either defers (bridge) or runs the shared confirmation', () => {
+  const src = readFileSync(fileURLToPath(new URL('../../src/tools/scheduling/confirm.ts', import.meta.url)), 'utf8');
+  const fn = src.slice(src.indexOf('export async function confirmFromN8nTool('));
+  const iv = fn.indexOf('validateConfirmInput(input)');
+  const ir = fn.indexOf('assistantRoutingForNamespace(scope.tenantId, scope.workflowRef)');
+  const id = fn.indexOf('recordReminderTap(scope, input.appointmentId)');
+  const ic = fn.indexOf('return confirmAppointmentTool(scope, input)');
+  assert.ok(iv >= 0 && ir > iv && id > ir && ic > id, 'validate → routing → defer | confirm');
+  // the engine's entry never defers
+  const engine = src.slice(src.indexOf('export async function confirmAppointmentTool('), src.indexOf('export const DEFERRED_TO_ASSISTANT'));
+  assert.ok(!engine.includes('assistantRoutingFor') && !engine.includes('recordReminderTap'), 'confirmAppointmentTool always confirms');
 });
 
 test('review-link validates the id, pins the client and only links COMPLETED appointments', () => {

@@ -46,4 +46,4 @@ export { upsertContactTool, type UpsertContactInput } from "./crm/upsert.js";
 export { qualifyOpportunityTool, type QualifyOpportunityInput } from "./crm/qualify.js";
 export { escalateToHumanTool, type EscalateInput, type HandoffScope } from "./handoff/escalate.js";
 export type { EscalationMailer } from "./handoff/escalationAlert.js";
-export { confirmAppointmentTool, REMINDER_CONFIRM_REASON, type ConfirmAppointmentInput } from "./scheduling/confirm.js";
+export { confirmAppointmentTool, confirmFromN8nTool, DEFERRED_TO_ASSISTANT, REMINDER_CONFIRM_REASON, type ConfirmAppointmentInput } from "./scheduling/confirm.js";

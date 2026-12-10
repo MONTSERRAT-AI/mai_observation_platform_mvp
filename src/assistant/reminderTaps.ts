@@ -1,0 +1,156 @@
+import { query } from '../db/client.js';
+import { logger } from '../logger.js';
+import { buttonAgentTurn, confirmationReply, confirmRefusalReason, type ConfirmedAppointment } from '../agentProfile/reminderButton.js';
+
+/**
+ * saas-3.4-0 (option C) — the reminder's «Confirmo» while a client is on 'mai' and its messages still
+ * arrive through n8n.
+ *
+ * Gallery's workflow sends its fixed confirmation text with NO mode check: «Confirmar cita
+ * (recordatorio)» → «¿Cita confirmada?» (statusCode === 200) → «Texto de confirmación» → Graph send.
+ * The four mode checks the 2.6 bridge answers never run on that path, so a 200 from /confirm means
+ * n8n answers — and the engine, triggered by the same tap's registration, would answer too.
+ *
+ * So while the bridge is active, /confirm does NOT confirm: it records the tap here and answers 202
+ * (src/tools/scheduling/confirm.ts, confirmFromN8nTool). n8n's gate reads «not 200» and takes its
+ * other branch, which registers the tap («Confirmo») through check ① — answered «human» by the
+ * bridge, so n8n stops without sending anything. That registration is linked to the tap
+ * (linkReminderTap, from afterInboundRegistered), and the engine (piece 3.4) confirms through the
+ * shared confirmAppointmentTool and answers according to planReminderTap below.
+ *
+ * Production: the bridge is never active (engineAvailability), so none of this runs; /confirm
+ * behaves exactly as before.
+ */
+
+/** A tap is linked only to a registration that follows it this closely (same n8n run: seconds). */
+export const TAP_LINK_WINDOW_MINUTES = 5;
+
+// Per-process counters (a health signal; on globalThis because web routes load this module through
+// the @worker alias, a separate module instance from src/ imports).
+const COUNTERS_KEY = Symbol.for('mai.reminderTaps.counters');
+type Counters = { deferred: number; recordFailures: number; linked: number; linkFailures: number };
+const counters: Counters =
+  ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] as Counters | undefined)
+  ?? ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] = { deferred: 0, recordFailures: 0, linked: 0, linkFailures: 0 }) as Counters;
+export function getReminderTapCounters(): Counters {
+  return { ...counters };
+}
+
+export interface ReminderTapScope {
+  tenantId: string;
+  /** The client the n8n call is scoped to (its X-Workflow-Ref). */
+  clientId: string;
+  /** The thread namespace the call comes from (= the conversations' n8n_workflow_id). */
+  workflowRef: string;
+}
+
+/**
+ * Record a «Confirmo» tap the bridge hands to the engine. The appointment's contact and booking
+ * conversation are read within the caller's client (unknown or foreign id → both NULL; the engine's
+ * confirmation then refuses it as /confirm would). Never throws: a failure is logged and counted —
+ * the caller still answers 202, because answering 200 is the path where two replies go out.
+ */
+export async function recordReminderTap(scope: ReminderTapScope, appointmentId: string): Promise<{ tapId: string } | null> {
+  try {
+    const r = await query<{ id: string }>(
+      `INSERT INTO assistant_reminder_taps (tenant_id, client_id, action, source, thread_namespace, appointment_id, contact_id, conversation_id)
+       SELECT $1, $2, 'confirm', 'n8n_bridge', $3, $4::uuid, a.contact_id, a.source_conversation_id
+         FROM (SELECT 1) one
+         LEFT JOIN appointments a ON a.id = $4::uuid AND a.tenant_id = $1 AND a.client_id = $2
+       RETURNING id`,
+      [scope.tenantId, scope.clientId, scope.workflowRef, appointmentId]);
+    counters.deferred += 1;
+    logger.info({ event: 'reminder_tap_deferred', tenantId: scope.tenantId, clientId: scope.clientId, tapId: r.rows[0].id },
+      'reminder «Confirmo» handed to the engine (bridge active) — n8n will not confirm or send');
+    return { tapId: r.rows[0].id };
+  } catch (err) {
+    counters.recordFailures += 1;
+    logger.error({ event: 'reminder_tap_record_failed', tenantId: scope.tenantId, clientId: scope.clientId, err: String(err) },
+      'reminder tap could not be recorded — still deferred (the engine sees a plain «Confirmo»)');
+    return null;
+  }
+}
+
+export interface LinkedReminderTap {
+  tapId: string;
+  appointmentId: string;
+  action: 'confirm';
+}
+
+/**
+ * Link a new customer text registered while the bridge is active to the open tap it comes from: the
+ * latest unlinked tap of the same tenant + thread namespace, received in the last
+ * TAP_LINK_WINDOW_MINUTES, whose booking conversation IS this conversation or whose contact is this
+ * conversation's contact. Each tap links once, each message at most once. Never throws.
+ */
+export async function linkReminderTap(tenantId: string, conversationId: string, messageId: string): Promise<LinkedReminderTap | null> {
+  try {
+    const r = await query<{ id: string; appointment_id: string; action: 'confirm' }>(
+      `UPDATE assistant_reminder_taps t
+          SET linked_message_id = $3, linked_at = now()
+        WHERE t.id = (
+          SELECT t2.id
+            FROM assistant_reminder_taps t2
+            JOIN conversations c ON c.id = $2 AND c.tenant_id = $1
+           WHERE t2.tenant_id = $1
+             AND t2.linked_at IS NULL
+             AND t2.thread_namespace = c.n8n_workflow_id
+             AND t2.received_at > now() - make_interval(mins => $4)
+             AND (t2.conversation_id = c.id OR (t2.contact_id IS NOT NULL AND t2.contact_id = c.contact_id))
+           ORDER BY t2.received_at DESC
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED)
+        RETURNING t.id, t.appointment_id, t.action`,
+      [tenantId, conversationId, messageId, TAP_LINK_WINDOW_MINUTES]);
+    const row = r.rows[0];
+    if (!row) return null;
+    counters.linked += 1;
+    return { tapId: row.id, appointmentId: row.appointment_id, action: row.action };
+  } catch (err) {
+    counters.linkFailures += 1;
+    logger.warn({ event: 'reminder_tap_link_failed', tenantId, conversationId, err: String(err) },
+      'reminder tap could not be linked to its registration — the engine sees a plain «Confirmo»');
+    return null;
+  }
+}
+
+// ── what the engine does with a linked tap (piece 3.4 executes it) ─────────────────────────────
+
+export type ConversationMode = 'bot' | 'pending' | 'human';
+
+export type TapConfirmation =
+  | { ok: true; appointment: ConfirmedAppointment }
+  /** /confirm's refusal code (absent = a technical failure). */
+  | { ok: false; code?: string | null };
+
+export interface ReminderTapPlan {
+  /** The engine always confirms first (confirmAppointmentTool, body {"source":"reminder"}). */
+  confirm: true;
+  /** A fixed text sent as is (no model) — n8n's «Texto de confirmación». */
+  fixedReply: string | null;
+  /** The agent's current message (the model answers) — n8n's «Contexto del botón». */
+  agentTurn: string | null;
+  /** An internal note for the Inbox — never sent to the client. */
+  internalNote: string | null;
+}
+
+/**
+ * The operator's rule (2026-12-10). The engine confirms in every mode; then:
+ *   - mode 'bot': confirmed → the fixed reply, exactly as n8n's; refused → the agent turn, exactly as
+ *     n8n's (the model tells the client why, in one sentence);
+ *   - a person is handling the conversation ('human', or 'pending' = waiting for one): NO automatic
+ *     text; an internal note in the Inbox says what happened.
+ */
+export function planReminderTap(input: { conversationMode: ConversationMode; tapText?: string | null; confirmation: TapConfirmation }): ReminderTapPlan {
+  const tap = { payload: 'confirm:', text: input.tapText ?? null };
+  const c = input.confirmation;
+  if (input.conversationMode === 'bot') {
+    return c.ok
+      ? { confirm: true, fixedReply: confirmationReply(c.appointment), agentTurn: null, internalNote: null }
+      : { confirm: true, fixedReply: null, agentTurn: buttonAgentTurn({ tap, confirmErrorCode: c.code ?? null }).textoAgente, internalNote: null };
+  }
+  const when = c.ok && c.appointment.start_label ? ` (${String(c.appointment.start_label).trim()})` : '';
+  const why = 'No se envió respuesta automática porque la conversación la está atendiendo una persona.';
+  if (c.ok) return { confirm: true, fixedReply: null, agentTurn: null, internalNote: `El cliente confirmó su cita${when} desde el recordatorio. ${why}` };
+  return { confirm: true, fixedReply: null, agentTurn: null, internalNote: `El cliente tocó «Confirmo» en el recordatorio, pero la cita no se pudo confirmar: ${confirmRefusalReason(c.code)}. ${why}` };
+}

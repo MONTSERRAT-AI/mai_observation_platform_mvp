@@ -71,6 +71,11 @@ export const CONFIRM_REFUSAL_REASON: Readonly<Record<string, string>> = {
 };
 const TECHNICAL_REASON = 'hubo un problema técnico al confirmarla';
 
+/** The reason for a refusal code; an unknown or absent code is a technical failure. */
+export function confirmRefusalReason(code: string | null | undefined): string {
+  return (code != null && Object.prototype.hasOwnProperty.call(CONFIRM_REFUSAL_REASON, code) ? CONFIRM_REFUSAL_REASON[code] : undefined) || TECHNICAL_REASON;
+}
+
 export interface ButtonAgentTurnInput {
   tap: ReminderTap;
   /** `change:` — the client's active appointments (compact). */
@@ -102,8 +107,7 @@ export function buttonAgentTurn(input: ButtonAgentTurnInput): { textoInbox: stri
     };
   }
   const textoInbox = tapped || 'Confirmo';
-  const code = input.confirmErrorCode ?? undefined;
-  const reason = (code !== undefined && Object.prototype.hasOwnProperty.call(CONFIRM_REFUSAL_REASON, code) ? CONFIRM_REFUSAL_REASON[code] : undefined) || TECHNICAL_REASON;
+  const reason = confirmRefusalReason(input.confirmErrorCode);
   return {
     textoInbox,
     textoAgente: `El cliente tocó "${textoInbox}" en el recordatorio de su cita, pero no se pudo confirmar: ${reason}. Díselo en una frase, con honestidad, y ofrécele ayuda (por ejemplo, agendar otra cita).`,
