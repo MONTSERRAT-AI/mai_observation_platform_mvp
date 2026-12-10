@@ -4,7 +4,7 @@ import { isUuid } from "../lib/uuid.js";
 import { transitionStatus } from "../../scheduling/booking.js";
 import { LEGACY_BOT_VALUE } from "../../scheduling/botValues.js";
 import { assistantRoutingForNamespace } from "../../assistant/bridge.js";
-import { recordReminderTap } from "../../assistant/reminderTaps.js";
+import { recordReminderTap, REMINDER_CONFIRM_REASON } from "../../assistant/reminderTaps.js";
 
 /**
  * The reminder's «Confirmo» button — POST /api/scheduling/v1/appointments/{id}/confirm (rem-2).
@@ -22,7 +22,8 @@ import { recordReminderTap } from "../../assistant/reminderTaps.js";
  * because an empty body is valid here (a JSON parser would call it invalid).
  */
 
-export const REMINDER_CONFIRM_REASON = "Confirmada por el cliente desde el recordatorio";
+// The history entry of a reminder confirmation (defined with the bridge rule that reads it back).
+export { REMINDER_CONFIRM_REASON };
 
 const REFUSAL: Record<string, { code: string; message: string }> = {
   cancelled: { code: "appointment_cancelled", message: "This appointment was cancelled; it cannot be confirmed." },
@@ -103,10 +104,15 @@ export const DEFERRED_TO_ASSISTANT = { deferred_to: "assistant" } as const;
  * no fixed text (src/assistant/reminderTaps.ts explains the whole path). Routing unreadable → it
  * confirms as before (the bridge's fail-safe: n8n answers).
  */
-export async function confirmFromN8nTool(scope: ToolScope, input: ConfirmAppointmentInput): Promise<ToolOutcome> {
+export async function confirmFromN8nTool(
+  scope: ToolScope,
+  input: ConfirmAppointmentInput,
+  // Tests only: the routing read (the route never passes it).
+  deps: { routing: typeof assistantRoutingForNamespace } = { routing: assistantRoutingForNamespace },
+): Promise<ToolOutcome> {
   const valid = validateConfirmInput(input);
   if (!valid.ok) return valid;
-  const routing = await assistantRoutingForNamespace(scope.tenantId, scope.workflowRef);
+  const routing = await deps.routing(scope.tenantId, scope.workflowRef);
   if (routing.relay) {
     await recordReminderTap(scope, input.appointmentId);
     return toolAccepted({ ...DEFERRED_TO_ASSISTANT });

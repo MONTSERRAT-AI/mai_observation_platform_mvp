@@ -167,7 +167,7 @@ test('saas-3.4-0: the n8n /confirm validates first, then either defers (bridge) 
   const src = readFileSync(fileURLToPath(new URL('../../src/tools/scheduling/confirm.ts', import.meta.url)), 'utf8');
   const fn = src.slice(src.indexOf('export async function confirmFromN8nTool('));
   const iv = fn.indexOf('validateConfirmInput(input)');
-  const ir = fn.indexOf('assistantRoutingForNamespace(scope.tenantId, scope.workflowRef)');
+  const ir = fn.indexOf('deps.routing(scope.tenantId, scope.workflowRef)');
   const id = fn.indexOf('recordReminderTap(scope, input.appointmentId)');
   const ic = fn.indexOf('return confirmAppointmentTool(scope, input)');
   assert.ok(iv >= 0 && ir > iv && id > ir && ic > id, 'validate → routing → defer | confirm');

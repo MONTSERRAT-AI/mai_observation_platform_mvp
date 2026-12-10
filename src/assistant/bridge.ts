@@ -2,7 +2,7 @@ import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { ownerJoin, resolveNamespaceOwner } from '../conversations/owner.js';
 import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, type AssistantMode } from './mode.js';
-import { linkReminderTap, type LinkedReminderTap } from './reminderTaps.js';
+import { claimN8nAnsweredTap, linkReminderTap, type LinkedReminderTap } from './reminderTaps.js';
 
 /**
  * saas-2.6 — THE N8N BRIDGE («retransmisor mudo», design saas-1 §5.3).
@@ -144,6 +144,9 @@ export interface InboundRegisteredEvent {
 
 export type EngineHookResult =
   | { triggered: false; reason: 'not_on_mai' | 'duplicate' | 'not_customer_text' }
+  /** saas-3.4-0: a reminder «Confirmo» that n8n already confirmed AND answered (src/assistant/
+   *  reminderTaps.ts, claimN8nAnsweredTap). The engine must not answer it too. */
+  | { triggered: false; reason: 'answered_by_n8n'; reminderTap: LinkedReminderTap }
   /** reminderTap (saas-3.4-0): this text is a reminder «Confirmo» the bridge deferred
    *  (src/assistant/reminderTaps.ts) — the engine confirms it and answers per planReminderTap. */
   | { triggered: false; reason: 'engine_not_built'; reminderTap?: LinkedReminderTap };
@@ -157,7 +160,13 @@ export async function afterInboundRegistered(event: InboundRegisteredEvent): Pro
   if (!event.routing.relay) return { triggered: false, reason: 'not_on_mai' };
   if (event.deduped) return { triggered: false, reason: 'duplicate' };
   if (event.sender !== 'user' || event.contentType !== 'text') return { triggered: false, reason: 'not_customer_text' };
-  // The only write here: linking a deferred reminder tap to its registration (never throws).
+  // The only writes here (never throw): linking a deferred reminder tap to its registration, or —
+  // when there is none — claiming a «Confirmo» n8n already answered, so the engine stays silent.
   const reminderTap = await linkReminderTap(event.tenantId, event.conversationId, event.messageId);
-  return reminderTap ? { triggered: false, reason: 'engine_not_built', reminderTap } : { triggered: false, reason: 'engine_not_built' };
+  if (reminderTap) return { triggered: false, reason: 'engine_not_built', reminderTap };
+  if (event.routing.clientId) {
+    const answered = await claimN8nAnsweredTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId);
+    if (answered) return { triggered: false, reason: 'answered_by_n8n', reminderTap: answered };
+  }
+  return { triggered: false, reason: 'engine_not_built' };
 }

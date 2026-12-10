@@ -1,5 +1,6 @@
 import { query } from '../db/client.js';
 import { logger } from '../logger.js';
+import { LEGACY_BOT_VALUE } from '../scheduling/botValues.js';
 import { buttonAgentTurn, confirmationReply, confirmRefusalReason, type ConfirmedAppointment } from '../agentProfile/reminderButton.js';
 
 /**
@@ -22,16 +23,20 @@ import { buttonAgentTurn, confirmationReply, confirmRefusalReason, type Confirme
  * behaves exactly as before.
  */
 
+/** The history entry of a confirmation from the reminder (written by confirmAppointmentTool with
+ *  {"source":"reminder"}; read back by claimN8nAnsweredTap). */
+export const REMINDER_CONFIRM_REASON = 'Confirmada por el cliente desde el recordatorio';
+
 /** A tap is linked only to a registration that follows it this closely (same n8n run: seconds). */
 export const TAP_LINK_WINDOW_MINUTES = 5;
 
 // Per-process counters (a health signal; on globalThis because web routes load this module through
 // the @worker alias, a separate module instance from src/ imports).
 const COUNTERS_KEY = Symbol.for('mai.reminderTaps.counters');
-type Counters = { deferred: number; recordFailures: number; linked: number; linkFailures: number };
+type Counters = { deferred: number; recordFailures: number; linked: number; linkFailures: number; answeredByN8n: number };
 const counters: Counters =
   ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] as Counters | undefined)
-  ?? ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] = { deferred: 0, recordFailures: 0, linked: 0, linkFailures: 0 }) as Counters;
+  ?? ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] = { deferred: 0, recordFailures: 0, linked: 0, linkFailures: 0, answeredByN8n: 0 }) as Counters;
 export function getReminderTapCounters(): Counters {
   return { ...counters };
 }
@@ -93,6 +98,7 @@ export async function linkReminderTap(tenantId: string, conversationId: string, 
             FROM assistant_reminder_taps t2
             JOIN conversations c ON c.id = $2 AND c.tenant_id = $1
            WHERE t2.tenant_id = $1
+             AND t2.outcome = 'deferred'
              AND t2.linked_at IS NULL
              AND t2.thread_namespace = c.n8n_workflow_id
              AND t2.received_at > now() - make_interval(mins => $4)
@@ -110,6 +116,68 @@ export async function linkReminderTap(tenantId: string, conversationId: string, 
     counters.linkFailures += 1;
     logger.warn({ event: 'reminder_tap_link_failed', tenantId, conversationId, err: String(err) },
       'reminder tap could not be linked to its registration — the engine sees a plain «Confirmo»');
+    return null;
+  }
+}
+
+/**
+ * The other way a «Confirmo» can arrive during the bridge: n8n ANSWERED it itself. That happens when
+ * /confirm confirmed as today — it could not read the switch (the bridge's fail-safe), or the switch
+ * flipped to MAI between the confirmation and the registration — so n8n sent its fixed text and then
+ * registered the tap («Inbox: toque del cliente»), and this registration reads MAI.
+ *
+ * The marker is the confirmation itself, written in the same transaction /confirm confirmed in: an
+ * `appointment_confirmed` event by n8n (LEGACY_BOT_VALUE) with the reminder's reason, in the last
+ * TAP_LINK_WINDOW_MINUTES, on an appointment of this client whose booking conversation is this one or
+ * whose contact is this conversation's contact — and that no tap of that appointment accounts for
+ * already (a deferred tap means the ENGINE confirmed it; an earlier claim means it was used). It is
+ * claimed once: a row with outcome 'answered_by_n8n', linked to this message. The caller tells the
+ * engine not to answer. Never throws (a failure is logged; the caller then treats the text as a
+ * normal one — the same as before this check existed).
+ *
+ * Called only after linkReminderTap found no deferred tap, and only while the bridge is active.
+ */
+export async function claimN8nAnsweredTap(
+  tenantId: string,
+  clientId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<LinkedReminderTap | null> {
+  try {
+    const r = await query<{ id: string; appointment_id: string }>(
+      `WITH conv AS (SELECT id, contact_id, n8n_workflow_id FROM conversations WHERE id = $2 AND tenant_id = $1),
+            cand AS (
+              SELECT a.id AS appointment_id, a.client_id, a.contact_id, a.source_conversation_id
+                FROM conv c
+                JOIN appointments a
+                  ON a.tenant_id = $1 AND a.client_id = $3
+                 AND (a.source_conversation_id = c.id OR (c.contact_id IS NOT NULL AND a.contact_id = c.contact_id))
+                JOIN appointment_events e
+                  ON e.tenant_id = $1 AND e.appointment_id = a.id AND e.created_at > now() - make_interval(mins => $5)
+               WHERE e.event_type = 'appointment_confirmed'
+                 AND e.actor_type = $6
+                 AND e.detail->>'reason' = $7
+                 AND NOT EXISTS (
+                   SELECT 1 FROM assistant_reminder_taps t
+                    WHERE t.tenant_id = $1 AND t.appointment_id = a.id
+                      AND t.received_at > e.created_at - make_interval(mins => $5))
+               ORDER BY e.created_at DESC
+               LIMIT 1)
+       INSERT INTO assistant_reminder_taps
+              (tenant_id, client_id, action, source, outcome, thread_namespace, appointment_id, contact_id, conversation_id, linked_message_id, linked_at)
+       SELECT $1, cand.client_id, 'confirm', 'n8n_bridge', 'answered_by_n8n', c.n8n_workflow_id, cand.appointment_id, cand.contact_id, cand.source_conversation_id, $4, now()
+         FROM cand, conv c
+       RETURNING id, appointment_id`,
+      [tenantId, conversationId, clientId, messageId, TAP_LINK_WINDOW_MINUTES, LEGACY_BOT_VALUE, REMINDER_CONFIRM_REASON]);
+    const row = r.rows[0];
+    if (!row) return null;
+    counters.answeredByN8n += 1;
+    logger.warn({ event: 'reminder_tap_answered_by_n8n', tenantId, clientId, tapId: row.id },
+      'reminder «Confirmo» already answered by n8n (confirmed as before) — the engine must not answer it too');
+    return { tapId: row.id, appointmentId: row.appointment_id, action: 'confirm' };
+  } catch (err) {
+    logger.warn({ event: 'reminder_tap_claim_failed', tenantId, conversationId, err: String(err) },
+      'could not check whether n8n already answered a reminder tap');
     return null;
   }
 }

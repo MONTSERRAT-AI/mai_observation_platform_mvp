@@ -15,6 +15,10 @@ import type { MigrationBuilder } from 'node-pg-migrate';
  *  - contact_id / conversation_id: the appointment's contact and booking conversation at tap time,
  *    the two ways the registration that follows is matched (NULL when the appointment is unknown).
  *  - linked_message_id / linked_at: the registered «Confirmo» this tap was matched to (once).
+ *  - outcome: 'deferred' = the bridge handed the tap to the engine (above). 'answered_by_n8n' = n8n
+ *    confirmed and sent its fixed text itself (e.g. /confirm could not read the switch and fell back to
+ *    today's behavior) while the conversation's registration says MAI: the row is written by the
+ *    registration hook, already linked, so the engine does NOT answer that «Confirmo» too.
  */
 export async function up(pgm: MigrationBuilder): Promise<void> {
   pgm.sql(`
@@ -24,6 +28,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
       client_id uuid NOT NULL,
       action text NOT NULL CHECK (action IN ('confirm')),
       source text NOT NULL CHECK (source IN ('n8n_bridge')),
+      outcome text NOT NULL DEFAULT 'deferred' CHECK (outcome IN ('deferred', 'answered_by_n8n')),
       thread_namespace text NOT NULL CHECK (char_length(thread_namespace) BETWEEN 1 AND 256),
       appointment_id uuid NOT NULL,
       contact_id uuid REFERENCES contacts(id) ON DELETE SET NULL,
@@ -37,6 +42,8 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
     );
     CREATE INDEX assistant_reminder_taps_open_idx
       ON assistant_reminder_taps (tenant_id, client_id, received_at DESC) WHERE linked_at IS NULL;
+    CREATE INDEX assistant_reminder_taps_appointment_idx
+      ON assistant_reminder_taps (tenant_id, appointment_id, received_at DESC);
     CREATE UNIQUE INDEX assistant_reminder_taps_message_uniq
       ON assistant_reminder_taps (linked_message_id) WHERE linked_message_id IS NOT NULL;
   `);

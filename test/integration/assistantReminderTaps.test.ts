@@ -7,7 +7,9 @@ import { issueToken } from '../../src/db/repositories/handoffTokens.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { changeAssistantMode } from '../../src/assistant/switch.js';
 import { getReminderTapCounters, planReminderTap, TAP_LINK_WINDOW_MINUTES } from '../../src/assistant/reminderTaps.js';
-import { confirmAppointmentTool, REMINDER_CONFIRM_REASON } from '../../src/tools/scheduling/confirm.js';
+import { confirmAppointmentTool, confirmFromN8nTool, REMINDER_CONFIRM_REASON } from '../../src/tools/scheduling/confirm.js';
+import { assistantRoutingForNamespace, getBridgeCounters } from '../../src/assistant/bridge.js';
+import { registerInboundMessage } from '../../src/messaging/register.js';
 import { buttonAgentTurn, confirmationReply } from '../../src/agentProfile/reminderButton.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow, type Scenario } from './fixtures.js';
 
@@ -29,7 +31,10 @@ import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow, type Sc
  *   - client on mai: 202 → the gate is false → the tap is registered through ① → ① says «human» → no
  *     send is reached; the appointment is NOT confirmed by n8n; the tap is linked to that
  *     registration, and the engine's part (shared confirmAppointmentTool + planReminderTap) confirms
- *     and answers — the fixed text in 'bot', a note and no text when a person is handling it.
+ *     and answers — the fixed text in 'bot', a note and no text when a person is handling it;
+ *   - client on mai but /confirm CANNOT READ THE SWITCH (fail-safe: it confirms as today): 200 → n8n
+ *     sends its fixed text → its registration of the tap reads MAI → the hook answers
+ *     'answered_by_n8n', so the engine does NOT answer that tap too.
  */
 
 type Condition = { leftValue: string; rightValue: unknown; operator: { type: string; operation: string } };
@@ -356,4 +361,89 @@ test('client on mai, unknown appointment id: still deferred (202), recorded with
   assert.equal(human.fixedReply, null);
   assert.equal(human.agentTurn, null);
   assert.match(human.internalNote ?? '', /no se pudo confirmar: no encontramos esa cita en la agenda\. No se envió respuesta automática/);
+});
+
+// ── the fail-safe: /confirm cannot read the switch and confirms as today ───────────────────────
+
+/** n8n's «Inbox: toque del cliente» / ① registration, through the shared registration (the same
+ *  function the route calls), so the engine hook's answer is visible. */
+async function register(c: Ctx, ref: string, wamid: string, text: string, sender: 'user' | 'bot' = 'user') {
+  const r = await registerInboundMessage({
+    tenantId: c.tenantId, clientId: c.clientId, threadNamespace: c.wfRef, conversationRef: ref, sender, text,
+    contentType: 'text', contentDetail: null, externalMessageId: wamid, occurredAt: new Date(), metadata: null, identityLabel: 'whatsapp',
+  });
+  assert.ok(r.ok, JSON.stringify(r));
+  return r;
+}
+/** /confirm with the routing read FAILING for real (the real assistantRoutingForNamespace, whose
+ *  query fails on a malformed tenant → its own fail-safe: n8n answers). */
+async function confirmWithUnreadableSwitch(c: Ctx, appointmentId: string) {
+  const out = await confirmFromN8nTool({ tenantId: c.tenantId, clientId: c.clientId, workflowRef: c.wfRef },
+    { appointmentId, bodyText: '{"source":"reminder"}' },
+    { routing: (_tenant, namespace) => assistantRoutingForNamespace('not-a-uuid', namespace) });
+  assert.ok(out.ok && !out.accepted && !out.created, JSON.stringify(out));
+  return { body: out.body, headers: {}, statusCode: 200, statusMessage: '' }; // what n8n's node sees
+}
+
+test('client on mai, /confirm cannot read the switch: it confirms as today, n8n sends its text — and the engine does NOT answer that tap', async () => {
+  const c = await setup();
+  const ref = '573009990001';
+  const b = await bookedCustomer(c, ref);
+  await putOnMai(c);
+  const failuresBefore = getBridgeCounters().readFailures;
+  const confirmOutput = await confirmWithUnreadableSwitch(c, b.appointmentId);
+  assert.equal(getBridgeCounters().readFailures, failuresBefore + 1, 'the routing read really failed');
+  assert.equal(passes(confirmGate(), confirmOutput), true, 'n8n takes the fixed-text branch and sends it');
+  assert.equal(await apptStatus(c, b.appointmentId), 'confirmed');
+  assert.deepEqual(await taps(c), [], '/confirm itself wrote no tap');
+
+  // «Inbox: toque del cliente»: the registration reads the switch fine → MAI.
+  const tap = await register(c, ref, 'wamid.tap.failsafe', 'Confirmo');
+  assert.equal(tap.assistant.routing.relay, true);
+  assert.deepEqual(tap.assistant.engine, { triggered: false, reason: 'answered_by_n8n', reminderTap: { tapId: (await taps(c))[0].id, appointmentId: b.appointmentId, action: 'confirm' } });
+  const [row] = await query<{ outcome: string; linked_message_id: string; appointment_id: string }>(
+    `SELECT outcome, linked_message_id, appointment_id FROM assistant_reminder_taps WHERE tenant_id=$1`, [c.tenantId]).then((r) => r.rows);
+  assert.deepEqual(row, { outcome: 'answered_by_n8n', linked_message_id: tap.message.id, appointment_id: b.appointmentId });
+
+  // «Inbox: respuesta de confirmación» (bot) and an n8n retry of the tap: nothing for the engine.
+  assert.equal((await register(c, ref, 'wamid.reply.failsafe', '¡Gracias, María!', 'bot')).assistant.engine.reason, 'not_customer_text');
+  assert.equal((await register(c, ref, 'wamid.tap.failsafe', 'Confirmo')).assistant.engine.reason, 'duplicate');
+  // The customer's NEXT text is a normal one: the engine answers it (claimed once only).
+  assert.deepEqual((await register(c, ref, 'wamid.after.failsafe', '¿puedo llegar 10 min antes?')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.equal((await taps(c)).length, 1);
+});
+
+test('the engine\'s own confirmation of a deferred tap is never taken for an n8n answer', async () => {
+  const c = await setup();
+  const ref = '573009990002';
+  const b = await bookedCustomer(c, ref);
+  await putOnMai(c);
+  const r = await tapRun(c, ref, 'wamid.tap.deferred2', b.appointmentId);
+  assert.equal(r.confirmOutput.statusCode, 202);
+  // The engine confirms (same shared tool — today it also stamps «n8n» with the reminder reason).
+  const out = await confirmAppointmentTool({ tenantId: c.tenantId, clientId: c.clientId, workflowRef: c.wfRef }, { appointmentId: b.appointmentId, bodyText: '{"source":"reminder"}' });
+  assert.ok(out.ok);
+  // The customer writes again right away: a normal text for the engine, not «answered by n8n».
+  assert.deepEqual((await register(c, ref, 'wamid.after.deferred2', 'gracias')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.deepEqual((await taps(c)).map((t) => t.linked_message_id === null), [false]);
+});
+
+test('an n8n reminder confirmation older than the window, another customer, or a client on n8n never silences the engine', async () => {
+  const c = await setup();
+  const ref = '573009990003';
+  const b = await bookedCustomer(c, ref);
+  await putOnMai(c);
+  await confirmWithUnreadableSwitch(c, b.appointmentId);
+  // Another customer of the same namespace writes «Confirmo»: not theirs.
+  assert.deepEqual((await register(c, '573009999999', 'wamid.stranger.fs', 'Confirmo')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  // The confirmation is older than the window: not this text's.
+  await query(`UPDATE appointment_events SET created_at = now() - make_interval(mins => $2) WHERE appointment_id=$1`, [b.appointmentId, TAP_LINK_WINDOW_MINUTES + 1]);
+  assert.deepEqual((await register(c, ref, 'wamid.late.fs', 'Confirmo')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.deepEqual(await taps(c), []);
+  // A client on n8n: the hook stops before looking (nothing written, n8n answers as always).
+  const n = await setup();
+  const nb = await bookedCustomer(n, '573009990004');
+  await confirmWithUnreadableSwitch(n, nb.appointmentId);
+  assert.deepEqual((await register(n, '573009990004', 'wamid.n8n.fs', 'Confirmo')).assistant.engine, { triggered: false, reason: 'not_on_mai' });
+  assert.deepEqual(await taps(n), []);
 });
