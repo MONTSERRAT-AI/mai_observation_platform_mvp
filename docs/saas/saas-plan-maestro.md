@@ -119,6 +119,8 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Costo de IA | Incluido en el precio de MAI, con tope de uso. |
 | Costo de Meta | Lo paga el cliente directamente a Meta, con su propio medio de pago. Desde el 2026-10-01 Meta cobra los mensajes de servicio después de 1.000 gratis por número al mes, y sin medio de pago deja de entregarlos. MAI muestra al cliente su consumo del mes y el motor responde en un solo mensaje cuando puede. Tener medio de pago en Meta es requisito de alta. |
 | Regla operativa desde hoy | Nadie activa, desactiva ni edita un workflow de n8n con disparador de WhatsApp hasta la fase 7: al desactivarse, n8n borra la suscripción de la app en Meta y corta la entrada de todos los números. |
+| Dónde corre el motor | En su propio servicio de Railway («engine»), con el mismo código y el mismo repo que Web y Worker. Así, si el motor se cuelga o se queda sin memoria, no se lleva consigo al vigía ni a las alertas, y escala por su cuenta. Se construye así en la pieza 3.4. Decidido el 2026-12-09. |
+| Rotación de los secretos de n8n (2.8) | No se hace. Los receptores de n8n se retiran en la fase 7 y la exposición está limitada a la cuenta de n8n y al Mac de Juan Pablo. A cambio: se borran o cifran las exportaciones locales y se revisa quién tiene acceso a n8n. El mecanismo queda construido por si hace falta. Decidido el 2026-12-09. |
 
 ## Decisiones abiertas
 
@@ -138,12 +140,28 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Pieza 2.3 (función única de registro): PR #156. 59 pruebas de contrato sin editar; 640 de 640 llamadas idénticas en staging; sin diferencia de tiempos.
 - Pieza 2.4 (conexión manual de WhatsApp): PR #157. Número de prueba de MAI «Lista para enviar» en staging; usuario del sistema «MAI Motor» con solo la cuenta MontserratAI; Gallery sin cambios. Primera vez que MAI envía un WhatsApp sin n8n.
 - Siguiente: publicación de staging a main (2.3 y 2.4 más lo que haya en staging), después la 2.5.
+- 2026-12-07: publicación #159 a main con 2.3, 2.4 y el arreglo #158. 923 de 923 sin desacuerdos; ruta de n8n más rápida que la base.
 - Pieza 2.5 (entrada única endurecida): PR a staging. Idempotencia real y efectos independientes en el registro; la entrada nativa registra todo tipo de mensaje por la función única, con remitentes BSUID, anuncios, usuario, ediciones, borrados y estados. En producción, 0 ids repetidos de n8n en 30 días (0 efectos duplicados) y la entrada nativa sin tráfico. Ningún número se movió.
 - 2026-12-07: 2.5 en staging (PR #160). Punto D (PR #161): desvío por número solo para el número de prueba de MAI hacia staging, aplicado a las 23:58 UTC. Meta hizo la comprobación contra la URL de desvío. El primer mensaje real llegó a staging y la conexión de prueba pasó a «conectada»; 0 ejecuciones de n8n desde ese número; Gallery sin cambios. Limpieza en producción del mensaje de prueba del 7 que había caído en los datos de Gallery: 2 mensajes y 1 identidad borrados, la conversación vuelta a su última actividad real.
+- Cierre de la 2.5: Gallery tuvo 0 duplicados en 30 días. Meta verifica la URL del desvío D1 en ~11 s. Limpieza del mensaje de prueba en Gallery: 2 / 1 / 1. **Cerrada**, salvo confirmar el próximo mensaje real de Gallery por n8n (se revisa al inicio de la 2.6).
 - Pieza 2.6 (interruptor por cliente y puente con n8n): PR a staging, migración 1851400000000 (aditiva, sin filas: un cliente sin fila está en n8n). Solo el equipo de MAI ve y cambia el interruptor; cada intento queda auditado, aplicado o rechazado. Sombra se rechaza hasta que exista el motor; MAI exige conexión «lista para enviar» o «conectada» y motor disponible, que en producción no existe hasta la 3.4 (en staging, solo el cliente de prueba de MAI, variable `MAI_ENGINE_TEST_CLIENT_IDS`). Volver a n8n no tiene requisitos. Con el cliente en MAI, las cuatro comprobaciones del workflow de Gallery (registro, re-chequeo, contexto, antes de enviar) reciben «human» y n8n calla, también en ejecuciones en curso; el modo real de la conversación no cambia. Producción: 3 clientes, 0 conexiones manuales.
 - Pieza 2.7 (registro de turnos, alertas, salud y vigía): PR a staging, migración 1851500000000 (aditiva, sin filas). Tablas de turnos listas para la 3.4 (nada escribe en ellas todavía). Alertas con tiempo de espera y correo a los destinatarios de la tabla `ops_alert_recipients`, editable en «Alertas» por los administradores de plataforma y auditada; desde staging nunca se escribe a los destinatarios de un cliente. Sentry para web y worker, solo errores y trazas, con los datos de clientes borrados antes de salir. `/api/health` en staging ya no da 503 por n8n. El vigía revisa cada 5 minutos, solo lectura, el desvío del número de prueba, la suscripción de la app a su cuenta y la suscripción general de la app; en producción queda inerte mientras Meta no esté configurado. La facturación de OpenAI sale del ciclo de ingesta.
+- Pieza 2.7 en staging: PR #164, más el arreglo del doble correo en #165. La alerta de entrada cambiada llegó a los dos destinatarios, sin repetirse, y se cerró sola. Destinatarios en /alertas, editables desde MAI.
 - Piezas 2.8 y 2.9 (un PR a staging, migración 1851600000000, aditiva). **2.8:** el nodo de n8n de respuestas humanas compara la cabecera entera con una sola firma, así que el solapamiento de 24 horas del recordatorio no sirve aquí; decisión del operador: cambio rápido en dos pasos («Preparar clave nueva», que no firma, y «Activar clave nueva»), con las respuestas humanas de los últimos 30 minutos a la vista y auditoría sin secretos. Una respuesta rechazada por la firma queda «No se envió.» con `INVALID_SIGNATURE` y «Reintentar». Ninguno de los dos workflows tiene disparador de WhatsApp; ningún commit de la historia tuvo exportaciones ni los valores. **2.9:** prueba en CI que impide borrar o reescribir `executions` (y las tablas que la borran en cascada) y copia cifrada con verificación y restauración (`npm run executions:backup`, clave `EXECUTIONS_BACKUP_KEY`). Las reglas de retención existentes no tocan el material de la repetición. Guía: `docs/saas/guia-operador-2.8-2.9.md`.
+- Piezas 2.8/2.9 en staging: PR #166. Copia cifrada probada en staging (5.570 filas, sumas de control iguales). Bucket privado mai-executions-backup creado.
+- **Fase 2 completa en staging.** Siguiente: publicación 3 a producción y pasos del operador (variables, destinatarios, rotación de secretos, primera copia).
+- Pieza 3.1 (capa compartida de herramientas): PR #168. 322 pruebas de contrato sin cambios; 736 llamadas reales repetidas, idénticas salvo marcas de tiempo; las herramientas corren fuera de la app web.
 - 2026-12-09: pieza 3.2 en staging (PR #171, migración 1851700000000, aditiva, sin filas). Valor «bot» en el origen de las citas, en quién las creó y en el actor de sus eventos; «n8n» sigue válido. Todos los lectores tratan «n8n» y «bot» como un solo bot a través de `src/scheduling/botValues.ts`, y una prueba guardiana impide filtrar por «n8n» solo. El diseño contaba 12 lectores; son 17 (faltaban la agrupación por origen de las métricas, la cuadrícula de reservas, el reconteo de conversaciones, el script de verificación de métricas, «Reservada por» en la ficha de la cita, la actividad de la Agenda y la franja de citas del Inbox). Comparación en producción, solo lectura: código viejo y nuevo dan lo mismo en los 3 clientes de septiembre a diciembre; 0 filas «bot». Además: desempate por id en las identidades de un contacto (deuda de la 3.1) y Node 22 fijado en el proyecto.
+- 2026-12-09: limpieza de las 2 cuentas del antiguo asistente «Canales» en producción (#170): 0 cuentas de canal.
+- 2026-12-09: publicación #167 a producción con la fase 2 completa (2.5 a 2.9). 958 de 958 conversaciones con dueño; entrada directa sin tráfico; 3 clientes en n8n.
+- 2026-12-09: primera copia cifrada de ejecuciones en producción, verificada: 7.102 filas (2026-06-24 a 2026-12-09), carpeta `private/executions-backup/production/20261209T230121Z-c07e7f46f19534846d605acbb99b7c16`, huella de clave cf392574.
+- 2026-12-09: publicación #159 cerrada tras 23 h: 87 de 87 registros, p95 de 301 ms (antes 733), 933 de 933 conversaciones con dueño, 0 errores.
+- Mientras el desvío D1 esté puesto, el número de prueba no responde. Si se quita, vuelve a entrar al bot de Gallery.
+
+## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
+
+- Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.
+- El escalamiento se identifica hoy por conexión más el `workflow_ref` de n8n. En el motor se identifica por conversación y cliente. También necesita el envío de alertas y emite `conversation.escalated`.
 
 ## Deuda pendiente
 
@@ -151,6 +169,8 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Antes de la repetición (3.5) hay que decidir dónde corre (staging, producción o una base aparte) y limpiar staging, en el saneado del refresh y en la copia que ya está allí.
 
 **Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
+
+**Resueltas en la pieza 3.2 (pedidas para el inicio de la fase 3):** desempate fijo por id en las identidades empatadas en `created_at`, como se hizo con las citas en la #127, y versión de Node del proyecto fijada en 22 (la de CI y producción).
 
 **Para la pieza 3.4 (dejadas por la 2.7):**
 - Escribir cada turno con `src/agentTurns/repository.ts` (crear, pasos, cerrar); la apertura ya exige que el resolvedor dé la conversación al cliente.
@@ -183,6 +203,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Un mensaje simple en un chat ya vinculado no guarda el nombre de usuario de WhatsApp ni el origen.
 - Comparar tiempos de la ruta en producción después de publicar la 2.3 (hoy p50 70 ms y p95 988 ms, con solo 25 muestras).
 - Ordenar por nombre (y luego id) las listas de profesionales que el bot recibe hoy en orden de uuid: el personal de la explicación de disponibilidad y «Staff who do: …» (decisión del operador en la 3.2). La asignación automática no depende de ese orden.
+- Un escalamiento sobre una conversación ya pendiente o humana responde 200 sin revisar el permiso del Inbox.
 
 
 - ~~`/api/health` en staging responde 503 siempre~~ Resuelto en la 2.7: en staging la ingesta de n8n se informa (`ingestion_enforced: false`) pero no da 503.
