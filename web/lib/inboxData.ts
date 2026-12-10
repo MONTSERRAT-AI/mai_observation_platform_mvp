@@ -3,6 +3,7 @@ import { getConversationChannel, listConversationChannels } from "@worker/db/rep
 import {isNativeAssistantConversationAvailable} from '@worker/db/repositories/nativeAssistant.js';
 import { getSessionScope, can, inClientScope, type AccessScope } from "./access";
 import { getClientById } from "@worker/db/repositories/clients.js";
+import { botKey } from "@worker/scheduling/botValues.js";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
 import { listTurnsForConversation } from "@worker/db/repositories/conversationTurns.js";
 import {
@@ -370,7 +371,8 @@ export async function loadInboxThread(
       id: e.id,
       appointmentId: e.appointment_id,
       eventType: e.event_type,
-      actorType: e.actor_type,
+      // saas-3.2: either bot value is ONE bot actor.
+      actorType: botKey(e.actor_type),
       actorName: e.actor_name,
       serviceName: e.service_name,
       startAt: e.start_at.toISOString(),

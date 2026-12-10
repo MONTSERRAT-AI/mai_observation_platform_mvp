@@ -1,4 +1,5 @@
 import { utcToZonedParts, zonedPartsToUtc } from '../scheduling/timezone.js';
+import { isBotValue } from '../scheduling/botValues.js';
 import { customRangeError, localToday as metricsLocalToday, resolveMetricsPeriod, type MetricsPeriod, type PeriodKind, type ResolveOptions } from '../metrics/period.js';
 
 /**
@@ -264,19 +265,19 @@ export const missingPrices = (b: Bucket): number => b.count - b.withPrice;
 
 /* --------------------------------------------------- channels and outcomes -- */
 
-export type Channel = 'n8n' | 'public' | 'team';
+export type Channel = 'bot' | 'public' | 'team';
 /** The five states of decision D3 (src/metrics/sql.ts appointmentStateSql); «completed» = atendida. */
 export type Outcome = 'completed' | 'no_show' | 'unclosed' | 'upcoming' | 'cancelled';
-export const CHANNELS: Channel[] = ['n8n', 'public', 'team'];
+export const CHANNELS: Channel[] = ['bot', 'public', 'team'];
 export const OUTCOMES: Outcome[] = ['completed', 'no_show', 'unclosed', 'upcoming', 'cancelled'];
-export const AUTOMATED: Channel[] = ['n8n', 'public'];
+export const AUTOMATED: Channel[] = ['bot', 'public'];
 
 export type ChannelBuckets = Record<Outcome, Bucket>;
 export type Lens = Record<Channel, ChannelBuckets>;
 
 /** appointments.origin → channel. internal and walk_in are the team (reference only). */
 export function channelOf(origin: string): Channel {
-  if (origin === 'n8n') return 'n8n';
+  if (isBotValue(origin)) return 'bot'; // saas-3.2: either bot value
   if (origin === 'public') return 'public';
   return 'team';
 }
@@ -290,7 +291,7 @@ export function outcomeOf(state: string): Outcome {
 
 export function emptyLens(): Lens {
   const ch = (): ChannelBuckets => ({ completed: EMPTY_BUCKET, no_show: EMPTY_BUCKET, unclosed: EMPTY_BUCKET, upcoming: EMPTY_BUCKET, cancelled: EMPTY_BUCKET });
-  return { n8n: ch(), public: ch(), team: ch() };
+  return { bot: ch(), public: ch(), team: ch() };
 }
 
 /** Fold rows (one per canal × estado) into a Lens. A missing row = 0 measured. */

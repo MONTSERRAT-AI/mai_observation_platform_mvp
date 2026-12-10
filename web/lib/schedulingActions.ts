@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { gateClientModule } from "./clientModuleAccess";
 import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
+import { botKey } from "@worker/scheduling/botValues.js";
 import { isUuid } from "./clientModuleValidation";
 import { createThenMaybeConfirm, type CreateOutcome, type ManualBookingResult } from "./manualBooking";
 import { can, canAccessSchedulingSite, canAccessSchedulingStaff, isSchedulingStaff } from "./access";
@@ -727,10 +728,11 @@ const ACTIVITY_TYPE: Record<string, AppointmentActivityItem["type"]> = {
   appointment_no_show: "no_show",
   manual_note: "note",
 };
+/** saas-3.2: either bot value is the bot ("agent" in the activity list). */
 const ACTIVITY_ACTOR: Record<string, AppointmentActivityItem["actor"]> = {
   agent: "team",
   public: "public",
-  n8n: "agent",
+  bot: "agent",
   system: "system",
 };
 
@@ -808,7 +810,7 @@ export async function listAppointmentActivityAction(
       return {
         id: e.id,
         type: ACTIVITY_TYPE[e.event_type] ?? "other",
-        actor: ACTIVITY_ACTOR[e.actor_type] ?? "system",
+        actor: ACTIVITY_ACTOR[botKey(e.actor_type)] ?? "system",
         at: new Date(e.created_at).toISOString(),
         reason,
         fromStart: moved ? isoOrNull(from.start_at) : null,

@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { withTransaction } from '../db/client.js';
 import type { ActorType, AppointmentRow, AppointmentStatus } from '../db/repositories/scheduling/appointments.js';
+import { isBotValue } from '../scheduling/botValues.js';
 import {
   getOpportunityById,
   type LostReason,
@@ -32,7 +33,7 @@ function actorText(a: PipelineActor): string {
 /** Map a booking actor (appointments.ActorType + user id) to a pipeline actor. */
 export function bookingActor(actorType: ActorType, actorUserId?: string | null): PipelineActor {
   if (actorUserId) return { kind: 'user', userId: actorUserId };
-  if (actorType === 'n8n') return { kind: 'bot' };
+  if (isBotValue(actorType)) return { kind: 'bot' }; // saas-3.2: either bot value
   return { kind: 'system' };
 }
 

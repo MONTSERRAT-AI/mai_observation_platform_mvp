@@ -1,6 +1,7 @@
 import { appointmentErrorResponse, authenticateScheduling, projectSingleAppointment, resolveLabelParams, schedulingError } from "@/lib/schedulingApi";
 import { isUuid } from "@/lib/clientModuleValidation";
 import { transitionStatus } from "@worker/scheduling/booking.js";
+import { LEGACY_BOT_VALUE } from "@worker/scheduling/botValues.js";
 
 /**
  * POST /api/scheduling/v1/appointments/{id}/confirm — MACHINE endpoint.
@@ -51,7 +52,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const result = await transitionStatus("confirmed", {
     tenantId: auth.auth.tenantId,
     appointmentId: id,
-    actorType: "n8n",
+    actorType: LEGACY_BOT_VALUE,
     scopeClientId: auth.auth.clientId,
     reason: body.source === "reminder" ? REMINDER_CONFIRM_REASON : null,
     idempotentRepeat: true,

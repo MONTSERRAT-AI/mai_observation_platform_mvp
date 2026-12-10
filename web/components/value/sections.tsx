@@ -256,14 +256,14 @@ function ConversationFacts({ data, loading, vk }: Common) {
         <span className={s.overline}>INTERVENCIÓN</span>
         <div role="img" aria-label={`${fmtN(sinInt)} ${M("conv_sin_intervencion").toLowerCase()}, ${fmtN(conInt)} ${M("conv_con_intervencion").toLowerCase()}`} className={s.stack}>
           <div className={s.stackInner} style={{ width: loading || tot === 0 ? "0%" : "100%" }}>
-            {sinInt > 0 ? <span {...tipAttr(tipSin, loading)} className={cx(s.seg, s["t-n8n"])} style={{ flexGrow: sinInt, flexBasis: 0 }} /> : null}
+            {sinInt > 0 ? <span {...tipAttr(tipSin, loading)} className={cx(s.seg, s["t-bot"])} style={{ flexGrow: sinInt, flexBasis: 0 }} /> : null}
             {conInt > 0 ? <span {...tipAttr(tipCon, loading)} className={cx(s.seg, s["c-team-pending"])} style={{ flexGrow: conInt, flexBasis: 0 }} /> : null}
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "8px 16px", fontSize: 13.5 }}>
           {(
             [
-              ["conv_sin_intervencion", s["t-n8n"], sinInt],
+              ["conv_sin_intervencion", s["t-bot"], sinInt],
               ["conv_con_intervencion", s["c-team-pending"], conInt],
             ] as const
           ).map(([id, tone, n]) => (

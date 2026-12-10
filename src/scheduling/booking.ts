@@ -29,6 +29,7 @@ import {
   type AppointmentOrigin,
   type ActorType,
 } from '../db/repositories/scheduling/appointments.js';
+import { isBotValue } from './botValues.js';
 import { recordSchedulingEvent } from '../db/repositories/scheduling/events.js';
 import { isImmediateStart } from './immediate.js';
 import { isOnGrid } from './availability.js';
@@ -171,7 +172,7 @@ export interface CreateAppointmentInput {
  * 14:30…). The team in the Agenda («Nueva cita», walk-in, drag / reschedule) may book any
  * minute: their start is checked exactly, under every other rule. */
 export function bookingGridApplies(origin: AppointmentOrigin | ActorType): boolean {
-  return origin === 'n8n' || origin === 'public';
+  return isBotValue(origin) || origin === 'public'; // saas-3.2: either bot value
 }
 
 /** The booking grid of the site an appointment is at (for the off-grid message). */

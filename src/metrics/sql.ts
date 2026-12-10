@@ -9,6 +9,8 @@
  * parameters; a fragment that needs one takes the placeholder text (e.g. "$3") from the caller.
  */
 
+import { BOT_VALUE, BOT_VALUES, botValueSql } from '../scheduling/botValues.js';
+
 /* ───────────────────────────────────────────────────────────────── test data ── */
 
 /**
@@ -75,9 +77,16 @@ export function appointmentNotTestWhere(a: string): string {
 export type AppointmentBasis = 'start' | 'created';
 export const BASIS_COLUMN: Record<AppointmentBasis, string> = { start: 'start_at', created: 'created_at' };
 
-/** Appointment sources. The automation = the WhatsApp bot (origin n8n) + the booking page (public). */
-export const AUTOMATION_ORIGINS = ['n8n', 'public'] as const;
+/** Appointment sources. The automation = the WhatsApp bot (either bot value, saas-3.2:
+ *  src/scheduling/botValues.ts) + the booking page (public). */
+export const AUTOMATION_ORIGINS = [...BOT_VALUES, 'public'] as const;
+
 export const TEAM_ORIGINS = ['internal', 'walk_in'] as const;
+
+/** saas-3.2: the origin as ONE key for grouping — both bot values become 'bot'. */
+export function originGroupSql(col: string): string {
+  return `CASE WHEN ${botValueSql(col)} THEN '${BOT_VALUE}' ELSE ${col} END`;
+}
 
 /**
  * The ONE definition of when a sale "entered" (the cohort of the Pipeline and Campañas): lead_at is

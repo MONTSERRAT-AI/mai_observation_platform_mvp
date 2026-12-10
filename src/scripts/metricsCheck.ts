@@ -24,6 +24,8 @@ const { query, pool } = await import('../db/client.js');
 const m = await import('../db/repositories/metrics.js');
 const { resolveMetricsPeriod } = await import('../metrics/period.js');
 const { AUTOMATION_ORIGINS } = await import('../metrics/sql.js');
+// saas-3.2: the automation universe as a SQL list (both bot values + the booking page).
+const AUTO_IN = `(${AUTOMATION_ORIGINS.map((v) => `'${v}'`).join(', ')})`;
 const { getValueDashboardContext, loadValueDashboard } = await import('../db/repositories/valueDashboard.js');
 const { valuePeriodOf } = await import('../analytics/valueDashboardModel.js');
 const { loadRecountInput, recountConversations } = await import('../metrics/conversationRecount.js');
@@ -55,9 +57,9 @@ const ind = (
             count(*) FILTER (WHERE a.status IN ('scheduled','confirmed') AND a.service_end_at > $5 AND a.start_at >= $3 AND a.start_at < $4) AS proximas,
             COALESCE(SUM((SELECT SUM(p.total) FROM payments p WHERE p.appointment_id = a.id AND p.voided_at IS NULL)) FILTER (WHERE a.start_at >= $3 AND a.start_at < $4), 0) AS cobrado_total,
             COALESCE(SUM((SELECT SUM(l.line_total) FROM payments p JOIN payment_lines l ON l.payment_id = p.id AND l.kind = 'service' WHERE p.appointment_id = a.id AND p.voided_at IS NULL)) FILTER (WHERE a.start_at >= $3 AND a.start_at < $4), 0) AS cobrado_servicios,
-            COALESCE(SUM((SELECT SUM(p.total) FROM payments p WHERE p.appointment_id = a.id AND p.voided_at IS NULL)) FILTER (WHERE a.start_at >= $3 AND a.start_at < $4 AND a.origin IN ('n8n','public')), 0) AS valor_automatizacion,
-            count(*) FILTER (WHERE a.created_at >= $3 AND a.created_at < $4 AND a.origin IN ('n8n','public')) AS reservas_automatizacion,
-            COALESCE(SUM(a.price_snapshot) FILTER (WHERE a.created_at >= $3 AND a.created_at < $4 AND a.origin IN ('n8n','public') AND a.status IN ('scheduled','confirmed') AND a.service_end_at > $5), 0) AS reservado_despues
+            COALESCE(SUM((SELECT SUM(p.total) FROM payments p WHERE p.appointment_id = a.id AND p.voided_at IS NULL)) FILTER (WHERE a.start_at >= $3 AND a.start_at < $4 AND a.origin IN ${AUTO_IN}), 0) AS valor_automatizacion,
+            count(*) FILTER (WHERE a.created_at >= $3 AND a.created_at < $4 AND a.origin IN ${AUTO_IN}) AS reservas_automatizacion,
+            COALESCE(SUM(a.price_snapshot) FILTER (WHERE a.created_at >= $3 AND a.created_at < $4 AND a.origin IN ${AUTO_IN} AND a.status IN ('scheduled','confirmed') AND a.service_end_at > $5), 0) AS reservado_despues
        FROM appointments a LEFT JOIN contacts c ON c.id = a.contact_id
       WHERE a.tenant_id = $1 AND a.client_id = $2 AND NOT ${TEST_APPT}`,
     [tenantId, clientId, w.fromIso, w.toIso, now.toISOString()],
