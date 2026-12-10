@@ -37,6 +37,9 @@ export interface ToolSuccess<B extends ToolBody = ToolBody> {
   ok: true;
   /** A new resource was written (HTTP 201); false/absent = 200. */
   created?: boolean;
+  /** Accepted, handled by someone else later (HTTP 202) — saas-3.4-0: a reminder tap deferred to
+   *  the engine. Never set together with `created`. */
+  accepted?: boolean;
   body: B;
 }
 
@@ -56,6 +59,10 @@ export function toolError(kind: ToolFailureKind, code: string, message: string, 
 
 export function toolOk<B extends ToolBody>(body: B, created = false): ToolSuccess<B> {
   return created ? { ok: true, created: true, body } : { ok: true, body };
+}
+
+export function toolAccepted<B extends ToolBody>(body: B): ToolSuccess<B> {
+  return { ok: true, accepted: true, body };
 }
 
 /** A step that either yields a value or the refusal to return as-is. */

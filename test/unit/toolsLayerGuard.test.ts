@@ -53,7 +53,7 @@ const TOOL_ROUTES: Record<string, string> = {
   'web/app/api/crm/v1/opportunities/qualify/route.ts': 'qualifyOpportunityTool',
   'web/app/api/handoff/v1/escalations/route.ts': 'escalateToHumanTool',
   // saas-3.4-0: the reminder's «Confirmo» (not one of the 13 tools; the engine confirms through it too)
-  'web/app/api/scheduling/v1/appointments/[id]/confirm/route.ts': 'confirmAppointmentTool',
+  'web/app/api/scheduling/v1/appointments/[id]/confirm/route.ts': 'confirmFromN8nTool',
 };
 
 test('the 11 tool routes and /confirm are thin adapters over src/tools', () => {

@@ -892,6 +892,8 @@ export async function mergeContacts(
     await run(`UPDATE payments SET contact_id=$4, updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
     await run(`UPDATE crm_activity_events SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
     await run(`UPDATE meeting_speakers SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
+    // saas-3.4-0: an open reminder tap deferred to the engine keeps matching the surviving contact.
+    await run(`UPDATE assistant_reminder_taps SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
 
     // ID-H §3: consent = the MOST RESTRICTIVE of the two (never widen permission on a merge):
     // opted_out beats unknown beats opted_in.
