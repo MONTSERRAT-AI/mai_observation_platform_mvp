@@ -143,6 +143,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Pieza 2.6 (interruptor por cliente y puente con n8n): PR a staging, migración 1851400000000 (aditiva, sin filas: un cliente sin fila está en n8n). Solo el equipo de MAI ve y cambia el interruptor; cada intento queda auditado, aplicado o rechazado. Sombra se rechaza hasta que exista el motor; MAI exige conexión «lista para enviar» o «conectada» y motor disponible, que en producción no existe hasta la 3.4 (en staging, solo el cliente de prueba de MAI, variable `MAI_ENGINE_TEST_CLIENT_IDS`). Volver a n8n no tiene requisitos. Con el cliente en MAI, las cuatro comprobaciones del workflow de Gallery (registro, re-chequeo, contexto, antes de enviar) reciben «human» y n8n calla, también en ejecuciones en curso; el modo real de la conversación no cambia. Producción: 3 clientes, 0 conexiones manuales.
 - Pieza 2.7 (registro de turnos, alertas, salud y vigía): PR a staging, migración 1851500000000 (aditiva, sin filas). Tablas de turnos listas para la 3.4 (nada escribe en ellas todavía). Alertas con tiempo de espera y correo a los destinatarios de la tabla `ops_alert_recipients`, editable en «Alertas» por los administradores de plataforma y auditada; desde staging nunca se escribe a los destinatarios de un cliente. Sentry para web y worker, solo errores y trazas, con los datos de clientes borrados antes de salir. `/api/health` en staging ya no da 503 por n8n. El vigía revisa cada 5 minutos, solo lectura, el desvío del número de prueba, la suscripción de la app a su cuenta y la suscripción general de la app; en producción queda inerte mientras Meta no esté configurado. La facturación de OpenAI sale del ciclo de ingesta.
 - Piezas 2.8 y 2.9 (un PR a staging, migración 1851600000000, aditiva). **2.8:** el nodo de n8n de respuestas humanas compara la cabecera entera con una sola firma, así que el solapamiento de 24 horas del recordatorio no sirve aquí; decisión del operador: cambio rápido en dos pasos («Preparar clave nueva», que no firma, y «Activar clave nueva»), con las respuestas humanas de los últimos 30 minutos a la vista y auditoría sin secretos. Una respuesta rechazada por la firma queda «No se envió.» con `INVALID_SIGNATURE` y «Reintentar». Ninguno de los dos workflows tiene disparador de WhatsApp; ningún commit de la historia tuvo exportaciones ni los valores. **2.9:** prueba en CI que impide borrar o reescribir `executions` (y las tablas que la borran en cascada) y copia cifrada con verificación y restauración (`npm run executions:backup`, clave `EXECUTIONS_BACKUP_KEY`). Las reglas de retención existentes no tocan el material de la repetición. Guía: `docs/saas/guia-operador-2.8-2.9.md`.
+- 2026-12-09: pieza 3.2 en staging (PR #171, migración 1851700000000, aditiva, sin filas). Valor «bot» en el origen de las citas, en quién las creó y en el actor de sus eventos; «n8n» sigue válido. Todos los lectores tratan «n8n» y «bot» como un solo bot a través de `src/scheduling/botValues.ts`, y una prueba guardiana impide filtrar por «n8n» solo. El diseño contaba 12 lectores; son 17 (faltaban la agrupación por origen de las métricas, la cuadrícula de reservas, el reconteo de conversaciones, el script de verificación de métricas, «Reservada por» en la ficha de la cita, la actividad de la Agenda y la franja de citas del Inbox). Comparación en producción, solo lectura: código viejo y nuevo dan lo mismo en los 3 clientes de septiembre a diciembre; 0 filas «bot». Además: desempate por id en las identidades de un contacto (deuda de la 3.1) y Node 22 fijado en el proyecto.
 
 ## Deuda pendiente
 
@@ -162,6 +163,12 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Si el interruptor no se puede leer, n8n responde: el motor debe cancelar su turno en ese caso (regla R5) para que conteste uno solo.
 - Un workflow de n8n compartido por dos clientes (dueño ambiguo) nunca se silencia; hoy hay 0 en producción.
 
+**Para la pieza 3.4 (dejada por la 3.2):**
+- El motor escribe `BOT_VALUE` («bot») como origen, creador y actor; las rutas de n8n siguen con `LEGACY_BOT_VALUE` («n8n»). Hoy las herramientas de `src/tools/scheduling` fijan «n8n»: deben recibir el valor de quien llama.
+
+**Fase 5 (decisión del operador en la 3.2):**
+- La franja de citas del Inbox dice «Agendada» sin actor para los eventos del bot (el código comparaba con «bot», que nunca existió). Pasar a «Agendada por el bot» es un cambio de una línea en `MessageTranscript.tsx`.
+
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
 - El workflow de Gallery en n8n tiene una rama para el número de prueba de MAI. Con el desvío D ya no le llega nada desde ese número; si se quita D, vuelve a escribir en los datos de Gallery.
@@ -175,6 +182,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 **Versión 2:**
 - Un mensaje simple en un chat ya vinculado no guarda el nombre de usuario de WhatsApp ni el origen.
 - Comparar tiempos de la ruta en producción después de publicar la 2.3 (hoy p50 70 ms y p95 988 ms, con solo 25 muestras).
+- Ordenar por nombre (y luego id) las listas de profesionales que el bot recibe hoy en orden de uuid: el personal de la explicación de disponibilidad y «Staff who do: …» (decisión del operador en la 3.2). La asignación automática no depende de ese orden.
 
 
 - ~~`/api/health` en staging responde 503 siempre~~ Resuelto en la 2.7: en staging la ingesta de n8n se informa (`ingestion_enforced: false`) pero no da 503.
