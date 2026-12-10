@@ -7,6 +7,8 @@ Este documento describe cómo funciona hoy el bot de WhatsApp de Gallery en n8n,
 
 **Privacidad.** No hay secretos, tokens ni claves. Solo aparecen *nombres* de credenciales. Tampoco hay datos de clientes finales (ni nombres, ni teléfonos, ni textos de mensajes): solo cifras agregadas. Los identificadores que sí aparecen son de configuración del negocio: ids de número de Meta, id de sede, ids de workflow.
 
+**Actualización 2026-12-10 (revisión 3.4-0).** El bot de Gallery cambió dos veces después del corte. Lo que este documento dice de los botones del recordatorio quedó desactualizado: §1, §3.1, el diagrama de §3.10, §6.2, A.1 (54 nodos; hoy 65) y la pregunta abierta 1. Lo vigente está en la **sección 12**.
+
 ### Fuentes y método
 
 - **Código:** `origin/main` en el commit `a5524db` (PR #102), que es lo que corre producción. Lo extraje a una copia de solo lectura. La copia de trabajo principal tenía cambios ajenos (archivos `n8n/*` borrados sin confirmar y archivos sin seguimiento que ya existían antes). No la toqué ni la usé como fuente.
@@ -859,6 +861,57 @@ Límites:
 11. **«Segundo número Gallery»** (`1307564932444168`, sin tráfico). ¿Es de Gallery, está activo o ya se puede olvidar?
 12. **Recordatorio asignado a otro cliente.** En MAI, el workflow del recordatorio está asignado a «Juanpabloow's workspace» y no a «Gallery». ¿Es intencional?
 13. **Qué se hace con las 12 ejecuciones colgadas y con los 3 workflows inactivos que tienen trigger de WhatsApp** (riesgo de suscripción, 8.1.5).
+
+## 12. Cambios desde la fase 0 (revisión 3.4-0, 2026-12-10)
+
+Revisión de solo lectura: la API pública de n8n (definiciones y lista de versiones), exportaciones locales identificadas por `versionId` y hora, y la tabla `executions` de producción (solo cifras agregadas). No se escribió nada en n8n, en Meta ni en producción. Ningún archivo de workflow entra al repositorio.
+
+### 12.1 Qué cambió
+
+- **Solo cambió el bot** («Gallery - Visto y escribiendo», `QgFYQ30VWaup56zH`). El handoff, el recordatorio y los demás workflows siguen como en el corte.
+- **Versiones:** `72f3107f` (2026-11-22, la del corte, 54 nodos) → `f60d3659` (2026-12-06 17:34 UTC) → `25725d5f` → `136f9643` (2026-12-07 02:01 UTC, la vigente, 65 nodos). La API de n8n lista versiones, pero no devuelve su contenido.
+- **La copia vigente** es la exportación «Gallery - Visto y escribiendo (21) + botones recordatorio», fuera del repositorio. **`n8n/exports/…(21).json` está una versión atrás** (`f60d3659`, sin los botones).
+
+**Cambio 1 — descripciones de herramientas (2026-12-06).** Solo se agregó texto:
+- a `ver_disponibilidad` y `ver_disponibilidad_barbero`: si la hora pedida no está libre, ofrecer las dos más cercanas del mismo día;
+- a `agendar_cita` y `reprogramar_cita`: si el 409 trae `alternatives`, ofrecer esas horas y no inventar otras.
+
+No cambiaron parámetros, rutas ni nodos. Como las descripciones no quedan en las ejecuciones, el cambio no se puede ver ahí; rige desde que se guardó.
+
+**Cambio 2 — el bot procesa los botones del recordatorio (2026-12-07).** Son los nodos de rem-2 (`n8n/bot-reminder-buttons.md`), pegados a mano. La fase 0 los daba como «no aplicados».
+- Una rama nueva, justo después del trigger («¿Botón del recordatorio?»), separa tres casos:
+  - **«Confirmo»** (`confirm:<id>`): llama a POST `/api/scheduling/v1/appointments/<id>/confirm`.
+    - Si responde **200**, envía un texto fijo sin IA («¡Gracias, {nombre}! Te esperamos a las {hora}.») y registra en el Inbox el toque y la respuesta.
+    - Si responde **otra cosa**, pasa al agente con el motivo del rechazo.
+  - **«Necesito cambiarla»** (`change:<id>`): busca la cita, con la misma llamada de `ver_mis_citas`, y pasa al agente con su contexto.
+  - **Lo demás** sigue el camino de siempre. Los otros tipos que no son texto se siguen descartando.
+- **Producción:**
+  - toques: 78 perdidos entre el 21-nov y el 7-dic; 23 atendidos desde entonces;
+  - «Confirmo»: 18. 16 confirmados con el texto fijo; 2 rechazados (cita no encontrada, cita ya realizada) y pasados al agente;
+  - «Cambiar»: 5, todos al agente.
+  - **1 de las 16 confirmaciones automáticas salió con la conversación en modo humano.**
+
+### 12.2 Qué afecta
+
+- **El quinto camino de envío.** El texto fijo de «Confirmo» se envía **sin ninguna de las cuatro comprobaciones de modo**. Con el interruptor de un cliente en MAI y la entrada todavía en n8n (el puente de la 2.6), n8n confirmaría y respondería, y el motor, disparado por el registro del toque, respondería otra vez. **Dos respuestas.**
+- **Después de mover la entrada (C2)**, la entrada nativa recibe el botón con su contenido, pero el gancho del motor solo atiende texto. Los toques se perderían otra vez.
+- **«Necesito cambiarla» o un «Confirmo» rechazado**, durante el puente, llegan al motor como texto plano («Necesito cambiarla»), sin el contexto de la cita que arma n8n.
+- **La confirmación no estaba en la capa compartida** de herramientas (3.1), y el motor corre fuera de la app web.
+- **Sin efecto:** el registro y su contrato (2.3 y 2.5), las cuatro comprobaciones (mismas condiciones), el prompt (la prueba dorada de la 3.3 da igual) y las demás piezas.
+
+### 12.3 Qué se decidió (operador, 2026-12-10)
+
+- **Toques durante el puente: opción C.**
+  - Mientras el cliente está en MAI, `/confirm` no confirma: guarda el toque para el motor y responde **202**.
+  - n8n lee «no es 200» y toma su otra rama, que registra el toque por la comprobación ①. El puente responde «human», así que **n8n no envía nada**.
+  - El motor confirma con la misma función compartida y responde.
+  - La opción A (editar n8n) queda de respaldo; la B (sin cambios y con una heurística) se descartó.
+- **Con una persona atendiendo** (modo humano o pendiente), el motor confirma la cita, **no envía el texto automático** y deja una nota interna en el Inbox.
+- **El trabajo:**
+  - #179 (vigilancia de los caminos de envío: una prueba falla si aparece un envío nuevo sin comprobación);
+  - #180 (`/confirm` en `src/tools`);
+  - #181 (los textos de los botones portados, con prueba dorada: 7 de 7 turnos del agente y 16 de 16 respuestas iguales en producción);
+  - #182 (la regla del puente, con la tabla `assistant_reminder_taps`).
 
 ---
 
