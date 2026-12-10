@@ -58,6 +58,14 @@ export const ALERT_KINDS = {
     wiredBy: '2.7',
     hint: 'La revisión de salud lleva varios minutos fallando. Abre /api/health para ver qué señal falla.',
   },
+  // ── Wired in 3.4-0 ──────────────────────────────────────────────────────────────────────────
+  bot_workflow_changed: {
+    label: 'Cambió el bot de un cliente en n8n',
+    severity: 'warning',
+    cooldownMinutes: 60,
+    wiredBy: '3.4-0',
+    hint: 'n8n está corriendo otra versión de un workflow que atiende conversaciones. Exporta la versión nueva, revisa qué cambió (scripts/saas/n8n-mode-checks.mjs --compare) y cierra la alerta.',
+  },
   // ── Defined now, wired by the piece that creates their source ──────────────────────────────
   bot_send_failed: { label: 'Envío fallido del bot', severity: 'critical', cooldownMinutes: 60, wiredBy: '3.4 / 4.1', hint: 'Meta rechazó o no confirmó una respuesta del bot.' },
   human_send_failed: { label: 'Envío humano fallido', severity: 'warning', cooldownMinutes: 60, wiredBy: '4.2', hint: 'Un mensaje escrito por el equipo no salió.' },
