@@ -139,6 +139,8 @@ const ROUTES = {
   appointments: { path: '/api/scheduling/v1/appointments', mod: '../../web/app/api/scheduling/v1/appointments/route.js' },
   cancel: { path: '/api/scheduling/v1/appointments/:id/cancel', mod: '../../web/app/api/scheduling/v1/appointments/[id]/cancel/route.js' },
   reschedule: { path: '/api/scheduling/v1/appointments/:id/reschedule', mod: '../../web/app/api/scheduling/v1/appointments/[id]/reschedule/route.js' },
+  // saas-3.4-0: the reminder's «Confirmo» button (n8n's «Confirmar cita (recordatorio)»), not one of the 13 tools
+  confirm: { path: '/api/scheduling/v1/appointments/:id/confirm', mod: '../../web/app/api/scheduling/v1/appointments/[id]/confirm/route.js' },
   lookup: { path: '/api/crm/v1/contacts/lookup', mod: '../../web/app/api/crm/v1/contacts/lookup/route.js' },
   upsert: { path: '/api/crm/v1/contacts/upsert', mod: '../../web/app/api/crm/v1/contacts/upsert/route.js' },
   qualify: { path: '/api/crm/v1/opportunities/qualify', mod: '../../web/app/api/crm/v1/opportunities/qualify/route.js' },
@@ -169,7 +171,7 @@ export interface CallOpts {
   body?: unknown;
   /** Raw body text (overrides `body`). */
   raw?: string;
-  /** Path id for cancel/reschedule (a uuid or `by-time`). */
+  /** Path id for cancel/reschedule (a uuid or `by-time`) and confirm (a uuid). */
   id?: string;
   /** Authorization header: undefined → the full-capability token; null → none. */
   auth?: string | null;
@@ -186,7 +188,7 @@ export interface CallResult {
   effects: NormalizedDiff;
 }
 
-const NEEDS_WF_HEADER: ReadonlySet<RouteName> = new Set(['services', 'staff', 'staffStatus', 'availability', 'appointments', 'cancel', 'reschedule', 'lookup', 'upsert', 'qualify']);
+const NEEDS_WF_HEADER: ReadonlySet<RouteName> = new Set(['services', 'staff', 'staffStatus', 'availability', 'appointments', 'cancel', 'reschedule', 'confirm', 'lookup', 'upsert', 'qualify']);
 
 function buildRequest(c: ToolCtx, route: RouteName, o: CallOpts): Request {
   const method = o.method ?? (o.body !== undefined || o.raw !== undefined ? 'POST' : 'GET');
