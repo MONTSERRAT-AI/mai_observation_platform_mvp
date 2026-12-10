@@ -41,6 +41,10 @@ Estos hechos se confirmaron durante esta fase. Cambian o precisan lo que decía 
 9. **Meta cobra los mensajes de servicio desde el 2026-10-01.** Hay un tramo gratuito de 1.000 por número al mes. Si la cuenta de mensajería no tiene medio de pago, **los mensajes que superan ese tramo no se entregan**. Gallery envía unos 1.300 mensajes del bot al mes. Esto pasa hoy con n8n igual que pasará con el motor (pregunta 17.1).
 10. **n8n llama a OpenAI por la API «Responses»** con `gpt-5.6-luna`, herramientas no estrictas y 2 reintentos (leído de una llamada guardada). Ese modelo sigue publicado por OpenAI y no está marcado como obsoleto. Precio por millón de tokens: 0,20 USD de entrada, 0,02 USD de entrada en caché y 1,20 USD de salida.
 11. **La versión v25.0 de la API de Meta sigue vigente** hasta el 2028-07-29. La actual es v27.0.
+12. **(Corrección de la 3.4-0, 2026-12-10.) El bot de Gallery procesa los botones del recordatorio desde el 2026-12-07** (versión `136f9643`, 65 nodos). Lo que este documento decía (§9.1: «no se procesa ni se descarta») ya no describe a Gallery.
+    - Un «Confirmo» confirma la cita y envía un texto fijo, **por un camino sin comprobación de modo**.
+    - Un «Necesito cambiarla», o un «Confirmo» rechazado, pasa al agente con el contexto de la cita.
+    - Detalle y cifras: `saas-0`, sección 12. Cómo queda el puente: §5.3. Qué hace el motor: §9.1.
 
 ---
 
@@ -333,6 +337,16 @@ Entre los dos hay un **puente**: mientras el interruptor está en MAI y los mens
   El agente vuelve a validar el contexto y lanza un error si `mode` no es `bot`.
 - **Por qué lo cubre todo, y el detalle que importa.** Las comprobaciones ① y ② toman un modo **vacío o ausente** como `bot`. También ocurre cuando la llamada falla, porque esos dos nodos siguen con la salida normal ante un error. Por eso el puente responde un valor **no vacío** distinto de `bot`: `human`, que todo consumidor del contrato ya conoce. Nunca responde vacío ni nulo. Las comprobaciones ③ y ④ son estrictas, así que también las ejecuciones que estén en curso se callan en su siguiente comprobación.
 - **Si MAI falla al responder.** Si la ruta da error o no responde, ① y ② dejan seguir a n8n. Por eso el puente nunca debe hacer fallar el registro: si no puede leer el interruptor, responde el modo real y contesta n8n. El motor de la 3.4 cancela su turno en ese caso (regla R5), para que conteste uno solo.
+- **El quinto camino: «Confirmo» del recordatorio** (corregido en la 3.4-0; antes este documento decía que con el puente «n8n calla»).
+  - Desde el 2026-12-07, el bot envía su texto fijo de confirmación **sin ninguna de las cuatro comprobaciones**: «Confirmar cita (recordatorio)» → «¿Cita confirmada?» (`statusCode === 200`) → envío.
+  - Si `/confirm` respondiera 200 con el cliente en MAI, n8n respondería **y** el motor también.
+  - **Decisión del operador (opción C):** mientras el puente está activo, `/confirm` **no confirma**.
+    1. Guarda el toque (`assistant_reminder_taps`) y responde **202**.
+    2. n8n toma su otra rama, que registra el toque por la comprobación ①. El puente responde `human` y n8n no envía nada.
+    3. El registro queda enlazado al toque, y **el motor confirma** (la misma función compartida, `confirmAppointmentTool`) **y responde** según el modo de la conversación (§9.1).
+  - Si el interruptor no se puede leer, `/confirm` confirma como siempre y contesta n8n.
+  - En producción el puente no existe hasta la 3.4, así que nada cambia.
+  - Una prueba (`n8nSendPaths`) falla si el workflow gana otro envío sin comprobación.
 - **Nada se escribe en n8n.** El puente está hecho del lado de MAI, detrás del interruptor y apagado por defecto.
 
 **Requisitos previos:**
@@ -345,7 +359,7 @@ Entre los dos hay un **puente**: mientras el interruptor está en MAI y los mens
 |---|---|---|---|---|
 | C0 | Revisar el tablero: conexión verde, vigía verde, cola vacía, sombra en verde las últimas 48 h | Agencia (operador) | 5 min | Los atiende n8n, como siempre |
 | C1 | **Interruptor de Gallery → MAI** | Agencia, en MAI | Inmediato | Llegan a n8n → n8n los registra en MAI y calla → **el motor responde** por la conexión de MAI |
-| C2 | **«Mover entrada a MAI»**: MAI pone el desvío en el número de Gallery con el token de la conexión, y lee de vuelta la configuración para confirmarla | Agencia, con un botón en MAI | ~1 min, más la propagación de Meta (NO CONFIRMADO; el botón espera la confirmación) | Durante la propagación, algunos llegan todavía a n8n (puente) y otros ya a MAI. Ningún mensaje queda sin respuesta, y **ninguno se responde dos veces**: el mismo wamid se descarta en el registro, venga por donde venga. |
+| C2 | **«Mover entrada a MAI»**: MAI pone el desvío en el número de Gallery con el token de la conexión, y lee de vuelta la configuración para confirmarla | Agencia, con un botón en MAI | ~1 min, más la propagación de Meta (NO CONFIRMADO; el botón espera la confirmación) | Durante la propagación, algunos llegan todavía a n8n (puente) y otros ya a MAI. Ningún mensaje queda sin respuesta, y **ninguno se responde dos veces**: el mismo wamid se descarta en el registro, venga por donde venga. Un «Confirmo» que llega por n8n tampoco: `/confirm` responde 202 y n8n no envía (corrección de la 3.4-0). Uno que llega por la entrada directa es un mensaje `button`, y el motor de la 3.4 debe atenderlo (§9.1): hoy el gancho solo atiende texto. |
 | C3 | Desde un teléfono de la agencia, escribir al número de Gallery | Agencia | 1 min | El mensaje llega firmado a MAI → la conexión pasa a «conectada» → queda confirmado que la entrada directa funciona |
 | C4 | Vigilar 60 minutos: respuestas, tiempos, alertas | Agencia | 60 min | Normal |
 
@@ -719,10 +733,10 @@ Todo esto va **detrás de su propio interruptor y apagado** hasta que Gallery ha
 | **Imagen** | Queda en el Inbox como «[Imagen]», con su texto si trae; el bot no responde | Se guarda el archivo y se ve en el Inbox. El bot responde breve («¡Gracias! Le paso tu imagen al equipo para que la revise») y escala (`archivo_recibido`). |
 | **Audio** (nota de voz u otro audio) | Queda en el Inbox como «[Audio]»; el bot no responde | Se guarda, se transcribe y **el bot responde al texto transcrito** como si lo hubieran escrito. El Inbox muestra el reproductor con la transcripción debajo. |
 | Video, documento, sticker, ubicación, contacto, reacción | Quedan en el Inbox con su tipo; el bot no responde | Video y documento se guardan y se pueden abrir; los demás se muestran con su tipo y datos (ubicación con enlace al mapa, reacción con su emoji). El bot no responde. |
-| **Botón del recordatorio** | Queda en el Inbox con su texto («Confirmar», «Cambiar») y lo que el botón lleva por dentro; **no se procesa ni se descarta** | Igual. Procesarlo es una decisión pospuesta. |
+| **Botón del recordatorio** (corregido en la 3.4-0) | **Se procesa**, como lo hace el bot de Gallery desde el 2026-12-07. **«Confirmo»:** el motor confirma (`confirmAppointmentTool`, con el motivo del recordatorio); en modo `bot` envía el texto fijo de n8n, sin IA («¡Gracias, {nombre}! Te esperamos a las {hora}.»); si se rechaza, abre un turno del agente con el motivo. Con una persona atendiendo (modo humano o pendiente), confirma, **no envía texto** y deja una nota interna en el Inbox. **«Necesito cambiarla»:** turno del agente con el contexto de la cita. Los textos están portados tal cual en `src/agentProfile/reminderButton.ts`, con prueba dorada. | Igual |
 | Edición o borrado de un mensaje | Se registra como evento del mensaje original | Igual |
 
-Ninguno de estos tipos abre ni alarga un turno mientras los archivos están apagados. Con los archivos encendidos, el audio sí abre turno, porque ya es texto, y la imagen también, para el aviso y el escalamiento.
+Fuera del botón del recordatorio, ninguno de estos tipos abre ni alarga un turno mientras los archivos están apagados. El botón llega por la entrada directa como mensaje `button`, o por n8n como un texto registrado y enlazado al toque (§5.3); en los dos casos el motor lo trata igual. Con los archivos encendidos, el audio sí abre turno, porque ya es texto, y la imagen también, para el aviso y el escalamiento.
 
 ### 9.2 Reproducir audio en el Inbox: veredicto
 
@@ -810,6 +824,9 @@ Lo que se agrega:
   - **Un resultado incierto (caída de red o sin respuesta) no se reintenta**, y queda «sin confirmar» con alerta. Hoy n8n lo devolvía como pasajero y MAI reintentaba, con riesgo de enviar dos recordatorios.
 - **La ventana de 24 horas.** Las plantillas se pueden enviar siempre. El texto libre exige ventana abierta.
 - **Registro en el hilo.** El recordatorio enviado se registra en la conversación del cliente usando el resolvedor de dueño y el espacio de nombres de la conexión. Ya no se usa el «workflow más activo».
+- **Los botones cierran el círculo dentro de MAI** (corrección de la 3.4-0). La respuesta a un toque es la del motor (§9.1), entre por donde entre. Se guardan las dos cosas que hoy hace n8n: el toque queda en el Inbox como mensaje del cliente, y la respuesta como mensaje del bot. Dos diferencias con n8n:
+  - con una persona atendiendo, no se envía el texto automático (decisión del operador, 2026-12-10);
+  - un envío fallido después de confirmar abre la alerta de envío fallido del bot (catálogo de la 2.7). Hoy n8n termina sin respuesta y sin aviso.
 
 ### 10.3 Rotar los dos secretos que están en claro en n8n
 
