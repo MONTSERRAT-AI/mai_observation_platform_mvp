@@ -25,8 +25,8 @@ test('workspace: three columns — conversations, conversation (chat), customer 
 test('workspace: grouped by real state + pending counter (pure mapping)', () => {
   const src = read('components/ClientInboxWorkspace.tsx');
   assert.ok(src.includes('groupConversations('), 'groups via the pure state mapping');
-  // The pending counter is the «Escalado N» state button (tabCounts), shown once in the list.
-  assert.ok(src.includes('tabCounts('), 'shows a pending counter');
+  // The pending counter is the «Escalado N» state button (tabBadgeCounts), shown once in the list.
+  assert.ok(src.includes('tabBadgeCounts('), 'shows a pending counter');
   assert.ok(src.includes('pending'), 'pending counter is surfaced');
 });
 
