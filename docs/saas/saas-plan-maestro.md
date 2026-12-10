@@ -121,6 +121,10 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Regla operativa desde hoy | Nadie activa, desactiva ni edita un workflow de n8n con disparador de WhatsApp hasta la fase 7: al desactivarse, n8n borra la suscripción de la app en Meta y corta la entrada de todos los números. |
 | Dónde corre el motor | En su propio servicio de Railway («engine»), con el mismo código y el mismo repo que Web y Worker. Así, si el motor se cuelga o se queda sin memoria, no se lleva consigo al vigía ni a las alertas, y escala por su cuenta. Se construye así en la pieza 3.4. Decidido el 2026-12-09. |
 | Rotación de los secretos de n8n (2.8) | No se hace. Los receptores de n8n se retiran en la fase 7 y la exposición está limitada a la cuenta de n8n y al Mac de Juan Pablo. A cambio: se borran o cifran las exportaciones locales y se revisa quién tiene acceso a n8n. El mecanismo queda construido por si hace falta. Decidido el 2026-12-09. |
+| «Sobre el negocio» de Gallery v1 (3.3) | Queda como está: concepto, lema, Instagram, sede única y «el servicio a domicilio lo coordina el equipo». Se edita desde MAI cuando exista la pantalla de configuración. Decidido el 2026-12-10. |
+| Dirección de Gallery en MAI (3.3) | La corrige Juan Pablo en MAI (hoy dice «…Chapinero. Bogotra, Colombia»). Gallery v1 sigue usando el texto del prompt de hoy (`legacy_overrides.direccion_sede`); pasar a leerla del dato es de la versión 2. Decidido el 2026-12-10. |
+| Descripciones de las herramientas (3.3) | Pasan al núcleo en la pieza 3.4, junto con las herramientas internas del motor. Núcleo@1 tiene solo el prompt. Decidido el 2026-12-10. |
+| Orden de secciones del diseño (8.0) | Llega con núcleo@2, en la versión 2. Núcleo@1 conserva el orden de hoy, donde las capas van intercaladas, porque es la única forma de que el prompt sea idéntico. Decidido el 2026-12-10. |
 
 ## Decisiones abiertas
 
@@ -157,6 +161,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - 2026-12-09: primera copia cifrada de ejecuciones en producción, verificada: 7.102 filas (2026-06-24 a 2026-12-09), carpeta `private/executions-backup/production/20261209T230121Z-c07e7f46f19534846d605acbb99b7c16`, huella de clave cf392574.
 - 2026-12-09: publicación #159 cerrada tras 23 h: 87 de 87 registros, p95 de 301 ms (antes 733), 933 de 933 conversaciones con dueño, 0 errores.
 - Mientras el desvío D1 esté puesto, el número de prueba no responde. Si se quita, vuelve a entrar al bot de Gallery.
+- 2026-12-10: pieza 3.3 en staging (PR #174, migración 1851800000000, aditiva, sin filas). Versiones de configuración por cliente (`agent_profile_versions`: un borrador y una publicada; publicar es atómico y auditado en `agent_profile_audit`; volver atrás publica una copia de una versión anterior). Núcleo@1 y barbería@1 en código (`src/agentProfile`), armado del prompt, validador de pasos (prueba exhaustiva, 8,7 millones de órdenes) y «Gallery v1». **Prueba dorada en producción, solo lectura: 1.800 de 1.800 turnos idénticos** (todos los del prompt actual, desde el 2026-11-05), salvo las 4 diferencias decididas: las 3 menciones de la base de conocimiento (el diseño contaba 1) y la sección «Sobre el negocio». La base de conocimiento decía que Gallery sí hace domicilios y casi todo era «[CONFIRMAR]». Los horarios y cierres de `/sites` y del motor salen ahora de una sola función. Repetir: `scripts/saas/agent-profile-golden.sh production`.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
@@ -186,6 +191,11 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 **Para la pieza 3.4 (dejada por la 3.2):**
 - El motor escribe `BOT_VALUE` («bot») como origen, creador y actor; las rutas de n8n siguen con `LEGACY_BOT_VALUE` («n8n»). Hoy las herramientas de `src/tools/scheduling` fijan «n8n»: deben recibir el valor de quien llama.
 
+**Para la pieza 3.4 (dejadas por la 3.3):**
+- Las descripciones de las 13 herramientas (menos la de base de conocimiento, que se retira) pasan al núcleo. Hoy llevan escritos el `site_id` de Gallery y los nombres de ejemplo; salen de los datos y de la configuración.
+- Gallery v1 vive en código (`src/agentProfile/galleryV1.ts`); nada la guarda todavía en la base. Se publica para el cliente de Gallery cuando el motor la necesite, con el OK del operador.
+- Cada turno guarda `prompt_hash`, `core_version`, `pack_version` y `config_version_id` del resultado de `assemblePrompt`.
+
 **Fase 5 (decisión del operador en la 3.2):**
 - La franja de citas del Inbox dice «Agendada» sin actor para los eventos del bot (el código comparaba con «bot», que nunca existió). Pasar a «Agendada por el bot» es un cambio de una línea en `MessageTranscript.tsx`.
 
@@ -204,6 +214,8 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Comparar tiempos de la ruta en producción después de publicar la 2.3 (hoy p50 70 ms y p95 988 ms, con solo 25 muestras).
 - Ordenar por nombre (y luego id) las listas de profesionales que el bot recibe hoy en orden de uuid: el personal de la explicación de disponibilidad y «Staff who do: …» (decisión del operador en la 3.2). La asignación automática no depende de ese orden.
 - Un escalamiento sobre una conversación ya pendiente o humana responde 200 sin revisar el permiso del Inbox.
+- Núcleo@2: el orden de secciones del diseño (8.0), los pasos configurables, «usted», varias sedes, la dirección leída del dato y las contradicciones de D6. Cada cambio pasa otra vez la prueba dorada y la repetición.
+- La lista cerrada de motivos de escalamiento (3.3, `src/agentProfile/escalation.ts`) está definida pero núcleo@1 no la usa: Gallery v1 conserva los códigos de hoy.
 
 
 - ~~`/api/health` en staging responde 503 siempre~~ Resuelto en la 2.7: en staging la ingesta de n8n se informa (`ingestion_enforced: false`) pero no da 503.
