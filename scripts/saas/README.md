@@ -9,7 +9,7 @@ also opens the session with `default_transaction_read_only=on`.
 | `owner-equality-check.sql` | 2.1 | Does the conversation-owner resolver (`src/conversations/owner.ts`) give the same client as the old rules, for every reader family? |
 | `owner-column-check.sql` | 2.2 | Do the owner columns on `conversations` (`client_id`, `channel_account_id`, `site_id`) agree with the old rule and with the resolver? |
 | `assistant-mode-check.sql` | 2.6 | How many clients are on n8n / shadow / mai, and how many switch changes were applied or refused. Counts only. Until piece 3.4, production must show `not_on_n8n = 0`. Run with `run-check.sh <env> assistant-mode`. |
-| `n8n-mode-checks.mjs` | 2.6 | Not SQL: reads a local n8n export (read-only) and prints the four «who is answering?» conditions of Gallery's workflow. `--compare` exits 1 if they differ from `test/fixtures/n8nModeChecks.json` (the bridge tests replay that fixture); `--write` refreshes it. |
+| `n8n-mode-checks.mjs` | 2.6, 3.4-0 | Not SQL: reads a local n8n export (read-only) and prints the four «who is answering?» conditions of Gallery's workflow, plus every WhatsApp send with the checks on its paths and, for a send that skips them, its real gates (3.4-0: the reminder «Confirmo» reply, sent only when `/confirm` answers 200). `--compare` exits 1 if they differ from `test/fixtures/n8nModeChecks.json` (the bridge tests and `test/unit/n8nSendPaths.test.ts` replay that fixture); `--write` refreshes it. Source today: the operator's export «Gallery - Visto y escribiendo (21) + botones recordatorio», kept outside the repo. |
 | `test-message-cleanup-check.sql` | 2.5 | Before/after of the 2026-12-07 test-message cleanup (below): 2 / 1 / 1 before, 0 / 0 / 1 after. Run with `run-check.sh <env> test-message-cleanup`. |
 | `meta-wizard-cleanup-check.sql` | — | Before/after of the cleanup of the 2 «Canales» wizard accounts (below): 2 / 2 and 0 references before; 0 / 0 after, `other_*` unchanged. Run with `run-check.sh <env> meta-wizard-cleanup`. |
 
@@ -78,6 +78,13 @@ character. A good result: `identical_both` = `sample`, `unexplained_system_by_se
 Last known result: production 1,800 / 1,800 identical (2026-11-05 18:58 UTC to 2026-12-10), the four
 decided differences in every turn, nothing unexplained. Earlier turns used older versions of the
 prompt and are outside the sample by design (`--since`).
+
+3.4-0 — the reminder's buttons (since 2026-12-07). On a button turn the agent's current message is
+recomputed by MAI (`buttonAgentTurn`, src/agentProfile/reminderButton.ts) from what MAI's routes
+answered in that run, instead of being read from n8n. The `buttons` block counts it against n8n's
+«Contexto del botón», plus the fixed «Confirmo» reply (`confirmationReply` against «Texto de
+confirmación») on runs with no model call. Last known result (2026-12-10): 1,843 / 1,843 prompts;
+buttons 7 / 7 agent turns, 7 / 7 Inbox texts, 16 / 16 replies.
 
 ## Privacy
 

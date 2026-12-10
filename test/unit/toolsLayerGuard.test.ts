@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
  * saas-3.1 guard — the shared tools layer (src/tools) is the ONE home of the logic behind the bot's
  * 13 tools, so the web routes (n8n) and the engine (a separate service) cannot drift apart.
  *  1. src/tools imports nothing web-only (Next, React, server-only, web/, the `@/` alias).
- *  2. The 11 tool routes are thin adapters: they call their tool and reach no repository or engine
+ *  2. The 11 tool routes (and, since 3.4-0, /confirm) are thin adapters: they call their tool and reach no repository or engine
  *     module themselves (that is where a second version of the truth would start).
  *  3. zod is resolved twice (repo root for src/, web/ for the routes' own schemas) — the two lockfiles
  *     must pin the same version, or a validation message could differ between the two callers.
@@ -52,9 +52,11 @@ const TOOL_ROUTES: Record<string, string> = {
   'web/app/api/crm/v1/contacts/upsert/route.ts': 'upsertContactTool',
   'web/app/api/crm/v1/opportunities/qualify/route.ts': 'qualifyOpportunityTool',
   'web/app/api/handoff/v1/escalations/route.ts': 'escalateToHumanTool',
+  // saas-3.4-0: the reminder's «Confirmo» (not one of the 13 tools; the engine confirms through it too)
+  'web/app/api/scheduling/v1/appointments/[id]/confirm/route.ts': 'confirmFromN8nTool',
 };
 
-test('the 11 tool routes are thin adapters over src/tools', () => {
+test('the 11 tool routes and /confirm are thin adapters over src/tools', () => {
   for (const [file, fn] of Object.entries(TOOL_ROUTES)) {
     const src = readFileSync(`${ROOT}${file}`, 'utf8');
     assert.ok(src.includes(`${fn}(`), `${file} calls ${fn}`);

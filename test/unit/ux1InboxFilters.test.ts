@@ -9,7 +9,7 @@ import { dom } from './support/dom.js';
 import { bundleInbox } from '../ui/inbox/build.mjs';
 import { grid, conversations } from '../ui/inbox/fixtures.js';
 import { activeInboxFilters, activeFiltersLabel, flowFilterAvailable } from '../../web/lib/inboxFilters.js';
-import { tabCounts, inTab, INBOX_TABS } from '../../web/lib/inboxPresent.js';
+import { tabBadgeCounts, inTab, INBOX_TABS } from '../../web/lib/inboxPresent.js';
 
 /** ux-1 PR B — Inbox filters: one segmented control with words, chips only for non-default filters. */
 
@@ -52,18 +52,20 @@ test('filter model: only non-default filters are active; one flow is never a fil
   assert.equal(activeFiltersLabel(2), 'Filtros, 2 activos');
 });
 
-test('segmented control: words, one active segment, and each count matches its list', async () => {
+test('segmented control: words, one active segment; Escaladas/Persona count their list, Bot its open 24 h windows, Todas nothing', async () => {
   const host = await workspace();
-  const expected = tabCounts(conversations);
+  const expected = tabBadgeCounts(conversations, new Date(grid.asOf));
   for (const t of INBOX_TABS) {
-    const b = d.getButton(`${t.name}, `, segments(host));
-    assert.match(d.textOf(b), new RegExp(`${t.label}\\s*${expected[t.key]}`), `${t.label} shows its word and count`);
+    const b = t.key === 'all' ? d.getButton('Todas', segments(host)) : d.getButton(`${t.name}, `, segments(host));
+    if (t.key === 'all') assert.equal(d.textOf(b).trim(), 'Todas', 'Todas carries no number');
+    else assert.match(d.textOf(b), new RegExp(`${t.label}\\s*${expected[t.key]}`), `${t.label} shows its word and count`);
+    if (t.key === 'bot') assert.match(b.getAttribute('aria-label')!, /en las últimas 24 h$/, 'the Bot number says what it counts');
     await d.click(b);
     assert.equal(segments(host).querySelectorAll('[aria-pressed="true"]').length, 1, 'exactly one active segment');
     assert.equal(b.getAttribute('aria-pressed'), 'true');
     const rows = host.querySelectorAll('[data-ib-row]').length;
-    assert.equal(rows, conversations.filter((v) => inTab(v.mode, t.key)).length, `${t.label}: the count matches the list`);
-    assert.equal(rows, expected[t.key]);
+    assert.equal(rows, conversations.filter((v) => inTab(v.mode, t.key)).length, `${t.label}: the list is the whole tab`);
+    if (t.key === 'pending' || t.key === 'human') assert.equal(rows, expected[t.key], `${t.label}: the count matches the list`);
   }
 });
 
@@ -78,9 +80,13 @@ test('ux-1b segments: one line each (word + count side by side), short words, no
     // The word and its count share one inline row on the same baseline.
     const row = b.firstElementChild!;
     assert.match(row.className, /items-baseline/);
-    assert.equal(row.children.length, 2);
-    assert.ok(row.children[1].hasAttribute('data-ib-count'));
-    assert.match(row.children[1].className, /text-\[0\.6875rem\]/, 'the count is smaller');
+    if (b.getAttribute('aria-label') === 'Todas') {
+      assert.equal(row.children.length, 1, 'Todas: the word alone');
+    } else {
+      assert.equal(row.children.length, 2);
+      assert.ok(row.children[1].hasAttribute('data-ib-count'));
+      assert.match(row.children[1].className, /text-\[0\.6875rem\]/, 'the count is smaller');
+    }
     // Focus only for the keyboard, neutral; no brand ring, no coloured border, no u-focus.
     assert.match(cls, /focus-visible:outline-focus-neutral/);
     assert.doesNotMatch(cls, /\bu-focus\b|brand|border-(?!line)|ring-/);
@@ -142,4 +148,12 @@ test('Historial and search are kept as they are', async () => {
   const host = await workspace();
   assert.ok(head(host).querySelector('a[href="/clients/test/inbox/escalations"][aria-label="Historial de escalados"]'));
   assert.equal(head(host).querySelector('input[type="search"]')?.getAttribute('placeholder'), 'Buscar contacto o último mensaje');
+});
+
+test('channel filter: an n8n conversation (no channel account) counts under its contact\'s channel', async () => {
+  const { conversationChannelKind } = await import('../../web/lib/inboxFilters.js');
+  assert.equal(conversationChannelKind({ channelAccount: null, channel: 'whatsapp' }), 'whatsapp', 'Gallery via n8n');
+  assert.equal(conversationChannelKind({ channelAccount: { kind: 'instagram' }, channel: 'whatsapp' }), 'instagram', 'the connected account wins');
+  assert.equal(conversationChannelKind({ channelAccount: null, channel: 'email' }), null);
+  assert.equal(conversationChannelKind({ channelAccount: null, channel: null }), null);
 });

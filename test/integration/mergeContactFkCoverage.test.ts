@@ -24,6 +24,7 @@ type S = Awaited<ReturnType<typeof seedScenario>>;
  *  diverges from the live catalog the test fails — forcing merge handling for any new table. */
 const HANDLED = new Set<string>([
   'appointments',
+  'assistant_reminder_taps', // saas-3.4-0: re-pointed
   'attribution_touches',
   'contact_identities',
   'contact_notes',

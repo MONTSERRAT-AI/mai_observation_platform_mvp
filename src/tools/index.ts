@@ -16,6 +16,7 @@
  *   guardar_datos_cliente        upsertContactTool           POST /api/crm/v1/contacts/upsert
  *   marcar_calificado            qualifyOpportunityTool      POST /api/crm/v1/opportunities/qualify
  *   escalar_a_humano             escalateToHumanTool         POST /api/handoff/v1/escalations
+ *   (reminder «Confirmo»)        confirmAppointmentTool      POST /api/scheduling/v1/appointments/{id}/confirm
  *
  * NOT part of a tool: authentication and the module gates. The web routes resolve the scope from the
  * Bearer token + X-Workflow-Ref and refuse a client whose module (scheduling / crm / inbox) is off
@@ -45,3 +46,4 @@ export { upsertContactTool, type UpsertContactInput } from "./crm/upsert.js";
 export { qualifyOpportunityTool, type QualifyOpportunityInput } from "./crm/qualify.js";
 export { escalateToHumanTool, type EscalateInput, type HandoffScope } from "./handoff/escalate.js";
 export type { EscalationMailer } from "./handoff/escalationAlert.js";
+export { confirmAppointmentTool, confirmFromN8nTool, DEFERRED_TO_ASSISTANT, REMINDER_CONFIRM_REASON, type ConfirmAppointmentInput } from "./scheduling/confirm.js";

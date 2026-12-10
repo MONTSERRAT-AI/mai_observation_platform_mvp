@@ -12,9 +12,11 @@ test('staff_name on every appointment object (projection + all single routes)', 
   const api = tools('scheduling/common.ts');
   assert.ok(api.includes('staff_name: staffName'), 'projectAppointment includes staff_name');
   assert.ok(api.includes('export async function projectSingleAppointment'), 'single-appointment projector exists (one staff lookup)');
-  for (const t of ['confirm', 'complete', 'no-show']) {
+  for (const t of ['complete', 'no-show']) {
     assert.ok(web(`app/api/scheduling/v1/appointments/[id]/${t}/route.ts`).includes('projectSingleAppointment('), `${t} uses projectSingleAppointment`);
   }
+  // saas-3.4-0: confirm's logic lives in src/tools/scheduling/confirm.ts
+  assert.ok(tools('scheduling/confirm.ts').includes('projectSingleAppointment(scope, result.value'), 'confirm uses projectSingleAppointment');
   const changes = tools('scheduling/changes.ts');
   assert.equal(changes.match(/projectSingleAppointment\(scope, result\.value/g)?.length, 2, 'cancel + reschedule use projectSingleAppointment');
   const list = tools('scheduling/appointments.ts');
