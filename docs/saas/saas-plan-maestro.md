@@ -173,7 +173,8 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
     - #179 vigilancia de envíos;
     - #180 `/confirm` compartido;
     - #181 textos de los botones, con dorada 7/7 y 16/16;
-    - #182 la regla del puente, migración 1851900000000, aditiva, sin filas.
+    - #182 la regla del puente, migración 1851900000000, aditiva, sin filas;
+    - #184 vigía de versiones de n8n: alerta «Cambió el bot de un cliente en n8n» cuando n8n corre otra versión de un workflow que atiende conversaciones. Usa la misma lista que la sincronización, sin llamadas nuevas. Migración 1852000000000, aditiva; va después de la #182.
   - La copia vigente del bot es la exportación «(21) + botones recordatorio», fuera del repositorio; `n8n/exports/…(21).json` está una versión atrás.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1

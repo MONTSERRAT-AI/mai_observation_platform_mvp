@@ -911,7 +911,8 @@ No cambiaron parámetros, rutas ni nodos. Como las descripciones no quedan en la
   - #179 (vigilancia de los caminos de envío: una prueba falla si aparece un envío nuevo sin comprobación);
   - #180 (`/confirm` en `src/tools`);
   - #181 (los textos de los botones portados, con prueba dorada: 7 de 7 turnos del agente y 16 de 16 respuestas iguales en producción);
-  - #182 (la regla del puente, con la tabla `assistant_reminder_taps`).
+  - #182 (la regla del puente, con la tabla `assistant_reminder_taps`);
+  - #184 (una alerta cuando n8n corre otra versión del bot de un cliente, para que un cambio así no vuelva a pasar inadvertido).
 
 ---
 
