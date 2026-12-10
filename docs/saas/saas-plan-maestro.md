@@ -163,10 +163,40 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Mientras el desvío D1 esté puesto, el número de prueba no responde. Si se quita, vuelve a entrar al bot de Gallery.
 - 2026-12-10: pieza 3.3 en staging (PR #174, migración 1851800000000, aditiva, sin filas). Versiones de configuración por cliente (`agent_profile_versions`: un borrador y una publicada; publicar es atómico y auditado en `agent_profile_audit`; volver atrás publica una copia de una versión anterior). Núcleo@1 y barbería@1 en código (`src/agentProfile`), armado del prompt, validador de pasos (prueba exhaustiva, 8,7 millones de órdenes) y «Gallery v1». **Prueba dorada en producción, solo lectura: 1.800 de 1.800 turnos idénticos** (todos los del prompt actual, desde el 2026-11-05), salvo las 4 diferencias decididas: las 3 menciones de la base de conocimiento (el diseño contaba 1) y la sección «Sobre el negocio». La base de conocimiento decía que Gallery sí hace domicilios y casi todo era «[CONFIRMAR]». Los horarios y cierres de `/sites` y del motor salen ahora de una sola función. Repetir: `scripts/saas/agent-profile-golden.sh production`.
 
+- 2026-12-10: revisión 3.4-0 del bot de Gallery en n8n, solo lectura (`saas-0`, sección 12).
+  - Desde la fase 0 cambió dos veces:
+    - descripciones de cuatro herramientas (2026-12-06);
+    - los botones del recordatorio, procesados por el bot (2026-12-07, versión `136f9643`).
+  - **El diseño estaba mal en un punto:** el «Confirmo» envía su texto fijo sin comprobación de modo, así que el puente habría respondido dos veces.
+  - Decisión del operador: **opción C** (`/confirm` responde 202 y guarda el toque; n8n no envía; el motor confirma y responde). Con una persona atendiendo: confirmar, sin texto, con nota interna.
+  - PR a staging:
+    - #179 vigilancia de envíos;
+    - #180 `/confirm` compartido;
+    - #181 textos de los botones, con dorada 7/7 y 16/16;
+    - #182 la regla del puente, migración 1851900000000, aditiva, sin filas;
+    - #184 vigía de versiones de n8n: alerta «Cambió el bot de un cliente en n8n» cuando n8n corre otra versión de un workflow que atiende conversaciones. Usa la misma lista que la sincronización, sin llamadas nuevas. Migración 1852000000000, aditiva; va después de la #182.
+  - La copia vigente del bot es la exportación «(21) + botones recordatorio», fuera del repositorio; `n8n/exports/…(21).json` está una versión atrás.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.
 - El escalamiento se identifica hoy por conexión más el `workflow_ref` de n8n. En el motor se identifica por conversación y cliente. También necesita el envío de alertas y emite `conversation.escalated`.
+
+## Requisitos para la pieza 3.4 (el motor), salidos de la 3.4-0
+
+- **Modelo:** `gpt-5.6-luna`, con razonamiento «medium» y lo demás por defecto: sin temperatura, sin formato de salida, las iteraciones por defecto del agente de n8n. El historial sale de `/context`, porque el nodo de memoria está apagado.
+- **Herramientas:** las 12 por HTTP (la de base de conocimiento se retira), con las descripciones **de hoy**. Incluyen las frases de alternativas del 2026-12-06. Se toman de la versión vigente (`136f9643`), no de `n8n/exports/…(21).json`.
+- **Botones del recordatorio** (diseño §9.1):
+  - «Confirmo»: confirmar con `confirmAppointmentTool` y `{"source":"reminder"}`.
+    - Modo `bot`: el texto fijo de `confirmationReply`. Si se rechaza, el turno de `buttonAgentTurn`.
+    - Persona atendiendo: sin texto, con nota interna. Lo dice `planReminderTap` (`src/assistant/reminderTaps.ts`).
+  - «Necesito cambiarla»: el turno con el contexto de la cita.
+  - Se registran el toque y la respuesta.
+- **Durante el puente:** `afterInboundRegistered` devuelve `reminderTap` cuando el texto registrado es un toque que `/confirm` dejó al motor. El motor lo confirma y responde con esas reglas.
+- **Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`).
+- **«Necesito cambiarla» o un «Confirmo» rechazado que entran por n8n** llegan como texto plano, sin el contexto de la cita. El motor puede rearmarlo con las citas activas del contacto.
+- **La prueba dorada** de los botones hoy compara con lo que produjo n8n. Con el motor, MAI produce los textos: repetir la comparación sobre los turnos del motor.
+- **Pendiente del operador:** el Inbox no tiene notas internas (los remitentes son solo cliente, bot y agente humano). Propuesta: mostrar la nota en la franja de citas del Inbox, como el evento de confirmación con su motivo. La otra opción es construir notas en la 3.4.
 
 ## Deuda pendiente
 

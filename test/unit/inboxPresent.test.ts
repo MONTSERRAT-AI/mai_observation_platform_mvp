@@ -211,3 +211,20 @@ test('an agent with no name is "Equipo", never "Agent"', () => {
   const p = conversationPreview({ lastMessageSender: 'human_agent', lastMessageText: '.', lastMessageContentType: 'text', assignedAgentName: null } as never);
   assert.equal(p, 'Equipo: .');
 });
+
+test('tab numbers: Bot counts only open Meta 24 h windows; Todas carries none', async () => {
+  const { tabBadgeCounts, tabShowsCount, tabCountLabel } = await import('../../web/lib/inboxPresent.js');
+  const now = new Date();
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const views = [
+    { mode: 'bot' as const, lastUserMessageAt: hoursAgo(4) },
+    { mode: 'bot' as const, lastUserMessageAt: hoursAgo(52) },
+    { mode: 'bot' as const, lastUserMessageAt: null },
+    { mode: 'pending' as const, lastUserMessageAt: hoursAgo(200) },
+  ];
+  assert.deepEqual(tabBadgeCounts(views, now), { all: 4, pending: 1, human: 0, bot: 1 });
+  assert.equal(tabShowsCount('all'), false);
+  assert.equal(tabShowsCount('bot'), true);
+  assert.equal(tabCountLabel('bot', 'Con bot', 1), 'Con bot, 1 en las últimas 24 h');
+  assert.equal(tabCountLabel('all', 'Todas', 4), 'Todas');
+});

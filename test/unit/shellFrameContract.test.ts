@@ -36,6 +36,6 @@ test('the streaming rail placeholder is framed, and skipped on chromeless screen
   // collapsed preference, so its width also matches the rail that streams in after it.
   assert.ok(layout.includes('data-collapsed={sidebarCollapsed ? "true" : "false"}'), 'the placeholder already frames the first paint');
   assert.ok(layout.includes('chromeless ? null'), 'auth / booking never get a placeholder rail');
-  for (const p of ['/login', '/signup', '/logout', '/forgot-password', '/reset-password', '/book/x']) assert.ok(isChromelessPath(p), p);
+  for (const p of ['/login', '/signup', '/logout', '/forgot-password', '/reset-password', '/book/x', '/privacidad']) assert.ok(isChromelessPath(p), p);
   for (const p of ['/', '/clients/x/scheduling/agenda', '/contacts', '/bookings']) assert.ok(!isChromelessPath(p), p);
 });

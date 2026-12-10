@@ -193,6 +193,27 @@ export const INBOX_TABS: ReadonlyArray<{ key: InboxTab; label: string; name: str
   { key: "all", label: "Todas", name: "Todas" },
 ];
 
+/** Which tabs carry a number. Escaladas and Persona are bounded (the 24 h auto-return hands them
+ *  back to the bot). Bot counts only what the bot is handling NOW (see `tabBadgeCounts`). Todas
+ *  would count the whole history, always «99+», so it carries none. */
+export function tabShowsCount(key: InboxTab): boolean {
+  return key !== "all";
+}
+
+/** The numbers the tabs show: like `tabCounts`, except Bot counts only conversations whose Meta
+ *  24 h window is open (the customer wrote in the last 24 h) — what the bot is handling now. */
+export function tabBadgeCounts(views: ReadonlyArray<Pick<InboxConversationView, "mode" | "lastUserMessageAt">>, now: Date): Record<InboxTab, number> {
+  const c = tabCounts(views);
+  c.bot = views.filter((v) => v.mode === "bot" && windowState(v.lastUserMessageAt, now).state === "open").length;
+  return c;
+}
+
+/** The tab's accessible name with its number, saying what the number means. */
+export function tabCountLabel(key: InboxTab, name: string, n: number): string {
+  if (!tabShowsCount(key)) return name;
+  return key === "bot" ? `${name}, ${n} en las últimas 24 h` : `${name}, ${n}`;
+}
+
 export function tabCounts(views: ReadonlyArray<Pick<InboxConversationView, "mode">>): Record<InboxTab, number> {
   const c = { all: views.length, pending: 0, human: 0, bot: 0 };
   for (const v of views) c[v.mode] += 1;

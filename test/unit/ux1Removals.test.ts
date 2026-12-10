@@ -6,8 +6,8 @@ import { buildSections, type NavContext } from '../../web/lib/sectionNav.js';
 import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, systemRoleEffectivePermissions, type SystemRoleKey } from '../../web/lib/permissions/catalog.js';
 
 /**
- * ux-1 PR A — removals: the floating MAI launcher, and Inbox «Canales» / «Plantillas».
- * The work is archived on archive/inbox-channels-templates-2026-11; tables and data stay.
+ * ux-1 PR A — removals: the floating MAI launcher. Inbox «Canales» / «Plantillas» were removed
+ * too and later restored as read-only views (see below); tables and data stay.
  */
 
 const ROOT = resolve(process.cwd());
@@ -40,49 +40,32 @@ function routeExists(pathname: string): boolean {
   return walk(APP, segments);
 }
 
-test('Canales and Plantillas have no page: the routes are gone', () => {
-  assert.equal(existsSync(join(APP, 'clients/[clientId]/inbox/canales')), false);
-  assert.equal(existsSync(join(APP, 'clients/[clientId]/inbox/plantillas')), false);
+// Canales and Plantillas came back (Meta App Review instructions name them): read-only views over
+// the existing connection and catalog. Connecting stays in Ajustes › Conexión de WhatsApp.
+test('Canales and Plantillas have a page again', () => {
+  assert.ok(existsSync(join(APP, 'clients/[clientId]/inbox/canales/page.tsx')));
+  assert.ok(existsSync(join(APP, 'clients/[clientId]/inbox/plantillas/page.tsx')));
 });
 
-test('the only route that could catch /inbox/canales|plantillas 404s them for every role', () => {
-  // /inbox/<segment> falls into the legacy [conversationId] redirect. A non-UUID segment is
-  // notFound() whatever the role (and an unauthorized role or a disabled module is notFound too).
-  const src = read('web/app/clients/[clientId]/inbox/[conversationId]/page.tsx');
-  assert.match(src, /if \(!can\(scope, "inbox\.view", clientId\)\) notFound\(\);/);
-  assert.match(src, /if \(!isUuid\(id\)\) notFound\(\);/);
-  assert.ok(src.indexOf('isUuid(id)') < src.indexOf('getConversationForClient('), 'the slug is rejected before any lookup');
+test('Canales is read-only: no connect wizard, it links to the one place that connects', () => {
+  const src = read('web/components/inbox/ChannelsOverview.tsx');
+  assert.ok(!/use client/.test(src), 'a server component with no actions');
+  assert.match(src, /\/whatsapp`/);
+  assert.equal(existsSync(join(WEB, 'components/inbox/ChannelsPanel.tsx')), false, 'the old onboarding wizard stays archived');
 });
 
-test('nav: no role sees Canales/Plantillas, Inbox is a plain link, and every link has a page', () => {
+test('nav: every role with the Inbox sees Conversaciones · Canales · Plantillas, and every link has a page', () => {
   for (const [name, ctx] of ROLES) {
     const sections = buildSections(ctx);
     const inbox = sections.find((s) => s.id === 'inbox');
     if (inbox) {
-      assert.equal(inbox.kind, 'link', `${name}: Inbox has no submenu`);
-      assert.deepEqual(inbox.pages.map((p) => p.label), ['Conversaciones'], `${name}: only Conversaciones`);
+      assert.equal(inbox.kind, 'group', `${name}: Inbox is a group`);
+      assert.deepEqual(inbox.pages.map((p) => p.label), ['Conversaciones', 'Canales', 'Plantillas'], name);
     }
     for (const s of sections) {
-      for (const p of s.pages) {
-        assert.ok(!/\/inbox\/(canales|plantillas)/.test(p.href), `${name}: ${p.href} is a removed route`);
-        assert.ok(routeExists(p.href), `${name}: «${p.label}» → ${p.href} has no page (dead link)`);
-      }
+      for (const p of s.pages) assert.ok(routeExists(p.href), `${name}: «${p.label}» → ${p.href} has no page (dead link)`);
     }
   }
-});
-
-test('no source in web/ still links to the removed routes', () => {
-  const offenders: string[] = [];
-  const scan = (dir: string) => {
-    for (const e of readdirSync(dir)) {
-      if (e === 'node_modules' || e === '.next') continue;
-      const p = join(dir, e);
-      if (statSync(p).isDirectory()) scan(p);
-      else if (/\.(tsx?|css)$/.test(e) && /\/inbox\/(canales|plantillas)\b/.test(readFileSync(p, 'utf8'))) offenders.push(p.slice(ROOT.length + 1));
-    }
-  };
-  scan(WEB);
-  assert.deepEqual(offenders, []);
 });
 
 test('the floating MAI launcher is not mounted; the mascot artwork is kept', () => {
@@ -108,4 +91,15 @@ test('kept on purpose: tables, the pilot code, the composer pieces and outbound 
   assert.match(read('web/components/Composer.tsx'), /loadQuickReplies/);
   // «Envíos a otras apps» WhatsApp template step keeps its model import.
   assert.match(read('web/components/outbound/stepper/WhatsappStep.tsx'), /@worker\/inboxTemplates\/model\.js/);
+});
+
+test('Canales cards: Activa, Desactivada, Disponible, No disponible', async () => {
+  const { channelCard } = await import('../../web/components/inbox/ChannelsOverview.js');
+  const acc = (kind: 'whatsapp' | 'instagram', state: string) => ({ id: kind + state, kind, label: 'Cuenta', address: '+57 300', state, transport: 'meta', connectedAt: null, disconnectedAt: null, lastVerifiedAt: null, issue: null, onboarding: null }) as never;
+  const on = [{ kind: 'whatsapp', enabled: true, reason: null }, { kind: 'instagram', enabled: false, reason: 'x' }, { kind: 'messenger', enabled: false, reason: 'x' }] as never;
+  assert.equal(channelCard('whatsapp', [acc('whatsapp', 'connected')], on).status, 'active');
+  assert.equal(channelCard('instagram', [acc('instagram', 'disconnected')], on).status, 'inactive');
+  assert.equal(channelCard('whatsapp', [], on).status, 'available');
+  assert.equal(channelCard('whatsapp', [acc('whatsapp', 'never_connected')], on).status, 'available');
+  assert.equal(channelCard('messenger', [], on).status, 'unavailable');
 });
