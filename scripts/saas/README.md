@@ -62,6 +62,23 @@ The first line printed is `default_transaction_read_only = on`.
 Last known results: production 856/856 equal in all five families and 856/856 columns agree
 (2026-12-04, after the 2.2 backfill); staging 609/609.
 
+## `agent-profile-golden.sh` — 3.3: Gallery v1 reproduces today's prompt
+
+```
+scripts/saas/agent-profile-golden.sh production            # every turn since the prompt last changed
+scripts/saas/agent-profile-golden.sh production --limit 200
+```
+
+For each of Gallery's bot turns stored in `executions` (n8n keeps the rendered prompt it sent to the
+model), it assembles the prompt with «Gallery v1» (src/agentProfile) and the business data of that
+turn, undoes the decided differences (src/agentProfile/decisionDiffs.ts) and compares character by
+character. A good result: `identical_both` = `sample`, `unexplained_system_by_section` empty,
+`unexplained_user` = 0, and each decided difference counted once per turn.
+
+Last known result: production 1,800 / 1,800 identical (2026-11-05 18:58 UTC to 2026-12-10), the four
+decided differences in every turn, nothing unexplained. Earlier turns used older versions of the
+prompt and are outside the sample by design (`--since`).
+
 ## Privacy
 
 The output is counts plus, only when something differs, conversation ids. It never prints names,

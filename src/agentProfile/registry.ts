@@ -1,0 +1,29 @@
+import { CORE_V1, type CoreDefinition } from './core/v1.js';
+import { BARBERIA_V1, type VerticalPack } from './packs/barberia.js';
+import type { Vertical } from './schema.js';
+
+/**
+ * saas-3.3 — every core and vertical pack version that exists in code. A published configuration
+ * records the versions it was validated against and is always rendered with THOSE versions, so a
+ * new core never changes a client's prompt until the client publishes against it. A version, once
+ * here, is never edited or removed while a published configuration may point to it.
+ */
+
+export const CORES: Readonly<Record<string, CoreDefinition>> = Object.freeze({ 'core@1': CORE_V1 });
+export const PACKS: Readonly<Record<string, VerticalPack>> = Object.freeze({ 'barberia@1': BARBERIA_V1 });
+
+/** What a new publication is built against. */
+export const CURRENT_CORE = 'core@1';
+export const CURRENT_PACK: Readonly<Record<Vertical, string>> = Object.freeze({ barberia: 'barberia@1' });
+
+export function coreOf(version: string): CoreDefinition {
+  const c = CORES[version];
+  if (!c) throw new Error(`unknown core version ${version}`);
+  return c;
+}
+
+export function packOf(version: string): VerticalPack {
+  const p = PACKS[version];
+  if (!p) throw new Error(`unknown pack version ${version}`);
+  return p;
+}
