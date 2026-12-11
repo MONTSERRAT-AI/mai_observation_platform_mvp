@@ -34,7 +34,8 @@ SELECT
    + (SELECT count(*) FROM native_assistant_charge_reconciliations WHERE channel_account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM native_assistant_delivery_usage WHERE channel_account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM native_assistant_execution_usage WHERE channel_account_id IN (SELECT id FROM t))
-   + (SELECT count(*) FROM native_assistant_jobs WHERE channel_account_id IN (SELECT id FROM t))) AS references_elsewhere,
+   + (SELECT count(*) FROM native_assistant_jobs WHERE channel_account_id IN (SELECT id FROM t))
+   + (SELECT count(*) FROM whatsapp_signup_sessions WHERE account_id IN (SELECT id FROM t))) AS references_elsewhere,
   (SELECT count(*) FROM inbox_channel_accounts WHERE id NOT IN (SELECT id FROM t)) AS other_accounts,
   (SELECT count(*) FROM inbox_channel_onboarding
     WHERE id NOT IN ('63e52d61-ca04-46c1-a033-522672aba966', '5fc0c1ba-7966-41d7-9905-139a655af91a')) AS other_wizard_rows;
