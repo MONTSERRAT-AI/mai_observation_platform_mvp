@@ -72,6 +72,10 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 
 **Camino crítico hasta el cambio de Gallery:** fases 2, 3, sombra y 4A.
 
+**Bloqueantes del cambio de Gallery (fase 7).** Sin esto, Gallery no pasa al motor:
+
+- Responder a los clientes que escriben solo con BSUID, sin número de teléfono. Hoy son el 38 % de los clientes de Gallery, y el motor no les responde: el envío se rechaza con `recipient_unsupported` (3.4c). Decidido por el operador el 2026-12-11.
+
 ## Cómo se prueba, en orden
 
 1. Pruebas automáticas.
@@ -210,7 +214,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - Staging: OpenAI solo para los clientes de `MAI_ENGINE_TEST_CLIENT_IDS`; Meta solo por los números de `STAGING_META_PHONE_ALLOW` y solo hacia los teléfonos de `STAGING_ENGINE_RECIPIENT_ALLOW` (vacía = a nadie), con el «visto» incluido.
   - El cliente de prueba de MAI tiene su propia configuración y sus propios datos de negocio, todos ficticios (decisión del operador, 2026-12-11): `src/agentProfile/testClientV1.ts` y `npm run saas:engine-test-client`, que solo corre en staging y solo para ese cliente.
   - Lo que el servicio «Engine» necesita para enviar: las variables base de Meta (`META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_VERSION`) y `ENCRYPTION_KEY`, más las dos listas de staging. Sin las de Meta, todo turno queda en borrador.
-  - Pendiente para antes de mover a Gallery: enviar a clientes que escriben solo con BSUID (hoy se rechaza, `recipient_unsupported`).
+  - Enviar a clientes que escriben solo con BSUID queda como bloqueante del cambio de Gallery (ver «Fases»); hoy se rechaza con `recipient_unsupported`.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
