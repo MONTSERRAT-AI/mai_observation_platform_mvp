@@ -42,7 +42,7 @@ import { scrubEvent } from './sentryScrub.js';
  *    PATTERN only (never the real path or query).
  */
 
-export type SentryService = 'web' | 'worker';
+export type SentryService = 'web' | 'worker' | 'engine';
 
 // A V8 stack line: "    at fn (/app/src/x.ts:10:5)" or "    at /app/src/x.ts:10:5".
 const V8_LINE = /^\s*at (?:(.+?) \()?(?:file:\/\/)?(.+?):(\d+):(\d+)\)?\s*$/;

@@ -409,7 +409,7 @@ test('client on mai, /confirm cannot read the switch: it confirms as today, n8n 
   assert.equal((await register(c, ref, 'wamid.reply.failsafe', '¡Gracias, María!', 'bot')).assistant.engine.reason, 'not_customer_text');
   assert.equal((await register(c, ref, 'wamid.tap.failsafe', 'Confirmo')).assistant.engine.reason, 'duplicate');
   // The customer's NEXT text is a normal one: the engine answers it (claimed once only).
-  assert.deepEqual((await register(c, ref, 'wamid.after.failsafe', '¿puedo llegar 10 min antes?')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.equal((await register(c, ref, 'wamid.after.failsafe', '¿puedo llegar 10 min antes?')).assistant.engine.triggered, true, 'a normal text: the engine queues its turn (saas-3.4a)');
   assert.equal((await taps(c)).length, 1);
 });
 
@@ -420,11 +420,15 @@ test('the engine\'s own confirmation of a deferred tap is never taken for an n8n
   await putOnMai(c);
   const r = await tapRun(c, ref, 'wamid.tap.deferred2', b.appointmentId);
   assert.equal(r.confirmOutput.statusCode, 202);
+  // saas-3.4a: the deferred tap's registration queued the engine's turn (3.4b confirms and answers it).
+  const [tapRow] = await taps(c);
+  const waiting = (await query<{ inbound_message_ids: string[] }>(`SELECT inbound_message_ids FROM agent_turns WHERE tenant_id=$1 AND status='waiting'`, [c.tenantId])).rows;
+  assert.deepEqual(waiting.map((w) => w.inbound_message_ids), [[tapRow.linked_message_id]]);
   // The engine confirms (same shared tool — today it also stamps «n8n» with the reminder reason).
   const out = await confirmAppointmentTool({ tenantId: c.tenantId, clientId: c.clientId, workflowRef: c.wfRef }, { appointmentId: b.appointmentId, bodyText: '{"source":"reminder"}' });
   assert.ok(out.ok);
   // The customer writes again right away: a normal text for the engine, not «answered by n8n».
-  assert.deepEqual((await register(c, ref, 'wamid.after.deferred2', 'gracias')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.equal((await register(c, ref, 'wamid.after.deferred2', 'gracias')).assistant.engine.triggered, true, 'a normal text: the engine queues its turn (saas-3.4a)');
   assert.deepEqual((await taps(c)).map((t) => t.linked_message_id === null), [false]);
 });
 
@@ -435,10 +439,10 @@ test('an n8n reminder confirmation older than the window, another customer, or a
   await putOnMai(c);
   await confirmWithUnreadableSwitch(c, b.appointmentId);
   // Another customer of the same namespace writes «Confirmo»: not theirs.
-  assert.deepEqual((await register(c, '573009999999', 'wamid.stranger.fs', 'Confirmo')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.equal((await register(c, '573009999999', 'wamid.stranger.fs', 'Confirmo')).assistant.engine.triggered, true, 'a normal text: the engine queues its turn (saas-3.4a)');
   // The confirmation is older than the window: not this text's.
   await query(`UPDATE appointment_events SET created_at = now() - make_interval(mins => $2) WHERE appointment_id=$1`, [b.appointmentId, TAP_LINK_WINDOW_MINUTES + 1]);
-  assert.deepEqual((await register(c, ref, 'wamid.late.fs', 'Confirmo')).assistant.engine, { triggered: false, reason: 'engine_not_built' });
+  assert.equal((await register(c, ref, 'wamid.late.fs', 'Confirmo')).assistant.engine.triggered, true, 'a normal text: the engine queues its turn (saas-3.4a)');
   assert.deepEqual(await taps(c), []);
   // A client on n8n: the hook stops before looking (nothing written, n8n answers as always).
   const n = await setup();

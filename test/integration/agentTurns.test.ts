@@ -98,12 +98,14 @@ test('isolation: only the owning client opens, reads or extends a turn; the data
   await query(`DELETE FROM agent_turns WHERE id=$1`, [id]);
 });
 
-test('one waiting and one running turn per conversation, at most', async () => {
+test('one waiting and one running-or-sending turn per conversation, at most (index widened in 3.4a)', async () => {
   const a = await createTurn({ tenantId: s.tenantId, clientId: s.clientId, conversationId: conv, ...window() });
   await assert.rejects(createTurn({ tenantId: s.tenantId, clientId: s.clientId, conversationId: conv, ...window() }), /agent_turns_one_waiting/);
   await query(`UPDATE agent_turns SET status='running' WHERE id=$1`, [a.id]);
   const b = await createTurn({ tenantId: s.tenantId, clientId: s.clientId, conversationId: conv, ...window() });
-  await assert.rejects(query(`UPDATE agent_turns SET status='running' WHERE id=$1`, [b.id]), /agent_turns_one_running/);
+  await assert.rejects(query(`UPDATE agent_turns SET status='running' WHERE id=$1`, [b.id]), /agent_turns_one_active/);
+  await query(`UPDATE agent_turns SET status='sending' WHERE id=$1`, [a.id]);
+  await assert.rejects(query(`UPDATE agent_turns SET status='running' WHERE id=$1`, [b.id]), /agent_turns_one_active/);
   await query(`DELETE FROM agent_turns WHERE id = ANY($1::uuid[])`, [[a.id, b.id]]);
 });
 

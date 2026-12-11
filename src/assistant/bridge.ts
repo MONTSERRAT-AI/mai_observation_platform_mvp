@@ -3,6 +3,9 @@ import { logger } from '../logger.js';
 import { ownerJoin, resolveNamespaceOwner } from '../conversations/owner.js';
 import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, type AssistantMode } from './mode.js';
 import { claimN8nAnsweredTap, linkReminderTap, type LinkedReminderTap } from './reminderTaps.js';
+import { enqueueInbound } from '../engine/queue.js';
+import { inboundOpensTurn } from '../engine/rules.js';
+import { raiseAlertSafely } from '../alerts/store.js';
 
 /**
  * saas-2.6 — THE N8N BRIDGE («retransmisor mudo», design saas-1 §5.3).
@@ -140,33 +143,60 @@ export interface InboundRegisteredEvent {
   contentType: string;
   deduped: boolean;
   routing: AssistantRouting;
+  /** When the message was registered (the 7-second wait runs from here). Default: now. */
+  registeredAt?: Date;
 }
 
 export type EngineHookResult =
+  /** saas-3.4a: the engine's waiting turn was opened (or pushed to 7 s after this message — R1). */
+  | { triggered: true; turnId: string; extended: boolean; reminderTap?: LinkedReminderTap }
   | { triggered: false; reason: 'not_on_mai' | 'duplicate' | 'not_customer_text' }
   /** saas-3.4-0: a reminder «Confirmo» that n8n already confirmed AND answered (src/assistant/
    *  reminderTaps.ts, claimN8nAnsweredTap). The engine must not answer it too. */
   | { triggered: false; reason: 'answered_by_n8n'; reminderTap: LinkedReminderTap }
-  /** reminderTap (saas-3.4-0): this text is a reminder «Confirmo» the bridge deferred
-   *  (src/assistant/reminderTaps.ts) — the engine confirms it and answers per planReminderTap. */
-  | { triggered: false; reason: 'engine_not_built'; reminderTap?: LinkedReminderTap };
+  /** The turn could not be queued (alert raised): n8n is silent for this client, so a person must look. */
+  | { triggered: false; reason: 'enqueue_failed'; code: string; reminderTap?: LinkedReminderTap };
 
 /**
  * Called once after every registration (n8n route and native entry, via registerInboundMessage).
- * Piece 3.4 enqueues the engine turn HERE (rules R1/R9/R10: only a new customer text opens or
- * extends a turn). Today it decides nothing; its only write links a deferred reminder tap (3.4-0).
+ * saas-3.4a: this is where the engine's turn is queued (src/engine/queue.ts enqueueInbound):
+ *   - only while the bridge is active for the conversation's owner (client on 'mai', engine
+ *     available — never in production, src/assistant/mode.ts);
+ *   - R9: a repeated wamid opens nothing and does not move the wait;
+ *   - R10: only a customer TEXT opens or extends a turn (media, buttons, the bot's own messages: no);
+ *   - a reminder «Confirmo» n8n already answered (answered_by_n8n) opens nothing;
+ *   - a deferred reminder tap (reminderTap) opens the turn like any text; the engine (3.4b) confirms
+ *     and answers per planReminderTap.
+ * Never throws: a failure to queue is logged and alerted (the customer would otherwise get no answer).
+ * Shadow turns (client on 'shadow') are queued by piece 6.1, not here.
  */
 export async function afterInboundRegistered(event: InboundRegisteredEvent): Promise<EngineHookResult> {
-  if (!event.routing.relay) return { triggered: false, reason: 'not_on_mai' };
-  if (event.deduped) return { triggered: false, reason: 'duplicate' };
-  if (event.sender !== 'user' || event.contentType !== 'text') return { triggered: false, reason: 'not_customer_text' };
-  // The only writes here (never throw): linking a deferred reminder tap to its registration, or —
-  // when there is none — claiming a «Confirmo» n8n already answered, so the engine stays silent.
+  if (!event.routing.relay || !event.routing.clientId) return { triggered: false, reason: 'not_on_mai' };
+  const opens = inboundOpensTurn(event);
+  if (!opens.open) return { triggered: false, reason: opens.reason };
+  // The only other writes here (never throw): linking a deferred reminder tap to its registration,
+  // or — when there is none — claiming a «Confirmo» n8n already answered, so the engine stays silent.
   const reminderTap = await linkReminderTap(event.tenantId, event.conversationId, event.messageId);
-  if (reminderTap) return { triggered: false, reason: 'engine_not_built', reminderTap };
-  if (event.routing.clientId) {
+  if (!reminderTap) {
     const answered = await claimN8nAnsweredTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId);
     if (answered) return { triggered: false, reason: 'answered_by_n8n', reminderTap: answered };
   }
-  return { triggered: false, reason: 'engine_not_built' };
+  const tap = reminderTap ? { reminderTap } : {};
+  try {
+    const r = await enqueueInbound({
+      tenantId: event.tenantId, clientId: event.routing.clientId, conversationId: event.conversationId, messageId: event.messageId,
+      registeredAt: event.registeredAt ?? new Date(), kind: 'live', outputMode: 'send',
+    });
+    if (r.ok) return { triggered: true, turnId: r.turnId, extended: r.extended, ...tap };
+    return await enqueueFailed(event, r.code, tap);
+  } catch (err) {
+    return enqueueFailed(event, 'error', tap, err);
+  }
+}
+
+async function enqueueFailed(event: InboundRegisteredEvent, code: string, tap: { reminderTap?: LinkedReminderTap }, err?: unknown): Promise<EngineHookResult> {
+  logger.error({ event: 'engine_enqueue_failed', tenantId: event.tenantId, clientId: event.routing.clientId, conversationId: event.conversationId, code,
+    err: err instanceof Error ? err.message : undefined }, 'engine turn could not be queued');
+  await raiseAlertSafely({ kind: 'turn_failed', tenantId: event.tenantId, clientId: event.routing.clientId, subjectRef: `${event.routing.clientId}:enqueue`, detail: { code: `enqueue_${code}` } });
+  return { triggered: false, reason: 'enqueue_failed', code, ...tap };
 }

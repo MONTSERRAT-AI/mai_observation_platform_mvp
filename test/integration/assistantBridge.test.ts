@@ -291,7 +291,7 @@ test('a repeated wamid on mai is still «not bot», and the engine hook sees it 
   assert.equal(ifPasses(CHECK.gate, again.json, again.json), false);
 });
 
-test('engine hook: decides nothing and writes nothing today (piece 3.4 enqueues turns there)', async () => {
+test('engine hook: queues the engine turn only on mai, never for a duplicate or a bot message', async () => {
   const c = await setup();
   const base = { tenantId: c.tenantId, clientId: c.clientId, threadNamespace: c.wfRef, text: 'hola', contentType: 'text', contentDetail: null, occurredAt: new Date(), metadata: null } as const;
   const onN8n = await registerInboundMessage({ ...base, conversationRef: '573007770001', sender: 'user', externalMessageId: 'wamid.hook.0' });
@@ -303,7 +303,9 @@ test('engine hook: decides nothing and writes nothing today (piece 3.4 enqueues 
   const dup = await registerInboundMessage({ ...base, conversationRef: '573007770001', sender: 'user', externalMessageId: 'wamid.hook.1' });
   const bot = await registerInboundMessage({ ...base, conversationRef: '573007770001', sender: 'bot', externalMessageId: 'wamid.hook.2' });
   assert.ok(fresh.ok && dup.ok && bot.ok);
-  assert.deepEqual(fresh.assistant, { routing: { clientId: c.clientId, mode: 'mai', relay: true }, engine: { triggered: false, reason: 'engine_not_built' } });
+  assert.deepEqual(fresh.assistant.routing, { clientId: c.clientId, mode: 'mai', relay: true });
+  // saas-3.4a: the hook now queues the engine's turn (src/engine/queue.ts).
+  assert.equal(fresh.assistant.engine.triggered, true);
   assert.deepEqual(dup.assistant.engine, { triggered: false, reason: 'duplicate' });
   assert.deepEqual(bot.assistant.engine, { triggered: false, reason: 'not_customer_text' });
 });
