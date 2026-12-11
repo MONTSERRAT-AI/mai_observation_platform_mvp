@@ -66,6 +66,14 @@ export const ALERT_KINDS = {
     wiredBy: '3.4-0',
     hint: 'n8n está corriendo otra versión de un workflow que atiende conversaciones. Exporta la versión nueva, revisa qué cambió (scripts/saas/n8n-mode-checks.mjs --compare) y cierra la alerta.',
   },
+  // ── Wired in saas-ES ────────────────────────────────────────────────────────────────────────
+  signup_attention: {
+    label: 'Alta de WhatsApp requiere atención',
+    severity: 'critical',
+    cooldownMinutes: 60,
+    wiredBy: 'ES',
+    hint: 'Un dueño intentó conectar su WhatsApp con «Conectar WhatsApp» y el alta no terminó (número ya registrado, ruta no confirmada, registro o revisión final fallidos). Abre la conexión del cliente: el historial dice en qué paso quedó.',
+  },
   // ── Defined now, wired by the piece that creates their source ──────────────────────────────
   bot_send_failed: { label: 'Envío fallido del bot', severity: 'critical', cooldownMinutes: 60, wiredBy: '3.4 / 4.1', hint: 'Meta rechazó o no confirmó una respuesta del bot.' },
   human_send_failed: { label: 'Envío humano fallido', severity: 'warning', cooldownMinutes: 60, wiredBy: '4.2', hint: 'Un mensaje escrito por el equipo no salió.' },

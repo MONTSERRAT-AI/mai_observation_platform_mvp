@@ -15,16 +15,18 @@ export interface ConnectionRow {
   connected_at: Date | null; last_verified_at: Date | null; webhook_verified_at: Date | null; issue: string | null;
   origin: 'manual' | 'embedded_signup' | null; connection_type: 'api_only' | 'coexistence'; app_id: string | null;
   token_hint: string | null; token_key_version: number | null; token_expires_at: Date | null; token_scopes: string[] | null;
-  send_verified_at: Date | null; webhook_route: 'app' | 'phone_override';
+  send_verified_at: Date | null; webhook_route: 'app' | 'phone_override' | 'waba_override';
+  /** saas-ES: the PIN MAI generated to register the number (encrypted), and when MAI registered it. */
+  registration_pin_encrypted: string | null; signup_registered_at: Date | null;
   display_phone: string | null; verified_name: string | null; quality_rating: string | null; platform_type: string | null;
   health_checked_at: Date | null; health_token_checked_at: Date | null; health_number_checked_at: Date | null; health_issue: string | null;
   created_at: Date; updated_at: Date;
 }
 
 export interface ConnectionLogRow {
-  id: string; account_id: string; run_id: string; source: 'check' | 'health_token' | 'health_number' | 'test_send';
+  id: string; account_id: string; run_id: string; source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup';
   step: number | null; ok: boolean | null; code: string; reason: string; detail: Record<string, unknown>;
-  created_at: Date; resolved_at: Date | null;
+  created_at: Date; resolved_at: Date | null; actor_user_id?: string | null;
 }
 
 export interface LogInput {

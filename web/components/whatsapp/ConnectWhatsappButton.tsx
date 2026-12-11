@@ -78,9 +78,11 @@ async function post(clientId: string, step: "begin" | "complete" | "cancel", bod
 
 type Notice = { tone: "info" | "fail"; text: string } | null;
 
-export function ConnectWhatsappButton({ clientId, launch, onConnected }: {
+export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "Conectar WhatsApp" }: {
   clientId: string;
   launch: SignupLaunchDTO;
+  /** «Volver a conectar» when an earlier signup of this business did not finish. */
+  label?: string;
   /** After a finished signup. Default: reload the page so the server-built view shows the connection. */
   onConnected?: () => void;
 }) {
@@ -187,7 +189,7 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected }: {
     <div className="flex flex-col gap-2" data-testid="wa-signup">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <Button variant="primary" onClick={start} loading={busy} disabled={busy} data-testid="wa-signup-button">
-          Conectar WhatsApp
+          {label}
         </Button>
         <p className="text-[0.8125rem] text-muted">Se abre una ventana de Meta. Ahí eliges tu negocio y tu número; MAI nunca ve tu contraseña.</p>
       </div>

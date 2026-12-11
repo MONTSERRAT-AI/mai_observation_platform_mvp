@@ -56,6 +56,10 @@ const IMPACT = 'Mientras tanto, MAI no puede responder a tus clientes ni enviarl
 const ACCESS = new Set(['token_invalid', 'token_expired', 'token_other_app', 'token_not_system_user', 'missing_permission', 'waba_not_covered', 'waba_unreadable', 'no_permission']);
 const NUMBER = new Set(['number_other_waba', 'coexistence', 'number_not_cloud_api', 'number_not_connected', 'number_unreadable', 'not_found']);
 const BLOCKED = new Set(['number_blocked', 'account_locked']);
+/** saas-ES: a «Conectar WhatsApp» that did not finish. Nothing changed for the business's customers. */
+const SIGNUP_REGISTERED = new Set(['signup_number_registered']);
+const SIGNUP_PAUSED = new Set(['signup_route_undone', 'signup_route_undo_unconfirmed', 'signup_register_failed']);
+const SIGNUP_IMPACT = 'Tus clientes no notan nada: tu WhatsApp sigue como estaba. El equipo de MAI ya recibió un aviso.';
 
 /** The latest failure's code → plain words. Unknown codes get the general message, never the code. */
 export function ownerAttention(code: string | null | undefined): OwnerAttention {
@@ -64,6 +68,12 @@ export function ownerAttention(code: string | null | undefined): OwnerAttention 
   }
   if (code && BLOCKED.has(code)) {
     return { title: 'Meta frenó los envíos de tu número', what: 'Meta limitó tu número por sus reglas de mensajes. Suele pasar cuando muchos clientes bloquean o reportan mensajes.', impact: IMPACT };
+  }
+  if (code && SIGNUP_REGISTERED.has(code)) {
+    return { title: 'Tu número ya está activo en otra plataforma', what: 'Ese número ya envía mensajes desde otro servicio, así que MAI no lo conectó solo para no interrumpirlo. El equipo de MAI te ayuda a terminar.', impact: SIGNUP_IMPACT };
+  }
+  if (code && SIGNUP_PAUSED.has(code)) {
+    return { title: 'La conexión de tu WhatsApp quedó en pausa', what: 'Meta no confirmó un paso de la conexión, así que MAI la detuvo por seguridad. Puedes volver a intentarlo con la misma cuenta y el mismo número.', impact: SIGNUP_IMPACT };
   }
   if (code && NUMBER.has(code)) {
     return { title: 'Tu número se desconectó de MAI', what: 'Meta desconectó tu número de WhatsApp. A veces pasa por una verificación pendiente o un aviso en tu cuenta de Meta.', impact: IMPACT };
@@ -80,11 +90,14 @@ export interface OwnerConnectionDTO {
   healthCheckedAt: string | null;
   /** Only in phase «attention». */
   attention: OwnerAttention | null;
+  /** saas-ES, phase «setting_up» only: what is left. 'test_send' = checks passed, the Dueño (or MAI)
+   *  sends a test and answers «¿Te llegó?»; 'mai_activation' = it can send, MAI switches the bot on. */
+  nextStep: 'test_send' | 'mai_activation' | null;
 }
 
 export interface ConnectionLogDTO {
   id: string;
-  source: 'check' | 'health_token' | 'health_number' | 'test_send';
+  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup';
   step: number | null;
   /** null = a test send waiting for «¿Te llegó?», or a check that did not run. */
   ok: boolean | null;
@@ -104,7 +117,7 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   appId: string | null;
   origin: 'manual' | 'embedded_signup' | null;
   connectionType: 'api_only' | 'coexistence';
-  webhookRoute: 'app' | 'phone_override';
+  webhookRoute: 'app' | 'phone_override' | 'waba_override';
   /** «…» + the last 4 characters. Never more. */
   tokenHint: string | null;
   tokenExpiresAt: string | null;
@@ -125,8 +138,9 @@ export interface SignupLaunchDTO {
 }
 
 export type ConnectionPageView =
-  /** `signup`: non-null only for the Dueño, with Embedded Signup switched on and no WhatsApp connection yet. */
-  | { viewer: 'owner'; configured: boolean; signupAvailable: boolean; signup: SignupLaunchDTO | null; connections: OwnerConnectionDTO[] }
+  /** `signup`: non-null only for the Dueño, with Embedded Signup switched on and no WhatsApp connection
+   *  yet — or an unfinished signup (`signupResume`), completed on the same connection when retried. */
+  | { viewer: 'owner'; configured: boolean; signupAvailable: boolean; signup: SignupLaunchDTO | null; signupResume: boolean; connections: OwnerConnectionDTO[] }
   | { viewer: 'staff'; configured: boolean; signupAvailable: false; connections: StaffConnectionDTO[]; missingVariables: string[] };
 
 export interface CheckResultDTO {

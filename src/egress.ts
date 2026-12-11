@@ -178,8 +178,9 @@ export function uninstallFetchGuardForTests(): void {
 // STAGING_EGRESS_ALLOW (which would open the host to everyone). Instead:
 //   - `STAGING_META_PHONE_ALLOW` lists the WhatsApp phone-number ids whose connection may call Meta
 //     from staging (exact ids, comma/space separated, empty by default = nothing allowed);
-//   - only `src/connections/graph.ts` calls `fetchForWhatsappConnection`, naming the connection's
-//     phone-number id; the request must go to https://graph.facebook.com and nowhere else.
+//   - only `src/connections/graph.ts` (and, for Embedded Signup's writes, `src/connections/signupGraph.ts`)
+//     call `fetchForWhatsappConnection`, naming the connection's phone-number id; the request must go
+//     to https://graph.facebook.com and nowhere else.
 // Outside staging the host rule still applies (this path only ever talks to the Graph API).
 
 export const META_GRAPH_HOST = 'graph.facebook.com';
