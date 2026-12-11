@@ -191,7 +191,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - El gancho del registro encola el turno.
   - La cola en la base: espera de 7 s, uno a la vez, arriendos con recuperación, punto de confirmación, D1 y D12.
   - El servicio `npm run start:engine` con `/health` y cierre ordenado. Sin agente, no toma turnos; en producción no atiende a ningún cliente.
-  - Hallazgo en la exportación de n8n: después de `escalar_a_humano`, la última comprobación de modo ve «pending» y n8n **no envía** el texto del modelo. En producción, solo lectura: 93 de 99 escalamientos del bot en 90 días no tienen ningún mensaje del bot en los 3 minutos siguientes. El motor hace lo mismo: el turno termina «escalated» sin enviar. El mapa de impacto (§3.4) decía que el bot avisa al cliente al escalar.
+  - Hallazgo en la exportación de n8n: después de `escalar_a_humano`, la última comprobación de modo ve «pending» y n8n **no envía** el texto del modelo. En producción, solo lectura: 93 de 99 escalamientos del bot en 90 días no tienen ningún mensaje del bot en los 3 minutos siguientes. El motor hace lo mismo: el turno termina «escalated» sin enviar. El mapa de impacto (§3.4) decía que el bot avisa al cliente al escalar; corregido después de la 3.4a. Avisarle al cliente queda para la versión 2 (decisión del operador, 2026-12-10).
   - Lo que el servicio necesita: solo `DATABASE_URL` (y `PORT`, que pone Railway). Con eso arranca, responde `/health` y no atiende a nadie.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
@@ -268,6 +268,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Un escalamiento sobre una conversación ya pendiente o humana responde 200 sin revisar el permiso del Inbox.
 - Núcleo@2: el orden de secciones del diseño (8.0), los pasos configurables, «usted», varias sedes, la dirección leída del dato y las contradicciones de D6. Cada cambio pasa otra vez la prueba dorada y la repetición.
 - La lista cerrada de motivos de escalamiento (3.3, `src/agentProfile/escalation.ts`) está definida pero núcleo@1 no la usa: Gallery v1 conserva los códigos de hoy.
+- Cuando el bot pasa la conversación a una persona, avisarle al cliente con un mensaje breve. Hoy no recibe nada: n8n no envía el texto del modelo al escalar, y el motor hace lo mismo para no cambiar lo que ve Gallery (hallazgo de la 3.4a). Es el mismo aviso que ya se decidió para las imágenes (fila «Imágenes» de «Decisiones tomadas»). Decidido por el operador el 2026-12-10.
 
 
 - ~~`/api/health` en staging responde 503 siempre~~ Resuelto en la 2.7: en staging la ingesta de n8n se informa (`ingestion_enforced: false`) pero no da 503.
