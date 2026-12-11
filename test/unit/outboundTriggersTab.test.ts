@@ -234,14 +234,14 @@ test('Eliminar from ⋯: «Volver» returns focus to the row’s ⋯ (not <body>
   await d.click(d.getButton('Volver', dialog()!));
   await d.flush();
   assert.equal(dialog(), null);
-  assert.equal(document.activeElement, menuBtn('Uno'), 'focus back on the row’s ⋯');
+  await d.expectFocus(() => menuBtn('Uno'), 'focus back on the row’s ⋯');
 
   await d.click(menuBtn('Uno'));
   await d.click(item('Eliminar'));
   await d.click(d.getButton('Eliminar', dialog()!));
   await d.flush();
   assert.doesNotMatch(d.textOf(host.querySelector('table')), /Uno/);
-  assert.equal(document.activeElement, menuBtn('Dos'), 'focus on the neighbouring row’s ⋯');
+  await d.expectFocus(() => menuBtn('Dos'), 'focus on the neighbouring row’s ⋯');
 });
 
 test('deleting the last automation lands focus on «Nueva automatización»', async () => {
@@ -254,7 +254,7 @@ test('deleting the last automation lands focus on «Nueva automatización»', as
   await d.click(d.all<HTMLButtonElement>('[role="menuitem"]').find((b) => d.textOf(b) === 'Eliminar')!);
   await d.click(d.getButton('Eliminar', document.querySelector('[role="alertdialog"]')!));
   await d.flush();
-  assert.equal(document.activeElement, d.getButton('Nueva automatización', host));
+  await d.expectFocus(() => d.findButton('Nueva automatización', host), 'focus on «Nueva automatización»');
 });
 
 test('clicking the «Activa» word toggles the switch, it does not open the editor', async () => {
@@ -296,14 +296,14 @@ test('the switch stays focusable while its request is in flight (aria-busy, not 
   await d.click(sw());
   assert.equal(sw().getAttribute('aria-busy'), 'true');
   assert.equal(sw().disabled, false);
-  assert.equal(document.activeElement, sw(), 'focus did not fall to <body>');
+  await d.expectFocus(sw, 'focus did not fall to <body>');
   await d.click(sw()); // ignored while busy
   assert.equal(posts.length, 1, 'no second request while busy');
   release();
   await d.flush();
   assert.equal(sw().getAttribute('aria-busy'), null);
   assert.equal(sw().checked, false);
-  assert.equal(document.activeElement, sw());
+  await d.expectFocus(sw, 'focus stays on the switch');
 });
 
 test('load error shows Reintentar that reloads the triggers', async () => {
