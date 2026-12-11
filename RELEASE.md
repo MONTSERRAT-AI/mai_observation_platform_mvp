@@ -55,14 +55,23 @@ git merge origin/main        # on a conflict in RELEASE.md / CLAUDE.md, keep mai
 
 Then open a PR to `staging` and merge it on green CI.
 
-## What needs the operator's OK (confirmed by the operator, 2026-12-10)
+## What needs the operator's OK (confirmed by the operator, 2026-12-10; CI configuration added 2026-12-11)
 
-- **Only tests or documentation:** a PR that touches nothing but tests (`test/`, including
-  fixtures and snapshots) or documentation (`docs/`, `*.md`) may be merged into `staging` on green
-  CI (unit, build and integration), with a merge commit and `--match-head-commit`, **without
-  asking first**. Tell the operator right after: the PR, what changed, and the staging commit.
+- **Only tests, documentation or CI configuration:** a PR that touches nothing but tests (`test/`,
+  including fixtures and snapshots), documentation (`docs/`, `*.md`) or CI configuration (see
+  below) may be merged into `staging` on green CI (unit, build and integration), with a merge
+  commit and `--match-head-commit`, **without asking first**. Tell the operator right after: the
+  PR, what changed, and the staging commit.
+- **What counts as CI configuration:** the files under `.github/` (workflows) and the CI-only
+  test-run scripts in `package.json` (the `test:*:ci` entries), e.g. test concurrency or memory
+  limits. It does **not** include dependencies, the build/start scripts, Railway or deploy
+  settings, or secrets.
+- **CI changes that weaken the gate still need the OK:** removing, skipping or making optional a
+  check (unit, build or integration) or any tests, `continue-on-error`, or changing when CI runs
+  on PRs to `staging`/`main`. Green CI is what allows the merges above, so lowering it is not
+  "configuration".
 - **Everything else needs the operator's OK before merging:** any code change (`src/`, `web/`,
-  `scripts/`, configuration, CI workflows, dependencies), any migration, and any promotion to
+  `scripts/`, other configuration, dependencies), any migration, and any promotion to
   production. CI being green is never enough on its own.
 - **The rule files are not "documentation" here:** a change to `RELEASE.md`, `CLAUDE.md` or
   `AGENTS.md` also needs the operator's OK, so no session can widen its own permissions.
