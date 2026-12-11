@@ -1,5 +1,6 @@
 import { LLM_PRICES, priceKeyFor, type ModelPrice } from '../analytics/llmPricing.js';
 import type { AssembledTool } from '../agentProfile/assemble.js';
+import { fetchForEngineModel, isEgressBlockedError } from '../egress.js';
 
 /**
  * saas-3.4b — THE model provider (design saas-1 §7.1–7.2, appendix C-1). The engine talks to «a
@@ -13,6 +14,9 @@ import type { AssembledTool } from '../agentProfile/assemble.js';
  *
  * Rate limits (§7.2): a 429 or 503 honours Retry-After with a small random margin, at most 2 retries,
  * and only while the turn's budget allows the wait. A quota or billing error is never retried.
+ *
+ * saas-3.4c: every call goes through src/egress.ts `fetchForEngineModel` with the turn's client — in
+ * staging only MAI_ENGINE_TEST_CLIENT_IDS reach the OpenAI API.
  */
 
 export const ENGINE_MODEL = Object.freeze({
@@ -54,6 +58,8 @@ export interface ModelRequest {
   timeoutMs: number;
   /** Aborts the call (the engine's shutdown or a lost lease). */
   signal?: AbortSignal;
+  /** saas-3.4c: the turn's client (the staging egress rule allows only the test clients). */
+  clientId: string;
 }
 
 export interface ModelResponse {
@@ -77,6 +83,7 @@ export type ModelErrorCode =
   | 'bad_request' // 400: our request
   | 'server' // 5xx
   | 'network'
+  | 'blocked' // saas-3.4c: the staging egress rule refused the call (not the test client)
   | 'bad_response'; // 200 that is not a Responses object
 
 export class ModelCallError extends Error {
@@ -124,6 +131,7 @@ export interface OpenAIProviderOptions {
   /** Default https://api.openai.com/v1 (tests point it at a local server). */
   baseUrl?: string;
   model?: string;
+  /** Tests only: replaces the egress door (src/egress.ts fetchForEngineModel). */
   fetchImpl?: typeof fetch;
   /** Tests: deterministic waits. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -188,7 +196,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
   readonly id = 'openai' as const;
   readonly model: string;
   private readonly baseUrl: string;
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl: typeof fetch | null;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly random: () => number;
   private readonly now: () => number;
@@ -197,7 +205,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
     if (!opts.apiKey) throw new Error('OpenAIResponsesProvider needs an API key');
     this.model = opts.model ?? ENGINE_MODEL.model;
     this.baseUrl = (opts.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
-    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.fetchImpl = opts.fetchImpl ?? null;
     this.sleep = opts.sleep ?? sleepFor;
     this.random = opts.random ?? Math.random;
     this.now = opts.now ?? Date.now;
@@ -221,13 +229,16 @@ export class OpenAIResponsesProvider implements ModelProvider {
       const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
       let res: Response;
       try {
-        res = await this.fetchImpl(`${this.baseUrl}/responses`, {
+        const init: RequestInit = {
           method: 'POST',
           headers: { authorization: `Bearer ${this.opts.apiKey}`, 'content-type': 'application/json' },
           body,
           signal,
-        });
+        };
+        const url = `${this.baseUrl}/responses`;
+        res = this.fetchImpl ? await this.fetchImpl(url, init) : await fetchForEngineModel(url, init, req.clientId);
       } catch (err) {
+        if (isEgressBlockedError(err)) throw new ModelCallError('blocked', 'model call blocked by the staging egress rule', null, null, attempt);
         if (req.signal?.aborted) throw new ModelCallError('aborted', 'aborted', null, null, attempt);
         if (timeout.aborted) throw new ModelCallError('timeout', 'model call timed out', null, null, attempt);
         throw new ModelCallError('network', err instanceof Error ? err.message : String(err), null, null, attempt);

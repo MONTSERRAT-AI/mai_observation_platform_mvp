@@ -49,6 +49,8 @@ export interface EngineRuntimeOptions {
   pollMs?: number;
   /** Sweeps (expired leases, stuck turns, slow responses) run at most this often. */
   sweepMs?: number;
+  /** R4: renew «escribiendo» this often while the agent works (tests shorten it). */
+  typingRenewMs?: number;
 }
 
 export interface EngineHealth {
@@ -92,6 +94,7 @@ export class EngineRuntime {
       clientConcurrency: ENGINE_RULES.clientConcurrency,
       pollMs: 1_000,
       sweepMs: 30_000,
+      typingRenewMs: ENGINE_RULES.typingRenewMs,
       ...opts,
     };
     this.startedAt = opts.clock.now();
@@ -285,7 +288,27 @@ export class EngineRuntime {
         step: async (s) => { await appendStep({ ...s, tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: seq++ }); },
         outputMode: this.outputModeOf(turn),
       };
-      const result = await this.o.agent.run(ctx);
+      // R4: «visto» + «escribiendo» while the agent works (send mode only), renewed before Meta turns
+      // it off at 25 s. Each attempt is a step; a failure never stops the turn.
+      const presence = ctx.outputMode === 'send' && this.o.sender?.presence ? this.o.sender : null;
+      const showPresence = async () => {
+        const started = clock.now();
+        const r = await presence!.presence!({ turn }).catch(() => ({ ok: false as const, code: 'presence_error' }));
+        await ctx.step({ kind: 'send', name: 'whatsapp.read_typing', startedAt: started, durationMs: clock.now().getTime() - started.getTime(),
+          ok: r.ok, errorCode: r.ok ? null : r.code }).catch(() => undefined);
+      };
+      let typingTimer: NodeJS.Timeout | null = null;
+      if (presence) {
+        await showPresence();
+        typingTimer = setInterval(() => { void showPresence(); }, this.o.typingRenewMs);
+        typingTimer.unref?.();
+      }
+      let result: AgentResult;
+      try {
+        result = await this.o.agent.run(ctx);
+      } finally {
+        if (typingTimer) clearInterval(typingTimer);
+      }
 
       if (result.kind === 'failed') {
         // D2: the customer gets nothing; a person takes it; an alert fires.
@@ -328,7 +351,11 @@ export class EngineRuntime {
       if (sent.ok) {
         await finish('sent', { replyMessageId: sent.replyMessageId, contextMessageIds: result.contextMessageIds, versions: result.versions, timings: { ...result.timings, send_ms: sendMs } });
       } else {
-        await finish('failed', { errorCode: sent.code, errorDetail: sent.detail, contextMessageIds: result.contextMessageIds, versions: result.versions, timings: { ...result.timings, send_ms: sendMs } });
+        // The customer may have no answer: a person takes the conversation (as the prototype did),
+        // and the alert fires. An uncertain send is «unknown» — never re-sent.
+        await finish(sent.uncertain ? 'unknown' : 'failed', { errorCode: sent.code, errorDetail: sent.detail, replyMessageId: sent.replyMessageId,
+          contextMessageIds: result.contextMessageIds, versions: result.versions, timings: { ...result.timings, send_ms: sendMs } });
+        await escalate('error_tecnico', SYSTEM_TECH_NOTE);
         await raiseAlertSafely({ kind: 'bot_send_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: sent.code, turn: turn.id } });
       }
     } catch (err) {

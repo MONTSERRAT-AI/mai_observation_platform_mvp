@@ -252,7 +252,7 @@ export class EngineAgent implements TurnAgent {
       const started = ctx.now();
       let resp;
       try {
-        resp = await provider.respond({ instructions: assembled.system, input, tools: tools.tools, timeoutMs: left, signal: ctx.signal });
+        resp = await provider.respond({ instructions: assembled.system, input, tools: tools.tools, timeoutMs: left, signal: ctx.signal, clientId: turn.clientId });
       } catch (err) {
         const ms = ctx.now().getTime() - started.getTime();
         modelMs += ms;

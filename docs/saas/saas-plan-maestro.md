@@ -203,6 +203,14 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - Los botones del recordatorio: «Confirmo» confirma y responde el texto fijo sin llamar al modelo; con una persona atendiendo, confirma sin texto. «Necesito cambiarla» llega al modelo con el contexto de la cita.
   - Cada llamada al modelo y a una herramienta queda como paso del turno (tokens, costo a precio de lista, tiempos, lo que entró y salió). El turno guarda las versiones y el `prompt_hash`.
   - La clave va en `ENGINE_OPENAI_API_KEY` (no en `OPENAI_API_KEY`, que es la de las reuniones). Sin clave, el servicio no toma turnos, como en la 3.4a. En staging, la salida hacia OpenAI la abre la 3.4c.
+- Pieza 3.4c: PR a staging, sin migración. El envío y las barreras de staging.
+  - `src/engine/sender.ts`: la respuesta sale por la conexión de WhatsApp del propio cliente, con la misma llamada a Meta y las mismas reglas que el envío humano del Inbox. Antes de llamar a Meta queda en el Inbox como mensaje del bot «enviando»; después, «enviado» con el id de Meta o «fallido» con el motivo. Si la respuesta de Meta no prueba nada, el turno queda «sin confirmar» y nunca se reenvía.
+  - R4: «visto» y «escribiendo» sobre el último mensaje del cliente al empezar a trabajar, renovado cada 20 s.
+  - Un envío fallido pasa la conversación a una persona (`error_tecnico`) y dispara la alerta, como hacía el prototipo.
+  - Staging: OpenAI solo para los clientes de `MAI_ENGINE_TEST_CLIENT_IDS`; Meta solo por los números de `STAGING_META_PHONE_ALLOW` y solo hacia los teléfonos de `STAGING_ENGINE_RECIPIENT_ALLOW` (vacía = a nadie), con el «visto» incluido.
+  - El cliente de prueba de MAI tiene su propia configuración y sus propios datos de negocio, todos ficticios (decisión del operador, 2026-12-11): `src/agentProfile/testClientV1.ts` y `npm run saas:engine-test-client`, que solo corre en staging y solo para ese cliente.
+  - Lo que el servicio «Engine» necesita para enviar: las variables base de Meta (`META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_VERSION`) y `ENCRYPTION_KEY`, más las dos listas de staging. Sin las de Meta, todo turno queda en borrador.
+  - Pendiente para antes de mover a Gallery: enviar a clientes que escriben solo con BSUID (hoy se rechaza, `recipient_unsupported`).
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 

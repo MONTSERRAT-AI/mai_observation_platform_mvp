@@ -280,3 +280,63 @@ export async function fetchForSentry(target: string, init: RequestInit, dsn: str
   }
   return (fetcher ?? (globalThis as WithUnguarded)[UNGUARDED] ?? globalThis.fetch)(target, init);
 }
+
+// ── saas-3.4c: the engine's two reviewed exceptions (design saas-1 §13.6) ───────────────────────
+//
+// In staging the engine may talk to the world ONLY for MAI's test barbershop:
+//   - the model: https://api.openai.com, and only for a turn of a client listed in
+//     MAI_ENGINE_TEST_CLIENT_IDS (the same list that lets the engine take that client's turns);
+//   - WhatsApp: through fetchForWhatsappConnection (the connection's phone id must be in
+//     STAGING_META_PHONE_ALLOW), and only to a recipient listed in STAGING_ENGINE_RECIPIENT_ALLOW
+//     (test phones; empty by default = the engine sends to nobody from staging). The recipient rule
+//     also covers «visto» and «escribiendo»: a real customer's phone never sees anything.
+// Neither opens a host in STAGING_EGRESS_ALLOW. Outside staging the host rule still applies (the
+// model door only ever talks to the OpenAI API) and every recipient is allowed — production's engine
+// takes no turn at all (src/assistant/mode.ts), so there the protection is the switch, not this list.
+
+export const OPENAI_API_HOST = 'api.openai.com';
+export const ENGINE_TEST_CLIENTS_ENV = 'MAI_ENGINE_TEST_CLIENT_IDS';
+export const ENGINE_RECIPIENTS_ENV = 'STAGING_ENGINE_RECIPIENT_ALLOW';
+
+/** The clients whose turns may call the model from staging (uuid-shaped, lower-cased). */
+export function stagingEngineClientList(env: Env = process.env): string[] {
+  return (env[ENGINE_TEST_CLIENTS_ENV] ?? '').split(/[\s,]+/).map((v) => v.trim().toLowerCase())
+    .filter((v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v));
+}
+
+/** Pure decision for one model call of a turn of `clientId`. */
+export function engineModelEgressDecision(target: string | URL, clientId: string, env: Env = process.env): EgressDecision {
+  let url: URL;
+  try {
+    url = target instanceof URL ? target : new URL(String(target));
+  } catch {
+    return { allowed: false, host: null };
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || host !== OPENAI_API_HOST) return { allowed: false, host };
+  if (!isStagingEnv(env)) return { allowed: true };
+  return stagingEngineClientList(env).includes(clientId.toLowerCase()) ? { allowed: true } : { allowed: false, host };
+}
+
+/** The ONLY network door of the engine's model calls (src/engine/provider.ts). `fetcher` is a test seam. */
+export async function fetchForEngineModel(target: string | URL, init: RequestInit, clientId: string, fetcher?: typeof fetch, env: Env = process.env): Promise<Response> {
+  const d = engineModelEgressDecision(target, clientId, env);
+  if (!d.allowed) {
+    logBlocked('engine_model', d.host);
+    throw new EgressBlockedError('engine_model', d.host);
+  }
+  return (fetcher ?? (globalThis as WithUnguarded)[UNGUARDED] ?? globalThis.fetch)(target, init);
+}
+
+/** The test recipients the engine may reach from staging: phones (digits, «+» dropped) or BSUIDs. */
+export function stagingEngineRecipientList(env: Env = process.env): string[] {
+  return (env[ENGINE_RECIPIENTS_ENV] ?? '').split(/[\s,]+/).map((v) => v.trim().replace(/^\+/, ''))
+    .filter((v) => /^[A-Za-z0-9._-]{1,128}$/.test(v));
+}
+
+/** May the engine send to (or mark as read for) this recipient? Always outside staging. */
+export function engineRecipientAllowed(recipient: string, env: Env = process.env): boolean {
+  if (!isStagingEnv(env)) return true;
+  const r = recipient.trim().replace(/^\+/, '');
+  return r.length > 0 && stagingEngineRecipientList(env).includes(r);
+}

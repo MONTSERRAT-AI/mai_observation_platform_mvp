@@ -9,7 +9,7 @@
  *   R2  one at a time per conversation (running OR sending), guaranteed by a unique index
  *       (migration 1852100000000); the claim also skips such conversations → claim SQL
  *   R3  what the model receives (history limits)                       → HISTORY_LIMITS (used by 3.4b)
- *   R4  read + typing, renewed after 20 s                              → TYPING_RENEW_MS (used by 3.4c)
+ *   R4  read + typing, renewed after 20 s                              → TYPING_RENEW_MS (src/engine/runtime.ts + sender.ts)
  *   R5  who answers, three times (claim, during generation, right before sending); strict: unreadable
  *       means «do not answer»                                          → whoAnswersGate
  *   R6  confirmation point: a newer customer text supersedes the turn  → confirmGate
@@ -42,6 +42,8 @@ export const ENGINE_RULES = {
   clientConcurrency: 5,
   /** §7.1: a whole turn's budget (enforced by the agent, 3.4b). */
   turnBudgetMs: 120_000,
+  /** R4: renew «escribiendo» before Meta turns it off (TYPING_RENEW_MS). */
+  typingRenewMs: 20_000,
 } as const;
 
 /** R3 — the same limits as GET /api/handoff/v1/context today. */

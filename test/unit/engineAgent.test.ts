@@ -116,7 +116,7 @@ function fakeFetch(responses: Array<{ status: number; body: unknown; headers?: R
 }
 
 const tools = assembleTools({ profile: galleryProfile, business }).tools;
-const req = { instructions: 'SYSTEM', input: [{ role: 'user', content: '{"mensaje_actual":{}}' }], tools, timeoutMs: 120_000 };
+const req = { instructions: 'SYSTEM', input: [{ role: 'user', content: '{"mensaje_actual":{}}' }], tools, timeoutMs: 120_000, clientId: '00000000-0000-4000-8000-0000000000aa' };
 
 test('provider: the request is today\'s model, reasoning medium, non-strict tools, nothing stored', async () => {
   const f = fakeFetch([{ status: 200, body: okBody() }]);
