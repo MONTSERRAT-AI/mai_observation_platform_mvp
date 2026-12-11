@@ -57,6 +57,7 @@
     "conversation-owner:backfill": "tsx src/scripts/conversationOwnerBackfill.ts",
     "saas:test-message-cleanup": "tsx src/scripts/saasTestMessageCleanup.ts",
     "saas:meta-wizard-cleanup": "tsx src/scripts/saasMetaWizardCleanup.ts",
+    "saas:engine-test-client": "tsx src/scripts/engineTestClient.ts",
     "typecheck": "tsc --noEmit",
     "n8n:build": "node n8n/build-reminder-workflow.mjs && node n8n/build-bot-buttons.mjs",
     "w3:seed": "tsx src/scripts/meetingsStagingSeed.ts",

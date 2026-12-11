@@ -9,6 +9,8 @@ import { EngineRuntime } from './engine/runtime.js';
 import { startHealthServer } from './engine/health.js';
 import { EngineAgent } from './engine/engineAgent.js';
 import { OpenAIResponsesProvider } from './engine/provider.js';
+import { WhatsappReplySender } from './engine/sender.js';
+import { readMetaBaseConfiguration } from './inboxChannels/meta.js';
 
 /**
  * saas-3.4a — THE ENGINE SERVICE («Engine» on Railway; same repo and build as Web and Worker,
@@ -23,7 +25,10 @@ import { OpenAIResponsesProvider } from './engine/provider.js';
  *     set: the engine's own OpenAI project key, with a spending limit (not the meetings key,
  *     OPENAI_API_KEY). Without it the service boots, answers /health («agent_not_built»), sweeps
  *     leases and takes no turn — as in 3.4a.
- *   - There is no sender until piece 3.4c: every turn ends as a draft (writes simulated).
+ *   - The sender (saas-3.4c, src/engine/sender.ts) exists only when Meta's base variables are set
+ *     (META_APP_ID, META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, META_GRAPH_VERSION + ENCRYPTION_KEY to
+ *     read the connection's token). Without it every turn ends as a draft (writes simulated). In
+ *     staging it sends only through STAGING_META_PHONE_ALLOW and only to STAGING_ENGINE_RECIPIENT_ALLOW.
  *   - GET /health on $PORT (Railway sets it).
  *   - SIGTERM/SIGINT: stop claiming, let turns finish for ENGINE_SHUTDOWN_GRACE_SECONDS (default 20),
  *     give the rest back, close the health server, flush Sentry, close the pool.
@@ -42,17 +47,19 @@ const agent = apiKey
   ? new EngineAgent({ provider: new OpenAIResponsesProvider({ apiKey }), sendEmail: engineEscalationMailer })
   : null;
 
+const sender = readMetaBaseConfiguration() ? new WhatsappReplySender() : null;
+
 const runtime = new EngineRuntime({
   clock: systemClock,
   agent,
-  sender: null,
+  sender,
   sendEmail: engineEscalationMailer,
   clientIds: () => engineClientIds(),
 });
 
 const server = startHealthServer({ port, health: () => runtime.health() });
 runtime.start();
-logger.info({ port, clients: engineClientIds().length, agent: agent !== null, sender: false }, 'engine started');
+logger.info({ port, clients: engineClientIds().length, agent: agent !== null, sender: sender !== null }, 'engine started');
 
 let shuttingDown = false;
 async function shutdown(signal: NodeJS.Signals): Promise<void> {

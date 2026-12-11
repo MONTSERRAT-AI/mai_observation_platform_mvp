@@ -6,8 +6,8 @@ import type { ClaimedTurn } from './queue.js';
  * happens INSIDE a turn is behind these:
  *  - TurnAgent: builds the prompt, calls the model and the tools, returns a reply (piece 3.4b);
  *  - ReplySender: sends the reply through the client's WhatsApp connection (piece 3.4c).
- * 3.4b builds the agent (src/engine/engineAgent.ts) when the service has a model key; there is still
- * no sender (piece 3.4c), so every turn ends as a draft. Tests pass doubles.
+ * 3.4b builds the agent (src/engine/engineAgent.ts) when the service has a model key; 3.4c builds the
+ * sender (src/engine/sender.ts) when the service has Meta's base variables. Tests pass doubles.
  */
 
 export interface TurnContext {
@@ -69,10 +69,19 @@ export interface TurnAgent {
 
 export type SendResult =
   | { ok: true; replyMessageId: string }
-  | { ok: false; code: string; detail?: string };
+  /**
+   * uncertain: Meta's answer proves nothing (it may have been delivered) — the turn ends «unknown»
+   * and is never re-sent. replyMessageId: the Inbox row of the attempt, when one was stored.
+   */
+  | { ok: false; code: string; detail?: string; uncertain?: boolean; replyMessageId?: string };
+
+/** saas-3.4c: R4 «visto» + «escribiendo». A failure never stops the turn. */
+export type PresenceResult = { ok: true } | { ok: false; code: string };
 
 export interface ReplySender {
   send(input: { turn: ClaimedTurn; text: string; signal: AbortSignal }): Promise<SendResult>;
+  /** R4, called when the turn starts working (send mode only) and renewed every 20 s. */
+  presence?(input: { turn: ClaimedTurn }): Promise<PresenceResult>;
 }
 
 export class TurnAbortedError extends Error {
