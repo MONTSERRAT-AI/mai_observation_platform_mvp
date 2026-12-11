@@ -3,7 +3,7 @@ import { can, getSessionScope, hasFullAccess, inClientScope } from "./access";
 import { isUuid } from "./clientModuleValidation";
 import { sameOrigin, readJsonObject, NO_STORE } from "./outboundApi";
 import { getClientById } from "@worker/db/repositories/clients.js";
-import { readMetaBaseConfiguration } from "@worker/inboxChannels/meta.js";
+import { readMetaBaseConfiguration, readMetaSignupConfiguration } from "@worker/inboxChannels/meta.js";
 
 /**
  * saas-2.4 — THE gate of the WhatsApp connection page and its /api/whatsapp-connection routes.
@@ -59,8 +59,24 @@ export async function withWhatsappConnectionAccess(
   return fn(access.ctx, body);
 }
 
+/**
+ * saas-ES — the owner's «Conectar WhatsApp» routes (/signup/begin|complete|cancel): the same gate,
+ * same-origin, and additionally the Dueño only (decision 3) and only while Embedded Signup is switched
+ * on (META_CHANNELS_ENABLED + its configuration). MAI staff and everything else get the same 404.
+ */
+export async function withSignupAccess(
+  req: Request,
+  clientId: string,
+  fn: (ctx: ConnectionCtx, body: Record<string, unknown>) => Promise<Response>,
+): Promise<Response> {
+  return withWhatsappConnectionAccess(req, clientId, { mutation: true, staffOnly: false }, async (ctx, body) => {
+    if (ctx.viewer !== "owner" || readMetaSignupConfiguration() === null) return refuse(404);
+    return fn(ctx, body);
+  });
+}
+
 /** A service error → HTTP. The message is already plain Spanish and never holds a token. */
 export function fromConnectionError(e: { code: string; error: string }): Response {
-  const status = e.code === "not_found" ? 404 : e.code === "meta_not_configured" ? 503 : e.code === "number_taken" ? 409 : 422;
+  const status = e.code === "not_found" ? 404 : e.code === "meta_not_configured" ? 503 : e.code === "number_taken" || e.code === "has_connection" ? 409 : e.code === "signup_not_enabled" ? 404 : 422;
   return jsonNoStore({ error: e.error, code: e.code }, status);
 }

@@ -6,15 +6,18 @@
  * a help panel beside it. The Dueño never sees an internal state, a Meta value, a code, or the words
  * token / WABA / API (the server already words everything: OwnerConnectionDTO).
  *
- * The future Embedded Signup «Conectar WhatsApp» button is drawn, inactive, in the `embedded-signup`
- * slot of the not-connected card («Muy pronto podrás conectarlo tú mismo»).
+ * saas-ES: with Embedded Signup switched on (the server sends `signup`), the not-connected card leads
+ * with «Conectar WhatsApp» (ConnectWhatsappButton) and keeps «el equipo de MAI lo hace por ti» as the
+ * second way. Switched off, the card is the 2.4 one, with the button drawn inactive in the
+ * `embedded-signup` slot («Muy pronto podrás conectarlo tú mismo»).
  */
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { buttonClass, CARD } from "@/components/ui/controls";
 import { MaiMascot } from "@/components/inbox/MaiMascot";
-import type { OwnerConnectionDTO } from "@worker/connections/types.js";
+import type { OwnerConnectionDTO, SignupLaunchDTO } from "@worker/connections/types.js";
 import { BusinessProfile, QualityRow, SidePanel, StatusLine, supportHref } from "./connectionKit";
+import { ConnectWhatsappButton } from "./ConnectWhatsappButton";
 
 const MSG = {
   ready: "Hola, ya compartí mi cuenta de WhatsApp con MAI y agregué un método de pago en Meta. ¿Me ayudan a conectar el número?",
@@ -45,6 +48,59 @@ const STEPS = [
     why: "Meta cobra los recordatorios que MAI envía a tus clientes; sin un método de pago, no los entrega.",
   },
 ] as const;
+
+const SIGNUP_NEEDS = [
+  {
+    title: "Un número que no esté en WhatsApp",
+    why: "Ni en la app de WhatsApp ni en WhatsApp Business. Meta le envía un código para confirmar que es tuyo.",
+  },
+  {
+    title: "Acceso de administrador a tu negocio en Meta",
+    why: "Si todavía no tienes un negocio en Meta, la misma ventana te deja crearlo.",
+  },
+  {
+    title: "Un método de pago en Meta",
+    why: "Meta cobra los recordatorios que MAI envía a tus clientes. Puedes agregarlo al terminar.",
+  },
+] as const;
+
+function SignupCard({ clientId, signup, support }: { clientId: string; signup: SignupLaunchDTO; support: string | null }) {
+  return (
+    <section className={`${CARD} flex flex-col gap-6 p-5 sm:p-7`} data-testid="wa-owner-card" data-phase="not_connected" data-signup="on">
+      <div className="flex items-start gap-4">
+        <MaiMascot size={44} label="MAI" />
+        <div className="min-w-0">
+          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">Conecta tu WhatsApp a MAI</h2>
+          <p className="mt-1 max-w-prose text-[0.875rem] text-muted">Hazlo tú mismo en unos minutos, desde la ventana oficial de Meta.</p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <p className="text-[0.8125rem] font-semibold text-foreground">Ten a mano</p>
+        <ul className="flex flex-col gap-3" data-testid="wa-signup-needs">
+          {SIGNUP_NEEDS.map((n) => (
+            <li key={n.title} className="flex gap-3">
+              <span aria-hidden className="mt-[0.45rem] size-1.5 shrink-0 rounded-full bg-foreground/60" />
+              <div className="min-w-0">
+                <p className="text-[0.9375rem] font-medium text-foreground">{n.title}</p>
+                <p className="mt-0.5 max-w-prose text-[0.8125rem] text-muted">{n.why}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div data-slot="embedded-signup">
+        <ConnectWhatsappButton clientId={clientId} launch={signup} />
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-line pt-5 sm:flex-row sm:items-center sm:gap-4">
+        <p className="text-[0.8125rem] text-muted">¿Prefieres que lo haga el equipo de MAI?</p>
+        <ContactButton href={supportHref(support, MSG.question)} primary={false}>Escribir al equipo de MAI</ContactButton>
+      </div>
+    </section>
+  );
+}
 
 function NotConnected({ support }: { support: string | null }) {
   return (
@@ -158,7 +214,10 @@ const HELP = [
   },
 ] as const;
 
-export function OwnerConnectionView({ connections, support, inboxHref, timeZone }: {
+export function OwnerConnectionView({ clientId, signup = null, connections, support, inboxHref, timeZone }: {
+  clientId: string;
+  /** saas-ES: non-null only when Embedded Signup is on and this business has no WhatsApp connection. */
+  signup?: SignupLaunchDTO | null;
   connections: OwnerConnectionDTO[];
   support: string | null;
   inboxHref: string | null;
@@ -168,7 +227,7 @@ export function OwnerConnectionView({ connections, support, inboxHref, timeZone 
     <div className="grid items-start gap-[var(--content-pad)] lg:grid-cols-[minmax(0,1fr)_320px]" data-viewer="owner">
       <div className="flex min-w-0 flex-col gap-[var(--content-pad)]">
         {connections.length === 0 ? (
-          <NotConnected support={support} />
+          signup ? <SignupCard clientId={clientId} signup={signup} support={support} /> : <NotConnected support={support} />
         ) : (
           connections.map((c) => <ConnectionCard key={c.id} c={c} support={support} inboxHref={inboxHref} timeZone={timeZone} />)
         )}

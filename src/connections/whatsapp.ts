@@ -12,6 +12,7 @@ import {
   type CheckResult, type ConnectionFacts,
 } from './checks.js';
 import { createConnectionGraph } from './graph.js';
+import { hasWhatsappConnection, signupLaunch } from './signup.js';
 import {
   CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
   type ConnectionStatus, type OwnerConnectionDTO, type StaffConnectionDTO,
@@ -26,9 +27,9 @@ import {
  *  - `sendConnectionTest` + `confirmConnectionTest`: check 6. A real message to a phone the agency
  *    types, recorded ONLY in the connection log (no conversation, no Inbox message). Meta accepting
  *    it is not proof that it arrived, so the agency confirms receipt → «lista para enviar».
- *  - `saveWhatsappConnection`: the ONE save function. Embedded Signup (archived with the Inbox
- *    «Canales» UI in ux-1, switched off) must end here too, with origin 'embedded_signup', after the
- *    same checks — so the engine never knows where a connection came from.
+ *  - `saveWhatsappConnection`: the ONE save function. Embedded Signup (saas-ES, src/connections/signup.ts,
+ *    switched off by default) must end here too, with origin 'embedded_signup', after the same
+ *    checks — so the engine never knows where a connection came from.
  *  - DTO builders for the page: the Dueño's view and the staff view.
  *
  * Without the base Meta variables nothing here calls Meta (the page says «no configurado»).
@@ -120,7 +121,10 @@ export async function buildConnectionPageView(tenantId: string, clientId: string
   const rows = await listClientConnections(tenantId, clientId);
   if (viewer === 'owner') {
     const failures = rows.some((r) => r.state === 'attention' || r.state === 'disconnected') ? await latestFailureCodes(tenantId, clientId) : new Map<string, string>();
-    return { viewer, configured, signupAvailable: false, connections: rows.map((r) => toOwnerDTO(r, failures.get(r.id) ?? null)) };
+    // saas-ES: the «Conectar WhatsApp» button, only when signup is on and the business has no connection.
+    const launch = signupLaunch();
+    const signup = launch && !(await hasWhatsappConnection(tenantId, clientId)) ? launch : null;
+    return { viewer, configured, signupAvailable: signup !== null, signup, connections: rows.map((r) => toOwnerDTO(r, failures.get(r.id) ?? null)) };
   }
   return { viewer, configured, signupAvailable: false, connections: await Promise.all(rows.map(toStaffDTO)), missingVariables: missingBaseVariables() };
 }

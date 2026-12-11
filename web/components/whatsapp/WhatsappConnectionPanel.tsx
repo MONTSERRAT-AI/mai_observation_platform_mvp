@@ -23,7 +23,7 @@ export function WhatsappConnectionPanel({ clientId, timeZone, initial, support, 
   assistant?: AssistantSwitchView | null;
 }) {
   if (initial.viewer === "owner") {
-    return <OwnerConnectionView connections={initial.connections} support={support} inboxHref={inboxHref} timeZone={timeZone} />;
+    return <OwnerConnectionView clientId={clientId} signup={initial.signup} connections={initial.connections} support={support} inboxHref={inboxHref} timeZone={timeZone} />;
   }
   return <StaffConnectionView clientId={clientId} initial={initial.connections} configured={initial.configured} missingVariables={initial.missingVariables} timeZone={timeZone} assistant={assistant} />;
 }
