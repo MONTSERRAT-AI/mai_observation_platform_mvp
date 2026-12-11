@@ -14,6 +14,7 @@
     "build:worker": "tsc",
     "start:worker": "node dist/index.js",
     "start:maintenance": "node dist/maintenanceMain.js",
+    "start:engine": "node dist/engineMain.js",
     "meetings:preflight": "tsx src/scripts/meetingsPreflight.ts",
     "test:migrations:meetings": "bash test/migrations/meetings/run.sh",
     "test:migrations:acceso": "bash test/migrations/acceso/run.sh",

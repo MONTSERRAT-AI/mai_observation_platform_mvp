@@ -390,6 +390,20 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
     );
   }
 
+  // saas-3.4a (design §13.6): production's engine turns never reach staging. Their steps carry
+  // customer texts, and a copied 'waiting' turn must never be answered from staging. The switch
+  // itself needs no reset: production can only be on n8n (src/assistant/switch.ts refuses «mai»
+  // while the engine is unavailable there, and «shadow» until piece 6.1).
+  const hasTurns = (await c.query<{ ok: boolean }>(
+    `SELECT to_regclass('public.agent_turns') IS NOT NULL AS ok`)).rows[0]?.ok;
+  if (hasTurns) {
+    await step(
+      'Turnos del motor de producción: borrados',
+      async () => run(`DELETE FROM agent_turns`),
+      `SELECT 1 FROM agent_turns`,
+    );
+  }
+
   return steps;
 }
 

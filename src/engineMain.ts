@@ -1,0 +1,66 @@
+import { closePool } from './db/client.js';
+import { logger } from './logger.js';
+import { installFetchGuard } from './egress.js';
+import { flushSentry, initSentry, installProcessErrorReporting } from './observability/sentry.js';
+import { engineClientIds } from './assistant/mode.js';
+import { systemClock } from './engine/clock.js';
+import { engineEscalationMailer } from './engine/escalate.js';
+import { EngineRuntime } from './engine/runtime.js';
+import { startHealthServer } from './engine/health.js';
+
+/**
+ * saas-3.4a — THE ENGINE SERVICE («Engine» on Railway; same repo and build as Web and Worker,
+ * start command `npm run start:engine`). Its own process, so that if it hangs or runs out of memory
+ * it cannot take ingestion, the watcher or the alerts down with it (plan maestro, 2026-12-09).
+ *
+ *   - Staging kill switch (src/egress.ts) before anything else, as in the worker.
+ *   - Sentry with the same scrubbing as Web and Worker, tagged service=engine (off without SENTRY_DSN).
+ *   - The loop (src/engine/runtime.ts) serves ONLY src/assistant/mode.ts engineClientIds(): none in
+ *     production, MAI_ENGINE_TEST_CLIENT_IDS in staging.
+ *   - In 3.4a there is no agent (3.4b) and no sender (3.4c): the service boots, answers /health,
+ *     sweeps leases and takes no turn.
+ *   - GET /health on $PORT (Railway sets it).
+ *   - SIGTERM/SIGINT: stop claiming, let turns finish for ENGINE_SHUTDOWN_GRACE_SECONDS (default 20),
+ *     give the rest back, close the health server, flush Sentry, close the pool.
+ */
+
+installFetchGuard();
+if (initSentry({ service: 'engine' })) {
+  installProcessErrorReporting((err, kind) => logger.fatal({ err }, `engine ${kind}`));
+}
+
+const port = Number(process.env.PORT) || 8080;
+const graceMs = (Number(process.env.ENGINE_SHUTDOWN_GRACE_SECONDS) || 20) * 1000;
+
+const runtime = new EngineRuntime({
+  clock: systemClock,
+  agent: null,
+  sender: null,
+  sendEmail: engineEscalationMailer,
+  clientIds: () => engineClientIds(),
+});
+
+const server = startHealthServer({ port, health: () => runtime.health() });
+runtime.start();
+logger.info({ port, clients: engineClientIds().length, agent: false, sender: false }, 'engine started');
+
+let shuttingDown = false;
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'engine shutting down');
+  try {
+    await runtime.stop(graceMs);
+    await new Promise<void>((res) => server.close(() => res()));
+    await flushSentry();
+    await closePool();
+  } catch (err) {
+    logger.error({ err }, 'error during engine shutdown');
+  } finally {
+    logger.info('engine shutdown complete');
+    process.exit(0);
+  }
+}
+
+process.on('SIGINT', () => { void shutdown('SIGINT'); });
+process.on('SIGTERM', () => { void shutdown('SIGTERM'); });

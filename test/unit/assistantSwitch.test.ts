@@ -40,10 +40,15 @@ test('bridge projections: only the relay changes what n8n reads, and never to an
   assert.deepEqual(bridgedContext(ctx, { relay: true }), { ...ctx, mode: 'human', messages: [], truncated: false });
 });
 
-test('engine hook: never triggers anything yet', async () => {
+test('engine hook: off the bridge it queues nothing; on it, a queue failure never throws (saas-3.4a)', async () => {
   const base = { tenantId: 't', conversationId: 'c', messageId: 'm', sender: 'user' as const, contentType: 'text', deduped: false };
   assert.deepEqual(await afterInboundRegistered({ ...base, routing: { clientId: C, mode: 'n8n', relay: false } }), { triggered: false, reason: 'not_on_mai' });
-  assert.deepEqual(await afterInboundRegistered({ ...base, routing: { clientId: C, mode: 'mai', relay: true } }), { triggered: false, reason: 'engine_not_built' });
+  assert.deepEqual(await afterInboundRegistered({ ...base, deduped: true, routing: { clientId: C, mode: 'mai', relay: true } }), { triggered: false, reason: 'duplicate' });
+  assert.deepEqual(await afterInboundRegistered({ ...base, contentType: 'image', routing: { clientId: C, mode: 'mai', relay: true } }), { triggered: false, reason: 'not_customer_text' });
+  // The unit job has no database: queuing fails, and the hook says so instead of throwing.
+  const r = await afterInboundRegistered({ ...base, routing: { clientId: C, mode: 'mai', relay: true } });
+  assert.equal(r.triggered, false);
+  assert.equal(!r.triggered && r.reason, 'enqueue_failed');
 });
 
 test('the confirmation says what happens to the messages, by name', () => {

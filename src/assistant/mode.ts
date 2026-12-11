@@ -85,3 +85,15 @@ export function engineAvailability(clientId: string, env: Env = process.env): En
   }
   return { available: true, code: 'staging_test_client', detail: 'Cliente de prueba de MAI en staging.' };
 }
+
+/**
+ * saas-3.4a — the ONLY clients whose turns an engine process may take (src/engine/runtime.ts passes
+ * this list to every claim and sweep). The same rule as engineAvailability, as a list: production →
+ * none (so the Engine service in production takes no turn at all, whatever the table says); staging
+ * → MAI_ENGINE_TEST_CLIENT_IDS, lower-cased, uuid-shaped only.
+ */
+export function engineClientIds(env: Env = process.env): string[] {
+  if (assistantEnvironment(env) === 'production') return [];
+  return (env[ENGINE_TEST_CLIENTS_VAR] ?? '').split(',').map((s) => s.trim().toLowerCase())
+    .filter((s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s));
+}

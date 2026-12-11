@@ -181,6 +181,19 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - contexto de «Necesito cambiarla» en la 3.4;
   - concurrencia de las pruebas de unidad limitada en CI (#186).
 
+- 2026-12-11: pieza 3.4, paso 0 aprobado por el operador: tres PR.
+  - **3.4a** cola y servicio «Engine», sin modelo ni envío;
+  - **3.4b** el agente, solo en borrador;
+  - **3.4c** envío y staging.
+
+  Correcciones al diseño aprobadas: el índice «uno a la vez» cubre también `sending` (con la tabla de la 2.7 quedaba abierto el hueco de las dos respuestas seguidas); el modelo ve 12 herramientas, no 13; la nota de D1 va en el motivo y el detalle del escalamiento; los borradores son turnos `drafted`. Presupuesto diario por defecto: 2 USD por cliente. El punto B va en dos partes.
+- Pieza 3.4a: PR a staging, migración 1852100000000 (aditiva, sin filas).
+  - El gancho del registro encola el turno.
+  - La cola en la base: espera de 7 s, uno a la vez, arriendos con recuperación, punto de confirmación, D1 y D12.
+  - El servicio `npm run start:engine` con `/health` y cierre ordenado. Sin agente, no toma turnos; en producción no atiende a ningún cliente.
+  - Hallazgo en la exportación de n8n: después de `escalar_a_humano`, la última comprobación de modo ve «pending» y n8n **no envía** el texto del modelo. En producción, solo lectura: 93 de 99 escalamientos del bot en 90 días no tienen ningún mensaje del bot en los 3 minutos siguientes. El motor hace lo mismo: el turno termina «escalated» sin enviar. El mapa de impacto (§3.4) decía que el bot avisa al cliente al escalar.
+  - Lo que el servicio necesita: solo `DATABASE_URL` (y `PORT`, que pone Railway). Con eso arranca, responde `/health` y no atiende a nadie.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.
@@ -219,7 +232,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - La purga de textos de 90 días (`purgeTurnPayloads`) existe pero no está programada: el diseño los conserva hasta la fase 7.
 
 **Para la pieza 3.4 (dejadas por la 2.6):**
-- El turno del motor se encola en `afterInboundRegistered` (`src/assistant/bridge.ts`), que hoy no hace nada.
+- ~~El turno del motor se encola en `afterInboundRegistered` (`src/assistant/bridge.ts`), que hoy no hace nada.~~ Hecho en la 3.4a (`src/engine/queue.ts`).
 - `engineAvailability` (`src/assistant/mode.ts`) pasa a medir la salud real del motor en producción.
 - Si el interruptor no se puede leer, n8n responde: el motor debe cancelar su turno en ese caso (regla R5) para que conteste uno solo.
 - Un workflow de n8n compartido por dos clientes (dueño ambiguo) nunca se silencia; hoy hay 0 en producción.

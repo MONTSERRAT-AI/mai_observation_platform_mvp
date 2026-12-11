@@ -1,9 +1,16 @@
+import type { PoolClient } from 'pg';
 import { query } from '../db/client.js';
 import { isConversationOwnedBy } from '../conversations/owner.js';
 
+/** A pool or a transaction's client (saas-3.4a: the engine writes some steps inside its R6 transaction). */
+type Runner = Pick<PoolClient, 'query'>;
+const run = <R extends Record<string, unknown>>(db: Runner | undefined, sql: string, params: unknown[]) =>
+  db ? db.query<R>(sql, params) : query<R>(sql, params);
+
 /**
- * saas-2.7 — the turn log's data access (design saas-1 §11.1, appendix A-4). NOTHING CALLS THIS IN
- * PRODUCTION YET: the engine (piece 3.4) will write turns through it; today only tests do.
+ * saas-2.7 — the turn log's data access (design saas-1 §11.1, appendix A-4). The engine (saas-3.4,
+ * src/engine/) writes its steps and closes its turns through it; the queue itself (waiting, claim,
+ * lease, confirmation) lives in src/engine/queue.ts.
  *
  * Isolation (§13.1): every function takes tenant AND client and filters by both. A turn can only be
  * opened on a conversation the owner resolver (src/conversations/owner.ts) says belongs to exactly
@@ -15,7 +22,7 @@ import { isConversationOwnedBy } from '../conversations/owner.js';
  */
 
 export type TurnKind = 'live' | 'shadow' | 'replay';
-export type TurnStatus = 'waiting' | 'running' | 'sending' | 'sent' | 'superseded' | 'skipped_mode' | 'escalated' | 'failed' | 'unknown' | 'stale' | 'capped';
+export type TurnStatus = 'waiting' | 'running' | 'sending' | 'sent' | 'drafted' | 'superseded' | 'skipped_mode' | 'escalated' | 'failed' | 'unknown' | 'stale' | 'capped';
 export type StepKind = 'model_call' | 'tool_call' | 'send' | 'error';
 
 export const PAYLOAD_MAX_BYTES = 64 * 1024;
@@ -85,9 +92,9 @@ export interface AppendStepInput {
   model?: { provider: string; model: string; requestId?: string | null; tokensIn: number; tokensCached: number; tokensOut: number; tokensReasoning: number; tariff: Record<string, unknown>; costUsd: number };
 }
 
-export async function appendStep(input: AppendStepInput): Promise<{ id: string }> {
+export async function appendStep(input: AppendStepInput, db?: Runner): Promise<{ id: string }> {
   const m = input.model;
-  const r = await query<{ id: string }>(
+  const r = await run<{ id: string }>(db,
     `INSERT INTO agent_turn_steps (tenant_id, client_id, turn_id, seq, kind, name, started_at, duration_ms, ok, error_code, payload,
                                    provider, model, request_id, tokens_in, tokens_cached, tokens_out, tokens_reasoning, tariff_snapshot, cost_usd)
      SELECT $1, $2, t.id, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20
@@ -114,11 +121,13 @@ export interface FinishTurnInput {
   errorCode?: string | null;
   errorDetail?: string | null;
   metaCostUsd?: number | null;
+  /** saas-3.4a: only close the turn while this lease is still the turn's (a process that lost it changes nothing). */
+  leaseToken?: string;
 }
 
 /** Closes a turn; its token and cost totals are the sum of its model calls. */
-export async function finishTurn(input: FinishTurnInput): Promise<boolean> {
-  const r = await query(
+export async function finishTurn(input: FinishTurnInput, db?: Runner): Promise<boolean> {
+  const r = await run(db,
     `UPDATE agent_turns t SET status = $4, reply_message_id = $5, context_message_ids = COALESCE($6::uuid[], t.context_message_ids),
             core_version = COALESCE($7, t.core_version), pack_version = COALESCE($8, t.pack_version),
             config_version_id = COALESCE($9, t.config_version_id), prompt_hash = COALESCE($10, t.prompt_hash),
@@ -128,10 +137,11 @@ export async function finishTurn(input: FinishTurnInput): Promise<boolean> {
        FROM (SELECT COALESCE(sum(tokens_in),0)::int tin, COALESCE(sum(tokens_cached),0)::int tca, COALESCE(sum(tokens_out),0)::int tout,
                     COALESCE(sum(tokens_reasoning),0)::int trs, COALESCE(sum(cost_usd),0) cost
                FROM agent_turn_steps WHERE turn_id = $3 AND tenant_id = $1 AND client_id = $2 AND kind = 'model_call') s
-      WHERE t.id = $3 AND t.tenant_id = $1 AND t.client_id = $2`,
+      WHERE t.id = $3 AND t.tenant_id = $1 AND t.client_id = $2 AND ($15::uuid IS NULL OR t.lease_token = $15::uuid)`,
     [input.tenantId, input.clientId, input.turnId, input.status, input.replyMessageId ?? null, input.contextMessageIds ?? null,
       input.versions?.core ?? null, input.versions?.pack ?? null, input.versions?.configVersionId ?? null, input.versions?.promptHash ?? null,
-      input.timings ? JSON.stringify(input.timings) : null, input.errorCode ?? null, input.errorDetail?.slice(0, 500) ?? null, input.metaCostUsd ?? null],
+      input.timings ? JSON.stringify(input.timings) : null, input.errorCode ?? null, input.errorDetail?.slice(0, 500) ?? null, input.metaCostUsd ?? null,
+      input.leaseToken ?? null],
   );
   return (r.rowCount ?? 0) > 0;
 }

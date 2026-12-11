@@ -74,6 +74,7 @@ export const ALERT_KINDS = {
   slow_response: { label: 'Respuesta lenta', severity: 'warning', cooldownMinutes: 60, wiredBy: '3.4', hint: 'El percentil 95 pasó de 40 s durante 15 minutos.' },
   unusual_silence: { label: 'Silencio raro', severity: 'warning', cooldownMinutes: 6 * 60, wiredBy: '3.4', hint: 'Sin mensajes durante 2 horas en horario de atención, para un cliente que normalmente recibe.' },
   openai_rate_limited: { label: 'Ráfaga de límites de OpenAI', severity: 'warning', cooldownMinutes: 60, wiredBy: '3.4', hint: 'OpenAI respondió varios 429 seguidos.' },
+  turn_stale: { label: 'Mensaje atrasado: pasó a una persona', severity: 'warning', cooldownMinutes: 60, wiredBy: '3.4', hint: 'El motor encontró un mensaje de más de 60 minutos (por ejemplo, después de una caída) y pasó la conversación a una persona en lugar de responder tarde.' },
   usage_cap_reached: { label: 'Tope de uso alcanzado', severity: 'warning', cooldownMinutes: 24 * 60, wiredBy: '3.4', hint: 'Un cliente llegó a su tope de uso: el bot calla y pasa a una persona.' },
   shadow_divergence: { label: 'Diferencia grave en sombra', severity: 'warning', cooldownMinutes: 6 * 60, wiredBy: '6.1', hint: 'El motor habría respondido distinto a n8n en algo importante.' },
   media_failed: { label: 'Fallo de descarga o transcripción', severity: 'warning', cooldownMinutes: 6 * 60, wiredBy: '4.4', hint: 'Una imagen o un audio falló varias veces.' },
