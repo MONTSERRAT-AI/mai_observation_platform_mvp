@@ -4,6 +4,7 @@ import { ABOUT_TOPICS, ABOUT_TOPIC_LABEL, type About, type ProfilePayload } from
 import { sameSteps } from '../steps.js';
 import { CON_PARA_TU, DATOS_RESERVA_HOY } from './v1PersonalityText.js';
 import { CORE_V1_TEMPLATE } from './v1Template.js';
+import { CORE_V1_TOOLS, type CoreToolDef } from './v1Tools.js';
 
 /**
  * saas-3.3 — core@1 (design saas-1 §8.0): today's prompt of Gallery, split into the four layers phase
@@ -36,6 +37,10 @@ export interface CoreDefinition {
   examples(payload: ProfilePayload): [string, string];
   /** The address the single-site sentence states. */
   siteAddress(payload: ProfilePayload, business: BusinessSnapshot): string;
+  /** saas-3.4b: the tools the model sees, with slots (assembleTools fills them). */
+  tools: readonly CoreToolDef[];
+  /** The example staff name the slot ⟦ejemplo_herramienta⟧ takes. */
+  toolExample(payload: ProfilePayload): string;
 }
 
 function legacy(payload: ProfilePayload) {
@@ -101,5 +106,12 @@ export const CORE_V1: CoreDefinition = Object.freeze({
 
   siteAddress(payload: ProfilePayload, business: BusinessSnapshot): string {
     return legacy(payload).direccion_sede ?? business.siteAddress ?? '';
+  },
+
+  tools: CORE_V1_TOOLS,
+
+  toolExample(payload: ProfilePayload): string {
+    const l = legacy(payload);
+    return l.ejemplo_profesional_herramienta ?? l.ejemplos_profesionales[0];
   },
 });

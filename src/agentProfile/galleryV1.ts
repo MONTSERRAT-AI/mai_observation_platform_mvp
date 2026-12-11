@@ -44,5 +44,6 @@ export const GALLERY_V1_PAYLOAD: ProfilePayload = Object.freeze({
     ciudad: 'Bogotá',
     direccion_sede: 'Calle 77a #13-19, El Espartillal, Chapinero, Bogotá',
     ejemplos_profesionales: ['Falla', 'Fede'],
+    ejemplo_profesional_herramienta: 'Padre G',
   },
 }) as ProfilePayload;

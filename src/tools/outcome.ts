@@ -1,3 +1,5 @@
+import { LEGACY_BOT_VALUE, type BotValue } from "../scheduling/botValues.js";
+
 /**
  * saas-3.1 — THE SHARED TOOLS LAYER: the logic behind the bot's 13 tools, callable from the web
  * routes (n8n's HTTP tools, while n8n lives) and from the engine (its own service, later). It knows
@@ -15,6 +17,11 @@
 
 /** Who the call acts for — derived by the caller, NEVER taken from tool input. */
 export interface ToolScope {
+  /**
+   * saas-3.4b — the value a write records as its origin / creator / actor (src/scheduling/botValues.ts):
+   * the engine passes BOT_VALUE («bot»); absent = LEGACY_BOT_VALUE («n8n»), what n8n's routes write.
+   */
+  botValue?: BotValue;
   tenantId: string;
   /** The ONLY client this call may touch. */
   clientId: string;
@@ -53,6 +60,11 @@ export interface ToolFailure {
 export type ToolOutcome<B extends ToolBody = ToolBody> = ToolSuccess<B> | ToolFailure;
 
 /** The one machine error body: `{ error: { code, message } }`, plus optional additive fields. */
+/** The value a write by this caller records (absent = n8n's routes). */
+export function writerValue(scope: { botValue?: BotValue }): BotValue {
+  return scope.botValue ?? LEGACY_BOT_VALUE;
+}
+
 export function toolError(kind: ToolFailureKind, code: string, message: string, extra?: ToolBody): ToolFailure {
   return { ok: false, kind, body: { error: { code, message }, ...(extra ?? {}) } };
 }

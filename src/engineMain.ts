@@ -7,6 +7,8 @@ import { systemClock } from './engine/clock.js';
 import { engineEscalationMailer } from './engine/escalate.js';
 import { EngineRuntime } from './engine/runtime.js';
 import { startHealthServer } from './engine/health.js';
+import { EngineAgent } from './engine/engineAgent.js';
+import { OpenAIResponsesProvider } from './engine/provider.js';
 
 /**
  * saas-3.4a — THE ENGINE SERVICE («Engine» on Railway; same repo and build as Web and Worker,
@@ -17,8 +19,11 @@ import { startHealthServer } from './engine/health.js';
  *   - Sentry with the same scrubbing as Web and Worker, tagged service=engine (off without SENTRY_DSN).
  *   - The loop (src/engine/runtime.ts) serves ONLY src/assistant/mode.ts engineClientIds(): none in
  *     production, MAI_ENGINE_TEST_CLIENT_IDS in staging.
- *   - In 3.4a there is no agent (3.4b) and no sender (3.4c): the service boots, answers /health,
- *     sweeps leases and takes no turn.
+ *   - The agent (saas-3.4b, src/engine/engineAgent.ts) exists only when ENGINE_OPENAI_API_KEY is
+ *     set: the engine's own OpenAI project key, with a spending limit (not the meetings key,
+ *     OPENAI_API_KEY). Without it the service boots, answers /health («agent_not_built»), sweeps
+ *     leases and takes no turn — as in 3.4a.
+ *   - There is no sender until piece 3.4c: every turn ends as a draft (writes simulated).
  *   - GET /health on $PORT (Railway sets it).
  *   - SIGTERM/SIGINT: stop claiming, let turns finish for ENGINE_SHUTDOWN_GRACE_SECONDS (default 20),
  *     give the rest back, close the health server, flush Sentry, close the pool.
@@ -32,9 +37,14 @@ if (initSentry({ service: 'engine' })) {
 const port = Number(process.env.PORT) || 8080;
 const graceMs = (Number(process.env.ENGINE_SHUTDOWN_GRACE_SECONDS) || 20) * 1000;
 
+const apiKey = (process.env.ENGINE_OPENAI_API_KEY ?? '').trim();
+const agent = apiKey
+  ? new EngineAgent({ provider: new OpenAIResponsesProvider({ apiKey }), sendEmail: engineEscalationMailer })
+  : null;
+
 const runtime = new EngineRuntime({
   clock: systemClock,
-  agent: null,
+  agent,
   sender: null,
   sendEmail: engineEscalationMailer,
   clientIds: () => engineClientIds(),
@@ -42,7 +52,7 @@ const runtime = new EngineRuntime({
 
 const server = startHealthServer({ port, health: () => runtime.health() });
 runtime.start();
-logger.info({ port, clients: engineClientIds().length, agent: false, sender: false }, 'engine started');
+logger.info({ port, clients: engineClientIds().length, agent: agent !== null, sender: false }, 'engine started');
 
 let shuttingDown = false;
 async function shutdown(signal: NodeJS.Signals): Promise<void> {

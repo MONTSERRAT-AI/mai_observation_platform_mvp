@@ -187,22 +187,32 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - **3.4c** envío y staging.
 
   Correcciones al diseño aprobadas: el índice «uno a la vez» cubre también `sending` (con la tabla de la 2.7 quedaba abierto el hueco de las dos respuestas seguidas); el modelo ve 12 herramientas, no 13; la nota de D1 va en el motivo y el detalle del escalamiento; los borradores son turnos `drafted`. Presupuesto diario por defecto: 2 USD por cliente. El punto B va en dos partes.
+
+  Corrección en la 3.4b: el modelo ve **13** herramientas, no 12. La versión vigente de n8n tiene 14 (13 por HTTP y la de base de conocimiento); al retirar la de base de conocimiento quedan 13. El comportamiento no cambia: son las mismas que usa hoy el agente de n8n.
 - Pieza 3.4a: PR a staging, migración 1852100000000 (aditiva, sin filas).
   - El gancho del registro encola el turno.
   - La cola en la base: espera de 7 s, uno a la vez, arriendos con recuperación, punto de confirmación, D1 y D12.
   - El servicio `npm run start:engine` con `/health` y cierre ordenado. Sin agente, no toma turnos; en producción no atiende a ningún cliente.
   - Hallazgo en la exportación de n8n: después de `escalar_a_humano`, la última comprobación de modo ve «pending» y n8n **no envía** el texto del modelo. En producción, solo lectura: 93 de 99 escalamientos del bot en 90 días no tienen ningún mensaje del bot en los 3 minutos siguientes. El motor hace lo mismo: el turno termina «escalated» sin enviar. El mapa de impacto (§3.4) decía que el bot avisa al cliente al escalar; corregido después de la 3.4a. Avisarle al cliente queda para la versión 2 (decisión del operador, 2026-12-10).
   - Lo que el servicio necesita: solo `DATABASE_URL` (y `PORT`, que pone Railway). Con eso arranca, responde `/health` y no atiende a nadie.
+- Pieza 3.4b: PR a staging, sin migración. El agente del turno, solo en borrador.
+  - `src/engine/engineAgent.ts` hace lo que hace hoy el nodo «AI Agent» de n8n: la configuración publicada, los datos del negocio, el mismo historial que `/context`, hasta 10 rondas de modelo y herramientas, 120 s por turno y 60 s por llamada, y el texto de respaldo de n8n si el modelo no escribe nada.
+  - `src/engine/provider.ts`: la API Responses de OpenAI con `gpt-5.6-luna` y razonamiento «medium». Ante 429 o 503 espera lo que pide `Retry-After`, como mucho dos reintentos; la falta de saldo no se reintenta.
+  - `src/engine/tools.ts`: las 13 herramientas llaman a las mismas funciones que las rutas de n8n (3.1), con un único chequeo de módulo (`src/tools/gate.ts`) para la ruta web y el motor. En borrador, las que escriben se simulan.
+  - Las descripciones de las 13 herramientas pasaron al núcleo (`src/agentProfile/core/v1Tools.ts`), copiadas de la versión vigente (`136f9643`); el nombre del negocio, la zona y el barbero de ejemplo salen de los datos y de la configuración.
+  - Los botones del recordatorio: «Confirmo» confirma y responde el texto fijo sin llamar al modelo; con una persona atendiendo, confirma sin texto. «Necesito cambiarla» llega al modelo con el contexto de la cita.
+  - Cada llamada al modelo y a una herramienta queda como paso del turno (tokens, costo a precio de lista, tiempos, lo que entró y salió). El turno guarda las versiones y el `prompt_hash`.
+  - La clave va en `ENGINE_OPENAI_API_KEY` (no en `OPENAI_API_KEY`, que es la de las reuniones). Sin clave, el servicio no toma turnos, como en la 3.4a. En staging, la salida hacia OpenAI la abre la 3.4c.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
-- Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.
+- ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
 - El escalamiento se identifica hoy por conexión más el `workflow_ref` de n8n. En el motor se identifica por conversación y cliente. También necesita el envío de alertas y emite `conversation.escalated`.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.4-0
 
 - **Modelo:** `gpt-5.6-luna`, con razonamiento «medium» y lo demás por defecto: sin temperatura, sin formato de salida, las iteraciones por defecto del agente de n8n. El historial sale de `/context`, porque el nodo de memoria está apagado.
-- **Herramientas:** las 12 por HTTP (la de base de conocimiento se retira), con las descripciones **de hoy**. Incluyen las frases de alternativas del 2026-12-06. Se toman de la versión vigente (`136f9643`), no de `n8n/exports/…(21).json`.
+- **Herramientas:** las 13 por HTTP (la de base de conocimiento se retira; corregido en la 3.4b, antes decía 12), con las descripciones **de hoy**. Incluyen las frases de alternativas del 2026-12-06. Se toman de la versión vigente (`136f9643`), no de `n8n/exports/…(21).json`.
 - **Botones del recordatorio** (diseño §9.1):
   - «Confirmo»: confirmar con `confirmAppointmentTool` y `{"source":"reminder"}`.
     - Modo `bot`: el texto fijo de `confirmationReply`. Si se rechaza, el turno de `buttonAgentTurn`.
@@ -238,12 +248,12 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Un workflow de n8n compartido por dos clientes (dueño ambiguo) nunca se silencia; hoy hay 0 en producción.
 
 **Para la pieza 3.4 (dejada por la 3.2):**
-- El motor escribe `BOT_VALUE` («bot») como origen, creador y actor; las rutas de n8n siguen con `LEGACY_BOT_VALUE` («n8n»). Hoy las herramientas de `src/tools/scheduling` fijan «n8n»: deben recibir el valor de quien llama.
+- ~~El motor escribe `BOT_VALUE` («bot») como origen, creador y actor; las rutas de n8n siguen con `LEGACY_BOT_VALUE` («n8n»). Hoy las herramientas de `src/tools/scheduling` fijan «n8n»: deben recibir el valor de quien llama.~~ Hecho en la 3.4b (`writerValue` en `src/tools/outcome.ts`).
 
 **Para la pieza 3.4 (dejadas por la 3.3):**
-- Las descripciones de las 13 herramientas (menos la de base de conocimiento, que se retira) pasan al núcleo. Hoy llevan escritos el `site_id` de Gallery y los nombres de ejemplo; salen de los datos y de la configuración.
+- ~~Las descripciones de las 13 herramientas (menos la de base de conocimiento, que se retira) pasan al núcleo. Hoy llevan escritos el `site_id` de Gallery y los nombres de ejemplo; salen de los datos y de la configuración.~~ Hecho en la 3.4b (`src/agentProfile/core/v1Tools.ts`).
 - Gallery v1 vive en código (`src/agentProfile/galleryV1.ts`); nada la guarda todavía en la base. Se publica para el cliente de Gallery cuando el motor la necesite, con el OK del operador.
-- Cada turno guarda `prompt_hash`, `core_version`, `pack_version` y `config_version_id` del resultado de `assemblePrompt`.
+- ~~Cada turno guarda `prompt_hash`, `core_version`, `pack_version` y `config_version_id` del resultado de `assemblePrompt`.~~ Hecho en la 3.4b.
 
 **Fase 5 (decisión del operador en la 3.4-0):**
 - Notas internas de verdad en el Inbox. Hasta entonces, la nota de un toque con una persona atendiendo va en la franja de citas.

@@ -89,7 +89,7 @@ export interface AppendStepInput {
   ok: boolean;
   errorCode?: string | null;
   payload?: unknown;
-  model?: { provider: string; model: string; requestId?: string | null; tokensIn: number; tokensCached: number; tokensOut: number; tokensReasoning: number; tariff: Record<string, unknown>; costUsd: number };
+  model?: { provider: string; model: string; requestId?: string | null; tokensIn: number; tokensCached: number; tokensOut: number; tokensReasoning: number; tariff: Record<string, unknown>; costUsd: number | null };
 }
 
 export async function appendStep(input: AppendStepInput, db?: Runner): Promise<{ id: string }> {

@@ -1,8 +1,7 @@
-import { toolAccepted, toolOk, type Step, type ToolOutcome, type ToolScope } from "../outcome.js";
+import { toolAccepted, toolOk, type Step, type ToolOutcome, type ToolScope, writerValue } from "../outcome.js";
 import { appointmentFailure, projectSingleAppointment, resolveLabels, schedulingFailure } from "./common.js";
 import { isUuid } from "../lib/uuid.js";
 import { transitionStatus } from "../../scheduling/booking.js";
-import { LEGACY_BOT_VALUE } from "../../scheduling/botValues.js";
 import { assistantRoutingForNamespace } from "../../assistant/bridge.js";
 import { recordReminderTap, REMINDER_CONFIRM_REASON } from "../../assistant/reminderTaps.js";
 
@@ -74,7 +73,7 @@ export async function confirmAppointmentTool(scope: ToolScope, input: ConfirmApp
   const result = await transitionStatus("confirmed", {
     tenantId: scope.tenantId,
     appointmentId: input.appointmentId,
-    actorType: LEGACY_BOT_VALUE,
+    actorType: writerValue(scope),
     scopeClientId: scope.clientId,
     reason: body.source === "reminder" ? REMINDER_CONFIRM_REASON : null,
     idempotentRepeat: true,

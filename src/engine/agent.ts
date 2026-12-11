@@ -6,8 +6,8 @@ import type { ClaimedTurn } from './queue.js';
  * happens INSIDE a turn is behind these:
  *  - TurnAgent: builds the prompt, calls the model and the tools, returns a reply (piece 3.4b);
  *  - ReplySender: sends the reply through the client's WhatsApp connection (piece 3.4c).
- * In 3.4a neither exists in the service (src/engineMain.ts passes null): the engine boots, keeps its
- * health and sweeps leases, but takes no turn. Tests pass doubles.
+ * 3.4b builds the agent (src/engine/engineAgent.ts) when the service has a model key; there is still
+ * no sender (piece 3.4c), so every turn ends as a draft. Tests pass doubles.
  */
 
 export interface TurnContext {
@@ -23,6 +23,19 @@ export interface TurnContext {
   step(input: Omit<AppendStepInput, 'tenantId' | 'clientId' | 'turnId' | 'seq'>): Promise<void>;
   /** Aborted on shutdown or a lost lease; pass it to fetches. */
   readonly signal: AbortSignal;
+  /**
+   * saas-3.4b: what this turn can do with its answer. 'send' only when the turn is a send turn AND
+   * the service has a sender; otherwise 'draft' — and then the agent's tools simulate their writes.
+   */
+  readonly outputMode: 'send' | 'draft';
+}
+
+/** saas-3.4b: what the agent gets when R5 stopped the turn because a person handles the conversation. */
+export interface SettleInput {
+  readonly turn: ClaimedTurn;
+  now(): Date;
+  readonly outputMode: 'send' | 'draft';
+  step: TurnContext['step'];
 }
 
 export interface TurnVersions {
@@ -50,6 +63,8 @@ export type AgentResult =
 
 export interface TurnAgent {
   run(ctx: TurnContext): Promise<AgentResult>;
+  /** Optional: the turn's side effects that do not depend on answering (a reminder «Confirmo»). */
+  settleWithoutReply?(input: SettleInput): Promise<void>;
 }
 
 export type SendResult =

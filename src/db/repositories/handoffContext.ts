@@ -1,11 +1,59 @@
 import { query } from '../client.js';
-import { ownerJoin } from '../../conversations/owner.js';
+import { ownedBy, ownerJoin } from '../../conversations/owner.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import {
   CONTEXT_MESSAGE_CHARS, CONTEXT_MESSAGE_LIMIT,
   projectConversationContext, projectConversationOrigin,
   type ContextOrigin, type ContextSnapshot, type OriginSnapshot,
 } from '../../handoff/context.js';
+
+/**
+ * The part of the context read after the scope CTE `scoped` (id, tenant_id, mode, anchor_id,
+ * anchor_at): mode, latest transition, auto-return and the history. Shared by the machine read
+ * (n8n's /context) and the engine's read (saas-3.4b), so both see the same history. `chars` and
+ * `limit` are the placeholders of CONTEXT_MESSAGE_CHARS and CONTEXT_MESSAGE_LIMIT + 1.
+ */
+function contextSelect(chars: string, limit: string): string {
+  return `     SELECT s.id AS conversation_id, s.mode, s.anchor_id AS through_message_id,
+            t.latest_transition,
+            ar.auto_returned_at,
+            COALESCE(h.messages, '[]'::jsonb) AS messages
+       FROM scoped s
+       LEFT JOIN LATERAL (
+         SELECT jsonb_build_object('id', tr.id, 'from_mode', tr.from_mode,
+                  'to_mode', tr.to_mode, 'at', tr.created_at) AS latest_transition
+           FROM conversation_mode_transitions tr
+          WHERE tr.tenant_id = s.tenant_id AND tr.conversation_id = s.id
+          ORDER BY tr.created_at DESC, tr.id DESC LIMIT 1
+       ) t ON true
+       -- JP-2: when the platform last auto-returned this conversation to the bot (ping-pong guard).
+       LEFT JOIN LATERAL (
+         -- to_jsonb → an ISO string (or JSON null), so it matches the string|null projection type
+         -- exactly like the jsonb latest_transition above (a bare timestamptz column parses to a Date).
+         SELECT to_jsonb(max(tr.created_at)) AS auto_returned_at
+           FROM conversation_mode_transitions tr
+          WHERE tr.tenant_id = s.tenant_id AND tr.conversation_id = s.id
+            AND tr.to_mode = 'bot' AND tr.source = 'platform_rule' AND tr.reason_code = 'auto_return'
+       ) ar ON true
+       LEFT JOIN LATERAL (
+         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'sender', m.sender,
+                  'text', m.text, 'occurred_at', m.occurred_at, 'recorded_at', m.created_at,
+                  'text_truncated', m.text_truncated)
+                  ORDER BY m.created_at DESC, m.id DESC) AS messages
+           FROM (
+             SELECT hm.id, hm.sender, left(hm.text, ${chars}) AS text,
+                    hm.occurred_at, hm.created_at,
+                    char_length(hm.text) > ${chars} AS text_truncated
+               FROM handoff_messages hm
+              WHERE s.mode = 'bot' AND hm.tenant_id = s.tenant_id AND hm.conversation_id = s.id
+                AND (hm.created_at, hm.id) < (s.anchor_at, s.anchor_id)
+                AND hm.content_type = 'text' AND hm.text IS NOT NULL AND btrim(hm.text) <> ''
+                AND ((hm.sender IN ('user', 'bot') AND hm.status IN ('received', 'sent'))
+                  OR (hm.sender = 'human_agent' AND hm.status = 'sent'))
+              ORDER BY hm.created_at DESC, hm.id DESC LIMIT ${limit}
+           ) m
+       ) h ON true`;
+}
 
 export interface ContextReadScope {
   tenantId: string;
@@ -47,45 +95,7 @@ export async function readConversationContext(scope: ContextReadScope) {
           AND own.workflow_connection_ids = ARRAY[$2::uuid]
         LIMIT 1
      )
-     SELECT s.id AS conversation_id, s.mode, s.anchor_id AS through_message_id,
-            t.latest_transition,
-            ar.auto_returned_at,
-            COALESCE(h.messages, '[]'::jsonb) AS messages
-       FROM scoped s
-       LEFT JOIN LATERAL (
-         SELECT jsonb_build_object('id', tr.id, 'from_mode', tr.from_mode,
-                  'to_mode', tr.to_mode, 'at', tr.created_at) AS latest_transition
-           FROM conversation_mode_transitions tr
-          WHERE tr.tenant_id = s.tenant_id AND tr.conversation_id = s.id
-          ORDER BY tr.created_at DESC, tr.id DESC LIMIT 1
-       ) t ON true
-       -- JP-2: when the platform last auto-returned this conversation to the bot (ping-pong guard).
-       LEFT JOIN LATERAL (
-         -- to_jsonb → an ISO string (or JSON null), so it matches the string|null projection type
-         -- exactly like the jsonb latest_transition above (a bare timestamptz column parses to a Date).
-         SELECT to_jsonb(max(tr.created_at)) AS auto_returned_at
-           FROM conversation_mode_transitions tr
-          WHERE tr.tenant_id = s.tenant_id AND tr.conversation_id = s.id
-            AND tr.to_mode = 'bot' AND tr.source = 'platform_rule' AND tr.reason_code = 'auto_return'
-       ) ar ON true
-       LEFT JOIN LATERAL (
-         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'sender', m.sender,
-                  'text', m.text, 'occurred_at', m.occurred_at, 'recorded_at', m.created_at,
-                  'text_truncated', m.text_truncated)
-                  ORDER BY m.created_at DESC, m.id DESC) AS messages
-           FROM (
-             SELECT hm.id, hm.sender, left(hm.text, $7) AS text,
-                    hm.occurred_at, hm.created_at,
-                    char_length(hm.text) > $7 AS text_truncated
-               FROM handoff_messages hm
-              WHERE s.mode = 'bot' AND hm.tenant_id = s.tenant_id AND hm.conversation_id = s.id
-                AND (hm.created_at, hm.id) < (s.anchor_at, s.anchor_id)
-                AND hm.content_type = 'text' AND hm.text IS NOT NULL AND btrim(hm.text) <> ''
-                AND ((hm.sender IN ('user', 'bot') AND hm.status IN ('received', 'sent'))
-                  OR (hm.sender = 'human_agent' AND hm.status = 'sent'))
-              ORDER BY hm.created_at DESC, hm.id DESC LIMIT $8
-           ) m
-       ) h ON true`,
+${contextSelect('$7', '$8')}`,
     [scope.tenantId, scope.connectionId, scope.clientId, scope.workflowRef,
       scope.conversationRef, scope.throughMessageId, CONTEXT_MESSAGE_CHARS,
       CONTEXT_MESSAGE_LIMIT + 1],
@@ -162,4 +172,42 @@ export async function readConversationOrigin(scope: OriginReadScope): Promise<Co
     [scope.tenantId, scope.clientId, scope.conversationId],
   );
   return result.rows[0] ? projectConversationOrigin(result.rows[0]) : null;
+}
+
+export interface EngineContextScope {
+  tenantId: string;
+  clientId: string;
+  conversationId: string;
+  throughMessageId: string;
+}
+
+/**
+ * saas-3.4b — the same context the machine /context gives n8n, read by the engine. The engine holds
+ * the conversation and its client (never a connection token), so the scope is: this conversation of
+ * this tenant, owned (src/conversations/owner.ts) by this client — through workflow rows that are ALL
+ * this client's, or through its native channel account —, the client's Inbox module on, and the
+ * anchor an inbound customer text of this conversation. Then the identical projection.
+ */
+export async function readEngineConversationContext(scope: EngineContextScope) {
+  const result = await query<ContextSnapshot>(
+    `WITH scoped AS (
+       SELECT c.id, c.tenant_id, c.mode, a.id AS anchor_id, a.created_at AS anchor_at
+         FROM conversations c
+         ${ownerJoin('c')}
+         JOIN clients cl ON cl.id = own.client_id AND cl.tenant_id = c.tenant_id AND NOT cl.is_default
+         JOIN handoff_messages a ON a.tenant_id = c.tenant_id AND a.conversation_id = c.id
+          AND a.id = $4 AND a.sender = 'user' AND a.status = 'received'
+          AND a.content_type = 'text'
+        WHERE c.tenant_id = $1 AND c.id = $3
+          AND ${ownedBy('own', '$2::uuid')}
+          AND (own.via = 'native' OR own.workflow_client_ids = ARRAY[$2::uuid])
+          AND EXISTS (SELECT 1 FROM client_modules cm
+                       WHERE cm.tenant_id = c.tenant_id AND cm.client_id = $2
+                         AND cm.module_key = 'inbox' AND cm.enabled)
+        LIMIT 1
+     )
+     ${contextSelect('$5', '$6')}`,
+    [scope.tenantId, scope.clientId, scope.conversationId, scope.throughMessageId, CONTEXT_MESSAGE_CHARS, CONTEXT_MESSAGE_LIMIT + 1],
+  );
+  return result.rows[0] ? projectConversationContext(result.rows[0]) : null;
 }

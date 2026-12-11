@@ -1,0 +1,290 @@
+import { query } from '../db/client.js';
+import { getAgentSummary } from '../db/repositories/handoff.js';
+import { BOT_VALUE } from '../scheduling/botValues.js';
+import { localIsoWithOffset } from '../tools/lib/localTime.js';
+import { moduleDisabledMessage, toolModuleEnabled, type ToolModule } from '../tools/gate.js';
+import {
+  BY_TIME,
+  availabilityTool,
+  cancelAppointmentTool,
+  createAppointmentTool,
+  listAppointmentsTool,
+  lookupContactTool,
+  qualifyOpportunityTool,
+  rescheduleAppointmentTool,
+  servicesTool,
+  staffStatusTool,
+  staffTool,
+  toolError,
+  upsertContactTool,
+  type ToolOutcome,
+  type ToolScope,
+} from '../tools/index.js';
+import { escalateConversation } from './escalate.js';
+import type { EscalationMailer } from '../tools/handoff/escalationAlert.js';
+
+/**
+ * saas-3.4b — the bot's tools inside the engine (design saas-1 §7.5, appendix C-2). Each tool is a
+ * DIRECT call to the same function the n8n route runs (src/tools), with the same input n8n's HTTP
+ * tool builds today (workflow version 136f9643: query/body built from $fromAI and the WhatsApp
+ * trigger), and the model reads the same JSON body the route returns. What n8n took from headers and
+ * the trigger comes from the turn:
+ *   - X-Workflow-Ref           → the conversation's thread namespace (conversations.n8n_workflow_id);
+ *   - the hard-coded site_id   → the turn's site (the conversation's, or the client's only one);
+ *   - wa_id / user_id          → the conversation_ref: a phone when it looks like one, else a BSUID;
+ *   - Idempotency-Key (wamid)  → the wamid of the turn's newest customer text.
+ *
+ * Before each call: the client's module (src/tools/gate.ts, the same rule as the routes), and for a
+ * tool that writes, the turn's checkpoint (R5 «during generation» + the lease). Writes record BOT_VALUE
+ * («bot») as origin / actor (design §7.6). In draft mode a write is NOT executed: the model reads a
+ * simulated result and the step says so (a draft must never change the agenda, the CRM or the Inbox).
+ */
+
+export type ToolName =
+  | 'buscar_cliente' | 'ver_servicios' | 'ver_disponibilidad' | 'ver_disponibilidad_barbero' | 'agendar_cita'
+  | 'ver_mis_citas' | 'cancelar_cita' | 'reprogramar_cita' | 'guardar_datos_cliente' | 'ver_estado_artista'
+  | 'ver_barberos' | 'marcar_calificado' | 'escalar_a_humano';
+
+export interface EngineToolContext {
+  tenantId: string;
+  clientId: string;
+  conversationId: string;
+  /** conversations.n8n_workflow_id: the thread namespace (n8n's X-Workflow-Ref). */
+  workflowRef: string;
+  /** conversations.conversation_ref: the customer's wa_id or BSUID. */
+  conversationRef: string;
+  siteId: string | null;
+  timeZone: string;
+  /** The wamid of the turn's newest customer text (agendar_cita's idempotency key, qualify's message_ref). */
+  lastWamid: string | null;
+  writes: 'execute' | 'simulate';
+  checkpoint(): Promise<void>;
+  sendEmail: EscalationMailer;
+}
+
+export interface ToolRunResult {
+  /** What the model reads (the route's JSON body). */
+  output: string;
+  ok: boolean;
+  errorCode: string | null;
+  simulated: boolean;
+  /** escalar_a_humano moved the conversation bot → pending. */
+  escalated: boolean;
+}
+
+interface ToolDef {
+  module: ToolModule;
+  writes: boolean;
+  run(ctx: EngineToolContext, args: Record<string, unknown>): Promise<ToolOutcome | { escalation: true; outcome: ToolOutcome; changed: boolean }>;
+}
+
+/** n8n's $fromAI value: what the model wrote, or undefined when it left the key out. */
+const arg = (args: Record<string, unknown>, k: string): string | undefined => {
+  const v = args[k];
+  if (v === undefined || v === null) return undefined;
+  return typeof v === 'string' ? v : String(v);
+};
+const filled = (v: string | undefined): v is string => typeof v === 'string' && v.trim() !== '';
+
+const PHONE = /^\+?[1-9]\d{7,14}$/;
+
+/** The sender's identity as n8n's whatsappIdentity() builds it from the trigger. */
+export function senderIdentity(ref: string): { phone: string | null; externalId: string | null; identities: Array<{ kind: string; value: string; label: string }> } {
+  const r = ref.trim();
+  if (PHONE.test(r)) return { phone: r, externalId: null, identities: [{ kind: 'phone', value: r, label: 'whatsapp' }] };
+  return { phone: null, externalId: r, identities: [{ kind: 'external', value: r, label: 'whatsapp_bsuid' }] };
+}
+
+/** «phone» when the conversation is a phone, else «external_id» (n8n: wa_id ? phone : external_id). */
+const who = (ctx: EngineToolContext) => {
+  const id = senderIdentity(ctx.conversationRef);
+  return id.phone ? { phone: id.phone } : { external_id: id.externalId as string };
+};
+
+/** n8n appended a fixed «-05:00» (Bogotá) to the model's dates; the engine uses the site's offset that day. */
+export function dayBound(day: string | undefined, clock: 'T00:00:00' | 'T23:59:59', timeZone: string): string {
+  const d = day ?? '';
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00Z`) : new Date();
+  const iso = localIsoWithOffset(Number.isFinite(at.getTime()) ? at : new Date(), timeZone);
+  return `${d}${clock}${iso.slice(19)}`;
+}
+
+const scopeOf = (ctx: EngineToolContext): ToolScope => ({ tenantId: ctx.tenantId, clientId: ctx.clientId, workflowRef: ctx.workflowRef, botValue: BOT_VALUE });
+
+const TOOLS: Record<ToolName, ToolDef> = {
+  buscar_cliente: {
+    module: 'crm', writes: false,
+    run: (ctx) => lookupContactTool(scopeOf(ctx), { compact: 'true', ...who(ctx) }),
+  },
+  ver_servicios: {
+    module: 'scheduling', writes: false,
+    run: (ctx) => servicesTool(scopeOf(ctx), { site_id: ctx.siteId }),
+  },
+  ver_disponibilidad: {
+    module: 'scheduling', writes: false,
+    run: (ctx, a) => availabilityTool(scopeOf(ctx), {
+      site_id: ctx.siteId, service: arg(a, 'servicio') ?? null,
+      from: dayBound(arg(a, 'fecha_desde'), 'T00:00:00', ctx.timeZone), to: dayBound(arg(a, 'fecha_hasta'), 'T23:59:59', ctx.timeZone),
+      compact: 'true', explain: 'true',
+    }),
+  },
+  ver_disponibilidad_barbero: {
+    module: 'scheduling', writes: false,
+    run: (ctx, a) => availabilityTool(scopeOf(ctx), {
+      site_id: ctx.siteId, service: arg(a, 'servicio') ?? null, staff: arg(a, 'barbero') ?? null,
+      from: dayBound(arg(a, 'fecha_desde'), 'T00:00:00', ctx.timeZone), to: dayBound(arg(a, 'fecha_hasta'), 'T23:59:59', ctx.timeZone),
+      compact: 'true', explain: 'true',
+    }),
+  },
+  agendar_cita: {
+    module: 'scheduling', writes: true,
+    run: (ctx, a) => {
+      const barbero = arg(a, 'barbero');
+      const tel = arg(a, 'telefono_de_la_persona');
+      return createAppointmentTool(scopeOf(ctx), {
+        idempotencyKey: ctx.lastWamid,
+        body: {
+          site_id: ctx.siteId, service: arg(a, 'servicio'), day: arg(a, 'dia'), time: arg(a, 'hora'),
+          channel: 'whatsapp', channel_user_id: ctx.conversationRef, conversation_ref: ctx.conversationRef,
+          customer_name: arg(a, 'nombre_cliente'),
+          ...(filled(barbero) ? { staff: barbero.trim() } : {}),
+          ...(filled(tel) ? { customer_phone: tel.trim() } : {}),
+        },
+      });
+    },
+  },
+  ver_mis_citas: {
+    module: 'scheduling', writes: false,
+    run: (ctx) => listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) }),
+  },
+  cancelar_cita: {
+    module: 'scheduling', writes: true,
+    run: (ctx, a) => {
+      const motivo = arg(a, 'motivo');
+      return cancelAppointmentTool(scopeOf(ctx), {
+        appointmentId: BY_TIME,
+        body: { ...who(ctx), current_day: arg(a, 'dia'), current_time: arg(a, 'hora'), ...(filled(motivo) ? { reason: motivo.trim() } : {}) },
+      });
+    },
+  },
+  reprogramar_cita: {
+    module: 'scheduling', writes: true,
+    run: (ctx, a) => {
+      const staff = arg(a, 'nuevo_barbero');
+      return rescheduleAppointmentTool(scopeOf(ctx), {
+        appointmentId: BY_TIME,
+        body: {
+          ...who(ctx), current_day: arg(a, 'dia_actual'), current_time: arg(a, 'hora_actual'),
+          day: arg(a, 'nuevo_dia'), time: arg(a, 'nueva_hora'), ...(filled(staff) ? { staff: staff.trim() } : {}),
+        },
+      });
+    },
+  },
+  guardar_datos_cliente: {
+    module: 'crm', writes: true,
+    run: (ctx, a) => {
+      const id = senderIdentity(ctx.conversationRef);
+      const nombre = arg(a, 'nombre');
+      const email = arg(a, 'email');
+      return upsertContactTool(scopeOf(ctx), {
+        body: {
+          ...(id.phone ? { phone: id.phone } : { external_id: id.externalId }),
+          source_label: 'whatsapp', identities: id.identities,
+          // n8n's crmSaveBody: only what the customer said — never the profile name.
+          ...(filled(nombre) ? { name: nombre.trim().slice(0, 256) } : {}),
+          ...(filled(email) ? { email: email.trim() } : {}),
+        },
+      });
+    },
+  },
+  ver_estado_artista: {
+    module: 'scheduling', writes: false,
+    run: (ctx, a) => staffStatusTool(scopeOf(ctx), { site_id: ctx.siteId, staff: arg(a, 'barbero_estado') ?? null, date: arg(a, 'fecha_estado') ?? null, days: '1' }),
+  },
+  ver_barberos: {
+    module: 'scheduling', writes: false,
+    run: (ctx, a) => {
+      const s = arg(a, 'servicio_equipo');
+      return staffTool(scopeOf(ctx), { site_id: ctx.siteId, bookable: 'true', ...(filled(s) ? { service: s.trim() } : {}) });
+    },
+  },
+  marcar_calificado: {
+    module: 'crm', writes: true,
+    run: (ctx, a) => {
+      const id = senderIdentity(ctx.conversationRef);
+      const cut = (v: string | undefined) => (typeof v === 'string' ? v.trim().slice(0, 120) : '');
+      return qualifyOpportunityTool(scopeOf(ctx), {
+        body: {
+          conversation_ref: ctx.conversationRef,
+          service: cut(arg(a, 'servicio_calificado')), timeframe: cut(arg(a, 'plazo_calificado')),
+          ...(ctx.lastWamid ? { message_ref: ctx.lastWamid } : {}),
+          identities: id.identities,
+        },
+      });
+    },
+  },
+  escalar_a_humano: {
+    module: 'inbox', writes: true,
+    run: async (ctx, a) => {
+      const r = await escalateConversation({
+        tenantId: ctx.tenantId, clientId: ctx.clientId, conversationId: ctx.conversationId,
+        reasonCode: arg(a, 'reason_code') ?? null, detail: arg(a, 'detail') ?? null, source: 'workflow',
+      }, { sendEmail: ctx.sendEmail });
+      if (!r.ok) {
+        const outcome: ToolOutcome = r.code === 'module_disabled'
+          ? { ok: false, kind: 'forbidden', body: { error: 'module_disabled', module: 'inbox' } }
+          : toolError('not_found', 'not_found', 'Workflow not found.');
+        return { escalation: true, outcome, changed: false };
+      }
+      // The route's body: { conversation: { id, mode, assigned_agent } } (201 when it changed).
+      const row = (await query<{ assigned_agent_user_id: string | null }>(
+        `SELECT assigned_agent_user_id FROM conversations WHERE id = $1 AND tenant_id = $2`, [ctx.conversationId, ctx.tenantId])).rows[0];
+      const assigned = row?.assigned_agent_user_id ? await getAgentSummary(row.assigned_agent_user_id) : null;
+      const outcome: ToolOutcome = { ok: true, ...(r.changed ? { created: true } : {}), body: { conversation: { id: ctx.conversationId, mode: r.mode, assigned_agent: assigned } } };
+      return { escalation: true, outcome, changed: r.changed };
+    },
+  },
+};
+
+export const ENGINE_TOOL_NAMES = Object.keys(TOOLS) as ToolName[];
+export const isEngineTool = (name: string): name is ToolName => Object.hasOwn(TOOLS, name);
+export const toolWrites = (name: ToolName): boolean => TOOLS[name].writes;
+
+/** The JSON the model reads for a draft's write that was not executed. */
+export const SIMULATED_WRITE = Object.freeze({ simulado: true, nota: 'Modo borrador: esta acción no se ejecutó.' });
+
+/** Run one tool call of the model. Never throws for a tool's own refusal (the model reads it); a
+ *  checkpoint abort (TurnAbortedError) and unexpected errors propagate. */
+export async function runEngineTool(ctx: EngineToolContext, name: string, rawArgs: string): Promise<ToolRunResult> {
+  if (!isEngineTool(name)) {
+    return { output: JSON.stringify({ error: { code: 'unknown_tool', message: `Tool ${name} does not exist.` } }), ok: false, errorCode: 'unknown_tool', simulated: false, escalated: false };
+  }
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = rawArgs.trim() ? JSON.parse(rawArgs) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+  } catch {
+    return { output: JSON.stringify({ error: { code: 'invalid_arguments', message: 'Tool arguments must be a JSON object.' } }), ok: false, errorCode: 'invalid_arguments', simulated: false, escalated: false };
+  }
+  const def = TOOLS[name];
+  if (!(await toolModuleEnabled(ctx.tenantId, ctx.clientId, def.module))) {
+    const body = def.module === 'inbox' ? { error: 'module_disabled', module: 'inbox' } : { error: { code: 'module_disabled', message: moduleDisabledMessage(def.module) } };
+    return { output: JSON.stringify(body), ok: false, errorCode: 'module_disabled', simulated: false, escalated: false };
+  }
+  if (def.writes) {
+    await ctx.checkpoint();
+    if (ctx.writes === 'simulate') return { output: JSON.stringify(SIMULATED_WRITE), ok: true, errorCode: null, simulated: true, escalated: false };
+  }
+  const r = await def.run(ctx, args);
+  const outcome = 'escalation' in r ? r.outcome : r;
+  const escalated = 'escalation' in r ? r.changed : false;
+  const errorCode = outcome.ok ? null : errorCodeOf(outcome.body);
+  return { output: JSON.stringify(outcome.body), ok: outcome.ok, errorCode, simulated: false, escalated };
+}
+
+function errorCodeOf(body: Record<string, unknown>): string {
+  const e = body.error;
+  if (typeof e === 'string') return e.slice(0, 60);
+  if (e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string') return ((e as { code: string }).code).slice(0, 60);
+  return 'refused';
+}

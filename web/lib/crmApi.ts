@@ -3,7 +3,7 @@ import { authenticateHandoffRequest } from "@/lib/handoffApi";
 import type { Capability } from "@worker/db/repositories/handoffTokens.js";
 import { parseWorkflowRef } from "@worker/scheduling/workflowRef.js";
 import { resolveWorkflowForConnection } from "@worker/db/repositories/workflows.js";
-import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
+import { toolModuleEnabled } from "@worker/tools/gate.js";
 import { resolveContactTarget as resolveContactTargetTool } from "@worker/tools/crm/contacts.js";
 import { toolFailureResponse } from "@/lib/toolHttp";
 
@@ -56,7 +56,7 @@ export async function authenticateCrm(req: Request, capability: Capability): Pro
   if (!wf) return { ok: false, response: crmError(404, "not_found", "Workflow not found.") };
   // Default client can't have modules; a non-default client must have crm enabled. Both
   // surface as module_disabled (the workflow DOES belong to the token — not a 404).
-  if (wf.client_is_default || !(await isClientModuleEnabled(tenantId, wf.client_id, "crm"))) {
+  if (wf.client_is_default || !(await toolModuleEnabled(tenantId, wf.client_id, "crm"))) {
     return { ok: false, response: crmError(403, "module_disabled", "CRM module is disabled for this client.") };
   }
   return { ok: true, auth: { tenantId, connectionId, tokenId, workflowRef: wf.n8n_workflow_id, clientId: wf.client_id } };
