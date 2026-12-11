@@ -10,13 +10,16 @@
  * with «Conectar WhatsApp» (ConnectWhatsappButton) and keeps «el equipo de MAI lo hace por ti» as the
  * second way. Switched off, the card is the 2.4 one, with the button drawn inactive in the
  * `embedded-signup` slot («Muy pronto podrás conectarlo tú mismo»).
+ * An unfinished signup (`signupResume`) shows its card with «Volver a conectar»: choosing the same
+ * account and number completes it on the same connection. Once the checks pass, the Dueño sends the
+ * test message here and answers «¿Te llegó?» (operator decision 4; MAI staff can do it too).
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { buttonClass, CARD } from "@/components/ui/controls";
+import { Button, buttonClass, CARD, INPUT } from "@/components/ui/controls";
 import { MaiMascot } from "@/components/inbox/MaiMascot";
 import type { OwnerConnectionDTO, SignupLaunchDTO } from "@worker/connections/types.js";
-import { BusinessProfile, QualityRow, SidePanel, StatusLine, supportHref } from "./connectionKit";
+import { BusinessProfile, post, QualityRow, SidePanel, StatusLine, supportHref } from "./connectionKit";
 import { ConnectWhatsappButton } from "./ConnectWhatsappButton";
 
 const MSG = {
@@ -143,18 +146,110 @@ function NotConnected({ support }: { support: string | null }) {
   );
 }
 
-function ConnectionCard({ c, support, inboxHref, timeZone }: { c: OwnerConnectionDTO; support: string | null; inboxHref: string | null; timeZone: string }) {
+export const OWNER_TEST_UI = {
+  title: "Último paso: envíate un mensaje de prueba",
+  how: "Escribe el número de tu celular personal (con el indicativo del país). MAI le envía un mensaje desde el WhatsApp de tu negocio.",
+  tip: "Si no te llega, escríbele «hola» al WhatsApp de tu negocio desde ese celular y vuelve a probar.",
+  invalid: "Escribe el número con el indicativo del país, solo números (por ejemplo 573001234567).",
+  ask: "¿Te llegó el mensaje de prueba?",
+  readyTitle: "Tu número ya puede enviar mensajes desde MAI",
+  readyText: "El equipo de MAI activa la atención de tus clientes por este número y te avisa. No tienes que hacer nada más.",
+} as const;
+
+function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerConnectionDTO; onChange: (c: OwnerConnectionDTO) => void }) {
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState<"send" | "confirm" | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: "info" | "fail"; text: string } | null>(null);
+
+  async function send() {
+    const digits = to.replace(/[\s()+.-]/g, "");
+    if (!/^[1-9]\d{7,14}$/.test(digits)) { setMessage({ tone: "fail", text: OWNER_TEST_UI.invalid }); return; }
+    setBusy("send"); setMessage(null);
+    const r = await post(`/api/whatsapp-connection/${clientId}/test-send`, { account_id: c.id, to: digits });
+    setBusy(null);
+    if (r.ok && r.data.outcome === "accepted" && typeof r.data.log_id === "string") {
+      // The question itself is the next step; no notice repeating it.
+      setPending(r.data.log_id);
+      setMessage(null);
+      return;
+    }
+    setMessage({ tone: "fail", text: String(r.data.reason ?? r.data.error ?? "No se pudo enviar la prueba.") });
+  }
+  async function confirm(received: boolean) {
+    if (!pending) return;
+    setBusy("confirm");
+    const r = await post(`/api/whatsapp-connection/${clientId}/test-send/confirm`, { account_id: c.id, log_id: pending, received });
+    setBusy(null);
+    setPending(null);
+    if (r.ok && r.data.connection) onChange(r.data.connection as OwnerConnectionDTO);
+    setMessage(r.ok
+      ? { tone: received ? "info" : "fail", text: received ? "Listo: tu WhatsApp ya puede enviar mensajes desde MAI." : OWNER_TEST_UI.tip }
+      : { tone: "fail", text: String(r.data.error ?? "No se pudo guardar.") });
+  }
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="wa-owner-test">
+      <StatusLine tone="muted">Falta un paso</StatusLine>
+      <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">{OWNER_TEST_UI.title}</h2>
+      <p className="max-w-prose text-[0.875rem] text-muted">{OWNER_TEST_UI.how}</p>
+      {pending ? (
+        <div className="flex flex-col gap-2" data-testid="wa-owner-confirm">
+          <p className="text-[0.9375rem] font-medium text-foreground">{OWNER_TEST_UI.ask}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => void confirm(true)} loading={busy === "confirm"} disabled={busy !== null}>Sí, me llegó</Button>
+            <Button variant="secondary" onClick={() => void confirm(false)} disabled={busy !== null}>No me llegó</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label className="sr-only" htmlFor={`wa-owner-test-${c.id}`}>Número de tu celular</label>
+          <input id={`wa-owner-test-${c.id}`} inputMode="tel" autoComplete="tel" placeholder="573001234567" value={to}
+            onChange={(e) => setTo(e.target.value)} className={`${INPUT} sm:max-w-[16rem]`} data-testid="wa-owner-test-to" />
+          <Button variant="primary" onClick={() => void send()} loading={busy === "send"} disabled={busy !== null} data-testid="wa-owner-test-send">Enviar prueba</Button>
+        </div>
+      )}
+      {message ? (
+        <p role={message.tone === "fail" ? "alert" : "status"} data-testid="wa-owner-test-notice" data-tone={message.tone}
+          className={message.tone === "fail" ? "max-w-prose text-[0.8125rem] font-medium text-foreground" : "max-w-prose text-[0.8125rem] text-muted"}>
+          {message.text}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, resume }: {
+  clientId: string; c: OwnerConnectionDTO; support: string | null; inboxHref: string | null; timeZone: string;
+  /** saas-ES: this business has an unfinished signup — offer to finish it from this card. */
+  resume: SignupLaunchDTO | null;
+}) {
+  const [c, setC] = useState(initial);
+  const retry = resume && c.phase !== "connected" && c.nextStep === null ? (
+    <div className="mt-1" data-slot="embedded-signup" data-testid="wa-signup-resume">
+      <ConnectWhatsappButton clientId={clientId} launch={resume} label="Volver a conectar" />
+    </div>
+  ) : null;
   return (
     <section className={`${CARD} flex flex-col gap-6 p-5 sm:p-7`} data-testid="wa-owner-card" data-phase={c.phase}>
       <BusinessProfile name={c.verifiedName} phone={c.displayPhone} />
 
-      {c.phase === "setting_up" ? (
+      {c.phase === "setting_up" && c.nextStep === "test_send" ? (
+        <OwnerTestSend clientId={clientId} c={c} onChange={setC} />
+      ) : c.phase === "setting_up" && c.nextStep === "mai_activation" ? (
+        <div className="flex flex-col gap-3" data-testid="wa-owner-ready">
+          <StatusLine tone="ok">Lista para enviar</StatusLine>
+          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">{OWNER_TEST_UI.readyTitle}</h2>
+          <p className="max-w-prose text-[0.875rem] text-muted">{OWNER_TEST_UI.readyText}</p>
+        </div>
+      ) : c.phase === "setting_up" ? (
         <div className="flex flex-col gap-3">
           <StatusLine tone="muted">En proceso</StatusLine>
           <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">Estamos terminando de conectar tu número</h2>
           <p className="max-w-prose text-[0.875rem] text-muted">
             Ya tenemos acceso a tu cuenta de WhatsApp. Falta una prueba de nuestro lado; cuando termine, MAI empieza a atender a tus clientes por este número. No tienes que hacer nada.
           </p>
+          {retry}
           <div className="mt-1">
             <ContactButton href={supportHref(support, MSG.question)} primary={false}>Escribir al equipo de MAI</ContactButton>
           </div>
@@ -181,8 +276,9 @@ function ConnectionCard({ c, support, inboxHref, timeZone }: { c: OwnerConnectio
           <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">{c.attention.title}</h2>
           <p className="max-w-prose text-[0.875rem] text-foreground/80">{c.attention.what}</p>
           <p className="max-w-prose text-[0.875rem] font-medium text-foreground">{c.attention.impact}</p>
+          {retry}
           <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-            <ContactButton href={supportHref(support, MSG.attention)} primary>Escribir al equipo de MAI</ContactButton>
+            <ContactButton href={supportHref(support, MSG.attention)} primary={!retry}>Escribir al equipo de MAI</ContactButton>
             <p className="text-[0.8125rem] text-muted">Te ayudamos a volver a conectarlo.</p>
           </div>
         </div>
@@ -214,10 +310,12 @@ const HELP = [
   },
 ] as const;
 
-export function OwnerConnectionView({ clientId, signup = null, connections, support, inboxHref, timeZone }: {
+export function OwnerConnectionView({ clientId, signup = null, signupResume = false, connections, support, inboxHref, timeZone }: {
   clientId: string;
-  /** saas-ES: non-null only when Embedded Signup is on and this business has no WhatsApp connection. */
+  /** saas-ES: non-null only when Embedded Signup is on and this business has no WhatsApp connection
+   *  (or, with `signupResume`, an unfinished signup). */
   signup?: SignupLaunchDTO | null;
+  signupResume?: boolean;
   connections: OwnerConnectionDTO[];
   support: string | null;
   inboxHref: string | null;
@@ -229,7 +327,7 @@ export function OwnerConnectionView({ clientId, signup = null, connections, supp
         {connections.length === 0 ? (
           signup ? <SignupCard clientId={clientId} signup={signup} support={support} /> : <NotConnected support={support} />
         ) : (
-          connections.map((c) => <ConnectionCard key={c.id} c={c} support={support} inboxHref={inboxHref} timeZone={timeZone} />)
+          connections.map((c) => <ConnectionCard key={c.id} clientId={clientId} c={c} support={support} inboxHref={inboxHref} timeZone={timeZone} resume={signupResume ? signup : null} />)
         )}
       </div>
       <SidePanel title="Preguntas frecuentes" testId="wa-owner-help">

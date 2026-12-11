@@ -12,7 +12,7 @@ import {
   type CheckResult, type ConnectionFacts,
 } from './checks.js';
 import { createConnectionGraph } from './graph.js';
-import { hasWhatsappConnection, signupLaunch } from './signup.js';
+import { signupOffer } from './signup.js';
 import {
   CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
   type ConnectionStatus, type OwnerConnectionDTO, type StaffConnectionDTO,
@@ -72,7 +72,8 @@ export function connectionStatus(row: Pick<ConnectionRow, 'state' | 'send_verifi
 /** The Dueño's view of one connection: phase, profile, quality and, in «attention», plain words
  *  worded from the latest failure's CODE (never its staff reason, never a Meta value). */
 export function toOwnerDTO(row: ConnectionRow, lastFailureCode: string | null = null): OwnerConnectionDTO {
-  const phase = ownerPhase(connectionStatus(row));
+  const status = connectionStatus(row);
+  const phase = ownerPhase(status);
   return {
     id: row.id,
     phase,
@@ -81,6 +82,7 @@ export function toOwnerDTO(row: ConnectionRow, lastFailureCode: string | null = 
     quality: qualityView(row.quality_rating),
     healthCheckedAt: iso(row.health_checked_at),
     attention: phase === 'attention' ? ownerAttention(lastFailureCode) : null,
+    nextStep: status === 'checked_send_pending' ? 'test_send' : status === 'ready_to_send' ? 'mai_activation' : null,
   };
 }
 
@@ -121,10 +123,13 @@ export async function buildConnectionPageView(tenantId: string, clientId: string
   const rows = await listClientConnections(tenantId, clientId);
   if (viewer === 'owner') {
     const failures = rows.some((r) => r.state === 'attention' || r.state === 'disconnected') ? await latestFailureCodes(tenantId, clientId) : new Map<string, string>();
-    // saas-ES: the «Conectar WhatsApp» button, only when signup is on and the business has no connection.
-    const launch = signupLaunch();
-    const signup = launch && !(await hasWhatsappConnection(tenantId, clientId)) ? launch : null;
-    return { viewer, configured, signupAvailable: signup !== null, signup, connections: rows.map((r) => toOwnerDTO(r, failures.get(r.id) ?? null)) };
+    // saas-ES: the «Conectar WhatsApp» button, only when signup is on and the business has no
+    // connection — or an unfinished signup to resume (same account + number, on the same row).
+    const offer = await signupOffer(tenantId, clientId);
+    return {
+      viewer, configured, signupAvailable: offer !== null, signup: offer?.launch ?? null, signupResume: offer?.resume === true,
+      connections: rows.map((r) => toOwnerDTO(r, failures.get(r.id) ?? null)),
+    };
   }
   return { viewer, configured, signupAvailable: false, connections: await Promise.all(rows.map(toStaffDTO)), missingVariables: missingBaseVariables() };
 }
@@ -189,7 +194,7 @@ export async function saveWhatsappConnection(input: SaveConnectionInput, db: Poo
   return r.rows[0];
 }
 
-async function logRun(db: Pick<PoolClient, 'query'>, row: Pick<ConnectionRow, 'tenant_id' | 'client_id' | 'id'>, runId: string, results: CheckResult[], actorUserId: string | null) {
+export async function logRun(db: Pick<PoolClient, 'query'>, row: Pick<ConnectionRow, 'tenant_id' | 'client_id' | 'id'>, runId: string, results: CheckResult[], actorUserId: string | null) {
   for (const r of results) {
     await insertConnectionLog({
       tenantId: row.tenant_id, clientId: row.client_id, accountId: row.id, runId, source: 'check', step: r.step,
@@ -286,11 +291,27 @@ export async function runConnectionChecks(input: RunChecksInput, env: NodeJS.Pro
 export interface TestSendRequest {
   tenantId: string; clientId: string; actorUserId: string; accountId: string;
   to: unknown; kind: unknown; templateName?: unknown; templateLanguage?: unknown;
+  /** saas-ES (operator decision 4): the Dueño sends the test from their page too. The Dueño picks only
+   *  the phone (MAI picks an approved template without variables, else text), gets owner words and the
+   *  owner DTO back. */
+  viewer?: 'owner' | 'staff';
   fetcher?: typeof fetch;
 }
 export type TestSendResult =
-  | { ok: true; outcome: 'accepted' | 'rejected' | 'unknown'; logId: string; reason: string; connection: StaffConnectionDTO }
+  | { ok: true; outcome: 'accepted' | 'rejected' | 'unknown'; logId: string; reason: string; connection: StaffConnectionDTO | OwnerConnectionDTO }
   | ConnectionError;
+
+/** The Dueño's words for a test send (never a Meta code or a staff fix). */
+export const OWNER_TEST_COPY = {
+  accepted: 'Enviamos el mensaje de prueba. Mira tu WhatsApp: ¿te llegó?',
+  windowClosed: 'Primero escríbele «hola» a tu número de WhatsApp del negocio desde ese celular y vuelve a probar.',
+  unknown: 'No sabemos si el mensaje salió. Mira tu celular antes de volver a probar.',
+  rejected: 'No se pudo enviar la prueba a ese teléfono. Prueba con otro celular o escríbele al equipo de MAI.',
+  received: 'Listo: tu WhatsApp ya puede enviar mensajes desde MAI.',
+  notReceived: 'Gracias. Si no te llegó, escríbele «hola» a tu número del negocio desde ese celular y vuelve a probar.',
+} as const;
+
+const dtoFor = async (row: ConnectionRow, viewer: 'owner' | 'staff' | undefined) => (viewer === 'owner' ? toOwnerDTO(row) : toStaffDTO(row));
 
 async function usableConnection(tenantId: string, clientId: string, accountId: string, config: MetaBaseConfiguration | null) {
   if (!config) return err('meta_not_configured', NOT_CONFIGURED);
@@ -309,8 +330,16 @@ export async function sendConnectionTest(input: TestSendRequest, env: NodeJS.Pro
   if (!u.ok) return u;
   const to = normalizeTestRecipient(input.to);
   if (!to) return err('invalid_input', 'Escribe el teléfono de prueba con el indicativo del país, solo números (por ejemplo 573001234567).');
-  if (input.kind !== 'text' && input.kind !== 'template') return err('invalid_input', 'Elige texto o plantilla.');
+  const owner = input.viewer === 'owner';
+  if (!owner && input.kind !== 'text' && input.kind !== 'template') return err('invalid_input', 'Elige texto o plantilla.');
   const graph = createConnectionGraph({ config: u.config, token: u.token, phoneNumberId: u.row.external_account_id!, fetcher: input.fetcher });
+
+  if (owner) {
+    // MAI chooses: an approved template with nothing to fill reaches a phone that never wrote; else text.
+    const t = await graph.get(`${u.row.waba_id}/message_templates`, { fields: 'name,status,language,category,components', limit: '200' });
+    const pick = (t.ok && Array.isArray(t.body.data) ? (t.body.data as Record<string, unknown>[]) : []).find(isSendableTemplate);
+    input = pick ? { ...input, kind: 'template', templateName: pick.name, templateLanguage: pick.language } : { ...input, kind: 'text' };
+  }
 
   let template: { name: string; language: string } | null = null;
   if (input.kind === 'template') {
@@ -325,23 +354,28 @@ export async function sendConnectionTest(input: TestSendRequest, env: NodeJS.Pro
 
   const sent = await sendTestMessage(graph, u.row.external_account_id!, template ? { kind: 'template', to, ...template } : { kind: 'text', to });
   const detail = { recipient: maskRecipient(to), kind: input.kind, ...(template ? { template: template.name, language: template.language } : {}), ...(sent.outcome === 'accepted' ? { messageId: sent.messageId } : {}) };
-  const reason = sent.outcome === 'accepted'
+  const staffReason = sent.outcome === 'accepted'
     ? `Meta aceptó el mensaje a ${maskRecipient(to)}. ¿Te llegó? Confírmalo para terminar.`
     : sent.reason;
+  const reason = !owner ? staffReason
+    : sent.outcome === 'accepted' ? OWNER_TEST_COPY.accepted
+    : sent.outcome === 'unknown' ? OWNER_TEST_COPY.unknown
+    : sent.code === 'window_closed' ? OWNER_TEST_COPY.windowClosed : OWNER_TEST_COPY.rejected;
   const logId = await insertConnectionLog({
     tenantId: input.tenantId, clientId: input.clientId, accountId: u.row.id, runId: randomUUID(), source: 'test_send', step: 6,
-    ok: sent.outcome === 'accepted' ? null : false, code: sent.outcome === 'accepted' ? 'accepted' : sent.code, reason, detail, actorUserId: input.actorUserId,
+    ok: sent.outcome === 'accepted' ? null : false, code: sent.outcome === 'accepted' ? 'accepted' : sent.code, reason: staffReason,
+    detail: { ...detail, ...(owner ? { by: 'owner' } : {}) }, actorUserId: input.actorUserId,
   });
   if (sent.outcome === 'rejected' && sent.code === 'token_invalid') {
     await query(`UPDATE inbox_channel_accounts SET state='attention', health_issue=$4, updated_at=now()
       WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state IN ('verification_pending','connected')`, [input.tenantId, input.clientId, u.row.id, sent.reason]);
   }
   const fresh = (await getClientConnection(input.tenantId, input.clientId, u.row.id))!;
-  return { ok: true, outcome: sent.outcome, logId, reason, connection: await toStaffDTO(fresh) };
+  return { ok: true, outcome: sent.outcome, logId, reason, connection: await dtoFor(fresh, input.viewer) };
 }
 
-export async function confirmConnectionTest(input: { tenantId: string; clientId: string; actorUserId: string; accountId: string; logId: unknown; received: unknown }): Promise<
-  { ok: true; connection: StaffConnectionDTO } | ConnectionError
+export async function confirmConnectionTest(input: { tenantId: string; clientId: string; actorUserId: string; accountId: string; logId: unknown; received: unknown; viewer?: 'owner' | 'staff' }): Promise<
+  { ok: true; connection: StaffConnectionDTO | OwnerConnectionDTO } | ConnectionError
 > {
   if (typeof input.logId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.logId) || typeof input.received !== 'boolean') return err('invalid_input', 'Respuesta inválida.');
   const done = await withTransaction(async (db) => {
@@ -349,6 +383,8 @@ export async function confirmConnectionTest(input: { tenantId: string; clientId:
     if (!row) return err('not_found', 'No se encontró esta conexión.');
     const log = await getTestSendLog(input.tenantId, input.clientId, row.id, input.logId as string, db);
     if (!log || log.ok !== null || log.code !== 'accepted') return err('not_pending', 'Ese envío ya se confirmó o no fue aceptado por Meta.');
+    // The Dueño answers «¿Te llegó?» only for the test THEY sent (it went to their phone).
+    if (input.viewer === 'owner' && log.actor_user_id !== input.actorUserId) return err('not_pending', 'Esa prueba la envió otra persona. Envía tu propia prueba.');
     if (Date.now() - new Date(log.created_at).getTime() > TEST_CONFIRM_WINDOW_MS) return err('expired', 'Pasó más de una hora desde el envío. Haz una prueba nueva.');
     if (input.received) {
       await db.query(`UPDATE inbox_channel_connection_log SET ok=true, code='received', reason=$2, resolved_at=now() WHERE id=$1`,
@@ -363,5 +399,5 @@ export async function confirmConnectionTest(input: { tenantId: string; clientId:
   });
   if (!done.ok) return done;
   const fresh = (await getClientConnection(input.tenantId, input.clientId, input.accountId))!;
-  return { ok: true, connection: await toStaffDTO(fresh) };
+  return { ok: true, connection: await dtoFor(fresh, input.viewer) };
 }
