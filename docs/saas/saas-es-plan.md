@@ -128,3 +128,50 @@ De Santiago, listo en Meta: configuración `1465903522188679` (v4, solo WhatsApp
   - Al desactivarse, `delete` borra la suscripción entera del objeto `whatsapp_business_account`.
   - Si guardar o republicar un workflow activo lo desactiva y lo vuelve a activar depende del núcleo de n8n, que no se revisó.
 - **Sorpresa:** en esta exportación, «Switch: número entrante» solo tiene salidas para el número de prueba de MAI y los dos de Gallery, sin salida por defecto. Un mensaje de un número desconocido crea una ejecución pero termina en ese switch, sin respuesta ni registro en MAI. La garantía de la ruta sigue haciendo falta, por las ejecuciones y porque la versión viva puede cambiar.
+
+## 8. PR 2 tal como quedó (2026-12-11)
+
+Archivos:
+- `src/connections/signupFinish.ts`: el orquestador.
+- `src/connections/signupGraph.ts`: las únicas cuatro escrituras de configuración en Meta (canje del código, suscripción con desvío, desuscripción y registro).
+- `src/db/repositories/whatsappSignup.ts`: el SQL.
+- La migración `1852200000000`.
+
+El orden vive en el comentario de `signupFinish.ts`, pasos A a F. En qué cambió frente a §4:
+
+- **La conexión se reserva antes de escribir en Meta.** Es una fila en «configuring» con el token y el PIN cifrados (no se vigila y no puede recibir). Así, un alta interrumpida que el dueño repite con la misma cuenta y el mismo número se completa **sobre esa misma fila y con el mismo PIN**, sin duplicar (operador, 2026-12-11).
+  - La ruta (`webhook_route='waba_override'`) se guarda **solo** después de la lectura de vuelta.
+  - `saveWhatsappConnection` (origin `embedded_signup`) llega al final, tras las comprobaciones 1–5. No va en la misma transacción que la ruta, porque entre las dos está el registro.
+  - Otro número mientras uno está pendiente se rechaza con «other_pending».
+- **Rechazos extra antes de cualquier escritura:**
+  - cualquier número de la cuenta elegida que sea de Gallery (ids fijos) o de otro negocio, porque un desvío por cuenta mueve todos sus números;
+  - una cuenta de otro negocio en MAI (también WA-1);
+  - una cuenta que la app de MAI ya desvía a otro lugar;
+  - un entorno sin entrada propia HTTPS conocida.
+- **Después de registrar se lee la ruta otra vez.** Si cambió, se deshace igual que una ruta no confirmada: desuscribir, «requiere atención» y alerta.
+- **Alerta:** un tipo nuevo `signup_attention` (grave) en el catálogo.
+  - Si la desuscripción se confirma, el token se borra: no queda nada que vigilar.
+  - Si no se confirma, el token se conserva y el vigía ve la cuenta.
+- **Guardas:** la suscripción simple sin cuerpo de `graph.ts` («Suscribir» de la 2.4) sigue existiendo. Por eso la guarda no prohíbe todo POST a `subscribed_apps`, sino cuatro cosas fuera de `signupGraph.ts`:
+  - fijar `override_callback_uri` (salvo el script de la 2.4 para el número de prueba);
+  - `/register`;
+  - el DELETE de `subscribed_apps`;
+  - el canje del código.
+
+  Además, solo `signupFinish.ts` importa `signupGraph.ts`, y el canje archivado de `meta.ts` no lo importa nadie.
+- **Prueba de garantía** (`test/integration/whatsappSignup.test.ts`, con un Meta falso con estado):
+  - por cada punto de fallo se comprueba que ningún número quede registrado con la app suscrita sin el desvío propio en la cuenta, también en el instante del registro;
+  - y que nada toque el webhook general ni el número de Gallery.
+  - Una mutación que se salta la lectura de vuelta hace fallar tres de esas pruebas.
+- **Vigía:** `waba_override` exige el desvío propio en la cuenta y ningún desvío ajeno en el número. Si falta: `waba_override_removed`; si es ajeno: `waba_override_elsewhere`.
+- **Prueba de envío del dueño (decisión 4):**
+  - el dueño escribe solo su teléfono;
+  - MAI elige una plantilla aprobada sin variables, o texto si no hay;
+  - el dueño confirma «¿Te llegó?» solo de una prueba que envió él;
+  - el equipo de MAI sigue pudiendo hacer las dos cosas.
+- **Fuera de esta PR:** v5, coexistencia y `account_update`.
+
+Dos incógnitas de Meta que se comprueban en el punto B; las dos fallan del lado seguro:
+1. El `type` que devuelve `debug_token` para el token de integración del alta. La comprobación 1 exige `SYSTEM_USER`. Si Meta dice otra cosa, el alta se detiene antes de escribir.
+2. Si `webhook_configuration` de un número sin registrar muestra la cuenta. Si no la muestra, decide `subscribed_apps` (desvío exacto). Si muestra algo ajeno, se deshace.
+

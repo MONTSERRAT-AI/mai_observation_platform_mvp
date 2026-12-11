@@ -9,12 +9,14 @@ import {
 import { encryptVersioned } from '../../src/crypto.js';
 
 /**
- * saas-ES PR 1 — the «Conectar WhatsApp» button's server half and Meta's popup messages:
+ * saas-ES — the «Conectar WhatsApp» button's server half and Meta's popup messages:
  *  - the popup parser: only facebook.com origins, v4 FINISH / CANCEL / ERROR, coexistence refused;
  *  - Embedded Signup is off unless every signup variable is set (META_CHANNELS_ENABLED, config id, HTTPS);
- *  - the session: sealed, bound to actor + tenant + client, 15 minutes, unforgeable;
- *  - the completion in PR 1 validates and stops: NO network call, ever, in any branch;
- *  - source contracts: nothing logs, nothing touches webhooks, subscriptions, registration or n8n.
+ *  - the session state: sealed, bound to actor + tenant + client + session row, 15 minutes, unforgeable
+ *    (the single use itself is a DB row: test/integration/whatsappSignup.test.ts);
+ *  - refusals before the session is consumed: NO network call;
+ *  - source contracts: the session layer never logs or reaches Meta itself; only the orchestrator
+ *    (signupFinish.ts) does, through signupGraph.ts (test/unit/whatsappSignupFinish.test.ts).
  */
 
 const T = '11111111-1111-4111-8111-111111111111';
@@ -114,57 +116,60 @@ describe('Embedded Signup is off by default', () => {
 
 // ── the session state ───────────────────────────────────────────────────────────────────────────
 
-describe('the signup session', () => {
-  test('sealed for this person and business, 15 minutes', () => {
-    const { state, expiresAt } = sealSignupState(P, NOW);
-    assert.equal(expiresAt.getTime() - NOW.getTime(), SIGNUP_SESSION_MS);
-    assert.equal(openSignupState(state, P, NOW), 'ok');
-    assert.equal(openSignupState(state, P, new Date(NOW.getTime() + SIGNUP_SESSION_MS - 1)), 'ok');
-    assert.equal(openSignupState(state, P, new Date(NOW.getTime() + SIGNUP_SESSION_MS)), 'expired');
-    assert.ok(!state.includes(U) && !state.includes(C), 'the state reveals nothing');
+const SID = '55555555-5555-4555-8555-555555555555';
+const NONCE = 'n'.repeat(32);
+const seal = (over: Partial<{ sessionId: string; nonce: string; expiresAt: Date }> = {}) =>
+  sealSignupState({ ...P, sessionId: SID, nonce: NONCE, expiresAt: new Date(NOW.getTime() + SIGNUP_SESSION_MS), ...over });
+
+describe('the signup session state', () => {
+  test('sealed for this person, business and session row, 15 minutes; only the nonce HASH comes out', () => {
+    const state = seal();
+    const ok = openSignupState(state, P, NOW);
+    assert.equal(ok.kind, 'ok');
+    assert.ok(ok.kind === 'ok' && ok.sessionId === SID && /^[0-9a-f]{64}$/.test(ok.nonceHash) && ok.nonceHash !== NONCE);
+    assert.equal(openSignupState(state, P, new Date(NOW.getTime() + SIGNUP_SESSION_MS - 1)).kind, 'ok');
+    assert.equal(openSignupState(state, P, new Date(NOW.getTime() + SIGNUP_SESSION_MS)).kind, 'expired');
+    assert.ok(!state.includes(U) && !state.includes(C) && !state.includes(SID) && !state.includes(NONCE), 'the state reveals nothing');
   });
   test('another person, business or tenant cannot use it', () => {
-    const { state } = sealSignupState(P, NOW);
-    assert.equal(openSignupState(state, { ...P, actorUserId: 'someone-else' }, NOW), 'invalid');
-    assert.equal(openSignupState(state, { ...P, clientId: '33333333-3333-4333-8333-333333333333' }, NOW), 'invalid');
-    assert.equal(openSignupState(state, { ...P, tenantId: '44444444-4444-4444-8444-444444444444' }, NOW), 'invalid');
+    const state = seal();
+    assert.equal(openSignupState(state, { ...P, actorUserId: 'someone-else' }, NOW).kind, 'invalid');
+    assert.equal(openSignupState(state, { ...P, clientId: '33333333-3333-4333-8333-333333333333' }, NOW).kind, 'invalid');
+    assert.equal(openSignupState(state, { ...P, tenantId: '44444444-4444-4444-8444-444444444444' }, NOW).kind, 'invalid');
   });
-  test('a tampered, forged, foreign or oversized state is invalid', () => {
-    const { state } = sealSignupState(P, NOW);
+  test('a tampered, forged, PR 1 (v1), foreign or oversized state is invalid', () => {
+    const state = seal();
     const parts = state.split(':');
     const flipped = [...parts.slice(0, -1), Buffer.from(Buffer.from(parts.at(-1)!, 'base64').map((b, i) => (i === 0 ? b ^ 1 : b))).toString('base64')].join(':');
-    const forged = encryptVersioned(JSON.stringify({ v: 2, t: T, c: C, u: U, exp: NOW.getTime() + 60_000, n: 'x' }));
-    const noExpiry = encryptVersioned(JSON.stringify({ v: 1, t: T, c: C, u: U, n: 'x' }));
-    for (const s of [flipped, forged, noExpiry, 'k1:abc:def:ghi', '', 'x'.repeat(1025), null, 42, {}]) {
-      assert.equal(openSignupState(s, P, NOW), 'invalid', String(s).slice(0, 30));
+    const v1 = encryptVersioned(JSON.stringify({ v: 1, t: T, c: C, u: U, exp: NOW.getTime() + 60_000, n: NONCE }));
+    const noSession = encryptVersioned(JSON.stringify({ v: 2, t: T, c: C, u: U, exp: NOW.getTime() + 60_000, n: NONCE }));
+    const shortNonce = encryptVersioned(JSON.stringify({ v: 2, t: T, c: C, u: U, s: SID, exp: NOW.getTime() + 60_000, n: 'x' }));
+    for (const s of [flipped, v1, noSession, shortNonce, 'k1:abc:def:ghi', '', 'x'.repeat(1025), null, 42, {}]) {
+      assert.equal(openSignupState(s, P, NOW).kind, 'invalid', String(s).slice(0, 30));
     }
   });
 });
 
-// ── PR 1 completion: validates, never calls Meta ────────────────────────────────────────────────
+// ── completion: everything refused BEFORE the session is consumed never reaches the DB or Meta ──
 
-describe('completion in PR 1', () => {
+describe('completion: refusals before the session', () => {
   const realFetch = globalThis.fetch;
   let fetches = 0;
   beforeEach(() => {
     fetches = 0;
-    globalThis.fetch = (async () => { fetches++; throw new Error('PR 1 must not call the network'); }) as typeof fetch;
+    globalThis.fetch = (async () => { fetches++; throw new Error('no network expected'); }) as typeof fetch;
   });
   afterEach(() => { globalThis.fetch = realFetch; });
 
-  const good = () => ({ ...P, state: sealSignupState(P, NOW).state, code: 'AQ-one-time-code', wabaId: WABA, phoneNumberId: PHONE, now: NOW });
+  const good = () => ({ ...P, state: seal(), code: 'AQ-one-time-code', wabaId: WABA, phoneNumberId: PHONE, now: NOW });
 
-  test('a valid finish is accepted for shape and stops at «todavía no disponible»: no call, nothing stored', async () => {
-    assert.deepEqual(await completeWhatsappSignup(good(), SIGNUP_ENV), { ok: false, code: 'finish_not_available', error: SIGNUP_COPY.finishPending });
-    assert.equal(fetches, 0);
-  });
   test('switched off → not available, before anything else', async () => {
     const r = await completeWhatsappSignup(good(), { ...SIGNUP_ENV, META_CHANNELS_ENABLED: 'false' });
-    assert.equal(r.code, 'signup_not_enabled');
+    assert.equal(r.ok ? 'ok' : r.code, 'signup_not_enabled');
   });
   test('an expired session (the person took longer than 15 minutes)', async () => {
     const r = await completeWhatsappSignup({ ...good(), now: new Date(NOW.getTime() + SIGNUP_SESSION_MS + 1) }, SIGNUP_ENV);
-    assert.deepEqual([r.code, r.error], ['session_expired', SIGNUP_COPY.expired]);
+    assert.deepEqual(r.ok ? null : [r.code, r.error], ['session_expired', SIGNUP_COPY.expired]);
   });
   test('a session of another person, or a bad code / account / number', async () => {
     const cases: Array<Record<string, unknown>> = [
@@ -174,14 +179,11 @@ describe('completion in PR 1', () => {
     ];
     for (const over of cases) {
       const r = await completeWhatsappSignup({ ...good(), ...over } as never, SIGNUP_ENV);
-      assert.equal(r.code, 'invalid_input', JSON.stringify(over));
+      assert.equal(r.ok ? 'ok' : r.code, 'invalid_input', JSON.stringify(over));
     }
     assert.equal(fetches, 0);
   });
-  test('cancel: fine with this person\'s session (even expired); refused for a forged one', async () => {
-    const { state } = sealSignupState(P, NOW);
-    assert.deepEqual(await cancelWhatsappSignup({ ...P, state, now: NOW }), { ok: true });
-    assert.deepEqual(await cancelWhatsappSignup({ ...P, state, now: new Date(NOW.getTime() + SIGNUP_SESSION_MS * 2) }), { ok: true });
+  test('cancel refuses a forged state without touching anything', async () => {
     assert.equal((await cancelWhatsappSignup({ ...P, state: 'forged', now: NOW }) as { code: string }).code, 'invalid_input');
     assert.equal(fetches, 0);
   });
@@ -195,7 +197,7 @@ describe('source contracts', () => {
   const SIGNUP_FILES = ['src/connections/signup.ts', 'src/connections/signupMessage.ts'];
   const ROUTES = ['begin', 'complete', 'cancel'].map((r) => `web/app/api/whatsapp-connection/[clientId]/signup/${r}/route.ts`);
 
-  test('PR 1 never reaches Meta: no fetch, no subscription, no route, no registration, no code exchange, no log', () => {
+  test('the session layer never reaches Meta itself: no fetch, no subscription, no route, no registration, no code exchange, no log', () => {
     for (const p of [...SIGNUP_FILES, ...ROUTES]) {
       const s = code(p);
       assert.ok(!/[^.\w]fetch\(|fetchForWhatsappConnection|createConnectionGraph|metaGraphRequest|exchangeMetaCode/.test(s), `${p} reaches the network`);

@@ -3,7 +3,7 @@ import { after, afterEach, beforeEach, test } from 'node:test';
 import { dom } from './support/dom.js';
 
 /**
- * saas-ES PR 1 in happy-dom — the Dueño's «Conectar WhatsApp» with a fake Meta SDK (window.FB):
+ * saas-ES in happy-dom — the Dueño's «Conectar WhatsApp» with a fake Meta SDK (window.FB):
  *  - the SDK already present is initialised once with MAI's app, and no second script is injected;
  *  - one click opens Meta's window directly (FB.login with the signup configuration, code flow, v4);
  *  - FINISH (from facebook.com) + the window's code → /signup/complete with the session state, the
@@ -48,7 +48,7 @@ const closeWindow = async (code?: string) => {
 const notice = (host: HTMLElement) => d.textOf(host.querySelector('[data-testid="wa-signup-notice"]'));
 const paths = () => d.calls.map((c) => c.url.replace(`/api/whatsapp-connection/${CLIENT}/signup/`, ''));
 
-function routes(complete: { status: number; body: unknown } = { status: 422, body: { error: 'Respuesta de MAI.', code: 'finish_not_available' } }) {
+function routes(complete: { status: number; body: unknown } = { status: 422, body: { error: 'Respuesta de MAI.', code: 'route_unconfirmed' } }) {
   return d.stubFetch(
     (c) => (c.url.endsWith('/signup/begin') ? { body: { state: 'STATE-1', expires_at: 'x', launch: LAUNCH } } : undefined),
     (c) => (c.url.endsWith('/signup/complete') ? complete : undefined),
@@ -174,4 +174,47 @@ test('the owner card: off → the inactive 2.4 button; on → the active «Conec
   assert.equal(button.disabled, false);
   assert.equal(host.querySelectorAll('[data-testid="wa-signup-needs"] li').length, 3);
   assert.ok(d.findButton('Escribir al equipo de MAI', host), 'the team can still do it');
+});
+
+// ── saas-ES PR 2: after the signup ──────────────────────────────────────────────────────────────
+
+const conn = (over: Record<string, unknown> = {}) => ({
+  id: '66666666-6666-4666-8666-666666666666', phase: 'setting_up', displayPhone: '+57 300 123 4567', verifiedName: 'Barbería Piloto',
+  quality: { level: 'unrated', label: 'Sin calificar', explanation: 'x' }, healthCheckedAt: null, attention: null, nextStep: 'test_send', ...over,
+});
+const ownerBase = { clientId: CLIENT, support: '573001234567', inboxHref: null, timeZone: 'America/Bogota' };
+
+test('checks passed: the Dueño sends the test to their phone and answers «¿Te llegó?» → «lista para enviar»', async () => {
+  d.stubFetch(
+    (c) => (c.url.endsWith('/test-send') ? { body: { outcome: 'accepted', log_id: '77777777-7777-4777-8777-777777777777', reason: 'Enviamos el mensaje de prueba. Mira tu WhatsApp: ¿te llegó?', connection: conn() } } : undefined),
+    (c) => (c.url.endsWith('/test-send/confirm') ? { body: { connection: conn({ nextStep: 'mai_activation' }) } } : undefined),
+  );
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn()] }));
+  assert.ok(host.querySelector('[data-testid="wa-owner-test"]'));
+  await d.click(d.getButton('Enviar prueba', host));
+  assert.match(d.textOf(host.querySelector('[data-testid="wa-owner-test-notice"]')), /indicativo del país/, 'a phone is required first');
+  assert.equal(d.calls.length, 0);
+  await d.type(host.querySelector('[data-testid="wa-owner-test-to"]'), '+57 300 123 4567');
+  await d.click(d.getButton('Enviar prueba', host));
+  await d.flush(3);
+  assert.deepEqual(d.calls[0].body, { account_id: conn().id, to: '573001234567' }, 'the Dueño picks only the phone');
+  assert.ok(host.querySelector('[data-testid="wa-owner-confirm"]'));
+  await d.click(d.getButton('Sí, me llegó', host));
+  await d.flush(3);
+  assert.deepEqual(d.calls[1].body, { account_id: conn().id, log_id: '77777777-7777-4777-8777-777777777777', received: true });
+  assert.ok(host.querySelector('[data-testid="wa-owner-ready"]'), '«lista para enviar»: MAI activates next');
+});
+
+test('an unfinished signup: the card offers «Volver a conectar»; a finished or testing one does not', async () => {
+  const paused = conn({ phase: 'attention', nextStep: null, attention: { title: 'La conexión de tu WhatsApp quedó en pausa', what: 'x', impact: 'y' } });
+  let host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: LAUNCH, signupResume: true, connections: [paused] }));
+  await d.flush(3);
+  assert.ok(host.querySelector('[data-testid="wa-signup-resume"]'));
+  assert.ok(d.findButton('Volver a conectar', host));
+  await d.cleanup();
+  host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: LAUNCH, signupResume: true, connections: [conn()] }));
+  assert.equal(host.querySelector('[data-testid="wa-signup-resume"]'), null, 'checks passed: the test send is the next step, not a new signup');
+  await d.cleanup();
+  host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [paused] }));
+  assert.equal(host.querySelector('[data-testid="wa-signup-resume"]'), null, 'nothing to resume');
 });
