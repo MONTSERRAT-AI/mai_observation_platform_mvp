@@ -1,9 +1,11 @@
 # CI on every push + PR to main and staging. Three jobs, both DATABASE-FREE:
 #
 #   unit  — the pure/unit suite (`npm run test:unit:ci` → the same files as `npm run test:unit`, with
-#           at most 2 test files at a time). The runner's default (CPUs − 1 = 3) intermittently ran it
-#           out of memory around the happy-dom UI tests: a file SIGKILLed after its tests passed, a
-#           47-minute hang, a runner «shutdown signal» (2026-12-10, PRs #179/#180/#182).
+#           at most 2 test files at a time and a 1 GB JS heap PER TEST FILE). The runner deaths of
+#           2026-12-10 (a SIGKILLed file, a 47-minute hang, a runner «shutdown signal») were ONE file
+#           blowing up: a failing assert.equal on happy-dom elements built a multi-GB message (#189,
+#           #190). The cap makes any such blow-up abort only that file, reported as `not ok <file>`
+#           («heap out of memory»), instead of taking the runner down unnamed. Real files use < 128 MB.
 #           Catches cheap-but-deploy-breaking bugs, above all `test/unit/migrationOrder.test.ts`,
 #           which fails if two migrations share a timestamp prefix or a known-collided pair loses its
 #           resolved order (the bug that once blocked a prod deploy; see DEPLOY.md → "Migration numbering").

@@ -43,7 +43,7 @@
     "web:install": "cd web && npm install",
     "test": "npm run test:auth && npm run test:unit && npm run test:integration",
     "test:unit": "NODE_ENV=test node --import tsx --test test/unit/*.test.ts",
-    "test:unit:ci": "NODE_ENV=test node --import tsx --test --test-concurrency=2 test/unit/*.test.ts",
+    "test:unit:ci": "NODE_ENV=test node --max-old-space-size=1024 --import tsx --test --test-concurrency=2 test/unit/*.test.ts",
     "test:integration": "NODE_ENV=test node --conditions=react-server --experimental-test-module-mocks --test-concurrency=1 --import tsx --import ./test/integration/env.ts --test test/integration/*.test.ts",
     "test:db:migrate": "DATABASE_URL=$TEST_DATABASE_URL node-pg-migrate --tsx up",
     "seed:scheduling": "tsx src/scripts/seedScheduling.ts",
