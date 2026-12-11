@@ -159,10 +159,14 @@ test('/health: idle on purpose is healthy; a stalled loop, a dead database or a 
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
-test('the Engine service takes turns only for engineClientIds(), and in 3.4a has no agent and no sender', () => {
+test('the Engine service takes turns only for engineClientIds(); its agent needs its own key; no sender before 3.4c', () => {
   const main = read('src/engineMain.ts');
   assert.match(main, /clientIds: \(\) => engineClientIds\(\)/);
-  assert.match(main, /agent: null,/);
+  // saas-3.4b: the agent exists only with the engine's own key (never the meetings OPENAI_API_KEY).
+  assert.match(main, /process\.env\.ENGINE_OPENAI_API_KEY/);
+  assert.doesNotMatch(main, /process\.env\.OPENAI_API_KEY/);
+  assert.match(main, /const agent = apiKey\s*\?\s*new EngineAgent\(/);
+  assert.match(main, /:\s*null;/);
   assert.match(main, /sender: null,/);
   assert.match(main, /installFetchGuard\(\);[\s\S]*initSentry\(\{ service: 'engine' \}\)/);
   const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };

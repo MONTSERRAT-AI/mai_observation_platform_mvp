@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INVALID_JSON, toolOk, type JsonBody, type ToolOutcome, type ToolScope } from "../outcome.js";
+import { INVALID_JSON, toolOk, type JsonBody, type ToolOutcome, type ToolScope, writerValue } from "../outcome.js";
 import {
   appointmentFailure,
   bookingErrorKind,
@@ -12,7 +12,6 @@ import {
 import { buildAlternatives, offGridHint } from "../lib/bookingAlternatives.js";
 import { nearestTimesHint, resolveAppointmentTarget, resolveStaffParam, resolveStartParam } from "./params.js";
 import { rescheduleAppointment, transitionStatus } from "../../scheduling/booking.js";
-import { LEGACY_BOT_VALUE } from "../../scheduling/botValues.js";
 import { getSiteById } from "../../db/repositories/scheduling/sites.js";
 import { getAppointmentById } from "../../db/repositories/scheduling/appointments.js";
 
@@ -54,7 +53,7 @@ export async function cancelAppointmentTool(scope: ToolScope, input: CancelAppoi
   const result = await transitionStatus("cancelled", {
     tenantId: scope.tenantId,
     appointmentId: target.value,
-    actorType: LEGACY_BOT_VALUE,
+    actorType: writerValue(scope),
     reason,
     scopeClientId: scope.clientId,
   });
@@ -125,7 +124,7 @@ export async function rescheduleAppointmentTool(scope: ToolScope, input: Resched
     appointmentId: target.value,
     startAt: start.value,
     staffId: stf.value,
-    actorType: LEGACY_BOT_VALUE,
+    actorType: writerValue(scope),
     scopeClientId: scope.clientId,
   });
   if (!result.ok) {

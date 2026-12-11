@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { authenticateHandoffRequest, handoffError, moduleDisabled, resolveWorkflowOr404 } from "@/lib/handoffApi";
-import { isClientModuleEnabled } from "@worker/db/repositories/clientModules.js";
+import { toolModuleEnabled } from "@worker/tools/gate.js";
 import { readConversationContext, readConversationOrigin } from "@worker/db/repositories/handoffContext.js";
 import { isSentinelIdentifier, isQuarantinedRef } from "@worker/identity/sentinel.js";
 import { assistantRoutingFor, bridgedContext } from "@worker/assistant/bridge.js";
@@ -38,7 +38,7 @@ export async function GET(req: Request): Promise<Response> {
   }
   const wf = await resolveWorkflowOr404(auth.auth, parsed.data.workflow_ref);
   if (!wf.ok) return noStore(wf.response);
-  if (wf.clientIsDefault || !await isClientModuleEnabled(auth.auth.tenantId, wf.clientId, "inbox")) {
+  if (wf.clientIsDefault || !await toolModuleEnabled(auth.auth.tenantId, wf.clientId, "inbox")) {
     return noStore(moduleDisabled("inbox"));
   }
   const context = await readConversationContext({

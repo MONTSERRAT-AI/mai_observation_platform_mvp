@@ -54,6 +54,7 @@ export interface EngineRuntimeOptions {
 export interface EngineHealth {
   status: 'ok' | 'idle' | 'stopping' | 'error';
   /** Why the engine takes no turns, when it does not. */
+  /** agent_not_built: the service has no agent (no model key, src/engineMain.ts). */
   idleReason: 'agent_not_built' | 'no_clients' | null;
   startedAt: string;
   lastTickAt: string | null;
@@ -209,6 +210,11 @@ export class EngineRuntime {
 
   // ── one turn ──────────────────────────────────────────────────────────────────────────────────
 
+  /** 'send' only for a send turn with a sender in this service (3.4a/b: never). */
+  private outputModeOf(turn: ClaimedTurn): 'send' | 'draft' {
+    return turn.outputMode === 'send' && this.o.sender ? 'send' : 'draft';
+  }
+
   private async processTurn(entry: Running): Promise<void> {
     const { turn } = entry;
     const clock = this.o.clock;
@@ -234,7 +240,17 @@ export class EngineRuntime {
     try {
       // R5 at claim.
       const who = await whoAnswersNow(turn, undefined, false, this.o.env);
-      if (!who.ok) { await finish('skipped_mode', { errorCode: who.code }); return; }
+      if (!who.ok) {
+        // A person handles the conversation: what does not depend on answering still happens (a
+        // reminder «Confirmo» is confirmed, with no text — src/engine/engineAgent.ts).
+        if (who.code === 'not_bot' && this.o.agent?.settleWithoutReply) {
+          await this.o.agent.settleWithoutReply({ turn, now: () => clock.now(), outputMode: this.outputModeOf(turn),
+            step: async (s) => { await appendStep({ ...s, tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: seq++ }); } })
+            .catch((err) => reportError(err, { where: 'engine.settle' }));
+        }
+        await finish('skipped_mode', { errorCode: who.code });
+        return;
+      }
 
       // D1: too late to answer automatically.
       if (isStale(turn.lastInboundAt, clock.now())) {
@@ -267,6 +283,7 @@ export class EngineRuntime {
           if (!w.ok) throw new TurnAbortedError(w.code);
         },
         step: async (s) => { await appendStep({ ...s, tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: seq++ }); },
+        outputMode: this.outputModeOf(turn),
       };
       const result = await this.o.agent.run(ctx);
 

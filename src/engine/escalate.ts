@@ -25,9 +25,10 @@ export interface EscalateConversationInput {
   tenantId: string;
   clientId: string;
   conversationId: string;
-  reasonCode: string;
+  /** null when the bot's tool call left it out (as the n8n route stores it). */
+  reasonCode: string | null;
   /** The note a person reads in the Inbox (D1: «el bot no pudo responder a tiempo»). */
-  detail: string;
+  detail: string | null;
   source: 'platform_rule' | 'workflow';
 }
 
@@ -44,7 +45,7 @@ export async function escalateConversation(input: EscalateConversationInput, dep
     const r = await transitionMode(input.tenantId, input.conversationId, 'pending', {
       source: input.source,
       reasonCode: input.reasonCode,
-      detail: input.detail.slice(0, 500),
+      detail: input.detail === null ? null : input.detail.slice(0, 500),
       inboxGate: { clientId: input.clientId },
     });
     if (r.changed) {

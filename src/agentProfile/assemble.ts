@@ -129,3 +129,53 @@ export function assemblePrompt(input: { profile: PublishedProfile; business: Bus
     layerChars,
   };
 }
+
+/** One tool as the model sees it (design saas-1 appendix C-1: `{name, description, parameters, strict:false}`). */
+export interface AssembledTool {
+  name: string;
+  description: string;
+  /** JSON Schema of the arguments: every parameter a string, as n8n's $fromAI declares them. */
+  parameters: { type: 'object'; properties: Record<string, { type: 'string'; description: string }>; required: string[]; additionalProperties: false };
+}
+
+export interface AssembledTools {
+  tools: AssembledTool[];
+  /** sha256 of the tools as sent — recorded in the turn log next to the prompt hash. */
+  toolsHash: string;
+}
+
+/**
+ * saas-3.4b — the tools of the client's core version, with the client's values in their slots
+ * (core/v1Tools.ts). Same validation as assemblePrompt: only a configuration the core can render.
+ * All parameters are required strings, as n8n's $fromAI schema declares them (an empty string is
+ * how the model leaves an optional one blank — the descriptions say «dejalo vacio»).
+ */
+export function assembleTools(input: { profile: PublishedProfile; business: BusinessSnapshot }): AssembledTools {
+  const { profile, business } = input;
+  const checked = validateProfile(profile.payload, {
+    coreVersion: profile.coreVersion, packVersion: profile.packVersion, activeSites: business.activeSites,
+  });
+  if (!checked.ok) throw new AssemblyError('configuration is not valid for its core/pack version', checked.report);
+  const core = coreOf(profile.coreVersion);
+  const slot: Record<string, string> = {
+    negocio: business.clientName,
+    zona: zoneLabel(business.timeZone),
+    ejemplo_herramienta: core.toolExample(checked.payload),
+  };
+  const fill = (text: string): string =>
+    text.replace(TOKEN, (whole, include: string, name: string, ref?: string) => {
+      if (include || ref !== undefined || !(name in slot)) throw new AssemblyError(`unexpected slot ${whole} in tool text`);
+      return slot[name];
+    });
+  const tools = core.tools.map((t): AssembledTool => ({
+    name: t.name,
+    description: fill(t.description),
+    parameters: {
+      type: 'object',
+      properties: Object.fromEntries(t.parameters.map((p) => [p.name, { type: 'string' as const, description: fill(p.description) }])),
+      required: t.parameters.map((p) => p.name),
+      additionalProperties: false,
+    },
+  }));
+  return { tools, toolsHash: createHash('sha256').update(JSON.stringify(tools)).digest('hex') };
+}

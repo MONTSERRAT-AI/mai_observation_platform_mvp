@@ -79,6 +79,9 @@ export const legacyOverridesSchema = z
     ciudad: z.string().trim().min(1).max(60),
     direccion_sede: z.string().trim().min(1).max(200).nullable(),
     ejemplos_profesionales: z.array(z.string().trim().min(1).max(40)).length(2),
+    /** saas-3.4b: the example name in the staff parameter of ver_disponibilidad_barbero («Padre G»
+     *  today). Absent = the first of ejemplos_profesionales. */
+    ejemplo_profesional_herramienta: z.string().trim().min(1).max(40).optional(),
   })
   .strict();
 export type LegacyOverrides = z.infer<typeof legacyOverridesSchema>;
