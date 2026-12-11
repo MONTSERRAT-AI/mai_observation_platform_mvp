@@ -258,10 +258,10 @@ test('a destination changed while the test is in flight: the result does not cou
   await d.click(testBtn);
   // While sending: still focusable (aria-disabled, not disabled) and focus stays on it.
   const sending = d.getButton('Enviando prueba…');
-  assert.equal(sending, testBtn, 'same button element');
+  assert.ok(sending === testBtn, 'same button element');
   assert.equal(sending.disabled, false);
   assert.equal(sending.getAttribute('aria-disabled'), 'true');
-  assert.equal(document.activeElement, sending);
+  await d.expectFocus(sending, 'focus stays on the sending button');
 
   // The owner switches to «Make» during the send, then the reply for n8n lands.
   await d.click(d.getButton('Cambiar: A dónde'));
