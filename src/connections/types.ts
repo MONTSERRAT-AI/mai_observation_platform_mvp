@@ -116,8 +116,17 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   sendableTemplates: { name: string; language: string }[];
 }
 
+/** saas-ES — what the owner's «Conectar WhatsApp» needs to open Meta's window. Public values only. */
+export interface SignupLaunchDTO {
+  appId: string;
+  configId: string;
+  graphVersion: string;
+  extras: { readonly version: string; readonly setup: Record<string, never>; readonly sessionInfoVersion: string };
+}
+
 export type ConnectionPageView =
-  | { viewer: 'owner'; configured: boolean; signupAvailable: false; connections: OwnerConnectionDTO[] }
+  /** `signup`: non-null only for the Dueño, with Embedded Signup switched on and no WhatsApp connection yet. */
+  | { viewer: 'owner'; configured: boolean; signupAvailable: boolean; signup: SignupLaunchDTO | null; connections: OwnerConnectionDTO[] }
   | { viewer: 'staff'; configured: boolean; signupAvailable: false; connections: StaffConnectionDTO[]; missingVariables: string[] };
 
 export interface CheckResultDTO {

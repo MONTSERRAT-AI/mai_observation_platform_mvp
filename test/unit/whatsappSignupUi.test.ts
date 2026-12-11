@@ -1,0 +1,177 @@
+import { strict as assert } from 'node:assert';
+import { after, afterEach, beforeEach, test } from 'node:test';
+import { dom } from './support/dom.js';
+
+/**
+ * saas-ES PR 1 in happy-dom — the Dueño's «Conectar WhatsApp» with a fake Meta SDK (window.FB):
+ *  - the SDK already present is initialised once with MAI's app, and no second script is injected;
+ *  - one click opens Meta's window directly (FB.login with the signup configuration, code flow, v4);
+ *  - FINISH (from facebook.com) + the window's code → /signup/complete with the session state, the
+ *    code, the account and the number; whatever MAI answers is shown in the owner's words;
+ *  - the code arriving BEFORE the account/number message still completes;
+ *  - closing the window, Meta's CANCEL, Meta's ERROR and the phone's WhatsApp Business app end the
+ *    attempt with plain words and /signup/cancel, never /signup/complete;
+ *  - a message from another origin is ignored;
+ *  - the owner card: switched off → the 2.4 inactive button; switched on → the active button.
+ */
+const d = await dom();
+const { ConnectWhatsappButton, BUTTON_COPY } = await import('../../web/components/whatsapp/ConnectWhatsappButton.js');
+const { OwnerConnectionView } = await import('../../web/components/whatsapp/OwnerConnectionView.js');
+after(() => d.cleanup());
+
+const CLIENT = '22222222-2222-4222-8222-222222222222';
+const WABA = '102030405060';
+const PHONE = '1079483095237999';
+const LAUNCH = { appId: '1308753707747423', configId: '1465903522188679', graphVersion: 'v25.0', extras: { version: 'v4', setup: {}, sessionInfoVersion: '3' } } as const;
+const FB_ORIGIN = 'https://www.facebook.com';
+
+type LoginCb = (r: { authResponse?: { code?: string } | null }) => void;
+const fb = { inits: [] as Record<string, unknown>[], logins: [] as Record<string, unknown>[], cb: null as LoginCb | null };
+beforeEach(() => {
+  fb.inits = []; fb.logins = []; fb.cb = null;
+  (window as unknown as { FB: unknown }).FB = {
+    init: (o: Record<string, unknown>) => fb.inits.push(o),
+    login: (cb: LoginCb, o: Record<string, unknown>) => { fb.cb = cb; fb.logins.push(o); },
+  };
+});
+afterEach(() => d.cleanup());
+
+const popup = async (event: string, data: Record<string, unknown>, origin = FB_ORIGIN) => {
+  await d.act(async () => {
+    window.dispatchEvent(new MessageEvent('message', { origin, data: JSON.stringify({ type: 'WA_EMBEDDED_SIGNUP', event, data }) }));
+  });
+};
+const closeWindow = async (code?: string) => {
+  await d.act(async () => { fb.cb!(code ? { authResponse: { code } } : { authResponse: null }); });
+  await d.flush(5);
+};
+const notice = (host: HTMLElement) => d.textOf(host.querySelector('[data-testid="wa-signup-notice"]'));
+const paths = () => d.calls.map((c) => c.url.replace(`/api/whatsapp-connection/${CLIENT}/signup/`, ''));
+
+function routes(complete: { status: number; body: unknown } = { status: 422, body: { error: 'Respuesta de MAI.', code: 'finish_not_available' } }) {
+  return d.stubFetch(
+    (c) => (c.url.endsWith('/signup/begin') ? { body: { state: 'STATE-1', expires_at: 'x', launch: LAUNCH } } : undefined),
+    (c) => (c.url.endsWith('/signup/complete') ? complete : undefined),
+    (c) => (c.url.endsWith('/signup/cancel') ? { body: { ok: true } } : undefined),
+  );
+}
+
+async function mount(onConnected?: () => void) {
+  const host = await d.render(d.h(ConnectWhatsappButton, { clientId: CLIENT, launch: LAUNCH, onConnected }));
+  await d.flush(3);
+  return host;
+}
+
+test('the SDK is initialised with MAI\'s app, once, and no script is injected when it is already there', async () => {
+  await mount();
+  assert.equal(fb.inits.length, 1);
+  assert.deepEqual(fb.inits[0], { appId: LAUNCH.appId, cookie: true, xfbml: false, autoLogAppEvents: false, version: 'v25.0' });
+  assert.equal(document.querySelectorAll('script[data-wa-signup-sdk]').length, 0);
+});
+
+test('finish: one click opens Meta with the signup configuration; FINISH + code → complete with the session', async () => {
+  routes();
+  const host = await mount();
+  await d.click(d.getButton('Conectar WhatsApp', host));
+  assert.equal(fb.logins.length, 1, 'opened on the click itself');
+  assert.deepEqual(fb.logins[0], { config_id: LAUNCH.configId, response_type: 'code', override_default_response_type: true, extras: LAUNCH.extras });
+  assert.equal(notice(host), BUTTON_COPY.waiting);
+  await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
+  await closeWindow('AQ-code-1');
+  assert.deepEqual(paths(), ['begin', 'complete']);
+  assert.deepEqual(d.calls[1].body, { state: 'STATE-1', code: 'AQ-code-1', waba_id: WABA, phone_number_id: PHONE });
+  assert.equal(notice(host), 'Respuesta de MAI.', 'MAI\'s answer, as written by the server');
+  assert.equal(d.getButton('Conectar WhatsApp', host).disabled, false, 'can try again');
+});
+
+test('the code can arrive before the account/number message', async () => {
+  routes();
+  const host = await mount();
+  await d.click(d.getButton('Conectar WhatsApp', host));
+  await closeWindow('AQ-code-2');
+  assert.deepEqual(paths(), ['begin'], 'waits for the message');
+  await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
+  await d.flush(5);
+  assert.deepEqual(paths(), ['begin', 'complete']);
+  assert.equal((d.calls[1].body as Record<string, unknown>).code, 'AQ-code-2');
+});
+
+test('a finished signup hands over to the page', async () => {
+  routes({ status: 200, body: { connection: {} } });
+  let connected = 0;
+  const host = await mount(() => connected++);
+  await d.click(d.getButton('Conectar WhatsApp', host));
+  await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
+  await closeWindow('AQ-code-3');
+  assert.equal(connected, 1);
+  assert.equal(host.querySelector('[data-testid="wa-signup-notice"]'), null);
+});
+
+test('closing the window, CANCEL, ERROR and the phone\'s WhatsApp Business app never complete', async () => {
+  const cases: Array<[string, () => Promise<void>, string]> = [
+    ['closed', async () => closeWindow(), BUTTON_COPY.closed],
+    ['cancel', async () => { await popup('CANCEL', { current_step: 'PHONE_NUMBER_SETUP' }); await closeWindow(); }, BUTTON_COPY.closed],
+    ['cancel+code', async () => { await popup('CANCEL', {}); await closeWindow('AQ-x'); }, BUTTON_COPY.closed],
+    ['error', async () => { await popup('ERROR', { error_message: 'boom' }); await closeWindow(); }, BUTTON_COPY.metaError],
+    ['coexistence', async () => { await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE, is_on_biz_app: true }); await closeWindow('AQ-y'); }, BUTTON_COPY.coexistence],
+    ['coexistence event', async () => { await popup('FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', { waba_id: WABA, phone_number_id: PHONE }); await closeWindow('AQ-z'); }, BUTTON_COPY.coexistence],
+  ];
+  for (const [name, act, text] of cases) {
+    routes();
+    const host = await mount();
+    await d.click(d.getButton('Conectar WhatsApp', host));
+    await act();
+    await d.flush(5);
+    assert.equal(notice(host), text, name);
+    assert.ok(!paths().includes('complete'), `${name}: never completes`);
+    assert.deepEqual(paths(), ['begin', 'cancel'], name);
+    assert.deepEqual(d.calls[1].body, { state: 'STATE-1' }, name);
+    assert.equal(host.querySelector('[data-testid="wa-signup-notice"]')?.getAttribute('role'), 'alert');
+    await d.cleanup();
+  }
+});
+
+test('a message from another origin is ignored', async () => {
+  routes();
+  const host = await mount();
+  await d.click(d.getButton('Conectar WhatsApp', host));
+  await popup('FINISH', { waba_id: '999999', phone_number_id: '888888' }, 'https://evil.example');
+  await closeWindow('AQ-code-5');
+  assert.deepEqual(paths(), ['begin'], 'the foreign FINISH did not count: still waiting for Meta\'s');
+  await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
+  await d.flush(5);
+  assert.deepEqual(paths(), ['begin', 'complete']);
+  assert.deepEqual(d.calls[1].body, { state: 'STATE-1', code: 'AQ-code-5', waba_id: WABA, phone_number_id: PHONE });
+  void host;
+});
+
+test('MAI refusing to open a session is shown in its words; nothing completes', async () => {
+  d.stubFetch(
+    (c) => (c.url.endsWith('/signup/begin') ? { status: 409, body: { error: 'Este negocio ya tiene un WhatsApp conectado a MAI.', code: 'has_connection' } } : undefined),
+  );
+  const host = await mount();
+  await d.click(d.getButton('Conectar WhatsApp', host));
+  await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
+  await closeWindow('AQ-code-4');
+  assert.equal(notice(host), 'Este negocio ya tiene un WhatsApp conectado a MAI.');
+  assert.deepEqual(paths(), ['begin']);
+});
+
+test('the owner card: off → the inactive 2.4 button; on → the active «Conectar WhatsApp»', async () => {
+  const base = { clientId: CLIENT, connections: [], support: '573001234567', inboxHref: null, timeZone: 'America/Bogota' };
+  let host = await d.render(d.h(OwnerConnectionView, { ...base, signup: null }));
+  let card = host.querySelector('[data-testid="wa-owner-card"]')!;
+  assert.equal(card.getAttribute('data-signup'), null);
+  assert.equal((host.querySelector('[data-slot="embedded-signup"] button') as HTMLButtonElement).disabled, true);
+  assert.equal(fb.inits.length, 0, 'no SDK work while switched off');
+  await d.cleanup();
+
+  host = await d.render(d.h(OwnerConnectionView, { ...base, signup: LAUNCH }));
+  await d.flush(3);
+  card = host.querySelector('[data-testid="wa-owner-card"]')!;
+  assert.equal(card.getAttribute('data-signup'), 'on');
+  const button = host.querySelector('[data-slot="embedded-signup"] [data-testid="wa-signup-button"]') as HTMLButtonElement;
+  assert.equal(button.disabled, false);
+  assert.equal(host.querySelectorAll('[data-testid="wa-signup-needs"] li').length, 3);
+  assert.ok(d.findButton('Escribir al equipo de MAI', host), 'the team can still do it');
+});
