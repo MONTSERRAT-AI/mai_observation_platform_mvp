@@ -60,15 +60,6 @@ function menuTrigger(key: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-trigger-menu="${CSS.escape(key)}"] button[aria-haspopup="menu"]`);
 }
 
-/** Focus what `find` returns once React has committed (the list re-renders after a delete),
- *  unless the user already moved focus somewhere real. */
-function focusSoon(find: () => HTMLElement | null) {
-  window.setTimeout(() => {
-    const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
-    find()?.focus({ preventScroll: true });
-  }, 0);
-}
 
 export function TriggersTab({
   onNewTrigger,
@@ -88,6 +79,10 @@ export function TriggersTab({
   const [deleting, setDeleting] = useState<TriggerView | null>(null);
   /** The menu key ("t:<id>" / "m:<id>") the delete was started from — where focus goes back. */
   const deleteFrom = useRef<string | null>(null);
+  /** Where focus goes once the delete dialog has CLOSED and React has committed (the row gone
+   *  after a delete). An effect, not a timer: a setTimeout(0) could fire before that commit,
+   *  see the dialog's button still focused, give up — and focus then fell to <body>. */
+  const focusAfterClose = useRef<(() => HTMLElement | null) | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -147,12 +142,23 @@ export function TriggersTab({
       removeTrigger(deleting.id);
       setDeleting(null);
       deleteFrom.current = null;
-      focusSoon(() => (neighbour ? menuTrigger(`${at}:${neighbour.id}`) : document.querySelector<HTMLElement>("[data-triggers-empty-cta]")));
+      focusAfterClose.current = () => (neighbour ? menuTrigger(`${at}:${neighbour.id}`) : document.querySelector<HTMLElement>("[data-triggers-empty-cta]"));
       show(TRIGGERS_COPY.deleted);
     } else {
       setDeleteError(r.error);
     }
   }, [api, deleting, removeTrigger, show, o.triggers]);
+
+  // Runs after the commit that closed the dialog (and removed the row): the dialog's own focus
+  // restore has already happened, so only step in if focus is nowhere real.
+  useEffect(() => {
+    const find = focusAfterClose.current;
+    if (!find || deleting) return;
+    focusAfterClose.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    find()?.focus({ preventScroll: true });
+  }, [deleting, o.triggers]);
 
   // WA-1: when a trigger uses a template linked from Meta and the CONNECTION stopped working, ONE
   // banner for the page (not a reason per trigger).
@@ -309,7 +315,7 @@ export function TriggersTab({
             setDeleting(null);
             const key = deleteFrom.current;
             deleteFrom.current = null;
-            if (key) focusSoon(() => menuTrigger(key));
+            if (key) focusAfterClose.current = () => menuTrigger(key);
           }}
           onConfirm={() => void confirmDelete()}
         >
