@@ -314,7 +314,7 @@ test('drawer focus: cancelling a confirm returns focus to the button that opened
   await d.click(d.getButton('Cancelar', document.querySelector('[role="alertdialog"]')!));
   await d.flush();
   assert.equal(document.querySelector('[role="alertdialog"]'), null);
-  assert.equal(document.activeElement, pause, 'focus back on «Pausar»');
+  await d.expectFocus(pause, 'focus back on «Pausar»');
 
   const rotate = d.getButton('Rotar clave', drawer);
   rotate.focus();
@@ -323,7 +323,7 @@ test('drawer focus: cancelling a confirm returns focus to the button that opened
   await d.flush();
   await d.click(d.getButton('Ya la guardé', document.querySelector('[aria-labelledby="secret-title"]')!));
   await d.flush();
-  assert.equal(document.activeElement, rotate, 'focus back on «Rotar clave» after the secret panel');
+  await d.expectFocus(rotate, 'focus back on «Rotar clave» after the secret panel');
 });
 
 test('drawer focus: after a successful delete focus lands on the next row, or «Nuevo destino» when the list empties', async () => {

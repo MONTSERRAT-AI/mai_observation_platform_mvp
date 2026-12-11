@@ -60,7 +60,7 @@ test('InlineSwitch while busy: stays enabled + focused, says aria-busy, ignores 
   await d.click(sw);
   assert.deepEqual(seen, [], 'a toggle while busy is ignored');
   assert.equal(sw.checked, true, 'the native checkbox did not flip');
-  assert.equal(document.activeElement, sw, 'focus stays on the switch');
+  await d.expectFocus(sw, 'focus stays on the switch');
   await d.cleanup();
 });
 

@@ -8,6 +8,7 @@
  *   import { dom } from './support/dom.js';
  *   const { render, click, type, findButton, flush, stubFetch } = await dom();
  */
+import { AssertionError } from 'node:assert';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve as resolvePath } from 'node:path';
@@ -149,6 +150,31 @@ export async function dom() {
     return calls;
   }
 
+  /** A short, human label for an element: what a failure message can afford to print. */
+  function describe(el: Element | null | undefined): string {
+    if (!el) return String(el);
+    if (el === document.body) return '<body>';
+    const aria = el.getAttribute('aria-label');
+    const text = textOf(el).slice(0, 60);
+    return `<${el.tagName.toLowerCase()}${aria ? ` aria-label="${aria}"` : ''}>${text ? ` «${text}»` : ''}${el.isConnected ? '' : ' (detached)'}`;
+  }
+
+  /**
+   * Assert that `expected` has keyboard focus. NEVER pass DOM elements to assert.equal: on a failure
+   * node:assert renders both values with depth 1000 and custom inspectors off, and a happy-dom element
+   * reaches the whole window + React tree — the diff alone took several GB and killed the CI runner
+   * (outboundTriggersTab, 2026-12). This compares identity and fails with a one-line description.
+   * Focus moved by a timer (e.g. after a list re-renders) gets a few event-loop turns to land.
+   */
+  async function expectFocus(expected: Element | null | (() => Element | null), message = 'focus') {
+    const want = () => (typeof expected === 'function' ? expected() : expected);
+    for (let i = 0; i < 10 && document.activeElement !== want(); i++) await flush(1);
+    const actual = document.activeElement;
+    const target = want();
+    if (actual === target) return;
+    throw new AssertionError({ message: `${message}: focus is on ${describe(actual)}, expected ${describe(target)}`, actual: describe(actual), expected: describe(target), operator: 'strictEqual' });
+  }
+
   /** Clipboard stub that records what was copied. */
   const copied: string[] = [];
   Object.defineProperty(globalThis.navigator, 'clipboard', {
@@ -156,5 +182,5 @@ export async function dom() {
     value: { writeText: async (t: string) => void copied.push(t) },
   });
 
-  return { React, h: React.createElement, act, render, cleanup, flush, click, type, textOf, all, findButton, getButton, getField, stubFetch, calls, copied };
+  return { React, h: React.createElement, act, render, cleanup, flush, click, type, textOf, all, findButton, getButton, getField, stubFetch, calls, copied, describe, expectFocus };
 }
