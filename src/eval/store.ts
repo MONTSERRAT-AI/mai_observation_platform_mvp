@@ -134,3 +134,8 @@ export async function latestRunId(kind: string): Promise<string | null> {
   const r = await query<{ id: string }>(`SELECT id FROM eval_runs WHERE kind = $1 ORDER BY started_at DESC LIMIT 1`, [kind]);
   return r.rows[0]?.id ?? null;
 }
+
+export async function latestRunIds(kind: string, n: number): Promise<string[]> {
+  const r = await query<{ id: string }>(`SELECT id FROM eval_runs WHERE kind = $1 ORDER BY started_at DESC LIMIT $2`, [kind, n]);
+  return r.rows.map((x) => x.id).reverse();
+}

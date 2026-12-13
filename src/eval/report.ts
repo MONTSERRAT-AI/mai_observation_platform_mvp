@@ -131,3 +131,109 @@ export function renderConversation(c: StoredConversation): string {
   out.push('');
   return out.join('\n');
 }
+
+// ── two runs of the same matrix (operator 2026-12-13) ────────────────────────────────────────
+
+/** One error of one conversation: a failed criterion, a failed database check, or a run error. */
+export interface ConversationError { id: string; label: string; reason: string }
+
+export function errorsOf(c: StoredConversation): ConversationError[] {
+  if (c.status !== 'done' || !c.verdict) return [{ id: 'error', label: 'Error de ejecución', reason: c.error ?? 'sin veredicto' }];
+  const out: ConversationError[] = [];
+  for (const k of CRITERIA) {
+    const v = c.verdict.criterios[k];
+    if (v.veredicto === 'no_cumple') out.push({ id: `criterio:${k}`, label: CRITERION_LABEL[k], reason: v.por_que });
+  }
+  for (const x of c.checks?.results ?? []) if (!x.ok) out.push({ id: `base:${x.tipo}`, label: `Base: ${x.tipo}`, reason: x.detalle });
+  return out;
+}
+
+export interface ComparedError { caseKey: string; id: string; label: string; reasons: string[]; runs: number[] }
+
+/** Every error of every conversation present in both runs, split into repeated (both) and once (one). */
+export function compareRuns(a: StoredConversation[], b: StoredConversation[]): { repeated: ComparedError[]; once: ComparedError[]; keys: string[] } {
+  const byKey = (rs: StoredConversation[]) => new Map(rs.map((c) => [c.caseKey, c]));
+  const ma = byKey(a.filter((c) => c.variant === 'original'));
+  const mb = byKey(b.filter((c) => c.variant === 'original'));
+  const keys = [...ma.keys()].filter((k) => mb.has(k)).sort();
+  const repeated: ComparedError[] = [];
+  const once: ComparedError[] = [];
+  for (const key of keys) {
+    const ea = errorsOf(ma.get(key)!);
+    const eb = errorsOf(mb.get(key)!);
+    const ids = [...new Set([...ea, ...eb].map((e) => e.id))];
+    for (const id of ids) {
+      const x = ea.find((e) => e.id === id);
+      const y = eb.find((e) => e.id === id);
+      const item: ComparedError = { caseKey: key, id, label: (x ?? y)!.label, reasons: [x?.reason, y?.reason].filter((r): r is string => !!r), runs: [x ? 1 : 0, y ? 2 : 0].filter(Boolean) };
+      (x && y ? repeated : once).push(item);
+    }
+  }
+  return { repeated, once, keys };
+}
+
+export interface ComparisonInput {
+  title: string;
+  runs: [StoredConversation[], StoredConversation[]];
+  fixtures: Fixtures;
+  totalSpentUsd?: number;
+}
+
+export function renderComparison(r: ComparisonInput): string {
+  const [a, b] = r.runs;
+  const { repeated, once, keys } = compareRuns(a, b);
+  const titleOf = new Map(r.fixtures.scenarios.map((s) => [s.id, s.titulo]));
+  const out: string[] = [`# ${r.title}`, ''];
+  const summary = (name: string, rs: StoredConversation[]) => {
+    const done = rs.filter((c) => c.status === 'done' && c.verdict);
+    const ok = done.filter((c) => passes(c.verdict!)).length;
+    return `- ${name}: ${done.length} evaluadas, ${ok} aprobadas (${pct(ok, done.length)}), tarea en la base ${done.filter((c) => c.checks?.ok).length} de ${done.length}, ${usd(rs.reduce((s, c) => s + c.costUsd, 0))}.`;
+  };
+  out.push(summary('Corrida 1', a), summary('Corrida 2', b));
+  const failing = (k: string, rs: StoredConversation[]) => errorsOf(rs.find((c) => c.caseKey === k)!).length > 0;
+  const both = keys.filter((k) => failing(k, a) && failing(k, b)).length;
+  const none = keys.filter((k) => !failing(k, a) && !failing(k, b)).length;
+  out.push(`- Conversaciones en las dos corridas: ${keys.length} — aprobadas en las dos: ${none}; con algún error en las dos: ${both}; con errores solo en una: ${keys.length - none - both}.`);
+  if (r.totalSpentUsd !== undefined) out.push(`- Gastado en total en la evaluación: ${usd(r.totalSpentUsd)} de 10 USD.`);
+  out.push('', 'Un error **se repite** cuando la misma conversación (escenario + persona) falla en el mismo criterio o la misma comprobación en las dos corridas; **aparece una vez** cuando falla solo en una.', '');
+
+  out.push('## Por criterio', '', '| Criterio | Se repite (conversaciones) | Una sola vez (conversaciones) |', '|---|---|---|');
+  const rows = new Map<string, { label: string; rep: number; one: number }>();
+  for (const e of repeated) { const x = rows.get(e.id) ?? { label: e.label, rep: 0, one: 0 }; x.rep++; rows.set(e.id, x); }
+  for (const e of once) { const x = rows.get(e.id) ?? { label: e.label, rep: 0, one: 0 }; x.one++; rows.set(e.id, x); }
+  const order = (id: string) => { const i = CRITERIA.findIndex((k) => `criterio:${k}` === id); return i < 0 ? 100 : i; };
+  for (const [id, x] of [...rows.entries()].sort((p, q) => order(p[0]) - order(q[0]) || p[0].localeCompare(q[0]))) out.push(`| ${cell(x.label)} | ${x.rep} | ${x.one} |`);
+  if (!rows.size) out.push('| — | 0 | 0 |');
+  out.push('');
+
+  const section = (title: string, items: ComparedError[], showRun: boolean) => {
+    out.push(`## ${title} (${items.length})`, '');
+    if (!items.length) { out.push('Ninguno.', ''); return; }
+    const groups = new Map<string, ComparedError[]>();
+    for (const e of items) groups.set(e.label, [...(groups.get(e.label) ?? []), e]);
+    for (const [label, es] of [...groups.entries()].sort((p, q) => q[1].length - p[1].length)) {
+      out.push(`### ${label} (${es.length})`, '');
+      for (const e of es) {
+        const sid = e.caseKey.split(':')[0];
+        out.push(`- **${e.caseKey}** ${cell(titleOf.get(sid) ?? '')}${showRun ? ` — corrida ${e.runs.join(' y ')}` : ''}: ${e.reasons.map(cell).join(' / ')}`);
+      }
+      out.push('');
+    }
+  };
+  section('Errores que se repiten en las dos corridas', repeated, false);
+  section('Errores que aparecen una sola vez', once, true);
+
+  out.push('## Sugerencias del juez (las dos corridas)', '');
+  const repeatedKeys = new Set(repeated.map((e) => e.caseKey));
+  for (const layer of ['nucleo', 'paquete', 'configuracion'] as Layer[]) {
+    const items: string[] = [];
+    for (const [n, rs] of [[1, a], [2, b]] as const) for (const c of rs) for (const s of c.verdict?.sugerencias ?? []) {
+      if (s.capa === layer) items.push(`- ${repeatedKeys.has(c.caseKey) ? '🔁 ' : ''}${cell(s.texto)} _(${c.caseKey}, corrida ${n})_`);
+    }
+    const rank = (x: string) => (x.startsWith('- 🔁') ? 0 : 1);
+    items.sort((p, q) => rank(p) - rank(q) || p.localeCompare(q, 'es'));
+    out.push(`### ${LAYER_LABEL[layer]} (${items.length})`, '', ...(items.length ? items : ['Ninguna.']), '');
+  }
+  out.push('🔁 = la conversación tiene algún error que se repite en las dos corridas.', '');
+  return out.join('\n');
+}
