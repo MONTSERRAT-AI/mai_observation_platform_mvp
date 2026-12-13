@@ -997,6 +997,8 @@ Responde 503 si la cola lleva más de 2 minutos atrasada.
 
 ## 14. La prueba: que hace lo mismo
 
+> **Cancelado el 2026-12-13 (decisión del líder de producto).** La repetición de 14.1 a 14.3 no se construye y la paridad con n8n ya no es requisito. La pieza 3.5 es ahora una evaluación de escenarios con juez, en staging, con la barbería de prueba de MAI. Ver `saas-plan-maestro.md`, «Decisiones tomadas». Estas secciones se dejan como registro.
+
 ### 14.1 La repetición de conversaciones pasadas
 
 **El material:** los 2.151 turnos guardados en `executions`, de los cuales 1.991 tienen el historial del Inbox (desde el 2026-10-15). Por cada turno se arma una «ficha» con:
@@ -1164,7 +1166,7 @@ Cada PR sale apagado y se verifica en staging. Las migraciones son solo aditivas
 | 3.2 | Valor «bot» en origen y actor, y los 12 lectores | — | **Sí** | S | Los reportes suman «n8n» y «bot» |
 | 3.3 | **Configuración en capas**: tablas de versiones, núcleo@1 y barbería@1 en código, armado del prompt, «Gallery v1», **prueba dorada** | — | **Sí** | M | Prueba dorada en verde |
 | 3.4 | **Motor** (servicio «Engine»): cola por conversación, espera, punto de confirmación, arriendos, interfaz de proveedor (OpenAI Responses), herramientas internas, salida, registro de turnos | 2.x, 3.1, 3.3 | **Sí** (tablas de turnos, si no entraron en 2.7) | L | Apagado para todos; pruebas de reglas R1 a R10 con relojes simulados |
-| 3.5 | **Repetición**: exportador de fichas, oráculo de herramientas, juez, informe, línea base A/A; las fichas de CI | 3.4 | No | M | **Se cierra la fase cuando pasa los umbrales** (14.3) |
+| 3.5 | ~~Repetición~~ (cancelada el 2026-12-13). **Evaluación de escenarios con juez**: clientes simulados contra el motor en staging, con herramientas reales sobre una base aislada; juez por conversación; informe con mejoras; escenarios y personas como fixtures sintéticas | 3.4 | No | M | Se cierra con el informe y las mejoras que apruebe el operador, aplicadas |
 
 **Fase 4: lo demás que vive en n8n, más archivos**
 
