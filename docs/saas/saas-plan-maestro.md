@@ -30,7 +30,7 @@ Cuando MAI sea Tech Provider, debe poder conectar números que hoy usan la app d
 1. **Gallery no se pausa ni nota el trabajo.** Ni el bot ni las pantallas cambian para ellos hasta el día del cambio.
 2. **Se construye al lado, no encima.** Módulos y tablas nuevas. Nada actual se borra hasta la fase 7.
 3. **Un interruptor por cliente:** n8n o MAI. Volver atrás toma minutos.
-4. **Lo comprobado es el comportamiento.** El motor nuevo debe demostrar que hace lo mismo que el bot actual antes de atender a un cliente real.
+4. **Lo comprobado es el comportamiento.** Antes de atender a un cliente real, el motor demuestra que hace bien su trabajo: evaluación de escenarios con juez (3.5), barbería de prueba y sombra. Desde el 2026-12-13, la paridad exacta con el bot de n8n ya no es requisito (decisión del líder de producto).
 5. **El cliente no edita el prompt.** Configura personalidad y conversación; MAI arma el prompt.
 6. **Calidad primero:** aislamiento entre clientes, secretos cifrados, pruebas, staging y RELEASE.md en todo.
 
@@ -61,7 +61,7 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 | 0 | Mapa de impacto y disección del bot | **Cerrada el 2026-11-28** |
 | 1 | Diseño (`docs/saas/saas-1-diseno.md`) | **Cerrada el 2026-11-28.** D1 a D12 aprobadas |
 | 2 | Cimientos. Primero el dueño único de cada conversación; después conexión manual de WhatsApp, entrada única, interruptor por cliente con puente, registro de turnos, alertas y vigía | Desplegado y apagado; Gallery sin cambios |
-| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y repetición | Pasa la repetición con los umbrales del diseño |
+| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y evaluación de escenarios | Evaluación de escenarios hecha (3.5) y las mejoras que apruebe el operador, aplicadas |
 | S | **Modo sombra con Gallery.** Empieza al cerrar la fase 3 y corre en paralelo con 4A y 5 | Dos semanas sin diferencias graves |
 | 4A | Lo que hoy vive en n8n y bloquea el cambio: envío, respuestas humanas y recordatorios desde MAI | Funciona en la barbería de prueba |
 | 5 | Pantallas de agencia: turnos del asistente, comparación de sombra, configuración del asistente | La agencia opera la barbería de prueba sin tocar código |
@@ -79,7 +79,7 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 ## Cómo se prueba, en orden
 
 1. Pruebas automáticas.
-2. Repetición: conversaciones pasadas de Gallery por el motor nuevo, sin enviar nada.
+2. Evaluación de escenarios (3.5): clientes simulados, con distintas personalidades y formas de escribir, conversan con el motor en staging, con la barbería de prueba y herramientas reales sobre una base aislada. Un juez califica cada conversación y propone mejoras. Reemplaza a la repetición contra n8n, cancelada el 2026-12-13.
 3. Barbería de prueba con número propio, en staging y luego en producción.
 4. Sombra: el motor nuevo recibe copia de los mensajes de Gallery, redacta y no envía.
 5. Cambio, con n8n intacto para volver atrás.
@@ -96,7 +96,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - **La conexión de n8n se desactiva, nunca se borra:** borrarla elimina tokens y deja las conversaciones sin dueño.
 - **El modo sombra se dispara desde el registro de mensajes que n8n ya hace en MAI,** sin tocar Meta ni n8n.
 - **Faltan alertas:** un envío fallido hoy no deja rastro. Se resuelve antes del cambio de Gallery.
-- **La tabla de ejecuciones de MAI es el material de prueba** (2.151 turnos). No se borra.
+- **La tabla de ejecuciones de MAI era el material de la repetición** (2.151 turnos). La repetición se canceló el 2026-12-13; la tabla, su guarda en CI y la copia cifrada se conservan hasta que se decida (ver «Decisiones abiertas»).
 
 ## Decisiones tomadas
 
@@ -128,9 +128,13 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | «Sobre el negocio» de Gallery v1 (3.3) | Queda como está: concepto, lema, Instagram, sede única y «el servicio a domicilio lo coordina el equipo». Se edita desde MAI cuando exista la pantalla de configuración. Decidido el 2026-12-10. |
 | Dirección de Gallery en MAI (3.3) | La corrige Juan Pablo en MAI (hoy dice «…Chapinero. Bogotra, Colombia»). Gallery v1 sigue usando el texto del prompt de hoy (`legacy_overrides.direccion_sede`); pasar a leerla del dato es de la versión 2. Decidido el 2026-12-10. |
 | Descripciones de las herramientas (3.3) | Pasan al núcleo en la pieza 3.4, junto con las herramientas internas del motor. Núcleo@1 tiene solo el prompt. Decidido el 2026-12-10. |
+| Prueba de la fase 3 (3.5) | Se cancela la repetición contra n8n (sin tres brazos, sin copia nueva, sin base `mai_replay`, sin publicación a producción para esto). El bot de Gallery es funcional, no una identidad muy personalizada: el objetivo es que el bot de MAI haga bien su trabajo con un tono amable y empático por defecto, y cada cliente lo personalice después en MAI. La 3.5 pasa a ser una **evaluación de escenarios con juez**, solo en staging, con el cliente de prueba de MAI y un presupuesto fijo de 10 USD. Su resultado es una lista de mejoras al núcleo, al paquete de barbería o a la configuración, que se aplican después con el OK del operador. La paridad con n8n deja de ser requisito. Decidido por el líder de producto el 2026-12-13. |
 | Orden de secciones del diseño (8.0) | Llega con núcleo@2, en la versión 2. Núcleo@1 conserva el orden de hoy, donde las capas van intercaladas, porque es la única forma de que el prompt sea idéntico. Decidido el 2026-12-10. |
 
 ## Decisiones abiertas
+
+- Qué compara el modo sombra ahora que la paridad con n8n no es requisito (hoy su criterio es «dos semanas sin diferencias graves» frente a n8n).
+- Si la tabla `executions`, su guarda en CI y la copia cifrada se siguen conservando ahora que la repetición se canceló.
 
 - Cuánto historial de ejecuciones de n8n se conserva después del retiro.
 - Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.
@@ -215,6 +219,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - El cliente de prueba de MAI tiene su propia configuración y sus propios datos de negocio, todos ficticios (decisión del operador, 2026-12-11): `src/agentProfile/testClientV1.ts` y `npm run saas:engine-test-client`, que solo corre en staging y solo para ese cliente.
   - Lo que el servicio «Engine» necesita para enviar: las variables base de Meta (`META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_VERSION`) y `ENCRYPTION_KEY`, más las dos listas de staging. Sin las de Meta, todo turno queda en borrador.
   - Enviar a clientes que escriben solo con BSUID queda como bloqueante del cambio de Gallery (ver «Fases»); hoy se rechaza con `recipient_unsupported`.
+- 2026-12-13: cambio de plan del líder de producto. Se cancela la repetición contra n8n. Del plan de la repetición no se construyó nada: no hubo copia nueva, ni base `mai_replay`, ni publicación. La 3.5 pasa a ser la evaluación de escenarios con juez (ver «Decisiones tomadas»). Dato que queda de ese análisis, contado en producción en solo lectura: el bot de n8n no calcula «primer contacto» ni «tiempo de silencio». Saluda solo cuando el mensaje del cliente es solo un saludo, y en el primer mensaje de un lead de anuncio.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
@@ -242,7 +247,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 ## Deuda pendiente
 
 **Para el inicio de la fase 3 (dejada por la 2.9):**
-- La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Antes de la repetición (3.5) hay que decidir dónde corre (staging, producción o una base aparte) y limpiar staging, en el saneado del refresh y en la copia que ya está allí.
+- La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Hay que limpiar staging, en el saneado del refresh y en la copia que ya está allí. Ya no bloquea a la 3.5: la evaluación de escenarios no usa `executions` (la repetición se canceló el 2026-12-13).
 
 **Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
 
