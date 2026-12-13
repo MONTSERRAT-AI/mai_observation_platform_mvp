@@ -75,6 +75,7 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 **Bloqueantes del cambio de Gallery (fase 7).** Sin esto, Gallery no pasa al motor:
 
 - Responder a los clientes que escriben solo con BSUID, sin número de teléfono. Hoy son el 38 % de los clientes de Gallery, y el motor no les responde: el envío se rechaza con `recipient_unsupported` (3.4c). Decidido por el operador el 2026-12-11.
+- Atender los toques de los botones del recordatorio («Confirmo», «Necesito cambiarla») que llegan por la entrada directa como mensajes `button`. Hoy el gancho del motor los ignora (`not_customer_text`): solo atiende los que llegan por el puente de n8n. El día que la entrada de Gallery pase a MAI (C2), ningún toque se puede perder. Decidido por el operador el 2026-12-13.
 
 ## Cómo se prueba, en orden
 
@@ -96,7 +97,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - **La conexión de n8n se desactiva, nunca se borra:** borrarla elimina tokens y deja las conversaciones sin dueño.
 - **El modo sombra se dispara desde el registro de mensajes que n8n ya hace en MAI,** sin tocar Meta ni n8n.
 - **Faltan alertas:** un envío fallido hoy no deja rastro. Se resuelve antes del cambio de Gallery.
-- **La tabla de ejecuciones de MAI era el material de la repetición** (2.151 turnos). La repetición se canceló el 2026-12-13; la tabla, su guarda en CI y la copia cifrada se conservan hasta que se decida (ver «Decisiones abiertas»).
+- **La tabla de ejecuciones de MAI era el material de la repetición** (2.151 turnos). La repetición se canceló el 2026-12-13; la tabla, su guarda en CI y la copia cifrada se mantienen hasta la fase 7 (decisión del operador, 2026-12-13).
 
 ## Decisiones tomadas
 
@@ -129,12 +130,12 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Dirección de Gallery en MAI (3.3) | La corrige Juan Pablo en MAI (hoy dice «…Chapinero. Bogotra, Colombia»). Gallery v1 sigue usando el texto del prompt de hoy (`legacy_overrides.direccion_sede`); pasar a leerla del dato es de la versión 2. Decidido el 2026-12-10. |
 | Descripciones de las herramientas (3.3) | Pasan al núcleo en la pieza 3.4, junto con las herramientas internas del motor. Núcleo@1 tiene solo el prompt. Decidido el 2026-12-10. |
 | Prueba de la fase 3 (3.5) | Se cancela la repetición contra n8n (sin tres brazos, sin copia nueva, sin base `mai_replay`, sin publicación a producción para esto). El bot de Gallery es funcional, no una identidad muy personalizada: el objetivo es que el bot de MAI haga bien su trabajo con un tono amable y empático por defecto, y cada cliente lo personalice después en MAI. La 3.5 pasa a ser una **evaluación de escenarios con juez**, solo en staging, con el cliente de prueba de MAI y un presupuesto fijo de 10 USD. Su resultado es una lista de mejoras al núcleo, al paquete de barbería o a la configuración, que se aplican después con el OK del operador. La paridad con n8n deja de ser requisito. Decidido por el líder de producto el 2026-12-13. |
+| Modo sombra sin paridad con n8n | Qué compara la sombra y con qué criterio se aprueba se define al empezar la fase S. Decidido por el operador el 2026-12-13. |
+| Tabla `executions` después de cancelar la repetición | Se mantienen la tabla, su guarda en CI y la copia cifrada hasta la fase 7. Decidido por el operador el 2026-12-13. |
 | Orden de secciones del diseño (8.0) | Llega con núcleo@2, en la versión 2. Núcleo@1 conserva el orden de hoy, donde las capas van intercaladas, porque es la única forma de que el prompt sea idéntico. Decidido el 2026-12-10. |
 
 ## Decisiones abiertas
 
-- Qué compara el modo sombra ahora que la paridad con n8n no es requisito (hoy su criterio es «dos semanas sin diferencias graves» frente a n8n).
-- Si la tabla `executions`, su guarda en CI y la copia cifrada se siguen conservando ahora que la repetición se canceló.
 
 - Cuánto historial de ejecuciones de n8n se conserva después del retiro.
 - Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.
@@ -239,7 +240,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - **Durante el puente:**
   - `afterInboundRegistered` devuelve `reminderTap` cuando el texto registrado es un toque que `/confirm` dejó al motor. El motor lo confirma y responde con esas reglas.
   - Devuelve `answered_by_n8n` cuando n8n ya confirmó y contestó ese «Confirmo». Pasa si `/confirm` no pudo leer el interruptor y confirmó como siempre (lo que pide la salvaguarda), o si el interruptor cambió entre las dos llamadas. **El motor no responde ese texto.** El siguiente mensaje del cliente sí le llega normal.
-- **Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`).
+- **Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`). Desde el 2026-12-13 es bloqueante del cambio de Gallery (ver «Fases»).
 - **«Necesito cambiarla» o un «Confirmo» rechazado que entran por n8n** llegan como texto plano, sin el contexto de la cita. **Decisión del operador (2026-12-10):** el motor arma ese contexto en la 3.4, con las citas activas del contacto.
 - **La prueba dorada** de los botones hoy compara con lo que produjo n8n. Con el motor, MAI produce los textos: repetir la comparación sobre los turnos del motor.
 - **La nota interna** (persona atendiendo) va en la **franja de citas del Inbox**, como el evento de confirmación con su motivo (decisión del operador, 2026-12-10). Las notas internas de verdad quedan para la fase 5.
