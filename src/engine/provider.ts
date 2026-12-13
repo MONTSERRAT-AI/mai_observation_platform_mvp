@@ -131,6 +131,12 @@ export interface OpenAIProviderOptions {
   /** Default https://api.openai.com/v1 (tests point it at a local server). */
   baseUrl?: string;
   model?: string;
+  /**
+   * saas-3.5: the reasoning effort of every call of this provider. Default: the engine's own
+   * (ENGINE_MODEL.reasoningEffort, «medium»). Only the scenario evaluation passes another one, for its
+   * simulated customers; the engine never does.
+   */
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
   /** Tests only: replaces the egress door (src/egress.ts fetchForEngineModel). */
   fetchImpl?: typeof fetch;
   /** Tests: deterministic waits. */
@@ -218,7 +224,7 @@ export class OpenAIResponsesProvider implements ModelProvider {
       instructions: req.instructions,
       input: req.input,
       tools: req.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false })),
-      reasoning: { effort: ENGINE_MODEL.reasoningEffort },
+      reasoning: { effort: this.opts.reasoningEffort ?? ENGINE_MODEL.reasoningEffort },
       store: false,
       include: ['reasoning.encrypted_content'],
     });

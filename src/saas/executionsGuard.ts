@@ -106,6 +106,9 @@ export const EXECUTIONS_ALLOWLIST: readonly { file: string; rule: HazardRule; co
   { file: 'src/scripts/linkFounder.ts', rule: 'delete_cascade_parent', count: 1, why: 'deletes a throwaway tenant only when it has 0 connections and 0 executions' },
   { file: 'src/scripts/meetingsStagingCleanup.ts', rule: 'delete_cascade_parent', count: 2, why: 'staging-only cleanup of the meetings test tenant (one statement + one doc comment)' },
   { file: 'src/scripts/seedMachineDemo.ts', rule: 'delete_cascade_parent', count: 1, why: 'dev seed of a fixed demo tenant id' },
+  // saas-3.5 scenario evaluation: runs only against the separate database mai_eval (src/eval/guard.ts).
+  { file: 'src/eval/seed.ts', rule: 'delete_cascade_parent', count: 1, why: 'drops the throwaway «Eval …» tenant of one evaluation conversation, only when it has 0 executions' },
+  { file: 'src/scripts/scenarioEval.ts', rule: 'drop_database_or_schema', count: 1, why: 'teardown drops the database named exactly mai_eval (staging only), never the staging or production database' },
 ];
 
 /** Hazards found that the allowlist does not cover (by file + rule + exact count). */

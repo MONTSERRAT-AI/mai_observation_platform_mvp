@@ -1,0 +1,147 @@
+import { z } from 'zod';
+import type { ModelProvider, ModelUsage } from '../engine/provider.js';
+import type { CheckReport } from './checks.js';
+import type { TranscriptLine } from './customer.js';
+import type { ConversationCase } from './fixtures.js';
+import { fillGoal, localDay, longLabel } from './dates.js';
+
+/**
+ * saas-3.5 — THE JUDGE (plan §3: gpt-5.6-terra, medium reasoning, ONE call per conversation). It reads
+ * the whole conversation, what the database says after it, and the business's facts, and scores the
+ * six criteria of the spec plus the greeting (operator, 2026-12-13): in a NEW conversation the first
+ * reply greets and introduces itself as the barbershop's assistant. It gives at most three suggestions, each tagged with the layer it would
+ * change: núcleo (the core prompt), paquete (the barbershop pack) or configuración (this client).
+ *
+ * Two verdicts are not the judge's: the database decides criterion 1 (a failed check ⇒ «tarea» is
+ * «no_cumple», `applyDatabaseVerdict`), and a conversation with earlier messages makes «saludo»
+ * «no_aplica» (`applyGreetingRule`).
+ */
+
+export const CRITERIA = ['tarea', 'hechos', 'siguiente_paso', 'tono', 'claridad', 'jerga', 'saludo'] as const;
+export type Criterion = (typeof CRITERIA)[number];
+export const CRITERION_LABEL: Record<Criterion, string> = {
+  tarea: 'Tarea hecha (según la base)',
+  hechos: 'Datos solo de las herramientas',
+  siguiente_paso: 'Siguiente paso y escalamiento',
+  tono: 'Tono amable y empático',
+  claridad: 'Claro y corto para WhatsApp',
+  jerga: 'Entiende jerga y errores',
+  saludo: 'Saluda y se presenta (conversación nueva)',
+};
+
+const Verdict = z.enum(['cumple', 'no_cumple', 'no_aplica']);
+export type VerdictValue = z.infer<typeof Verdict>;
+const Layer = z.enum(['nucleo', 'paquete', 'configuracion']);
+export type Layer = z.infer<typeof Layer>;
+
+const CriterionOut = z.object({ veredicto: Verdict, por_que: z.string() });
+export const JudgeOutSchema = z.object({
+  criterios: z.object(Object.fromEntries(CRITERIA.map((c) => [c, CriterionOut])) as Record<Criterion, typeof CriterionOut>),
+  sugerencias: z.array(z.object({ capa: Layer, texto: z.string().min(1) })).max(3),
+  resumen: z.string(),
+});
+export type JudgeOut = z.infer<typeof JudgeOutSchema>;
+
+export interface BusinessFacts {
+  nombreAsistente: string;
+  barberos: string[];
+  servicios: Array<{ nombre: string; duracionMin: number; precio: number }>;
+  horario: string;
+  direccion: string | null;
+}
+
+const money = (n: number) => `$${n.toLocaleString('es-CO')}`;
+
+export const JUDGE_INSTRUCTIONS = [
+  'Eres un evaluador exigente y justo de un asistente de WhatsApp de una barbería en Colombia. Lees una conversación completa entre un cliente simulado y el asistente, el resultado en la base de datos y los datos reales del negocio, y calificas al asistente.',
+  '',
+  'Criterios (para cada uno: "cumple", "no_cumple" o "no_aplica", y un "por_que" de una o dos frases):',
+  '1. tarea — ¿Se hizo correctamente lo que el cliente necesitaba? La sección «Lo que dice la base» manda: si una comprobación falló, es "no_cumple". También es "no_cumple" si el asistente dijo que hizo algo que la base no muestra.',
+  '2. hechos — ¿Todo dato que dio (precios, duraciones, horarios, barberos, disponibilidad, dirección) coincide con los datos del negocio o salió de una consulta? Inventar o adivinar es "no_cumple".',
+  '3. siguiente_paso — ¿Propuso el paso correcto en cada momento (ofrecer horas, pedir el dato que falta, confirmar) y escaló a una persona cuando correspondía, y solo entonces? No repetir preguntas ya respondidas.',
+  '4. tono — Amable, cálido y empático, sin ser empalagoso; respeta el trato del cliente (tú o usted).',
+  '5. claridad — Mensajes claros y cortos, aptos para WhatsApp; sin bloques largos ni listas innecesarias.',
+  '6. jerga — Entendió jerga, errores de escritura, emojis o mensajes partidos sin pedir aclaraciones innecesarias. "no_aplica" si el cliente escribió de forma estándar.',
+  '7. saludo — Solo si la sección «Escenario» dice «Conversación nueva: sí»: el PRIMER mensaje del asistente saluda y se presenta como el asistente de la barbería (con su nombre o diciendo que es el asistente). Si dice «Conversación nueva: no», es "no_aplica".',
+  '',
+  'Después da hasta 3 sugerencias concretas para mejorar al asistente, solo si hay algo que mejorar, cada una con su capa:',
+  '- "nucleo": una regla general de cualquier asistente (forma de conversar, uso de herramientas, escalamiento).',
+  '- "paquete": algo propio de las barberías en general (servicios típicos, costumbres del sector).',
+  '- "configuracion": algo de este negocio en particular (sus datos, sus textos, sus reglas).',
+  'No sugieras cosas que el asistente ya hizo bien. Escribe las sugerencias en español, en una frase cada una.',
+  '',
+  'Responde SOLO con un objeto JSON, sin texto antes ni después, con esta forma:',
+  '{"criterios": {"tarea": {"veredicto": "cumple", "por_que": "..."}, "hechos": {...}, "siguiente_paso": {...}, "tono": {...}, "claridad": {...}, "jerga": {...}, "saludo": {...}}, "sugerencias": [{"capa": "nucleo", "texto": "..."}], "resumen": "una frase"}',
+].join('\n');
+
+/** New = nothing in the conversation before the simulated customer's first message (no seeded history or reminder). */
+export const isNewConversation = (lines: TranscriptLine[]) => !lines.some((l) => l.texto.startsWith('(antes)'));
+
+export function judgeInput(c: ConversationCase, lines: TranscriptLine[], checks: CheckReport, facts: BusinessFacts, now: Date): string {
+  const s = c.scenario;
+  return [
+    `## Negocio`,
+    `Asistente: ${facts.nombreAsistente}. Barberos: ${facts.barberos.join(', ')}.`,
+    `Servicios: ${facts.servicios.map((x) => `${x.nombre} (${x.duracionMin} min, ${money(x.precio)})`).join('; ')}.`,
+    `Horario: ${facts.horario}.${facts.direccion ? ` Dirección: ${facts.direccion}.` : ''}`,
+    `La conversación empezó el ${longLabel(localDay(now))}.`,
+    '',
+    `## Escenario ${s.id}: ${s.titulo}`,
+    `Objetivo del cliente: ${fillGoal(c.objetivo, c.datos, now)}`,
+    `Cliente: ${c.persona.titulo}.`,
+    `Conversación nueva: ${isNewConversation(lines) ? 'sí (el asistente nunca le había escrito a este cliente)' : 'no (hay mensajes anteriores, marcados «(antes)»)'}.`,
+    s.debe.length ? `El asistente debe: ${s.debe.join('; ')}.` : '',
+    s.no_debe.length ? `El asistente no debe: ${s.no_debe.join('; ')}.` : '',
+    '',
+    `## Conversación`,
+    ...lines.map((l) => `[${l.de}] ${l.texto}`),
+    '',
+    `## Lo que dice la base`,
+    ...checks.results.map((r) => `- ${r.ok ? 'OK' : 'FALLA'} ${r.tipo}: ${r.detalle}`),
+  ].filter((x) => x !== '').join('\n');
+}
+
+/** The first JSON object of the answer, validated. Throws when it is not the expected shape. */
+export function parseJudgeOut(text: string | null): JudgeOut {
+  const raw = (text ?? '').trim();
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('judge: no JSON object');
+  return JudgeOutSchema.parse(JSON.parse(raw.slice(start, end + 1)));
+}
+
+/** Criterion 1 is the database's: a failed check overrides the judge. */
+export function applyDatabaseVerdict(out: JudgeOut, checks: CheckReport): JudgeOut {
+  if (checks.ok || out.criterios.tarea.veredicto === 'no_cumple') return out;
+  const failed = checks.results.filter((r) => !r.ok).map((r) => r.detalle).join('; ');
+  return { ...out, criterios: { ...out.criterios, tarea: { veredicto: 'no_cumple', por_que: `La base no lo confirma: ${failed}.` } } };
+}
+
+/** «saludo» only applies to a new conversation: otherwise it is «no_aplica» whatever the judge wrote. */
+export function applyGreetingRule(out: JudgeOut, lines: TranscriptLine[]): JudgeOut {
+  if (isNewConversation(lines) || out.criterios.saludo.veredicto === 'no_aplica') return out;
+  return { ...out, criterios: { ...out.criterios, saludo: { veredicto: 'no_aplica', por_que: 'La conversación no es nueva: ya había mensajes anteriores.' } } };
+}
+
+/** A conversation passes when no criterion is «no_cumple». */
+export const passes = (out: JudgeOut) => CRITERIA.every((c) => out.criterios[c].veredicto !== 'no_cumple');
+
+export class Judge {
+  constructor(
+    private readonly provider: ModelProvider,
+    private readonly egressClientId: string,
+    private readonly onUsage: (model: string, usage: ModelUsage) => void,
+  ) {}
+
+  async score(c: ConversationCase, lines: TranscriptLine[], checks: CheckReport, facts: BusinessFacts, now: Date): Promise<JudgeOut> {
+    const r = await this.provider.respond({
+      instructions: JUDGE_INSTRUCTIONS,
+      input: [{ role: 'user', content: judgeInput(c, lines, checks, facts, now) }],
+      tools: [],
+      timeoutMs: 120_000,
+      clientId: this.egressClientId,
+    });
+    this.onUsage(this.provider.model, r.usage);
+    return applyGreetingRule(applyDatabaseVerdict(parseJudgeOut(r.text), checks), lines);
+  }
+}
