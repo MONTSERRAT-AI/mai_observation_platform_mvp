@@ -243,6 +243,10 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - Trato con tres opciones: «Siempre tú» (`tu`), «Siempre usted» (`usted`), «Adaptarse al cliente» (`espejo`). El cliente de prueba queda en «Siempre tú».
   - Escalar en la primera respuesta (núcleo@2): el aviso empieza con la presentación del saludo configurado; ante una queja, con una disculpa. Lo arma el motor, no el modelo.
   - El juez lee la configuración del cliente: lo que la barbería eligió no cuenta como falla. También deja de calificar el historial sembrado «(antes)», y el cliente de E19 ya no reserva.
+- 2026-12-14: última ronda de la 3.6, a staging, sin migración. **Evaluación de escenarios cerrada.**
+  - #210: cancelar es una regla del motor (`src/engine/cancelGuard.ts`). Solo se cancela si el mensaje anterior del bot pidió confirmar esa cita concreta y el cliente respondió que sí; si no, el motor rechaza la cancelación y le da al bot la pregunta.
+  - #211 (núcleo@2): lo que no está en las herramientas, en los datos del negocio ni en «Sobre el negocio» nunca se afirma; con la confirmación apagada, se agenda sin «¿la reservo?»; «me da igual» del barbero es aceptar el disponible; «pasado mañana» se toma del calendario y se pregunta solo con duda real; no se repite una pregunta ya respondida.
+  - Corrida de los 8 escenarios afectados con sus tres personajes: 21 de 24 aprobadas (antes 15 de 24). E10:P2 y E12:P7 arreglados. Gasto total de la evaluación: unos 7,05 de 10 USD; la base `mai_eval` se borró.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
@@ -304,6 +308,10 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 **Fase 5 (decisión del operador en la 3.6):**
 - La pantalla de configuración del asistente trae las dos opciones de la 3.6: «pedir confirmación antes de agendar o reprogramar» (apagada por defecto) y el trato («Siempre tú», «Siempre usted», «Adaptarse al cliente»; etiquetas en `ADDRESS_FORM_LABELS`).
 - El género o la palabra del rol del asistente («el recepcionista», «la recepcionista», «asistente») sale de la configuración del cliente. Hoy núcleo@1 y núcleo@2 dicen fijo «el recepcionista virtual» en la identidad.
+- Lista para el dueño de «preguntas que el bot no supo responder»: cada vez que el bot dijo que el equipo lo confirma porque el dato no estaba en las herramientas, en los datos del negocio ni en «Sobre el negocio». Cada pregunta enlaza a su conversación y tiene la opción de agregar la respuesta a «Sobre el negocio», que pasa por el borrador y la versión publicada de la configuración, como cualquier otro cambio (decidido el 2026-12-14).
+
+**Para la sombra (fase S), dejada por la 3.6:**
+- Con la confirmación apagada, el bot a veces pregunta «¿Quieres que la reserve?» aunque ya tiene todos los datos (E14:P2, E01:P5, E21:P9 en la última corrida). El prompt solo no lo elimina. Se revisa en la sombra; si sigue, la salida es una regla del motor como la de cancelar.
 
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
