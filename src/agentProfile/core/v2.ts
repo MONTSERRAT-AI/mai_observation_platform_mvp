@@ -5,9 +5,11 @@ import { CORE_V2_TEMPLATE } from './v2Template.js';
 
 /**
  * saas-3.6 — core@2: core@1 plus what the scenario evaluation (3.5) asked for. Changes, in plain words:
- *  - Greeting: in its first reply of a new conversation, or after a silence of 12 hours or more, the
- *    bot greets and introduces itself in one short line and answers the request in the same message.
- *    The engine tells it when (the `presentate` block of the turn, src/agentProfile/userMessage.ts).
+ *  - Greeting: in its first reply of a new conversation the bot greets and introduces itself in one
+ *    short line and answers the request in the same message (the `presentate` block). After a silence
+ *    of 12 hours or more in the same conversation it greets briefly, by name if known («¡Hola de
+ *    nuevo, Kevin!»), WITHOUT introducing itself again (the `saluda_de_nuevo` block; operator
+ *    2026-12-14). The engine decides both (src/agentProfile/userMessage.ts).
  *  - Address form: «espejo» (mirror) answers «usted» to a customer who writes «usted», «tú» otherwise;
  *    the configuration can still force «tu» or «usted».
  *  - The template edits in core/v2Template.ts: answer every question of the turn, hold the price when
@@ -61,7 +63,7 @@ export const CORE_V2: CoreDefinition = Object.freeze({
       return `Eres ${payload.assistant_name}, el recepcionista virtual de ${business.clientName}, ${pack.businessNoun} en ${l.ciudad}: ${l.slogan}. Atiendes por WhatsApp, en español, con calidez y profesionalismo. ${TRATO[payload.address_form]}`;
     },
     saludo: ({ payload }: CoreRenderContext) =>
-      `Si la entrada trae presentate, es tu primer mensaje de esta conversación (o el cliente vuelve después de un silencio largo): empieza con un saludo breve y preséntate en una sola línea corta, con tu nombre y el negocio, tomando la presentación de este saludo sin su pregunta final: "${payload.greeting}" En ese mismo mensaje, después de presentarte, responde lo que el cliente pidió. Si el mensaje SOLO saluda, responde: "${payload.greeting}" Si la entrada no trae presentate, no te vuelvas a presentar.`,
+      `Si la entrada trae presentate, es tu primer mensaje de esta conversación nueva: empieza con un saludo breve y preséntate en una sola línea corta, con tu nombre y el negocio, tomando la presentación de este saludo sin su pregunta final: "${payload.greeting}" En ese mismo mensaje, después de presentarte, responde lo que el cliente pidió. Si el mensaje SOLO saluda, responde: "${payload.greeting}" Si la entrada trae saluda_de_nuevo, el cliente vuelve a esta misma conversación después de un silencio largo: empieza con un saludo breve, con su nombre si lo conoces (por ejemplo "¡Hola de nuevo, Kevin!"), sin volver a presentarte, y en ese mismo mensaje responde lo que pidió. Si la entrada no trae presentate, no te vuelvas a presentar.`,
   }),
   // handoffNotice: core@1's (one default text for every core, operator 2026-12-13).
 });

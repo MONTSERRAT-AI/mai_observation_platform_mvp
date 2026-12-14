@@ -227,7 +227,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - **Sin paso a persona en silencio.** Tras cada escalamiento del turno (la herramienta del bot o las reglas D1, D2 y D12), el motor le envía al cliente un mensaje corto de que una persona sigue y termina el turno. El texto sale de la configuración (`handoff_message`) o, si no hay, del núcleo. Nunca si una persona ya tomó la conversación (modo `human`) ni si el escalamiento no ocurrió. No aplica tras un envío fallido ni al barrido de turnos vencidos.
   - **Una promesa debe coincidir con una acción.** Si la respuesta le dice al cliente que pasa su caso a una persona y el turno no escaló, el motor escala (motivo `promesa_de_paso`) y esa respuesta es el aviso. Si no puede, dispara la alerta «El bot prometió una persona y no se pudo escalar». Las ofertas («puedo pedirle al equipo…»), las preguntas y las negaciones no cuentan.
 - Pieza 3.6, PR 2 (núcleo@2 y barbería@2, cambios de prompt como versiones nuevas), a staging, sin migración. Cada versión nueva es la anterior más una lista de ediciones con su motivo (`src/agentProfile/core/v2Template.ts`, `packs/barberia.ts`); núcleo@1 y barbería@1 quedan idénticos.
-  - Saludo: en el primer mensaje de una conversación nueva, o tras 12 horas o más de silencio, se presenta en una línea y responde en el mismo mensaje. Lo marca el motor con el bloque `presentate` del turno.
+  - Saludo: en el primer mensaje de una conversación nueva se presenta en una línea y responde en el mismo mensaje (bloque `presentate` del turno). Si el cliente vuelve a la misma conversación tras 12 horas o más, saluda breve, con su nombre si lo tiene («¡Hola de nuevo, Kevin!»), sin volver a presentarse (bloque `saluda_de_nuevo`; ajuste del operador, 2026-12-14). Lo decide el motor.
   - Trato «espejo»: de usted a quien escribe de usted, de tú en lo demás; la configuración puede forzar uno.
   - Contesta todas las preguntas del turno; ante un regateo sostiene el precio y ofrece reservar; un día cerrado o una hora imposible se dice antes de preguntar el barbero.
   - Gallery sigue publicado en núcleo@1 y publicar por defecto sigue siendo núcleo@1. Solo el cliente de prueba (y la evaluación) pasa a núcleo@2 + barbería@2, con versiones explícitas al publicar.
@@ -295,6 +295,9 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 
 **Fase 5 (decisión del operador en la 3.2):**
 - La franja de citas del Inbox dice «Agendada» sin actor para los eventos del bot (el código comparaba con «bot», que nunca existió). Pasar a «Agendada por el bot» es un cambio de una línea en `MessageTranscript.tsx`.
+
+**Fase 5 (decisión del operador en la 3.6):**
+- El género o la palabra del rol del asistente («el recepcionista», «la recepcionista», «asistente») sale de la configuración del cliente. Hoy núcleo@1 y núcleo@2 dicen fijo «el recepcionista virtual» en la identidad.
 
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
