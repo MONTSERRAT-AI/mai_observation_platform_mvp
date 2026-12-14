@@ -10,6 +10,7 @@ import { ingestMetaPayload } from '../inboxChannels/ingress.js';
 import { confirmFromN8nTool } from '../tools/scheduling/confirm.js';
 import { ENGINE_RULES } from '../engine/rules.js';
 import { scopeOf, type EvalBusiness, type SeededScenario } from './seed.js';
+import type { ToolTrace } from './toolTrace.js';
 
 /**
  * saas-3.5 — drives ONE conversation through the real engine, in-process, against mai_eval:
@@ -30,7 +31,10 @@ export interface DeliveryResult {
   mode: string;
   /** Turns that ended without a reply and without escalating (failed, drafted, unknown…). */
   silentTurns: Array<{ status: string; errorCode: string | null }>;
+  /** saas-3.6: the tool calls of these turns, in order, for the judge (the customer never sees them). */
+  tools: ToolTrace[];
 }
+
 
 export class EvalDriver {
   readonly graphCalls: Array<{ path: string; body: Record<string, unknown> }> = [];
@@ -39,6 +43,7 @@ export class EvalDriver {
   private readonly runtime: EngineRuntime;
   private conversationId: string | null = null;
   private seenBotIds = new Set<string>();
+  private readonly reportedTurnIds = new Set<string>();
 
   constructor(private readonly b: EvalBusiness, private readonly s: SeededScenario, engineProvider: ModelProvider) {
     const mailer: EscalationMailer = async ({ to, subject }) => { this.mails.push({ to, subject }); return { recorded: true }; };
@@ -82,11 +87,18 @@ export class EvalDriver {
    * A reminder tap the way it arrives today, through the bridge: «Confirmo» first reaches /confirm
    * (confirmFromN8nTool: with the client on mai it records the tap for the engine and confirms
    * nothing), then its text is registered. «Necesito cambiarla» is a plain text the engine recognizes.
+   *
+   * saas-3.6: /confirm is called by n8n under ITS workflow namespace, which resolves to the client.
+   * This business has no n8n workflow (its namespace is the native channel's, which the bridge's
+   * routing read does not resolve), so the routing is the one n8n's namespace gives: this client, on
+   * mai, relayed. Without it the tap took the «n8n answers» path in 3.5: confirmed silently, the
+   * engine never saw it, and E17 looked like a missing confirmation text.
    */
   async receiveTap(label: 'Confirmo' | 'Necesito cambiarla', appointmentId: string): Promise<{ deferred: boolean }> {
     let deferred = false;
     if (label === 'Confirmo') {
-      const r = await confirmFromN8nTool(scopeOf(this.b), { appointmentId, bodyText: '{"source":"reminder"}' });
+      const routing = async () => ({ clientId: this.b.clientId, mode: 'mai' as const, relay: true as const });
+      const r = await confirmFromN8nTool(scopeOf(this.b), { appointmentId, bodyText: '{"source":"reminder"}' }, { routing });
       deferred = r.ok && r.accepted === true;
     }
     await this.receiveText(label);
@@ -115,7 +127,6 @@ export class EvalDriver {
 
   /** Moves the engine's clock past the wait and runs every due turn to its end. */
   async runDueTurns(): Promise<DeliveryResult> {
-    const startedTurns = new Set((await query<{ id: string }>(`SELECT id FROM agent_turns WHERE tenant_id = $1`, [this.b.tenantId])).rows.map((r) => r.id));
     for (let i = 0; i < 5; i++) {
       this.clock.set(new Date(Date.now() + ENGINE_RULES.groupWaitMs + 1_000));
       await this.runtime.tick();
@@ -134,8 +145,23 @@ export class EvalDriver {
     }
     const turns = (await query<{ id: string; status: string; error_code: string | null }>(
       `SELECT id, status, error_code FROM agent_turns WHERE tenant_id = $1 ORDER BY created_at`, [this.b.tenantId])).rows;
-    const silentTurns = turns.filter((t) => !startedTurns.has(t.id) && !['sent', 'escalated'].includes(t.status)).map((t) => ({ status: t.status, errorCode: t.error_code }));
-    return { replies, mode: await this.mode(), silentTurns };
+    // saas-3.6: a turn is queued when its message is registered, BEFORE this call, so «new» means not
+    // yet reported (3.5 compared with a snapshot taken here, which already held the current turn: its
+    // tool calls and a silent ending were never reported).
+    const newTurns = turns.filter((t) => !this.reportedTurnIds.has(t.id) && !['waiting', 'running', 'sending'].includes(t.status));
+    for (const t of newTurns) this.reportedTurnIds.add(t.id);
+    const silentTurns = newTurns.filter((t) => !['sent', 'escalated'].includes(t.status)).map((t) => ({ status: t.status, errorCode: t.error_code }));
+    const steps = newTurns.length ? (await query<{ name: string; ok: boolean; error_code: string | null; payload: Record<string, unknown> | null }>(
+      `SELECT s.name, s.ok, s.error_code, s.payload FROM agent_turn_steps s JOIN agent_turns t ON t.id = s.turn_id
+        WHERE s.tenant_id = $1 AND s.turn_id = ANY($2::uuid[]) AND s.kind = 'tool_call' ORDER BY t.created_at, s.seq`,
+      [this.b.tenantId, newTurns.map((t) => t.id)])).rows : [];
+    const tools: ToolTrace[] = steps.map((s) => {
+      const p = s.payload ?? {};
+      const { arguments: args, output, ...rest } = p as { arguments?: unknown; output?: unknown };
+      // The model's tools carry {arguments, output}; the engine's own steps (reminder_tap, handoff_promise…) their payload.
+      return 'output' in p ? { name: s.name, ok: s.ok, errorCode: s.error_code, input: args, output } : { name: s.name, ok: s.ok, errorCode: s.error_code, input: undefined, output: rest };
+    });
+    return { replies, mode: await this.mode(), silentTurns, tools };
   }
 
   /** Only the seeded history's bot lines: marked as seen so they are not read as replies. */

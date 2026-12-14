@@ -12,6 +12,7 @@ import { assertEvalTarget, assertStaging, evalApiKey, evalDatabaseUrl, EvalRefus
  *   npm run saas:scenario-eval -- run [--only E01,E02:P5] [--parallel 3]   # the matrix (stop C)
  *   npm run saas:scenario-eval -- report [--run <id>] [--calibration <id>] [--conversations]
  *   npm run saas:scenario-eval -- report --compare [--runs <id1>,<id2>]   # repeated vs one-off errors
+ *   npm run saas:scenario-eval -- report --before <id1>,<id2> --after <id3>,<id4>   # a prompt change (3.6)
  *   npm run saas:scenario-eval -- teardown --yes         # deletes the database mai_eval
  *
  * Refuses outside staging. Every write goes to the database mai_eval (a fresh tenant per conversation,
@@ -53,6 +54,15 @@ async function setup(mainUrl: string, evalUrl: string): Promise<void> {
   say('tablas de resultados listas');
 }
 
+/** saas-3.6: what the judge and the harness measure differently in the «after» runs (PR 3). */
+const BEFORE_AFTER_CAVEATS = [
+  'El juez ahora ve las llamadas a herramientas y sus resultados, y el nombre del perfil de WhatsApp del cliente.',
+  'El toque «Confirmo» (E17) ahora llega al motor como llegaría con n8n, y el motor manda su confirmación fija.',
+  'La configuración de la evaluación ya no dice «las citas no se atienden» (concepto neutro).',
+  'El cliente de E20 ya no pide una cita normal.',
+  'Parte de la mejora es de la medición, no del asistente: comparar con cuidado «Datos», «Tarea» y E17/E20.',
+];
+
 async function main(): Promise<void> {
   const cmd = process.argv[2] ?? '';
   assertStaging(process.env);
@@ -86,6 +96,21 @@ async function main(): Promise<void> {
       const spent = await store.totalSpentUsd();
       say(`escenarios: ${fixtures.scenarios.length}; personas: ${fixtures.personas.length}; conversaciones: ${all.length}`);
       say(`estimado: ${(all.length * ESTIMATE_PER_CONVERSATION_USD).toFixed(2)} USD; ya gastado: ${spent.toFixed(4)} USD; tope: ${cap} USD`);
+      return;
+    }
+
+    if (cmd === 'report' && arg('before') && arg('after')) {
+      // saas-3.6: two sides of a prompt change, per criterion and per scenario, and what remains.
+      const { renderBeforeAfter } = await import('../eval/report.js');
+      const ids = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
+      const side = async (list: string[]) => {
+        const notes = [...new Set(await Promise.all(list.map(async (id) => (await store.runNotesOf(id)) ?? 'core@1 barberia@1')))].join(' / ');
+        return { label: notes, runs: await Promise.all(list.map((id) => store.loadRun(id))) };
+      };
+      const before = await side(ids(arg('before')!));
+      const after = await side(ids(arg('after')!));
+      say(renderBeforeAfter({ title: 'Evaluación de escenarios — antes y después (saas-3.6)', before, after, fixtures,
+        caveats: BEFORE_AFTER_CAVEATS, totalSpentUsd: await store.totalSpentUsd() }));
       return;
     }
 

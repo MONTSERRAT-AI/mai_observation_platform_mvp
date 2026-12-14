@@ -4,6 +4,7 @@ import { encrypt } from '../crypto.js';
 import { setClientModuleEnabled } from '../db/repositories/clientModules.js';
 import { publishDraft, saveDraft } from '../agentProfile/versions.js';
 import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
+import type { ProfilePayload } from '../agentProfile/schema.js';
 import { changeAssistantMode } from '../assistant/switch.js';
 import { registerInboundMessage } from '../messaging/register.js';
 import { createAppointmentTool } from '../tools/scheduling/appointments.js';
@@ -84,8 +85,9 @@ export async function seedEvalBusiness(): Promise<EvalBusiness> {
     for (const s of Object.values(services)) await query(`INSERT INTO staff_services (tenant_id, staff_id, service_id) VALUES ($1, $2, $3)`, [tenantId, id, s.id]);
   }
 
-  // saas-3.6: the test client's configuration as staging publishes it (core@2 + barberia@2).
-  const saved = await saveDraft({ tenantId, clientId, payload: TEST_CLIENT_V2_PAYLOAD, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
+  // saas-3.6: the test client's configuration as staging publishes it (core@2 + barberia@2), with the
+  // eval's «concepto» (EVAL_PROFILE_PAYLOAD).
+  const saved = await saveDraft({ tenantId, clientId, payload: EVAL_PROFILE_PAYLOAD, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
   if (!saved.ok) throw new Error(`seed: profile draft refused (${saved.code})`);
   const published = await publishDraft({ tenantId, clientId, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
   if (!published.ok) throw new Error(`seed: profile publish refused (${published.code})`);
@@ -107,6 +109,18 @@ export async function switchToMai(b: EvalBusiness): Promise<void> {
   const r = await changeAssistantMode({ tenantId: b.tenantId, clientId: b.clientId, actorUserId: null as unknown as string, to: 'mai', reason: EVAL_SWITCH_REASON });
   if (!r.ok) throw new Error(`seed: switch to mai refused (${r.code}${'refusal' in r ? `: ${r.refusal}` : ''})`);
 }
+
+/**
+ * saas-3.6: the published test client's payload with ONE change. Its «concepto» tells real people who
+ * reach the staging test number that it is not a business and appointments are not kept; in 3.5 the
+ * bot repeated it to simulated customers (E17: «las citas no se atienden») and the judge, rightly,
+ * failed it. In the eval the business is played as real, so the concept is a neutral one.
+ */
+export const EVAL_CONCEPTO = 'Barbería de barrio en Bogotá: cortes de cabello y arreglo de barba, con cita.';
+export const EVAL_PROFILE_PAYLOAD: ProfilePayload = Object.freeze({
+  ...TEST_CLIENT_V2_PAYLOAD,
+  about: { ...TEST_CLIENT_V2_PAYLOAD.about, concepto: EVAL_CONCEPTO },
+}) as ProfilePayload;
 
 export const scopeOf = (b: EvalBusiness): ToolScope => ({ tenantId: b.tenantId, clientId: b.clientId, workflowRef: b.namespace });
 

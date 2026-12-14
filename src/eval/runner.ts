@@ -1,11 +1,12 @@
 import { query } from '../db/client.js';
 import type { ModelProvider, ModelRequest, ModelResponse } from '../engine/provider.js';
 import { ENGINE_TEST_CLIENTS_VAR } from '../assistant/mode.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
 import { evaluateChecks, readSnapshot, type CheckReport } from './checks.js';
 import { BudgetBrake, callCostUsd, type CostRole } from './cost.js';
 import { SimulatedCustomer, type TranscriptLine } from './customer.js';
 import { EvalDriver, type DeliveryResult } from './driver.js';
+import { toolLine } from './toolTrace.js';
 import type { ConversationCase } from './fixtures.js';
 import { HANDOFF_LINE, Judge, type BusinessFacts, type JudgeOut } from './judge.js';
 import { dropEvalTenant, seedEvalBusiness, seedScenario, switchToMai } from './seed.js';
@@ -58,6 +59,9 @@ export function allowEngineClient(clientId: string, env: NodeJS.ProcessEnv = pro
   return () => { env[ENGINE_TEST_CLIENTS_VAR] = list().filter((x) => x !== clientId).join(','); };
 }
 
+/** saas-3.6: which prompt the run measured, kept in eval_runs.notes (the before/after report reads it). */
+export const runNotes = () => `${TEST_CLIENT_VERSIONS.core} ${TEST_CLIENT_VERSIONS.pack}`;
+
 export function businessFacts(): BusinessFacts {
   const p = TEST_CLIENT_V2_PAYLOAD as unknown as { assistant_name?: string; legacy_overrides?: { direccion_sede?: string } };
   return {
@@ -87,6 +91,8 @@ export interface ConversationResult {
 const ESCALATED_LINE = HANDOFF_LINE;
 
 function appendDelivery(lines: TranscriptLine[], d: DeliveryResult): void {
+  // saas-3.6: the judge sees what the assistant looked up before it answered (the customer does not).
+  for (const t of d.tools) lines.push({ de: 'herramienta', texto: toolLine(t) });
   for (const r of d.replies) lines.push({ de: 'asistente', texto: r.text });
   if (!d.replies.length && d.silentTurns.length) {
     lines.push({ de: 'sistema', texto: `(el asistente no respondió: ${d.silentTurns.map((t) => t.errorCode ?? t.status).join(', ')})` });
@@ -193,7 +199,7 @@ export async function runCases(
   opts: { capUsd: number; parallel?: number; log?: (line: string) => void },
 ): Promise<RunSummary> {
   const log = opts.log ?? (() => {});
-  const runId = await startRun(kind);
+  const runId = await startRun(kind, runNotes());
   const spentBeforeUsd = await totalSpentUsd();
   const brake = new BudgetBrake(spentBeforeUsd, opts.capUsd);
   const observed: number[] = [];

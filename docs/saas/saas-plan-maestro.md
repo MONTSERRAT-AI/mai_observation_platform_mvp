@@ -231,6 +231,12 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - Trato «espejo»: de usted a quien escribe de usted, de tú en lo demás; la configuración puede forzar uno.
   - Contesta todas las preguntas del turno; ante un regateo sostiene el precio y ofrece reservar; un día cerrado o una hora imposible se dice antes de preguntar el barbero.
   - Gallery sigue publicado en núcleo@1 y publicar por defecto sigue siendo núcleo@1. Solo el cliente de prueba (y la evaluación) pasa a núcleo@2 + barbería@2, con versiones explícitas al publicar.
+- Pieza 3.6, PR 3 (solo la evaluación), a staging, sin migración:
+  - El juez ve las llamadas a herramientas del motor y sus resultados (líneas «[herramienta]», que el cliente simulado no ve) y el nombre del perfil de WhatsApp del cliente.
+  - El toque «Confirmo» llega al motor como llegaría con n8n (antes tomaba el camino «responde n8n»: se confirmaba en silencio y el motor no contestaba; por eso E17 parecía sin texto de confirmación).
+  - El arnés ya informaba mal los turnos: comparaba con una foto tomada después de encolar el turno actual, así que nunca veía sus herramientas ni un final sin respuesta. Arreglado.
+  - La copia del cliente de prueba en la evaluación tiene un «concepto» neutro (el publicado dice «las citas no se atienden», para quien escriba al número de prueba). E20: el cliente ya no pide una cita normal.
+  - Cada corrida guarda en `eval_runs.notes` las versiones que midió; `report --before … --after …` compara por criterio y por escenario y lista lo que se repite.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
