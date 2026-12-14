@@ -61,7 +61,8 @@ export const aboutSchema = z
   .strict();
 export type About = z.infer<typeof aboutSchema>;
 
-export const ADDRESS_FORMS = ['tu', 'usted'] as const;
+/** saas-3.6: 'espejo' (core@2) answers «usted» to a customer who writes «usted», «tú» otherwise. */
+export const ADDRESS_FORMS = ['tu', 'usted', 'espejo'] as const;
 export const EMOJI_POLICIES = ['ninguno', 'despedida_tras_reserva', 'moderado'] as const;
 export const VERTICALS = ['barberia'] as const;
 export type Vertical = (typeof VERTICALS)[number];

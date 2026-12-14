@@ -121,7 +121,7 @@ export function assemblePrompt(input: { profile: PublishedProfile; business: Bus
 
   return {
     system,
-    user: buildUserMessage(turn),
+    user: buildUserMessage(core.presentation ? { ...turn, presentation: core.presentation } : turn),
     promptHash: createHash('sha256').update(system).digest('hex'),
     coreVersion: profile.coreVersion,
     packVersion: profile.packVersion,

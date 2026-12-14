@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { query, withTransaction } from '../db/client.js';
 import { assistantEnvironment, engineClientIds } from '../assistant/mode.js';
 import { listProfileVersions, publishDraft, saveDraft } from '../agentProfile/versions.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V1_PAYLOAD } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
 
 /**
  * saas-3.4c — prepare MAI's TEST client in STAGING for the engine (operator decision, 2026-12-11):
@@ -14,8 +14,9 @@ import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V1_PAYLOAD } from 
  *     client's single active site;
  *   - the two test barbers (TEST_CLIENT_STAFF) at that site, created by name when absent, doing those
  *     three services. Staff already there are left exactly as they are;
- *   - the configuration TEST_CLIENT_V1_PAYLOAD saved and published (src/agentProfile/versions.ts, the
- *     same validation as any publish) when the published one differs.
+ *   - the configuration TEST_CLIENT_V2_PAYLOAD saved and published against core@2 + barberia@2
+ *     (saas-3.6; src/agentProfile/versions.ts, the same validation as any publish) when the published
+ *     one differs in its values or its versions.
  * It never touches the switch (client_assistant_settings), the site, the connection or anything of
  * another client.
  *
@@ -49,7 +50,7 @@ async function readState(tenantId: string, clientId: string) {
     `SELECT name, is_default FROM clients WHERE id = $1 AND tenant_id = $2`, [clientId, tenantId])).rows[0];
   if (!client || client.is_default) throw new EngineTestClientRefused('El cliente no existe o es el cliente por defecto.');
   const sites = (await query<{ id: string }>(`SELECT id FROM sites WHERE tenant_id = $1 AND client_id = $2 AND active`, [tenantId, clientId])).rows;
-  if (sites.length !== 1) throw new EngineTestClientRefused(`El cliente tiene ${sites.length} sedes activas; core@1 necesita exactamente una.`);
+  if (sites.length !== 1) throw new EngineTestClientRefused(`El cliente tiene ${sites.length} sedes activas; core@2 necesita exactamente una.`);
   const siteId = sites[0].id;
   const services = (await query<{ id: string; name: string; offered: boolean }>(
     `SELECT s.id, s.name, EXISTS (SELECT 1 FROM site_services ss WHERE ss.tenant_id = s.tenant_id AND ss.site_id = $3 AND ss.service_id = s.id) AS offered
@@ -89,7 +90,8 @@ export async function planEngineTestClient(tenantId: string, clientId: string, e
     servicesToOffer: TEST_CLIENT_SERVICES.map((s) => s.name).filter((n) => !st.services.find((x) => x.name === n)?.offered),
     staffToCreate: TEST_CLIENT_STAFF.filter((n) => !haveStaff.has(n)),
     staffServiceLinksToCreate: TEST_CLIENT_STAFF.length * TEST_CLIENT_SERVICES.length - st.links,
-    publish: st.published && isDeepStrictEqual(st.published.payload, TEST_CLIENT_V1_PAYLOAD) ? 'unchanged' : 'publish',
+    publish: st.published && isDeepStrictEqual(st.published.payload, TEST_CLIENT_V2_PAYLOAD)
+      && st.published.core_version === TEST_CLIENT_VERSIONS.core && st.published.pack_version === TEST_CLIENT_VERSIONS.pack ? 'unchanged' : 'publish',
   };
 }
 
@@ -122,9 +124,9 @@ export async function applyEngineTestClient(tenantId: string, clientId: string, 
   });
   let versionNo: number | null = null;
   if (before.publish === 'publish') {
-    const d = await saveDraft({ tenantId, clientId, payload: TEST_CLIENT_V1_PAYLOAD, actor: SCRIPT_ACTOR, env: env as NodeJS.ProcessEnv });
+    const d = await saveDraft({ tenantId, clientId, payload: TEST_CLIENT_V2_PAYLOAD, versions: TEST_CLIENT_VERSIONS, actor: SCRIPT_ACTOR, env: env as NodeJS.ProcessEnv });
     if (!d.ok) throw new EngineTestClientRefused(`La configuración no se pudo guardar: ${d.code}`);
-    const p = await publishDraft({ tenantId, clientId, actor: SCRIPT_ACTOR, env: env as NodeJS.ProcessEnv });
+    const p = await publishDraft({ tenantId, clientId, versions: TEST_CLIENT_VERSIONS, actor: SCRIPT_ACTOR, env: env as NodeJS.ProcessEnv });
     if (!p.ok) throw new EngineTestClientRefused(`La configuración no se pudo publicar: ${p.code}`);
     versionNo = p.version.version_no;
   }

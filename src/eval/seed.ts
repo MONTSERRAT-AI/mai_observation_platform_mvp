@@ -3,7 +3,7 @@ import { query } from '../db/client.js';
 import { encrypt } from '../crypto.js';
 import { setClientModuleEnabled } from '../db/repositories/clientModules.js';
 import { publishDraft, saveDraft } from '../agentProfile/versions.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V1_PAYLOAD } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
 import { changeAssistantMode } from '../assistant/switch.js';
 import { registerInboundMessage } from '../messaging/register.js';
 import { createAppointmentTool } from '../tools/scheduling/appointments.js';
@@ -64,7 +64,7 @@ export async function seedEvalBusiness(): Promise<EvalBusiness> {
   const siteId = (await query<{ id: string }>(
     `INSERT INTO sites (tenant_id, client_id, slug, name, timezone, address, opening_hours, scheduling_config)
      VALUES ($1, $2, $3, 'Sede de prueba', $4, $5, $6, $7) RETURNING id`,
-    [tenantId, clientId, `eval-${tenantId.slice(0, 8)}`, EVAL_TIMEZONE, TEST_CLIENT_V1_PAYLOAD.legacy_overrides?.direccion_sede ?? null,
+    [tenantId, clientId, `eval-${tenantId.slice(0, 8)}`, EVAL_TIMEZONE, TEST_CLIENT_V2_PAYLOAD.legacy_overrides?.direccion_sede ?? null,
       JSON.stringify(EVAL_OPENING_HOURS), JSON.stringify(EVAL_SCHEDULING_CONFIG)])).rows[0].id;
 
   const services: EvalBusiness['services'] = {};
@@ -84,9 +84,10 @@ export async function seedEvalBusiness(): Promise<EvalBusiness> {
     for (const s of Object.values(services)) await query(`INSERT INTO staff_services (tenant_id, staff_id, service_id) VALUES ($1, $2, $3)`, [tenantId, id, s.id]);
   }
 
-  const saved = await saveDraft({ tenantId, clientId, payload: TEST_CLIENT_V1_PAYLOAD, actor: EVAL_ACTOR });
+  // saas-3.6: the test client's configuration as staging publishes it (core@2 + barberia@2).
+  const saved = await saveDraft({ tenantId, clientId, payload: TEST_CLIENT_V2_PAYLOAD, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
   if (!saved.ok) throw new Error(`seed: profile draft refused (${saved.code})`);
-  const published = await publishDraft({ tenantId, clientId, actor: EVAL_ACTOR });
+  const published = await publishDraft({ tenantId, clientId, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
   if (!published.ok) throw new Error(`seed: profile publish refused (${published.code})`);
 
   const accountId = randomUUID();
