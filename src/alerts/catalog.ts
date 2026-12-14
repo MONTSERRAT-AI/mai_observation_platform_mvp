@@ -74,6 +74,14 @@ export const ALERT_KINDS = {
     wiredBy: 'ES',
     hint: 'Un dueño intentó conectar su WhatsApp con «Conectar WhatsApp» y el alta no terminó (número ya registrado, ruta no confirmada, registro o revisión final fallidos). Abre la conexión del cliente: el historial dice en qué paso quedó.',
   },
+  // ── Wired in saas-3.6 ───────────────────────────────────────────────────────────────────────
+  handoff_promise_unfulfilled: {
+    label: 'El bot prometió una persona y no se pudo escalar',
+    severity: 'critical',
+    cooldownMinutes: 60,
+    wiredBy: '3.6',
+    hint: 'El bot le dijo a un cliente que una persona del equipo seguía, pero la conversación no pasó a una persona (el motor lo intentó y falló). Abre la conversación en el Inbox y atiéndela.',
+  },
   // ── Defined now, wired by the piece that creates their source ──────────────────────────────
   bot_send_failed: { label: 'Envío fallido del bot', severity: 'critical', cooldownMinutes: 60, wiredBy: '3.4 / 4.1', hint: 'Meta rechazó o no confirmó una respuesta del bot.' },
   human_send_failed: { label: 'Envío humano fallido', severity: 'warning', cooldownMinutes: 60, wiredBy: '4.2', hint: 'Un mensaje escrito por el equipo no salió.' },

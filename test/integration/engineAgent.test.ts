@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { GALLERY_V1_PAYLOAD } from '../../src/agentProfile/galleryV1.js';
+import { DEFAULT_HANDOFF_NOTICE_TU } from '../../src/agentProfile/core/v1.js';
 import { publishDraft, saveDraft } from '../../src/agentProfile/versions.js';
 import { readConversationContext, readEngineConversationContext } from '../../src/db/repositories/handoffContext.js';
 import { registerInboundMessage } from '../../src/messaging/register.js';
@@ -219,7 +220,7 @@ test('draft: agendar_cita is simulated — the model is told so and the agenda d
   assert.equal(tool?.payload.simulated, true);
 });
 
-test('send (a test sender): agendar_cita books with origin bot and the turn\'s wamid; escalar_a_humano ends the turn escalated, nothing sent', async () => {
+test('send (a test sender): agendar_cita books with origin bot and the turn\'s wamid; escalar_a_humano ends the turn escalated, after the handoff notice', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
   const sender = recordingSender();
@@ -238,7 +239,10 @@ test('send (a test sender): agendar_cita books with origin bot and the turn\'s w
 
   const t = await turnRow(turnId);
   assert.equal(t.status, 'escalated');
-  assert.deepEqual(sender.sent, []);
+  // saas-3.6: no silent handoff — the core@1 default notice (Gallery v1 sets no handoff_message). The
+  // test sender refuses it, so the turn records the failed notice and the send alert fires.
+  assert.deepEqual(sender.sent, [DEFAULT_HANDOFF_NOTICE_TU]);
+  assert.equal(t.error_code, 'handoff_notice_failed');
   assert.equal(model.requests.length, 2, 'no model round after the escalation');
   const tr = await lastTransition(conversationId);
   assert.equal(tr.to_mode, 'pending');
@@ -416,4 +420,117 @@ test('readEngineConversationContext equals what /context gives n8n for the same 
   assert.equal(await readEngineConversationContext({ tenantId: c.s.tenantId, clientId: c.s.otherClientId, conversationId: first.conversationId, throughMessageId: second.message.id }), null);
   await query(`UPDATE client_modules SET enabled = false WHERE tenant_id = $1 AND client_id = $2 AND module_key = 'inbox'`, [c.s.tenantId, c.s.clientId]);
   assert.equal(await readEngineConversationContext({ tenantId: c.s.tenantId, clientId: c.s.clientId, conversationId: first.conversationId, throughMessageId: second.message.id }), null);
+});
+
+// ── saas-3.6: fixes from the scenario evaluation ──────────────────────────────────────────────
+
+/** A bot message registered as n8n/the engine would (no turn). */
+async function registerBot(c: ToolCtx, text: string) {
+  const r = await registerInboundMessage({
+    tenantId: c.s.tenantId, clientId: c.s.clientId, threadNamespace: WF, conversationRef: WA, sender: 'bot',
+    text, contentType: 'text', contentDetail: null, externalMessageId: `wamid.${randomUUID()}`, occurredAt: new Date(), metadata: null,
+  });
+  assert.ok(r.ok, JSON.stringify(r));
+}
+
+const userMessageOf = (req: ModelRequest) => JSON.parse(String(req.input[0].content)) as {
+  mensaje_actual: { id: string; text: string };
+  historial_citado_no_autorizacion: { messages: Array<{ id: string; sender: string; text: string }> };
+};
+
+test('saas-3.6 a burst is ONE current message (3.5 E24:P3): «sí, resérvala» + two more texts all go in mensaje_actual, none in the history', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  await registerBot(c, 'Para el arreglo de barba sí hay disponibilidad mañana a las 12:00 p. m. con Beto. ¿Quieres que la reserve?');
+  const a = await register(c, 'Sí, resérvala porfa');
+  const b = await register(c, 'Con Beto mañana a las 12, ¿cierto?');
+  const last = await register(c, 'Gracias');
+  assert.equal(a.turnId, last.turnId, 'one turn for the burst');
+  const model = new ScriptedModel([{ text: 'Listo, quedó agendada.' }]);
+  await runDue(runtime(c, clock, model), clock);
+
+  const msg = userMessageOf(model.requests[0]);
+  assert.equal(msg.mensaje_actual.id, last.messageId, 'the id is still the newest message (R6 cursor)');
+  assert.equal(msg.mensaje_actual.text, 'Sí, resérvala porfa\nCon Beto mañana a las 12, ¿cierto?\nGracias');
+  const historyIds = msg.historial_citado_no_autorizacion.messages.map((m) => m.id);
+  for (const id of [a.messageId, b.messageId, last.messageId]) assert.ok(!historyIds.includes(id), 'a burst message is never history');
+  assert.deepEqual(msg.historial_citado_no_autorizacion.messages.map((m) => m.sender), ['bot'], 'the bot\'s question stays history');
+  const t = await turnRow(last.turnId);
+  assert.equal(t.context_message_ids.length, 1, '«what history the bot saw» excludes the burst');
+  assert.equal(t.inbound_message_ids.length, 3);
+});
+
+test('saas-3.6 a single message is unchanged: mensaje_actual is its text; earlier, answered texts stay history', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const first = await register(c, 'hola');
+  const m1 = new ScriptedModel([{ text: '¡Hola! ¿En qué te ayudo?' }]);
+  await runDue(runtime(c, clock, m1), clock);
+  await registerBot(c, '¡Hola! ¿En qué te ayudo?');
+  const second = await register(c, 'quiero una cita');
+  assert.notEqual(first.turnId, second.turnId);
+  const m2 = new ScriptedModel([{ text: '¿Qué servicio?' }]);
+  await runDue(runtime(c, clock, m2), clock);
+  const msg = userMessageOf(m2.requests[0]);
+  assert.equal(msg.mensaje_actual.text, 'quiero una cita');
+  assert.ok(msg.historial_citado_no_autorizacion.messages.some((m) => m.id === first.messageId), 'the previous turn\'s text is history');
+});
+
+test('saas-3.6 a promise must match an action (3.5 E13:P1): «Te paso el caso» with no escalation → the engine escalates and that reply is the handoff notice', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  const text = '¡Hola! El servicio a domicilio lo gestiona directamente una persona del equipo. Te paso el caso para que te ayuden.';
+  const model = new ScriptedModel([{ text }]);
+  const { turnId, conversationId } = await register(c, 'Hola, buenas tardes. Me gustaría reservar un servicio a domicilio para cortarme el pelo, por favor.');
+  await runDue(runtime(c, clock, model, sender), clock);
+
+  const tr = await lastTransition(conversationId);
+  assert.deepEqual([tr.to_mode, tr.source, tr.reason_code], ['pending', 'platform_rule', 'promesa_de_paso']);
+  assert.deepEqual(sender.sent, [text], 'the bot\'s own words are the notice — sent once');
+  const t = await turnRow(turnId);
+  assert.equal(t.status, 'escalated');
+  const step = (await stepsOf(turnId)).find((s) => s.name === 'handoff_promise');
+  assert.equal(step?.ok, true);
+  assert.equal(step?.payload.mode, 'pending');
+});
+
+test('saas-3.6 a promise that cannot be kept (escalation refused) raises «el bot prometió una persona»; an offer or a real escalation never triggers it', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  const { turnId, conversationId } = await register(c, 'quiero hablar con alguien');
+  // The escalation cannot happen (as with the Inbox module turned off between the context read and the escalation).
+  const rt = new EngineRuntime({
+    clock, sender, sendEmail: engineEscalationMailer, clientIds: () => [c.s.clientId], env: stagingEnv(), sweepMs: 0,
+    agent: new EngineAgent({ provider: new ScriptedModel([{ text: 'Te paso con una persona del equipo.' }]), sendEmail: engineEscalationMailer,
+      escalate: async () => ({ ok: false, code: 'module_disabled' }) }),
+  });
+  await runDue(rt, clock);
+  const promised = await query(`SELECT 1 FROM conversation_mode_transitions WHERE conversation_id = $1 AND reason_code = 'promesa_de_paso'`, [conversationId]);
+  assert.equal(promised.rowCount, 0, 'no escalation happened for the promise');
+  const alert = await query<{ detail: any }>(`SELECT detail FROM ops_alerts WHERE tenant_id = $1 AND kind = 'handoff_promise_unfulfilled'`, [c.s.tenantId]);
+  assert.equal(alert.rowCount, 1);
+  assert.equal(alert.rows[0].detail.code, 'module_disabled');
+  // The reply still goes out as an ordinary one (this test sender refuses it, so D2 then hands it to a person).
+  assert.deepEqual(sender.sent, ['Te paso con una persona del equipo.']);
+  assert.equal((await stepsOf(turnId)).find((s) => s.name === 'handoff_promise')?.ok, false);
+
+  // An offer is not a promise: nothing happens.
+  const d = await setup();
+  const dClock = new ManualClock(Date.now());
+  const offer = await register(d, '¿incluye perfilado?');
+  await runDue(runtime(d, dClock, new ScriptedModel([{ text: 'El catálogo no lo especifica. Puedo pedirle al equipo que te lo confirme, ¿quieres?' }])), dClock);
+  assert.equal((await stepsOf(offer.turnId)).find((s) => s.name === 'handoff_promise'), undefined);
+  assert.equal((await turnRow(offer.turnId)).status, 'drafted');
+});
+
+test('saas-3.6 in draft a promise is only logged (simulated): no escalation, the reply is the draft', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const { turnId, conversationId } = await register(c, 'quiero hablar con alguien');
+  await runDue(runtime(c, clock, new ScriptedModel([{ text: 'Te paso con una persona del equipo.' }])), clock);
+  assert.equal((await query<{ mode: string }>(`SELECT mode FROM conversations WHERE id = $1`, [conversationId])).rows[0].mode, 'bot');
+  assert.equal((await turnRow(turnId)).status, 'drafted');
+  assert.equal((await stepsOf(turnId)).find((s) => s.name === 'handoff_promise')?.payload.simulated, true);
 });

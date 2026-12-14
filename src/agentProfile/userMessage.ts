@@ -2,7 +2,8 @@
  * saas-3.3 — the turn's user message: the customer's data injected the way Gallery's n8n workflow
  * injects it today (node «AI Agent», field «text», function `recoveryInput`). Ported line by line,
  * with the same validations and the same errors, so the JSON the model reads is identical. The only
- * change: the clock is a parameter (n8n used Date.now()).
+ * change: the clock is a parameter (n8n used Date.now()). saas-3.6 adds one more: a burst's messages are
+ * all the current message (`currentMessageIds`), never history.
  *
  * Input: the GET /api/handoff/v1/context projection (src/handoff/context.ts), the text of the current
  * inbound message, and the conversation and message ids returned by the registration. Throws exactly
@@ -17,6 +18,12 @@ export interface TurnInput {
   conversationId: string;
   messageId: string;
   now: Date;
+  /**
+   * saas-3.6: every customer message of the current turn (a burst), including messageId. They are
+   * the current message — `currentText` already carries all of them — so none is repeated in the
+   * history (where the core reads it as a past, non-authorizing quote). Absent = only messageId.
+   */
+  currentMessageIds?: readonly string[];
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,6 +34,7 @@ export function buildUserMessage(input: TurnInput): string {
   const currentText = input.currentText;
   const expectedConversationId = input.conversationId;
   const expectedMessageId = input.messageId;
+  const current = new Set([expectedMessageId, ...(input.currentMessageIds ?? [])]);
   const nowMs = input.now.getTime();
   if (!context || context.version !== 1 || context.mode !== 'bot'
       || context.conversation_id !== expectedConversationId
@@ -51,7 +59,7 @@ export function buildUserMessage(input: TurnInput): string {
     const time = Date.parse(item.recorded_at);
     if (time < previousTime) throw new TurnInputError('Unordered history projection.');
     previousTime = time;
-    if (item.id === expectedMessageId || seen.has(item.id)) continue;
+    if (current.has(item.id) || seen.has(item.id)) continue;
     seen.add(item.id);
     chars += item.text.length;
     if (chars > 24000) throw new TurnInputError('History exceeds context budget.');

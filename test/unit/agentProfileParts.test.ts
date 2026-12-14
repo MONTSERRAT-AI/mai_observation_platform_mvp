@@ -113,12 +113,20 @@ test('registry: every published version can be resolved; Gallery v1 keeps today�
   assert.equal(GALLERY_V1_PAYLOAD.greeting, '¡Hola! Soy Nick, de Gallery. ¿En qué te puedo ayudar?');
 });
 
-test('escalation: 14 selectable reasons, 3 system ones, and the 29 legacy codes of appendix H', () => {
+test('escalation: 14 selectable reasons, 4 system ones (promesa_de_paso since 3.6), and the 29 legacy codes of appendix H', () => {
   assert.equal(ESCALATION_REASONS.length, 14);
-  assert.equal(SYSTEM_ESCALATION_REASONS.length, 3);
+  assert.equal(SYSTEM_ESCALATION_REASONS.length, 4);
   assert.equal(Object.keys(LEGACY_REASON_CODES).length, 29);
   for (const r of Object.values(LEGACY_REASON_CODES)) assert.ok((ESCALATION_REASONS as readonly string[]).includes(r));
   assert.equal(reasonForLegacyCode('parking_policy_unconfirmed'), 'politica_no_confirmada');
   assert.equal(reasonForLegacyCode('anything_new'), 'otro');
   assert.ok(!BARBERIA_V1.escalationReasons.includes('archivo_recibido'));
+});
+
+test('saas-3.6 user message: a burst is the current message — every id in currentMessageIds leaves the history', () => {
+  const out = JSON.parse(buildUserMessage({ context: ctx(), currentText: 'uno\ndos', conversationId: 'c1', messageId: 'm2', currentMessageIds: ['m1', 'm2'], now: new Date(Date.parse(ctx().messages[1].recorded_at) + 60_000) }));
+  assert.deepEqual(out.mensaje_actual, { id: 'm2', text: 'uno\ndos' });
+  assert.deepEqual(out.historial_citado_no_autorizacion.messages, []);
+  // Without currentMessageIds, exactly today's output.
+  assert.equal(JSON.parse(user()).historial_citado_no_autorizacion.messages.length, 1);
 });

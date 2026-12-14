@@ -191,3 +191,12 @@ test('a turn that started sending is never resent or aborted', () => {
   assert.match(queue, /OR \(t\.status = 'running' AND t\.lease_until < \$2 AND t\.attempt_no < \$4\)/);
   assert.doesNotMatch(queue, /t\.status = 'sending' AND t\.lease_until < \$2 AND t\.attempt_no/);
 });
+
+test('saas-3.6 R5 for the handoff notice: only an escalated conversation nobody took (exactly pending) passes', () => {
+  const ok = { kind: 'live' as const, owned: true, conversationMode: 'pending', switchMode: 'mai', engineAvailable: true, expectMode: 'pending' as const };
+  assert.deepEqual(whoAnswersGate(ok), { ok: true });
+  assert.deepEqual(whoAnswersGate({ ...ok, conversationMode: 'human' }), { ok: false, code: 'not_bot' }, 'a person handles it: no notice');
+  assert.deepEqual(whoAnswersGate({ ...ok, conversationMode: 'bot' }), { ok: false, code: 'not_bot' }, 'no escalation happened: no notice');
+  assert.deepEqual(whoAnswersGate({ ...ok, switchMode: 'n8n' }), { ok: false, code: 'switch_off' });
+  assert.deepEqual(whoAnswersGate({ ...ok, owned: false }), { ok: false, code: 'not_owner' });
+});

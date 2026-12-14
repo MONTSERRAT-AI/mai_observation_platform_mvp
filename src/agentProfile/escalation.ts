@@ -15,7 +15,7 @@ export const ESCALATION_REASONS = [
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
 
 /** Reasons only the system raises; the model can never choose them. */
-export const SYSTEM_ESCALATION_REASONS = ['error_tecnico', 'respuesta_tardia', 'tope_de_uso'] as const;
+export const SYSTEM_ESCALATION_REASONS = ['error_tecnico', 'respuesta_tardia', 'tope_de_uso', 'promesa_de_paso'] as const;
 export type SystemEscalationReason = (typeof SYSTEM_ESCALATION_REASONS)[number];
 
 /** Readable label (the Inbox shows it with the detail underneath) and when it applies. */
@@ -37,6 +37,7 @@ export const ESCALATION_REASON_INFO: Record<EscalationReason | SystemEscalationR
   error_tecnico: { label: 'Error técnico', when: 'El motor no pudo responder.' },
   respuesta_tardia: { label: 'Respuesta tardía', when: 'El mensaje llegó demasiado tarde para responderlo.' },
   tope_de_uso: { label: 'Tope de uso', when: 'El cliente llegó a su tope de uso.' },
+  promesa_de_paso: { label: 'El bot prometió una persona', when: 'El bot le dijo al cliente que una persona seguía sin escalar; el motor escaló por él (saas-3.6).' },
 };
 
 /** Appendix H: the 29 codes the model invented under n8n, for history and reports. */

@@ -92,6 +92,11 @@ export const profilePayloadSchema = z
     vertical: z.enum(VERTICALS),
     assistant_name: z.string().trim().min(1).max(40),
     greeting: z.string().trim().min(1).max(300),
+    /**
+     * saas-3.6: what the bot tells the customer when it hands the conversation to a person (the
+     * engine sends it right after the escalation). Absent = the core's default text.
+     */
+    handoff_message: z.string().trim().min(1).max(300).optional(),
     address_form: z.enum(ADDRESS_FORMS),
     emoji_policy: z.enum(EMOJI_POLICIES),
     steps: z.array(z.object({ key: z.enum(STEP_KEYS), enabled: z.boolean() }).strict()).max(STEP_KEYS.length),
