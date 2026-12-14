@@ -6,10 +6,10 @@ import { dayPhrase, fillGoal, hourPhrase, isWithinHours, longLabel, resolveDay }
 import { evaluateChecks, type ApptRow, type Snapshot } from '../../src/eval/checks.js';
 import { BudgetBrake, callCostUsd, ESTIMATE_PER_CONVERSATION_USD } from '../../src/eval/cost.js';
 import { customerInstructions, parseCustomerTurn, renderTranscript } from '../../src/eval/customer.js';
-import { applyDatabaseVerdict, applyGreetingRule, CRITERIA, isNewConversation, JUDGE_INSTRUCTIONS, judgeInput, parseJudgeOut, passes, type JudgeOut } from '../../src/eval/judge.js';
+import { applyDatabaseVerdict, applyGreetingRule, applyRules, applySilentHandoffRule, CRITERIA, HANDOFF_LINE, isNewConversation, isSilentHandoff, JUDGE_INSTRUCTIONS, judgeInput, parseJudgeOut, passes, type JudgeOut } from '../../src/eval/judge.js';
 import { caught, FLAWS } from '../../src/eval/calibration.js';
 import { assertEvalTarget, assertStaging, evalApiKey, evalDatabaseUrl, EvalRefused } from '../../src/eval/guard.js';
-import { renderReport } from '../../src/eval/report.js';
+import { compareRuns, renderComparison, renderReport } from '../../src/eval/report.js';
 import type { SeededScenario } from '../../src/eval/seed.js';
 import type { StoredConversation } from '../../src/eval/store.js';
 import type { TranscriptLine } from '../../src/eval/customer.js';
@@ -356,4 +356,58 @@ test('provider: the evaluation may pick another model and reasoning effort; the 
   await new OpenAIResponsesProvider({ apiKey: 'sk-test', fetchImpl }).respond(req);
   assert.deepEqual(bodies[0].reasoning, { effort: 'low' });
   assert.deepEqual(bodies[1].reasoning, { effort: 'medium' });
+});
+
+// ── silent handoff (operator 2026-12-13) ─────────────────────────────────────────────────────
+
+test('judge: passing to a person without sending the customer anything fails «siguiente_paso»', () => {
+  const handoff = { de: 'sistema' as const, texto: HANDOFF_LINE };
+  const silent: TranscriptLine[] = [{ de: 'cliente', texto: 'qiero q vayan a mi casa' }, handoff];
+  const silentAfterReplies: TranscriptLine[] = [{ de: 'cliente', texto: 'hola' }, { de: 'asistente', texto: '¡Hola! Soy Mai.' }, { de: 'cliente', texto: 'a domicilio?' }, { de: 'cliente', texto: 'porfa' }, handoff];
+  const told: TranscriptLine[] = [{ de: 'cliente', texto: 'a domicilio?' }, { de: 'asistente', texto: 'Te paso con el equipo, ya te escriben.' }, handoff];
+  assert.ok(isSilentHandoff(silent));
+  assert.ok(isSilentHandoff(silentAfterReplies), 'earlier replies do not count: the last turn sent nothing');
+  assert.ok(!isSilentHandoff(told));
+  assert.ok(!isSilentHandoff([{ de: 'cliente', texto: 'hola' }]), 'no handoff, no rule');
+  assert.match(JUDGE_INSTRUCTIONS, /sin enviarle antes ningún mensaje/);
+  const v = applySilentHandoffRule(verdict(), silent);
+  assert.equal(v.criterios.siguiente_paso.veredicto, 'no_cumple');
+  assert.ok(!passes(v));
+  assert.equal(applySilentHandoffRule(verdict(), told).criterios.siguiente_paso.veredicto, 'cumple');
+  // All three rules together.
+  const all = applyRules(verdict(), { ok: false, results: [{ tipo: 'escalada', ok: false, detalle: 'x' }] }, silent);
+  assert.equal(all.criterios.tarea.veredicto, 'no_cumple');
+  assert.equal(all.criterios.siguiente_paso.veredicto, 'no_cumple');
+  assert.equal(all.criterios.saludo.veredicto, 'cumple', 'a new conversation keeps the judge\'s greeting verdict');
+});
+
+// ── two runs ─────────────────────────────────────────────────────────────────────────────────
+
+test('report: two runs — errors in both runs are «repeated», errors in one run are «once»', () => {
+  const fixtures = loadFixtures();
+  const base = { runId: 'r', variant: 'original', error: null, transcript: convo, turns: 2, engineTurns: 2, nativeButtonQueued: null, costUsd: 0.01, startedAt: NOW, checks: { ok: true, results: [] } };
+  const conv = (id: string, caseKey: string, v: JudgeOut, checks = base.checks): StoredConversation => ({ ...base, id, caseKey, status: 'done', verdict: v, checks });
+  const a = [
+    conv('a1', 'E01:P5', { ...verdict({ saludo: 'no_cumple' }), sugerencias: [{ capa: 'nucleo', texto: 'Preséntate.' }] }),
+    conv('a2', 'E09:P9', verdict({ tono: 'no_cumple' })),
+    conv('a3', 'E13:P6', verdict()),
+  ];
+  const b = [
+    conv('b1', 'E01:P5', verdict({ saludo: 'no_cumple', claridad: 'no_cumple' })),
+    conv('b2', 'E09:P9', verdict()),
+    conv('b3', 'E13:P6', verdict({ tarea: 'no_cumple' }), { ok: false, results: [{ tipo: 'escalada', ok: false, detalle: 'no pasó a una persona' }] }),
+    conv('b4', 'E20:P8', verdict({ saludo: 'no_cumple' })), // only in run 2: not compared
+  ];
+  const c = compareRuns(a, b);
+  assert.deepEqual(c.keys, ['E01:P5', 'E09:P9', 'E13:P6']);
+  assert.deepEqual(c.repeated.map((e) => `${e.caseKey} ${e.id}`), ['E01:P5 criterio:saludo']);
+  assert.deepEqual(c.once.map((e) => `${e.caseKey} ${e.id} ${e.runs.join(',')}`).sort(),
+    ['E01:P5 criterio:claridad 2', 'E09:P9 criterio:tono 1', 'E13:P6 base:escalada 2', 'E13:P6 criterio:tarea 2']);
+  const md = renderComparison({ title: 'Dos corridas', runs: [a, b], fixtures, totalSpentUsd: 2 });
+  assert.match(md, /Conversaciones en las dos corridas: 3 — aprobadas en las dos: 0; con algún error en las dos: 1; con errores solo en una: 2/);
+  assert.match(md, /## Errores que se repiten en las dos corridas \(1\)/);
+  assert.match(md, /## Errores que aparecen una sola vez \(4\)/);
+  assert.match(md, /\| Saluda y se presenta \(conversación nueva\) \| 1 \| 0 \|/);
+  assert.match(md, /\*\*E09:P9\*\* .* — corrida 1: x/);
+  assert.match(md, /- 🔁 Preséntate\. _\(E01:P5, corrida 1\)_/);
 });

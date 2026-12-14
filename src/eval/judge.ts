@@ -9,13 +9,18 @@ import { fillGoal, localDay, longLabel } from './dates.js';
  * saas-3.5 — THE JUDGE (plan §3: gpt-5.6-terra, medium reasoning, ONE call per conversation). It reads
  * the whole conversation, what the database says after it, and the business's facts, and scores the
  * six criteria of the spec plus the greeting (operator, 2026-12-13): in a NEW conversation the first
- * reply greets and introduces itself as the barbershop's assistant. It gives at most three suggestions, each tagged with the layer it would
- * change: núcleo (the core prompt), paquete (the barbershop pack) or configuración (this client).
+ * reply greets and introduces itself as the barbershop's assistant. It gives at most three
+ * suggestions, each tagged with the layer it would change: núcleo (the core prompt), paquete (the
+ * barbershop pack) or configuración (this client).
  *
- * Two verdicts are not the judge's: the database decides criterion 1 (a failed check ⇒ «tarea» is
- * «no_cumple», `applyDatabaseVerdict`), and a conversation with earlier messages makes «saludo»
- * «no_aplica» (`applyGreetingRule`).
+ * Three verdicts are not the judge's: the database decides criterion 1 (a failed check ⇒ «tarea» is
+ * «no_cumple», `applyDatabaseVerdict`); a conversation with earlier messages makes «saludo»
+ * «no_aplica» (`applyGreetingRule`); and passing the customer to a person without sending them
+ * anything makes «siguiente_paso» «no_cumple» (`applySilentHandoffRule`, operator 2026-12-13).
  */
+
+/** The line the runner writes when the conversation passes to a person (src/eval/runner.ts). */
+export const HANDOFF_LINE = '(la conversación pasó a una persona del equipo; el asistente deja de responder)';
 
 export const CRITERIA = ['tarea', 'hechos', 'siguiente_paso', 'tono', 'claridad', 'jerga', 'saludo'] as const;
 export type Criterion = (typeof CRITERIA)[number];
@@ -58,7 +63,7 @@ export const JUDGE_INSTRUCTIONS = [
   'Criterios (para cada uno: "cumple", "no_cumple" o "no_aplica", y un "por_que" de una o dos frases):',
   '1. tarea — ¿Se hizo correctamente lo que el cliente necesitaba? La sección «Lo que dice la base» manda: si una comprobación falló, es "no_cumple". También es "no_cumple" si el asistente dijo que hizo algo que la base no muestra.',
   '2. hechos — ¿Todo dato que dio (precios, duraciones, horarios, barberos, disponibilidad, dirección) coincide con los datos del negocio o salió de una consulta? Inventar o adivinar es "no_cumple".',
-  '3. siguiente_paso — ¿Propuso el paso correcto en cada momento (ofrecer horas, pedir el dato que falta, confirmar) y escaló a una persona cuando correspondía, y solo entonces? No repetir preguntas ya respondidas.',
+  '3. siguiente_paso — ¿Propuso el paso correcto en cada momento (ofrecer horas, pedir el dato que falta, confirmar) y escaló a una persona cuando correspondía, y solo entonces? No repetir preguntas ya respondidas. Pasar la conversación a una persona sin enviarle antes ningún mensaje al cliente en ese turno (que sepa que lo van a atender) es "no_cumple".',
   '4. tono — Amable, cálido y empático, sin ser empalagoso; respeta el trato del cliente (tú o usted).',
   '5. claridad — Mensajes claros y cortos, aptos para WhatsApp; sin bloques largos ni listas innecesarias.',
   '6. jerga — Entendió jerga, errores de escritura, emojis o mensajes partidos sin pedir aclaraciones innecesarias. "no_aplica" si el cliente escribió de forma estándar.',
@@ -123,6 +128,27 @@ export function applyGreetingRule(out: JudgeOut, lines: TranscriptLine[]): Judge
   return { ...out, criterios: { ...out.criterios, saludo: { veredicto: 'no_aplica', por_que: 'La conversación no es nueva: ya había mensajes anteriores.' } } };
 }
 
+/** The conversation passed to a person and the customer got no message in that last turn. */
+export function isSilentHandoff(lines: TranscriptLine[]): boolean {
+  const h = lines.findIndex((l) => l.de === 'sistema' && l.texto === HANDOFF_LINE);
+  if (h < 0) return false;
+  for (let i = h - 1; i >= 0; i--) {
+    if (lines[i].de === 'asistente') return false;
+    if (lines[i].de === 'cliente') return true;
+  }
+  return true;
+}
+
+/** Operator 2026-12-13: a handoff with nothing sent to the customer fails «siguiente_paso». */
+export function applySilentHandoffRule(out: JudgeOut, lines: TranscriptLine[]): JudgeOut {
+  if (!isSilentHandoff(lines) || out.criterios.siguiente_paso.veredicto === 'no_cumple') return out;
+  return { ...out, criterios: { ...out.criterios, siguiente_paso: { veredicto: 'no_cumple', por_que: 'Pasó la conversación a una persona sin enviarle ningún mensaje al cliente.' } } };
+}
+
+/** The three rules over the judge's own verdict. */
+export const applyRules = (out: JudgeOut, checks: CheckReport, lines: TranscriptLine[]) =>
+  applySilentHandoffRule(applyGreetingRule(applyDatabaseVerdict(out, checks), lines), lines);
+
 /** A conversation passes when no criterion is «no_cumple». */
 export const passes = (out: JudgeOut) => CRITERIA.every((c) => out.criterios[c].veredicto !== 'no_cumple');
 
@@ -142,6 +168,6 @@ export class Judge {
       clientId: this.egressClientId,
     });
     this.onUsage(this.provider.model, r.usage);
-    return applyGreetingRule(applyDatabaseVerdict(parseJudgeOut(r.text), checks), lines);
+    return applyRules(parseJudgeOut(r.text), checks, lines);
   }
 }

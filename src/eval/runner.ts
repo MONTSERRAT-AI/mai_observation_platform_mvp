@@ -7,7 +7,7 @@ import { BudgetBrake, callCostUsd, type CostRole } from './cost.js';
 import { SimulatedCustomer, type TranscriptLine } from './customer.js';
 import { EvalDriver, type DeliveryResult } from './driver.js';
 import type { ConversationCase } from './fixtures.js';
-import { Judge, type BusinessFacts, type JudgeOut } from './judge.js';
+import { HANDOFF_LINE, Judge, type BusinessFacts, type JudgeOut } from './judge.js';
 import { dropEvalTenant, seedEvalBusiness, seedScenario, switchToMai } from './seed.js';
 import { finishRun, recordSpend, saveConversation, startRun, totalSpentUsd, type StoredConversation } from './store.js';
 import { FLAWS, caught } from './calibration.js';
@@ -84,7 +84,7 @@ export interface ConversationResult {
   startedAt: Date;
 }
 
-const ESCALATED_LINE = '(la conversación pasó a una persona del equipo; el asistente deja de responder)';
+const ESCALATED_LINE = HANDOFF_LINE;
 
 function appendDelivery(lines: TranscriptLine[], d: DeliveryResult): void {
   for (const r of d.replies) lines.push({ de: 'asistente', texto: r.text });

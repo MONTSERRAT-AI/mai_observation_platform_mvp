@@ -11,6 +11,7 @@ import { assertEvalTarget, assertStaging, evalApiKey, evalDatabaseUrl, EvalRefus
  *   npm run saas:scenario-eval -- calibrate              # planted flaws on the latest pilot (stop B)
  *   npm run saas:scenario-eval -- run [--only E01,E02:P5] [--parallel 3]   # the matrix (stop C)
  *   npm run saas:scenario-eval -- report [--run <id>] [--calibration <id>] [--conversations]
+ *   npm run saas:scenario-eval -- report --compare [--runs <id1>,<id2>]   # repeated vs one-off errors
  *   npm run saas:scenario-eval -- teardown --yes         # deletes the database mai_eval
  *
  * Refuses outside staging. Every write goes to the database mai_eval (a fresh tenant per conversation,
@@ -85,6 +86,16 @@ async function main(): Promise<void> {
       const spent = await store.totalSpentUsd();
       say(`escenarios: ${fixtures.scenarios.length}; personas: ${fixtures.personas.length}; conversaciones: ${all.length}`);
       say(`estimado: ${(all.length * ESTIMATE_PER_CONVERSATION_USD).toFixed(2)} USD; ya gastado: ${spent.toFixed(4)} USD; tope: ${cap} USD`);
+      return;
+    }
+
+    if (cmd === 'report' && flag('compare')) {
+      // The two runs of the matrix side by side (default: the two latest full runs).
+      const { renderComparison } = await import('../eval/report.js');
+      const ids = arg('runs')?.split(',').map((s) => s.trim()).filter(Boolean) ?? await store.latestRunIds('full', 2);
+      if (ids.length !== 2) throw new EvalRefused('--compare necesita dos corridas completas (o --runs <id1>,<id2>).');
+      say(renderComparison({ title: 'Evaluación de escenarios — saas-3.5 (dos corridas)', runs: [await store.loadRun(ids[0]), await store.loadRun(ids[1])],
+        fixtures, totalSpentUsd: await store.totalSpentUsd() }));
       return;
     }
 
