@@ -1,7 +1,9 @@
 import { query } from '../db/client.js';
 import type { ModelProvider, ModelRequest, ModelResponse } from '../engine/provider.js';
 import { ENGINE_TEST_CLIENTS_VAR } from '../assistant/mode.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF } from '../agentProfile/testClientV1.js';
+import { ADDRESS_FORM_LABELS } from '../agentProfile/schema.js';
+import { DEFAULT_HANDOFF_NOTICE } from '../agentProfile/core/v1.js';
 import { evaluateChecks, readSnapshot, type CheckReport } from './checks.js';
 import { BudgetBrake, callCostUsd, type CostRole } from './cost.js';
 import { SimulatedCustomer, type TranscriptLine } from './customer.js';
@@ -62,14 +64,20 @@ export function allowEngineClient(clientId: string, env: NodeJS.ProcessEnv = pro
 /** saas-3.6: which prompt the run measured, kept in eval_runs.notes (the before/after report reads it). */
 export const runNotes = (prompt: EvalPromptName = DEFAULT_EVAL_PROMPT) => `${EVAL_PROMPTS[prompt].versions.core} ${EVAL_PROMPTS[prompt].versions.pack}`;
 
-export function businessFacts(): BusinessFacts {
-  const p = TEST_CLIENT_V2_PAYLOAD as unknown as { assistant_name?: string; legacy_overrides?: { direccion_sede?: string } };
+export function businessFacts(prompt: EvalPromptName = DEFAULT_EVAL_PROMPT): BusinessFacts {
+  const p = EVAL_PROMPTS[prompt].payload;
   return {
-    nombreAsistente: p.assistant_name ?? 'Mai',
+    nombreAsistente: p.assistant_name,
     barberos: [...TEST_CLIENT_STAFF],
     servicios: TEST_CLIENT_SERVICES.map((s) => ({ nombre: s.name, duracionMin: s.durationMin, precio: s.price })),
     horario: 'lunes a sábado de 9:00 a. m. a 6:00 p. m.; domingos cerrado',
     direccion: p.legacy_overrides?.direccion_sede ?? null,
+    configuracion: {
+      saludo: p.greeting,
+      trato: ADDRESS_FORM_LABELS[p.address_form],
+      confirmacionAntesDeAgendar: p.confirm_before_booking === true,
+      avisoAlPasarAPersona: p.handoff_message ?? DEFAULT_HANDOFF_NOTICE,
+    },
   };
 }
 
@@ -166,7 +174,7 @@ export async function runConversation(c: ConversationCase, providers: EvalProvid
     driver = null;
 
     const judge = new Judge(new MeteredProvider(providers.judge, 'judge', meter), EVAL_SIM_CLIENT_ID, () => {});
-    verdict = await judge.score(c, lines, checks, businessFacts(), startedAt);
+    verdict = await judge.score(c, lines, checks, businessFacts(prompt), startedAt);
     return { caseKey: c.key, status: 'done', error: null, transcript: lines, checks, verdict, turns, engineTurns, nativeButtonQueued, cost, startedAt };
   } catch (e) {
     const error = e instanceof Error ? `${e.name}: ${e.message}` : String(e);

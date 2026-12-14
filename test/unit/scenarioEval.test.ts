@@ -236,7 +236,7 @@ test('judge: its input has the business facts, the goal, the conversation and th
   const c = selectCases(expandMatrix(loadFixtures()), ['E01:P5'])[0];
   const text = judgeInput(c, [{ de: 'cliente', texto: 'hola' }, { de: 'asistente', texto: '¡Hola!' }],
     { ok: true, results: [{ tipo: 'cita_nueva', ok: true, detalle: 'Corte clásico con Tomás' }] },
-    { nombreAsistente: 'Mai', barberos: ['Tomás', 'Andrés'], servicios: [{ nombre: 'Corte clásico', duracionMin: 45, precio: 35000 }], horario: 'lunes a sábado', direccion: null }, NOW);
+    { nombreAsistente: 'Mai', barberos: ['Tomás', 'Andrés'], servicios: [{ nombre: 'Corte clásico', duracionMin: 45, precio: 35000 }], horario: 'lunes a sábado', direccion: null, configuracion: { saludo: '¡Hola! Soy Mai, de la barbería de prueba. ¿En qué te ayudo?', trato: 'Siempre tú', confirmacionAntesDeAgendar: false, avisoAlPasarAPersona: 'Listo, una persona del equipo sigue.' } }, NOW);
   assert.match(text, /Corte clásico \(45 min, \$35\.000\)/);
   assert.match(text, /\[asistente\] ¡Hola!/);
   assert.match(text, /- OK cita_nueva/);
@@ -251,7 +251,7 @@ test('judge: the greeting is its own criterion — scored only in a new conversa
   assert.ok(isNewConversation(fresh));
   assert.ok(!isNewConversation(returning));
   const c = selectCases(expandMatrix(loadFixtures()), ['E01:P5'])[0];
-  const facts = { nombreAsistente: 'Mai', barberos: [], servicios: [], horario: 'h', direccion: null };
+  const facts = { nombreAsistente: 'Mai', barberos: [], servicios: [], horario: 'h', direccion: null, configuracion: { saludo: '¡Hola! Soy Mai, de la barbería de prueba. ¿En qué te ayudo?', trato: 'Siempre tú', confirmacionAntesDeAgendar: false, avisoAlPasarAPersona: 'Listo, una persona del equipo sigue.' } };
   assert.match(judgeInput(c, fresh, { ok: true, results: [] }, facts, NOW), /Conversación nueva: sí/);
   assert.match(judgeInput(c, returning, { ok: true, results: [] }, facts, NOW), /Conversación nueva: no/);
   // The judge failed the greeting on a returning conversation: the rule makes it «no_aplica».

@@ -9,7 +9,7 @@ import type { AgentResult, ReplySender, TurnAgent, TurnContext } from './agent.j
 import { TurnAbortedError } from './agent.js';
 import type { Clock } from './clock.js';
 import { escalateConversation } from './escalate.js';
-import { resolveHandoffNotice } from './handoffNotice.js';
+import { handoffNoticeContext, resolveHandoffNotice } from './handoffNotice.js';
 import {
   claimNextTurn, closeTurn, confirmBeforeOutput, leaseHeld, nextStepSeq, oldestDueAgeMs, prepareHandoffNotice, releaseLease, renewLease,
   stuckTurns, sweepExpiredLeases, usageNumbers, whoAnswersNow, type ClaimedTurn,
@@ -250,7 +250,7 @@ export class EngineRuntime {
      */
     const notifyHandoff = async (text?: string): Promise<{ replyMessageId?: string; errorCode?: string }> => {
       try {
-        const notice = text ?? await resolveHandoffNotice(turn.tenantId, turn.clientId);
+        const notice = text ?? await resolveHandoffNotice(turn.tenantId, turn.clientId, await handoffNoticeContext(turn.tenantId, turn.conversationId));
         const effective = turn.outputMode === 'send' && !this.o.sender ? { ...turn, outputMode: 'draft' as const } : turn;
         const decision = await prepareHandoffNotice({ turn: effective, now: clock.now(), text: notice, nextSeq: seq, env: this.o.env });
         this.count(`handoff_notice_${decision}`);

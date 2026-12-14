@@ -238,6 +238,11 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - La copia del cliente de prueba en la evaluación tiene un «concepto» neutro (el publicado dice «las citas no se atienden», para quien escriba al número de prueba). E20: el cliente ya no pide una cita normal.
   - Cada corrida guarda en `eval_runs.notes` las versiones que midió; `report --before … --after …` compara por criterio y por escenario y lista lo que se repite.
   - `run --core core@1|core@2` (por defecto núcleo@2): el «antes» de la comparación es una corrida nueva de núcleo@1 con el arnés y el juez corregidos, no las corridas de la 3.5 (operador, 2026-12-14). Así la diferencia es solo el prompt; los arreglos del motor (PR 1) están en las dos partes.
+- Pieza 3.6, correcciones del operador a la ronda (2026-12-14), a staging, sin migración:
+  - Opción de configuración «pedir confirmación antes de agendar o reprogramar» (`confirm_before_booking`, apagada por defecto, solo núcleo@2). Apagada: con todos los datos, agenda o reprograma sin preguntar. Encendida: resumen y «sí» antes de escribir. En los dos modos, una propuesta distinta a lo pedido (otra hora, otro barbero, un día ambiguo) espera a que el cliente la acepte. Cancelar pide confirmación siempre.
+  - Trato con tres opciones: «Siempre tú» (`tu`), «Siempre usted» (`usted`), «Adaptarse al cliente» (`espejo`). El cliente de prueba queda en «Siempre tú».
+  - Escalar en la primera respuesta (núcleo@2): el aviso empieza con la presentación del saludo configurado; ante una queja, con una disculpa. Lo arma el motor, no el modelo.
+  - El juez lee la configuración del cliente: lo que la barbería eligió no cuenta como falla. También deja de calificar el historial sembrado «(antes)», y el cliente de E19 ya no reserva.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
@@ -297,6 +302,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - La franja de citas del Inbox dice «Agendada» sin actor para los eventos del bot (el código comparaba con «bot», que nunca existió). Pasar a «Agendada por el bot» es un cambio de una línea en `MessageTranscript.tsx`.
 
 **Fase 5 (decisión del operador en la 3.6):**
+- La pantalla de configuración del asistente trae las dos opciones de la 3.6: «pedir confirmación antes de agendar o reprogramar» (apagada por defecto) y el trato («Siempre tú», «Siempre usted», «Adaptarse al cliente»; etiquetas en `ADDRESS_FORM_LABELS`).
 - El género o la palabra del rol del asistente («el recepcionista», «la recepcionista», «asistente») sale de la configuración del cliente. Hoy núcleo@1 y núcleo@2 dicen fijo «el recepcionista virtual» en la identidad.
 
 **Antes de mover cualquier número a la entrada nativa (C2):**

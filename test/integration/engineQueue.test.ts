@@ -682,3 +682,28 @@ test('sweep is scoped too: an expired turn of a client this process does not ser
   assert.deepEqual(await sweepExpiredLeases({ clientIds: [c.otherClientId], now: clock.now() }), []);
   assert.equal((await turnRow(turnId)).status, 'sending');
 });
+
+test('saas-3.6 (operator): with core@2, a complaint escalated in the bot\'s FIRST reply gets the presentation and an apology before the notice; a later one only the notice', async () => {
+  const { saveDraft, publishDraft } = await import('../../src/agentProfile/versions.js');
+  const { TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } = await import('../../src/agentProfile/testClientV1.js');
+  const { presentationLine, DISCULPA_QUEJA, DEFAULT_HANDOFF_NOTICE_AFTER_PREFIX } = await import('../../src/agentProfile/core/v2.js');
+  const { handoffNoticeContext } = await import('../../src/engine/handoffNotice.js');
+  const c = await setup();
+  const actor = { userId: null, name: 'script:engine-queue-test' };
+  const saved = await saveDraft({ tenantId: c.tenantId, clientId: c.clientId, payload: TEST_CLIENT_V2_PAYLOAD, versions: TEST_CLIENT_VERSIONS, actor });
+  assert.ok(saved.ok, JSON.stringify(saved));
+  const published = await publishDraft({ tenantId: c.tenantId, clientId: c.clientId, versions: TEST_CLIENT_VERSIONS, actor });
+  assert.ok(published.ok, JSON.stringify(published));
+  const clock = new ManualClock(Date.now());
+  const complaint: TurnAgent = { async run(ctx) {
+    await escalateConversation({ tenantId: c.tenantId, clientId: c.clientId, conversationId: ctx.turn.conversationId, reasonCode: 'complaint', detail: 'Corte disparejo', source: 'workflow' }, { sendEmail: engineEscalationMailer });
+    return { kind: 'no_reply', escalated: true, contextMessageIds: [] };
+  } };
+  const a = await queued(c, clock);
+  assert.deepEqual(await handoffNoticeContext(c.tenantId, a.conversationId), { newConversation: true, reasonCode: null });
+  clock.advance(7_000);
+  const sender = recordingSender(c);
+  await runOnce(runtime(c, clock, { agent: complaint, sender }));
+  assert.deepEqual(sender.sent.map((x) => x.text), [`${presentationLine(TEST_CLIENT_V2_PAYLOAD.greeting)} ${DISCULPA_QUEJA} ${DEFAULT_HANDOFF_NOTICE_AFTER_PREFIX}`]);
+  assert.equal((await handoffNoticeContext(c.tenantId, a.conversationId)).reasonCode, 'complaint');
+});

@@ -63,6 +63,12 @@ export type About = z.infer<typeof aboutSchema>;
 
 /** saas-3.6: 'espejo' (core@2) answers «usted» to a customer who writes «usted», «tú» otherwise. */
 export const ADDRESS_FORMS = ['tu', 'usted', 'espejo'] as const;
+/** saas-3.6: the three choices as the assistant's configuration screen will name them (phase 5). */
+export const ADDRESS_FORM_LABELS: Record<(typeof ADDRESS_FORMS)[number], string> = {
+  tu: 'Siempre tú',
+  usted: 'Siempre usted',
+  espejo: 'Adaptarse al cliente',
+};
 export const EMOJI_POLICIES = ['ninguno', 'despedida_tras_reserva', 'moderado'] as const;
 export const VERTICALS = ['barberia'] as const;
 export type Vertical = (typeof VERTICALS)[number];
@@ -99,6 +105,13 @@ export const profilePayloadSchema = z
      */
     handoff_message: z.string().trim().min(1).max(300).optional(),
     address_form: z.enum(ADDRESS_FORMS),
+    /**
+     * saas-3.6 (core@2): «pedir confirmación antes de agendar o reprogramar». Absent/false (default):
+     * with every datum given, the bot books or reschedules without asking again. true: a short
+     * summary and a current «sí» before writing. Either way a proposal different from what the
+     * customer asked waits for their acceptance, and cancelling always asks.
+     */
+    confirm_before_booking: z.boolean().optional(),
     emoji_policy: z.enum(EMOJI_POLICIES),
     steps: z.array(z.object({ key: z.enum(STEP_KEYS), enabled: z.boolean() }).strict()).max(STEP_KEYS.length),
     escalation_reasons_enabled: z

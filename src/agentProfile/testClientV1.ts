@@ -53,8 +53,8 @@ export const TEST_CLIENT_SERVICES: ReadonlyArray<{ name: string; durationMin: nu
 
 /**
  * saas-3.6 — the test client moves to core@2 + barberia@2 (operator decision, 2026-12-13); Gallery v1
- * stays on core@1. Same values as v1, with the address form «espejo» (tú, or usted to whoever writes
- * usted).
+ * stays on core@1. Same values as v1, with the two options core@2 adds stated explicitly (operator
+ * 2026-12-14): address form «siempre tú», and no confirmation before booking or rescheduling.
  */
 export const TEST_CLIENT_VERSIONS = Object.freeze({ core: 'core@2', pack: 'barberia@2' });
-export const TEST_CLIENT_V2_PAYLOAD: ProfilePayload = Object.freeze({ ...TEST_CLIENT_V1_PAYLOAD, address_form: 'espejo' }) as ProfilePayload;
+export const TEST_CLIENT_V2_PAYLOAD: ProfilePayload = Object.freeze({ ...TEST_CLIENT_V1_PAYLOAD, address_form: 'tu', confirm_before_booking: false }) as ProfilePayload;

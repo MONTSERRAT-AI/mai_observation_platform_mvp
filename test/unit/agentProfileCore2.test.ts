@@ -70,7 +70,7 @@ test('core@2 prompt: the five behaviors are in the text the model reads', () => 
   assert.match(sys, /Si la entrada trae presentate, es tu primer mensaje de esta conversación nueva/);
   assert.match(sys, /Si la entrada trae saluda_de_nuevo.*"¡Hola de nuevo, Kevin!"\), sin volver a presentarte/);
   assert.match(sys, /Si trae saluda_de_nuevo, ¿saludé breve sin volver a presentarme\?/);
-  assert.match(sys, /respóndele de usted en todo el mensaje/);
+  assert.match(sys, /Trata siempre al cliente de tú\./, 'operator: the test client stays on «siempre tú»');
   assert.doesNotMatch(sys, /con tuteo natural/);
   assert.doesNotMatch(sys, /⟦/);
 });
@@ -116,4 +116,40 @@ test('handoff notice: one default for both cores, with no tú/usted; the configu
 test('core@2 refuses what it cannot render', () => {
   assert.throws(() => assemble({ ...V2, payload: { ...TEST_CLIENT_V2_PAYLOAD, legacy_overrides: null } }),
     (e: unknown) => e instanceof AssemblyError && JSON.stringify(e.details).includes('core2_legacy_texts'));
+});
+
+test('confirmation option (operator): off by default books with all data; on asks for a summary and «sí»; a different proposal always waits; cancel always asks', async () => {
+  const { CONFIRMACION_APAGADA, CONFIRMACION_ENCENDIDA, MOVER_APAGADA, MOVER_ENCENDIDA } = await import('../../src/agentProfile/core/v2.js');
+  const off = assemble(V2).system;
+  assert.equal(TEST_CLIENT_V2_PAYLOAD.confirm_before_booking, false);
+  assert.ok(off.includes(`3. ${CONFIRMACION_APAGADA}`));
+  assert.ok(off.includes(MOVER_APAGADA));
+  assert.match(off, /no pidas un sí redundante/);
+  const on = assemble({ ...V2, payload: { ...TEST_CLIENT_V2_PAYLOAD, confirm_before_booking: true } }).system;
+  assert.ok(on.includes(`3. ${CONFIRMACION_ENCENDIDA}`));
+  assert.ok(on.includes(MOVER_ENCENDIDA));
+  assert.doesNotMatch(on, /no pidas un sí redundante/);
+  for (const sys of [off, on]) {
+    assert.match(sys, /si lo que vas a reservar es distinto a lo que pidió el cliente .* espera a que lo acepte antes de escribir/);
+    assert.match(sys, /Cancelar: confirma la cita concreta y espera autorización explícita/, 'cancelling always asks');
+    assert.doesNotMatch(sys, /Confirma qué cita se mueve y a qué nuevo horario\./);
+    assert.doesNotMatch(sys, /⟦/);
+  }
+  // core@1 keeps today's text and refuses the option.
+  assert.equal(CORE_V1.personality.confirmacion({ payload: GALLERY_V1_PAYLOAD, pack: BARBERIA_V1, business }), '');
+  assert.equal(CORE_V1.support({ ...GALLERY_V1_PAYLOAD, confirm_before_booking: true }, { activeSites: 1, pack: BARBERIA_V1 })[0]?.code, 'core1_confirm_option');
+});
+
+test('handoff notice (operator): the first reply greets with the configured presentation, a complaint gets an apology; core@1 unchanged', async () => {
+  const { presentationLine, DISCULPA_QUEJA, DEFAULT_HANDOFF_NOTICE_AFTER_PREFIX } = await import('../../src/agentProfile/core/v2.js');
+  const hello = presentationLine(TEST_CLIENT_V2_PAYLOAD.greeting);
+  assert.doesNotMatch(hello, /\?/);
+  assert.equal(presentationLine('Hola. Soy Ana. En qué te ayudo?'), 'Hola. Soy Ana.');
+  assert.equal(CORE_V2.handoffNotice(TEST_CLIENT_V2_PAYLOAD, { newConversation: false, reasonCode: 'persona_solicitada' }), DEFAULT_HANDOFF_NOTICE);
+  assert.equal(CORE_V2.handoffNotice(TEST_CLIENT_V2_PAYLOAD, { newConversation: true, reasonCode: 'persona_solicitada' }), `${hello} ${DEFAULT_HANDOFF_NOTICE_AFTER_PREFIX}`);
+  assert.equal(CORE_V2.handoffNotice(TEST_CLIENT_V2_PAYLOAD, { newConversation: true, reasonCode: 'complaint' }), `${hello} ${DISCULPA_QUEJA} ${DEFAULT_HANDOFF_NOTICE_AFTER_PREFIX}`);
+  assert.equal(CORE_V2.handoffNotice(TEST_CLIENT_V2_PAYLOAD, { newConversation: false, reasonCode: 'queja' }), `${DISCULPA_QUEJA} ${DEFAULT_HANDOFF_NOTICE_AFTER_PREFIX}`);
+  const custom = { ...TEST_CLIENT_V2_PAYLOAD, handoff_message: 'Ya te escribe alguien del equipo.' };
+  assert.equal(CORE_V2.handoffNotice(custom, { newConversation: false, reasonCode: 'queja' }), `${DISCULPA_QUEJA} Ya te escribe alguien del equipo.`);
+  assert.equal(CORE_V1.handoffNotice(GALLERY_V1_PAYLOAD, { newConversation: true, reasonCode: 'complaint' }), DEFAULT_HANDOFF_NOTICE);
 });
