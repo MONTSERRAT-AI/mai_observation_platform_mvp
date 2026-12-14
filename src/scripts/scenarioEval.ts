@@ -9,7 +9,7 @@ import { assertEvalTarget, assertStaging, evalApiKey, evalDatabaseUrl, EvalRefus
  *   npm run saas:scenario-eval -- estimate               # matrix size and cost estimate (no model calls)
  *   npm run saas:scenario-eval -- pilot                  # the 5 pilot conversations (stop B)
  *   npm run saas:scenario-eval -- calibrate              # planted flaws on the latest pilot (stop B)
- *   npm run saas:scenario-eval -- run [--only E01,E02:P5] [--parallel 3]   # the matrix (stop C)
+ *   npm run saas:scenario-eval -- run [--only E01,E02:P5] [--parallel 3] [--core core@1|core@2]   # the matrix (default core@2)
  *   npm run saas:scenario-eval -- report [--run <id>] [--calibration <id>] [--conversations]
  *   npm run saas:scenario-eval -- report --compare [--runs <id1>,<id2>]   # repeated vs one-off errors
  *   npm run saas:scenario-eval -- report --before <id1>,<id2> --after <id3>,<id4>   # a prompt change (3.6)
@@ -63,6 +63,12 @@ const BEFORE_AFTER_CAVEATS = [
   'Parte de la mejora es de la medición, no del asistente: comparar con cuidado «Datos», «Tarea» y E17/E20.',
 ];
 
+/** saas-3.6: both sides measured with the corrected harness (operator 2026-12-14: core@1 re-run as «antes»). */
+const SAME_HARNESS_CAVEATS = [
+  'Las dos partes usan el mismo arnés, el mismo juez y el mismo motor (con los arreglos del PR 1): la diferencia es solo el prompt (núcleo y paquete).',
+  'El «antes» trata de «tú» (núcleo@1 no admite otro trato); el «después» usa el trato «espejo».',
+];
+
 async function main(): Promise<void> {
   const cmd = process.argv[2] ?? '';
   assertStaging(process.env);
@@ -103,14 +109,18 @@ async function main(): Promise<void> {
       // saas-3.6: two sides of a prompt change, per criterion and per scenario, and what remains.
       const { renderBeforeAfter } = await import('../eval/report.js');
       const ids = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
+      let oldHarness = false;
       const side = async (list: string[]) => {
-        const notes = [...new Set(await Promise.all(list.map(async (id) => (await store.runNotesOf(id)) ?? 'core@1 barberia@1')))].join(' / ');
+        const raw = await Promise.all(list.map((id) => store.runNotesOf(id)));
+        // A run without notes is a 3.5 run: core@1 measured with the old harness and judge.
+        if (raw.some((n) => n === null)) oldHarness = true;
+        const notes = [...new Set(raw.map((n) => n ?? 'core@1 barberia@1 (arnés 3.5)'))].join(' / ');
         return { label: notes, runs: await Promise.all(list.map((id) => store.loadRun(id))) };
       };
       const before = await side(ids(arg('before')!));
       const after = await side(ids(arg('after')!));
       say(renderBeforeAfter({ title: 'Evaluación de escenarios — antes y después (saas-3.6)', before, after, fixtures,
-        caveats: BEFORE_AFTER_CAVEATS, totalSpentUsd: await store.totalSpentUsd() }));
+        caveats: oldHarness ? BEFORE_AFTER_CAVEATS : SAME_HARNESS_CAVEATS, totalSpentUsd: await store.totalSpentUsd() }));
       return;
     }
 
@@ -159,14 +169,17 @@ async function main(): Promise<void> {
         cases = all.filter((c) => want.some((w) => (w.includes(':') ? c.key === w : c.scenario.id === w)));
       }
       if (!cases.length) throw new EvalRefused('Ninguna conversación seleccionada.');
+      const { DEFAULT_EVAL_PROMPT, isEvalPromptName } = await import('../eval/seed.js');
+      const prompt = arg('core') ?? DEFAULT_EVAL_PROMPT;
+      if (!isEvalPromptName(prompt)) throw new EvalRefused('--core debe ser core@1 o core@2.');
       const providers = {
         engine: new OpenAIResponsesProvider({ apiKey }), // the engine's own model and settings
         customer: new OpenAIResponsesProvider({ apiKey, ...EVAL_MODELS.customer }),
         judge,
       };
-      say(`${cmd}: ${cases.length} conversaciones, tope ${cap} USD, ya gastado ${(await store.totalSpentUsd()).toFixed(4)} USD`);
+      say(`${cmd} (${prompt}): ${cases.length} conversaciones, tope ${cap} USD, ya gastado ${(await store.totalSpentUsd()).toFixed(4)} USD`);
       const s = await runCases(cases, cmd === 'pilot' ? 'pilot' : only ? 'subset' : 'full', providers,
-        { capUsd: cap, parallel: Number(arg('parallel') ?? DEFAULT_PARALLEL), log: say });
+        { capUsd: cap, parallel: Number(arg('parallel') ?? DEFAULT_PARALLEL), log: say, prompt });
       say(`corrida ${s.runId}: ${s.results.length} hechas, ${s.skipped.length} sin correr${s.stoppedByBudget ? ' (freno de presupuesto)' : ''}; costo ${s.spentUsd.toFixed(4)} USD`);
       return;
     }
