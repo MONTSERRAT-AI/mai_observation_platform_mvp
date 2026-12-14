@@ -46,10 +46,11 @@ export interface CoreDefinition {
 }
 
 /**
- * saas-3.6: the default handoff notice. It promises no immediacy and that nobody has written yet
+ * saas-3.6: the default handoff notice (operator 2026-12-13, same text in every core; neither «tú» nor
+ * «usted»). It promises no immediacy and that nobody has written yet
  * (core: «No prometas atención inmediata ni que alguien ya lo contactó»).
  */
-export const DEFAULT_HANDOFF_NOTICE_TU = 'Le pasé tu caso a una persona del equipo; te responde por aquí apenas pueda.';
+export const DEFAULT_HANDOFF_NOTICE = 'Listo, una persona del equipo sigue con esta conversación por aquí apenas pueda.';
 
 function legacy(payload: ProfilePayload) {
   if (!payload.legacy_overrides) throw new Error('core@1 needs legacy_overrides');
@@ -124,6 +125,6 @@ export const CORE_V1: CoreDefinition = Object.freeze({
   },
 
   handoffNotice(payload: ProfilePayload): string {
-    return payload.handoff_message ?? DEFAULT_HANDOFF_NOTICE_TU;
+    return payload.handoff_message ?? DEFAULT_HANDOFF_NOTICE;
   },
 });

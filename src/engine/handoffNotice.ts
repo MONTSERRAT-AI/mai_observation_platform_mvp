@@ -1,5 +1,5 @@
 import { coreOf } from '../agentProfile/registry.js';
-import { DEFAULT_HANDOFF_NOTICE_TU } from '../agentProfile/core/v1.js';
+import { DEFAULT_HANDOFF_NOTICE } from '../agentProfile/core/v1.js';
 import { parseProfilePayload } from '../agentProfile/schema.js';
 import { getPublishedProfile } from '../agentProfile/versions.js';
 
@@ -17,9 +17,9 @@ export async function resolveHandoffNotice(tenantId: string, clientId: string): 
   try {
     const profile = await getPublishedProfile(tenantId, clientId);
     const parsed = profile ? parseProfilePayload(profile.payload) : null;
-    if (!profile || !parsed?.ok) return DEFAULT_HANDOFF_NOTICE_TU;
+    if (!profile || !parsed?.ok) return DEFAULT_HANDOFF_NOTICE;
     return coreOf(profile.coreVersion).handoffNotice(parsed.payload);
   } catch {
-    return DEFAULT_HANDOFF_NOTICE_TU;
+    return DEFAULT_HANDOFF_NOTICE;
   }
 }

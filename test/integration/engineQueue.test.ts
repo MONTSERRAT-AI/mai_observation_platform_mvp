@@ -10,7 +10,7 @@ import { engineEscalationMailer, escalateConversation } from '../../src/engine/e
 import { claimNextTurn, closeTurn, confirmBeforeOutput, enqueueInbound, renewLease, sweepExpiredLeases, whoAnswersNow, type ClaimedTurn } from '../../src/engine/queue.js';
 import type { AgentResult, ReplySender, SendResult, TurnAgent, TurnContext } from '../../src/engine/agent.js';
 import { ENGINE_RULES } from '../../src/engine/rules.js';
-import { DEFAULT_HANDOFF_NOTICE_TU } from '../../src/agentProfile/core/v1.js';
+import { DEFAULT_HANDOFF_NOTICE } from '../../src/agentProfile/core/v1.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from './fixtures.js';
 
 /**
@@ -478,7 +478,7 @@ test('saas-3.6 no silent handoff: the bot\'s escalation tool (no_reply) → the 
     return { kind: 'no_reply', escalated: true, contextMessageIds: [] };
   } };
   await runOnce(runtime(c, clock, { agent: escalating, sender }));
-  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE_TU]);
+  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE]);
   assert.equal((await turnRow(a.turnId)).status, 'escalated');
   assert.ok((await turnRow(a.turnId)).reply_message_id);
 
@@ -516,7 +516,7 @@ test('saas-3.6 no silent handoff: the bot\'s escalation tool (no_reply) → the 
   await runOnce(runtime(sh, sClock, { agent: escalatingSh, sender: sender4 }));
   assert.equal(sender4.sent.length, 0);
   const draft = (await query<{ payload: any }>(`SELECT payload FROM agent_turn_steps WHERE turn_id = $1 AND kind = 'send'`, [e.turnId])).rows[0];
-  assert.deepEqual(draft.payload, { mode: 'draft', text: DEFAULT_HANDOFF_NOTICE_TU, handoff_notice: true });
+  assert.deepEqual(draft.payload, { mode: 'draft', text: DEFAULT_HANDOFF_NOTICE, handoff_notice: true });
 });
 
 // ── output modes ────────────────────────────────────────────────────────────────────────────────
@@ -593,7 +593,7 @@ test('D1: a message older than 60 minutes goes to a person with the note, an ale
   const sender = recordingSender(c);
   await runOnce(runtime(c, clock, { agent, sender }));
   assert.equal(agent.calls, 0);
-  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE_TU], 'saas-3.6: no silent handoff');
+  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE], 'saas-3.6: no silent handoff');
   assert.equal((await turnRow(turnId)).status, 'stale');
   const tr = await lastTransition(conversationId);
   assert.deepEqual([tr.to_mode, tr.source, tr.reason_code], ['pending', 'platform_rule', 'respuesta_tardia']);
@@ -608,7 +608,7 @@ test('D2: the model failed after its retries → a person takes it, the customer
   clock.advance(7_000);
   const sender = recordingSender(c);
   await runOnce(runtime(c, clock, { sender, agent: fixedAgent({ kind: 'failed', code: 'openai_429', rateLimited: true }) }));
-  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE_TU], 'saas-3.6: no silent handoff');
+  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE], 'saas-3.6: no silent handoff');
   assert.deepEqual([(await turnRow(turnId)).status, (await turnRow(turnId)).error_code], ['failed', 'openai_429']);
   assert.equal((await lastTransition(conversationId)).reason_code, 'error_tecnico');
   assert.equal((await alerts(c, 'turn_failed')).length, 1);

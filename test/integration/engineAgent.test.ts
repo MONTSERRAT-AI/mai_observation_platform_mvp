@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { GALLERY_V1_PAYLOAD } from '../../src/agentProfile/galleryV1.js';
-import { DEFAULT_HANDOFF_NOTICE_TU } from '../../src/agentProfile/core/v1.js';
+import { DEFAULT_HANDOFF_NOTICE } from '../../src/agentProfile/core/v1.js';
 import { publishDraft, saveDraft } from '../../src/agentProfile/versions.js';
 import { readConversationContext, readEngineConversationContext } from '../../src/db/repositories/handoffContext.js';
 import { registerInboundMessage } from '../../src/messaging/register.js';
@@ -241,7 +241,7 @@ test('send (a test sender): agendar_cita books with origin bot and the turn\'s w
   assert.equal(t.status, 'escalated');
   // saas-3.6: no silent handoff — the core@1 default notice (Gallery v1 sets no handoff_message). The
   // test sender refuses it, so the turn records the failed notice and the send alert fires.
-  assert.deepEqual(sender.sent, [DEFAULT_HANDOFF_NOTICE_TU]);
+  assert.deepEqual(sender.sent, [DEFAULT_HANDOFF_NOTICE]);
   assert.equal(t.error_code, 'handoff_notice_failed');
   assert.equal(model.requests.length, 2, 'no model round after the escalation');
   const tr = await lastTransition(conversationId);
