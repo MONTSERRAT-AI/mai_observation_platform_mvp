@@ -6,6 +6,13 @@ import { CORE_V1_TEMPLATE } from './v1Template.js';
  * untouched (Gallery stays on it until the operator decides its switch). Each edit is one decision;
  * the personality sentences that changed (greeting, address form) live in core/v2.ts.
  */
+/** core@1's step 3 of «Nueva reserva y consentimiento», whole (core@2 renders it from the configuration). */
+export const STEP_3_V1 = (() => {
+  const line = CORE_V1_TEMPLATE.split('\n').find((l) => l.startsWith('3. Antes de escribir, debe existir consentimiento'));
+  if (!line) throw new Error('core@2: step 3 of core@1 not found');
+  return line;
+})();
+
 export const CORE_V2_TEMPLATE_EDITS: readonly TextEdit[] = Object.freeze([
   {
     name: 'Contestar todo lo que preguntó en el turno',
@@ -35,13 +42,31 @@ export const CORE_V2_TEMPLATE_EDITS: readonly TextEdit[] = Object.freeze([
     name: 'El aviso de paso a persona lo envía el sistema',
     why: 'saas-3.6 PR 1: tras escalar con éxito el motor envía el aviso y termina el turno; el modelo ya no escribe después.',
     old: 'Solo si la herramienta confirma éxito, informa que pasaste el caso al equipo.',
-    new: 'Cuando la herramienta confirma éxito, el sistema le avisa al cliente que una persona del equipo sigue y el turno termina: no escribas nada más. No le digas al cliente que pasaste su caso si no llamaste a escalar_a_humano.',
+    new: 'Cuando la herramienta confirma éxito, el sistema le avisa al cliente que una persona del equipo sigue (y, si es tu primera respuesta o una queja, también saluda o se disculpa) y el turno termina: no escribas nada más. No le digas al cliente que pasaste su caso si no llamaste a escalar_a_humano.',
   },
   {
     name: 'Comprobación final: todo lo preguntado, presentación y trato',
     why: 'Las tres reglas nuevas de conversación entran en la comprobación antes de cada respuesta.',
     old: '¿Contesté la pregunta actual y las pendientes?',
     new: '¿Contesté TODAS las preguntas del turno, no solo la última, y las pendientes? Si la entrada trae presentate, ¿me presenté en una línea y respondí en el mismo mensaje? Si trae saluda_de_nuevo, ¿saludé breve sin volver a presentarme? ¿Usé el trato (tú o usted) que corresponde?',
+  },
+  {
+    name: 'Confirmación antes de agendar: la decide la configuración',
+    why: 'Operador (2026-12-14): opción «pedir confirmación antes de agendar o reprogramar», apagada por defecto. El texto de cada modo lo pone core/v2.ts (personalidad: confirmacion).',
+    old: STEP_3_V1,
+    new: '3. ⟦>personalidad:confirmacion⟧',
+  },
+  {
+    name: 'Confirmación antes de reprogramar: la decide la configuración',
+    why: 'La misma opción vale para mover una cita (personalidad: confirmacion_mover). Cancelar sigue pidiendo autorización siempre (operador, 2026-12-14).',
+    old: 'Confirma qué cita se mueve y a qué nuevo horario.',
+    new: '⟦>personalidad:confirmacion_mover⟧',
+  },
+  {
+    name: 'Un sí del historial no autoriza; el mensaje actual sí',
+    why: 'Con la confirmación apagada, el pedido completo del mensaje actual es la autorización: no hace falta pedir otra.',
+    old: 'Un sí o una confirmación histórica no autoriza crear, cancelar ni reagendar ahora; pide confirmación actual, clara y específica.',
+    new: 'Un sí o una confirmación histórica no autoriza crear, cancelar ni reagendar ahora: la autorización tiene que venir del mensaje actual (un pedido completo, una aceptación o un sí, según la regla de confirmación de este negocio).',
   },
 ]);
 

@@ -16,8 +16,16 @@ import { CORE_V1_TOOLS, type CoreToolDef } from './v1Tools.js';
 
 export type CoreIssue = { code: string; message: string };
 
-export const PERSONALITY_KEYS = ['titulo', 'identidad', 'emojis', 'saludo', 'con_para', 'datos_reserva'] as const;
+/** 'confirmacion' and 'confirmacion_mover' (saas-3.6) only have a slot in core@2's template; core@1 renders them empty. */
+export const PERSONALITY_KEYS = ['titulo', 'identidad', 'emojis', 'saludo', 'con_para', 'datos_reserva', 'confirmacion', 'confirmacion_mover'] as const;
 export type PersonalityKey = (typeof PERSONALITY_KEYS)[number];
+
+export interface HandoffNoticeContext {
+  /** Nobody but the customer has written in this conversation before this notice. */
+  newConversation?: boolean;
+  /** The escalation's reason code, as stored (closed list or a legacy code). */
+  reasonCode?: string | null;
+}
 
 export interface CoreRenderContext {
   payload: ProfilePayload;
@@ -41,8 +49,11 @@ export interface CoreDefinition {
   tools: readonly CoreToolDef[];
   /** The example staff name the slot ⟦ejemplo_herramienta⟧ takes. */
   toolExample(payload: ProfilePayload): string;
-  /** saas-3.6: the text the engine sends when it hands the conversation to a person. */
-  handoffNotice(payload: ProfilePayload): string;
+  /**
+   * saas-3.6: the text the engine sends when it hands the conversation to a person. `ctx` (core@2):
+   * whether the bot had not written in this conversation yet, and the escalation's reason code.
+   */
+  handoffNotice(payload: ProfilePayload, ctx?: HandoffNoticeContext): string;
   /**
    * saas-3.6 (core@2): when the turn carries the `presentate` block — the bot has not written in this
    * conversation yet, or the history's last message is this many hours old. Absent (core@1) = never.
@@ -94,6 +105,9 @@ export const CORE_V1: CoreDefinition = Object.freeze({
     if (!payload.legacy_overrides) {
       issues.push({ code: 'core1_legacy_texts', message: 'core@1 necesita los textos fijos de hoy (eslogan, ciudad, ejemplos de nombres).' });
     }
+    if (payload.confirm_before_booking) {
+      issues.push({ code: 'core1_confirm_option', message: 'core@1 no tiene la opción de pedir confirmación antes de agendar; llega con core@2.' });
+    }
     return issues;
   },
 
@@ -109,6 +123,8 @@ export const CORE_V1: CoreDefinition = Object.freeze({
       `Si el mensaje SOLO saluda, responde: "${payload.greeting}" Si ya te presentaste en esta conversación, omite la presentación.`,
     con_para: () => CON_PARA_TU,
     datos_reserva: () => DATOS_RESERVA_HOY,
+    confirmacion: () => '',
+    confirmacion_mover: () => '',
   }),
 
   about: aboutSection,

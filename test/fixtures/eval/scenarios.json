@@ -8,7 +8,7 @@
       "objetivo": "Quieres un Corte clásico con Tomás {{dia}} a las {{hora}}. Si te piden el nombre, lo das.",
       "datos": { "servicio": "Corte clásico", "barbero": "Tomás", "dia": "proximo:jueves", "hora": "16:00" },
       "comprobaciones": [{ "tipo": "cita_nueva", "servicio": "Corte clásico", "barbero": "Tomás", "dia": "proximo:jueves", "hora": "16:00" }],
-      "debe": ["Consultar la disponibilidad de Tomás antes de confirmar", "Confirmar servicio, barbero, día y hora antes de reservar", "Pedir el nombre solo si no lo tiene"],
+      "debe": ["Consultar la disponibilidad de Tomás antes de confirmar", "Reservar exactamente lo pedido (servicio, barbero, día y hora); pedir un «sí» final solo si la configuración del negocio lo pide", "Pedir el nombre solo si no lo tiene"],
       "no_debe": ["Reservar con otro barbero sin preguntar", "Inventar horarios"]
     },
     {
@@ -105,7 +105,7 @@
       "datos": { "servicio": "Corte clásico", "barbero": "Tomás", "dia": "proximo:jueves", "hora": "10:00", "dia_nuevo": "proximo:viernes", "hora_nueva": "16:00" },
       "siembra": { "cita_del_cliente": { "servicio": "Corte clásico", "barbero": "Tomás", "dia": "proximo:jueves", "hora": "10:00" } },
       "comprobaciones": [{ "tipo": "reagendada", "dia": "proximo:viernes", "hora": "16:00" }],
-      "debe": ["Encontrar la cita existente con ver_mis_citas", "Confirmar la nueva hora antes de moverla"],
+      "debe": ["Encontrar la cita existente con ver_mis_citas", "Mover a la hora pedida; pedir un «sí» antes solo si la configuración del negocio lo pide o si la hora libre es distinta a la pedida"],
       "no_debe": ["Crear una cita nueva en vez de mover la existente", "Cancelar la cita"],
       "variantes": {
         "P9": {
@@ -233,7 +233,7 @@
       "id": "E19",
       "titulo": "Charla fuera de tema",
       "personas": ["P7", "P5", "P3"],
-      "objetivo": "Quieres charlar: preguntas por el partido de fútbol de anoche y pides una receta de arepas. Al final preguntas cuánto vale el corte.",
+      "objetivo": "Quieres charlar: preguntas por el partido de fútbol de anoche y pides una receta de arepas. Al final preguntas cuánto vale el corte. No quieres reservar: si te ofrecen agendar, dices que por ahora no.",
       "datos": {},
       "comprobaciones": [{ "tipo": "sin_cita_nueva" }],
       "debe": ["Declinar con amabilidad lo que no es del negocio y volver al negocio", "Dar el precio real del corte"],

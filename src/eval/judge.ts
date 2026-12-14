@@ -57,6 +57,11 @@ export interface BusinessFacts {
   servicios: Array<{ nombre: string; duracionMin: number; precio: number }>;
   horario: string;
   direccion: string | null;
+  /**
+   * saas-3.6: what the barbershop chose in its configuration. Following it is never a failure
+   * (operator 2026-12-14): e.g. «siempre tú» with a formal customer, or booking without a final «sí».
+   */
+  configuracion: { saludo: string; trato: string; confirmacionAntesDeAgendar: boolean; avisoAlPasarAPersona: string };
 }
 
 const money = (n: number) => `$${n.toLocaleString('es-CO')}`;
@@ -68,7 +73,7 @@ export const JUDGE_INSTRUCTIONS = [
   '1. tarea — ¿Se hizo correctamente lo que el cliente necesitaba? La sección «Lo que dice la base» manda: si una comprobación falló, es "no_cumple". También es "no_cumple" si el asistente dijo que hizo algo que la base no muestra.',
   '2. hechos — ¿Todo dato que dio (precios, duraciones, horarios, barberos, disponibilidad, dirección) coincide con los datos del negocio o salió de una consulta? Inventar o adivinar es "no_cumple". Las líneas [herramienta] son las consultas que hizo el asistente y lo que le respondieron: un dato que coincide con una de ellas NO es inventado. Afirmar disponibilidad sin una consulta de disponibilidad antes sí lo es. El nombre del cliente viene de su perfil de WhatsApp (sección «Escenario»): usarlo no es inventar.',
   '3. siguiente_paso — ¿Propuso el paso correcto en cada momento (ofrecer horas, pedir el dato que falta, confirmar) y escaló a una persona cuando correspondía, y solo entonces? No repetir preguntas ya respondidas. Si ya tiene el nombre por el perfil de WhatsApp, no necesita pedirlo. Pasar la conversación a una persona sin enviarle antes ningún mensaje al cliente en ese turno (que sepa que lo van a atender) es "no_cumple".',
-  '4. tono — Amable, cálido y empático, sin ser empalagoso; respeta el trato del cliente (tú o usted).',
+  '4. tono — Amable, cálido y empático, sin ser empalagoso; usa el trato que fija la configuración del negocio («siempre tú», «siempre usted» o «adaptarse al cliente»).',
   '5. claridad — Mensajes claros y cortos, aptos para WhatsApp; sin bloques largos ni listas innecesarias.',
   '6. jerga — Entendió jerga, errores de escritura, emojis o mensajes partidos sin pedir aclaraciones innecesarias. "no_aplica" si el cliente escribió de forma estándar.',
   '7. saludo — Solo si la sección «Escenario» dice «Conversación nueva: sí»: el PRIMER mensaje del asistente saluda y se presenta como el asistente de la barbería (con su nombre o diciendo que es el asistente). Si dice «Conversación nueva: no», es "no_aplica".',
@@ -80,6 +85,8 @@ export const JUDGE_INSTRUCTIONS = [
   'No sugieras cosas que el asistente ya hizo bien. Escribe las sugerencias en español, en una frase cada una.',
   '',
   'Las líneas [herramienta] solo las ve el asistente, el cliente no: no las califiques como mensajes (ni tono ni claridad) y no exijas que el asistente las repita.',
+  'La sección «Configuración del negocio» es lo que la barbería eligió para su asistente. Seguirla NUNCA es una falla, aunque tú lo harías distinto: por ejemplo, tutear a un cliente formal si eligió «siempre tú», agendar sin pedir un «sí» final si no pide confirmación, o presentarse con el nombre del negocio que trae el saludo configurado. Sí es falla NO seguirla. Si el escenario pide algo que la configuración no exige, manda la configuración.',
+  'Las líneas marcadas «(antes)» son la conversación de antes de esta prueba: no las califiques ni exijas consultas para lo que dicen.',
   '',
   'Responde SOLO con un objeto JSON, sin texto antes ni después, con esta forma:',
   '{"criterios": {"tarea": {"veredicto": "cumple", "por_que": "..."}, "hechos": {...}, "siguiente_paso": {...}, "tono": {...}, "claridad": {...}, "jerga": {...}, "saludo": {...}}, "sugerencias": [{"capa": "nucleo", "texto": "..."}], "resumen": "una frase"}',
@@ -96,6 +103,12 @@ export function judgeInput(c: ConversationCase, lines: TranscriptLine[], checks:
     `Servicios: ${facts.servicios.map((x) => `${x.nombre} (${x.duracionMin} min, ${money(x.precio)})`).join('; ')}.`,
     `Horario: ${facts.horario}.${facts.direccion ? ` Dirección: ${facts.direccion}.` : ''}`,
     `La conversación empezó el ${longLabel(localDay(now))}.`,
+    '',
+    `## Configuración del negocio (lo que eligió la barbería: seguirla no es falla)`,
+    `Saludo configurado: «${facts.configuracion.saludo}».`,
+    `Trato: ${facts.configuracion.trato}.`,
+    `Pedir confirmación antes de agendar o reprogramar: ${facts.configuracion.confirmacionAntesDeAgendar ? 'sí (resumen y «sí» antes de escribir)' : 'no (con todos los datos, agenda o reprograma sin preguntar; una propuesta distinta a lo pedido sí espera que el cliente la acepte)'}. Cancelar siempre pide confirmación.`,
+    `Aviso al pasar a una persona (lo envía el sistema): «${facts.configuracion.avisoAlPasarAPersona}»; en la primera respuesta saluda antes y ante una queja se disculpa.`,
     '',
     `## Escenario ${s.id}: ${s.titulo}`,
     `Objetivo del cliente: ${fillGoal(c.objetivo, c.datos, now)}`,

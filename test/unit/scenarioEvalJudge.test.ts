@@ -13,7 +13,8 @@ import type { StoredConversation } from '../../src/eval/store.js';
 /** saas-3.6 PR 3 — the judge's fixes: tool calls, the WhatsApp profile name, the eval concept, before/after. Synthetic. */
 
 const NOW = new Date(Date.UTC(2001, 0, 15, 15, 0, 0));
-const FACTS = { nombreAsistente: 'Mai', barberos: ['Tomás', 'Andrés'], servicios: [{ nombre: 'Corte clásico', duracionMin: 45, precio: 35000 }], horario: 'lunes a sábado', direccion: null };
+const FACTS = { nombreAsistente: 'Mai', barberos: ['Tomás', 'Andrés'], servicios: [{ nombre: 'Corte clásico', duracionMin: 45, precio: 35000 }], horario: 'lunes a sábado', direccion: null,
+  configuracion: { saludo: '¡Hola! Soy Mai, de la barbería de prueba. ¿En qué te ayudo?', trato: 'Siempre tú', confirmacionAntesDeAgendar: false, avisoAlPasarAPersona: 'Listo, una persona del equipo sigue.' } };
 const verdict = (over: Partial<Record<(typeof CRITERIA)[number], 'cumple' | 'no_cumple' | 'no_aplica'>> = {}): JudgeOut => ({
   criterios: Object.fromEntries(CRITERIA.map((k) => [k, { veredicto: over[k] ?? 'cumple', por_que: `por ${k}` }])) as JudgeOut['criterios'],
   sugerencias: [], resumen: 'r',
@@ -96,7 +97,8 @@ test('eval prompts: core@1 baseline (tú, barberia@1) and core@2, both with the 
   assert.deepEqual(EVAL_PROMPTS['core@1'].versions, { core: 'core@1', pack: 'barberia@1' });
   assert.deepEqual(EVAL_PROMPTS['core@2'].versions, { core: 'core@2', pack: 'barberia@2' });
   assert.equal(EVAL_PROMPTS['core@1'].payload.address_form, 'tu');
-  assert.equal(EVAL_PROMPTS['core@2'].payload.address_form, 'espejo');
+  assert.equal(EVAL_PROMPTS['core@2'].payload.address_form, 'tu', 'operator: the test client stays on «siempre tú»');
+  assert.equal(EVAL_PROMPTS['core@2'].payload.confirm_before_booking, false);
   for (const name of ['core@1', 'core@2'] as const) {
     const p = EVAL_PROMPTS[name];
     assert.equal(p.payload.about.concepto, EVAL_CONCEPTO);
@@ -106,4 +108,23 @@ test('eval prompts: core@1 baseline (tú, barberia@1) and core@2, both with the 
     assert.deepEqual(core.support(p.payload, { activeSites: 1, pack }), [], name);
   }
   assert.equal(isEvalPromptName('core@3'), false);
+});
+
+test('the judge reads the client configuration and is told that following it is never a failure', () => {
+  const c = selectCases(expandMatrix(loadFixtures()), ['E01:P4'])[0];
+  const text = judgeInput(c, lines, { ok: true, results: [] }, { ...FACTS, configuracion: { ...FACTS.configuracion, confirmacionAntesDeAgendar: true, trato: 'Siempre usted' } }, NOW);
+  assert.match(text, /## Configuración del negocio \(lo que eligió la barbería: seguirla no es falla\)/);
+  assert.match(text, /Saludo configurado: «¡Hola! Soy Mai, de la barbería de prueba\./);
+  assert.match(text, /Trato: Siempre usted\./);
+  assert.match(text, /Pedir confirmación antes de agendar o reprogramar: sí/);
+  assert.match(text, /Cancelar siempre pide confirmación/);
+  assert.match(judgeInput(c, lines, { ok: true, results: [] }, FACTS, NOW), /Pedir confirmación antes de agendar o reprogramar: no \(con todos los datos/);
+  assert.match(JUDGE_INSTRUCTIONS, /Seguirla NUNCA es una falla/);
+  assert.match(JUDGE_INSTRUCTIONS, /«\(antes\)» son la conversación de antes/);
+  assert.match(c.scenario.debe.join(' '), /solo si la configuración del negocio lo pide/);
+});
+
+test('E19: the customer is told not to book either', () => {
+  const c = selectCases(expandMatrix(loadFixtures()), ['E19:P5'])[0];
+  assert.match(c.objetivo, /No quieres reservar/);
 });
