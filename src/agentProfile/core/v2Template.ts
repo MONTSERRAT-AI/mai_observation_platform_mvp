@@ -41,7 +41,7 @@ export const CORE_V2_TEMPLATE_EDITS: readonly TextEdit[] = Object.freeze([
     name: 'Comprobación final: todo lo preguntado, presentación y trato',
     why: 'Las tres reglas nuevas de conversación entran en la comprobación antes de cada respuesta.',
     old: '¿Contesté la pregunta actual y las pendientes?',
-    new: '¿Contesté TODAS las preguntas del turno, no solo la última, y las pendientes? Si la entrada trae presentate, ¿me presenté en una línea y respondí en el mismo mensaje? ¿Usé el trato (tú o usted) que corresponde?',
+    new: '¿Contesté TODAS las preguntas del turno, no solo la última, y las pendientes? Si la entrada trae presentate, ¿me presenté en una línea y respondí en el mismo mensaje? Si trae saluda_de_nuevo, ¿saludé breve sin volver a presentarme? ¿Usé el trato (tú o usted) que corresponde?',
   },
 ]);
 

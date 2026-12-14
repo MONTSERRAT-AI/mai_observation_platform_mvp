@@ -67,7 +67,9 @@ test('core@2 prompt: the five behaviors are in the text the model reads', () => 
   assert.match(sys, /Si pide descuento o regatea, mantén con amabilidad el precio de ver_servicios/);
   assert.match(sys, /Pedido imposible primero/);
   assert.match(sys, /Excepción: si pidió un día cerrado/);
-  assert.match(sys, /Si la entrada trae presentate/);
+  assert.match(sys, /Si la entrada trae presentate, es tu primer mensaje de esta conversación nueva/);
+  assert.match(sys, /Si la entrada trae saluda_de_nuevo.*"¡Hola de nuevo, Kevin!"\), sin volver a presentarte/);
+  assert.match(sys, /Si trae saluda_de_nuevo, ¿saludé breve sin volver a presentarme\?/);
   assert.match(sys, /respóndele de usted en todo el mensaje/);
   assert.doesNotMatch(sys, /con tuteo natural/);
   assert.doesNotMatch(sys, /⟦/);
@@ -84,15 +86,22 @@ test('core@2 address form: espejo mirrors, tu and usted force one', () => {
   assert.deepEqual(CORE_V2.support(TEST_CLIENT_V2_PAYLOAD, { activeSites: 1, pack: BARBERIA_V2 }), []);
 });
 
-test('core@2 greeting: presentate on a new conversation and after 12 hours of silence, not otherwise; core@1 never', () => {
+test('core@2 greeting: presentate only on a new conversation; after 12 hours of silence a short «hola de nuevo» without introduction; core@1 never', () => {
   assert.equal(PRESENTATION_SILENCE_HOURS, 12);
   assert.deepEqual(presentate(V2), { motivo: 'conversacion_nueva' });
   assert.deepEqual(presentate(V2, [{ sender: 'user', minutesAgo: 3 }]), { motivo: 'conversacion_nueva' }, 'only the customer wrote so far');
   assert.equal(presentate(V2, [{ sender: 'user', minutesAgo: 5 }, { sender: 'bot', minutesAgo: 4 }]), undefined);
-  assert.deepEqual(presentate(V2, [{ sender: 'user', minutesAgo: 13 * 60 }, { sender: 'bot', minutesAgo: 12 * 60 }]), { motivo: 'silencio_largo' });
-  assert.equal(presentate(V2, [{ sender: 'user', minutesAgo: 12 * 60 }, { sender: 'bot', minutesAgo: 11 * 60 + 59 }]), undefined);
+  const back = (history: Array<{ sender: string; minutesAgo: number }>) => JSON.parse(assemble(V2, history).user);
+  const longSilence = back([{ sender: 'user', minutesAgo: 13 * 60 }, { sender: 'bot', minutesAgo: 12 * 60 }]);
+  assert.equal(longSilence.presentate, undefined, 'operator: no new introduction in the same conversation');
+  assert.deepEqual(longSilence.saluda_de_nuevo, { horas_sin_hablar: 12 });
+  const recent = back([{ sender: 'user', minutesAgo: 12 * 60 }, { sender: 'bot', minutesAgo: 11 * 60 + 59 }]);
+  assert.equal(recent.presentate, undefined);
+  assert.equal(recent.saluda_de_nuevo, undefined);
+  assert.equal(back([]).saluda_de_nuevo, undefined, 'a new conversation is presentate, never saluda_de_nuevo');
   const gallery: PublishedProfile = { versionId: null, payload: GALLERY_V1_PAYLOAD, coreVersion: 'core@1', packVersion: 'barberia@1' };
   assert.equal(presentate(gallery), undefined, 'core@1 keeps today\'s user message');
+  assert.equal(JSON.parse(assemble(gallery, [{ sender: 'user', minutesAgo: 13 * 60 }, { sender: 'bot', minutesAgo: 12 * 60 }]).user).saluda_de_nuevo, undefined);
   // The block sits right after the current message.
   assert.deepEqual(Object.keys(JSON.parse(assemble(V2).user)).slice(0, 2), ['mensaje_actual', 'presentate']);
 });

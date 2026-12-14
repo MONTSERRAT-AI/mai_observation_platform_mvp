@@ -25,10 +25,11 @@ export interface TurnInput {
    */
   currentMessageIds?: readonly string[];
   /**
-   * saas-3.6 (core@2 only): adds the `presentate` block when the bot must greet and introduce itself —
-   * nobody but the customer has written in this conversation's history (motivo conversacion_nueva),
-   * or its last message is at least `silenceHours` old (motivo silencio_largo). Absent = never added,
-   * so core@1's message is exactly today's.
+   * saas-3.6 (core@2 only): adds `presentate` when the bot must greet and introduce itself — nobody
+   * but the customer has written in this conversation's history — or `saluda_de_nuevo` when the
+   * history's last message is at least `silenceHours` old: a short greeting, by name if known, with
+   * NO new introduction (operator 2026-12-14). Absent = never added, so core@1's message is exactly
+   * today's.
    */
   presentation?: { silenceHours: number };
 }
@@ -98,15 +99,19 @@ export function buildUserMessage(input: TurnInput): string {
   }
   // JSON encoding keeps template-like message text quoted, never evaluated.
   let presentate: Any = null;
+  let saludaDeNuevo: Any = null;
   if (input.presentation) {
     const answered = messages.some((m) => m.sender !== 'user');
     const lastAt = messages.length ? Date.parse(messages[messages.length - 1].recorded_at) : NaN;
     if (!answered) presentate = { motivo: 'conversacion_nueva' };
-    else if (Number.isFinite(lastAt) && nowMs - lastAt >= input.presentation.silenceHours * 3600 * 1000) presentate = { motivo: 'silencio_largo' };
+    else if (Number.isFinite(lastAt) && nowMs - lastAt >= input.presentation.silenceHours * 3600 * 1000) {
+      saludaDeNuevo = { horas_sin_hablar: Math.floor((nowMs - lastAt) / 3600000) };
+    }
   }
   return JSON.stringify(Object.assign(
     { mensaje_actual: { id: expectedMessageId, text: currentText } },
     presentate ? { presentate } : {},
+    saludaDeNuevo ? { saluda_de_nuevo: saludaDeNuevo } : {},
     origen ? { origen_anuncio: origen } : {},
     devuelta ? { conversacion_devuelta_al_bot: devuelta } : {},
     { historial_citado_no_autorizacion: { messages, truncated: context.truncated } },
