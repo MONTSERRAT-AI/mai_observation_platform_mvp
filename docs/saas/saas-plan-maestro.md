@@ -226,6 +226,11 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - **Una ráfaga es un solo mensaje actual.** Todos los textos que el turno agrupa van en `mensaje_actual`, uno por línea; ninguno queda en el historial, donde el núcleo lo lee como cita pasada que no autoriza. Así se perdían 4 de las 5 reservas perdidas de la 3.5.
   - **Sin paso a persona en silencio.** Tras cada escalamiento del turno (la herramienta del bot o las reglas D1, D2 y D12), el motor le envía al cliente un mensaje corto de que una persona sigue y termina el turno. El texto sale de la configuración (`handoff_message`) o, si no hay, del núcleo. Nunca si una persona ya tomó la conversación (modo `human`) ni si el escalamiento no ocurrió. No aplica tras un envío fallido ni al barrido de turnos vencidos.
   - **Una promesa debe coincidir con una acción.** Si la respuesta le dice al cliente que pasa su caso a una persona y el turno no escaló, el motor escala (motivo `promesa_de_paso`) y esa respuesta es el aviso. Si no puede, dispara la alerta «El bot prometió una persona y no se pudo escalar». Las ofertas («puedo pedirle al equipo…»), las preguntas y las negaciones no cuentan.
+- Pieza 3.6, PR 2 (núcleo@2 y barbería@2, cambios de prompt como versiones nuevas), a staging, sin migración. Cada versión nueva es la anterior más una lista de ediciones con su motivo (`src/agentProfile/core/v2Template.ts`, `packs/barberia.ts`); núcleo@1 y barbería@1 quedan idénticos.
+  - Saludo: en el primer mensaje de una conversación nueva, o tras 12 horas o más de silencio, se presenta en una línea y responde en el mismo mensaje. Lo marca el motor con el bloque `presentate` del turno.
+  - Trato «espejo»: de usted a quien escribe de usted, de tú en lo demás; la configuración puede forzar uno.
+  - Contesta todas las preguntas del turno; ante un regateo sostiene el precio y ofrece reservar; un día cerrado o una hora imposible se dice antes de preguntar el barbero.
+  - Gallery sigue publicado en núcleo@1 y publicar por defecto sigue siendo núcleo@1. Solo el cliente de prueba (y la evaluación) pasa a núcleo@2 + barbería@2, con versiones explícitas al publicar.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 

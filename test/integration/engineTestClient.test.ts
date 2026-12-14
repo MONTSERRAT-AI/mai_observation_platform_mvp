@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { after, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { GALLERY_V1_PAYLOAD } from '../../src/agentProfile/galleryV1.js';
-import { TEST_CLIENT_V1_PAYLOAD } from '../../src/agentProfile/testClientV1.js';
+import { TEST_CLIENT_V2_PAYLOAD } from '../../src/agentProfile/testClientV1.js';
 import { assemblePrompt } from '../../src/agentProfile/assemble.js';
 import { loadBusinessSnapshot } from '../../src/agentProfile/businessData.js';
 import { getPublishedProfile, listProfileVersions, publishDraft, saveDraft } from '../../src/agentProfile/versions.js';
@@ -64,7 +64,8 @@ test('plan → apply → a second apply changes nothing; existing staff and the 
   const versions = await listProfileVersions(c.s.tenantId, c.s.clientId);
   const pub = versions.find((v) => v.status === 'published');
   assert.equal(pub?.published_by_name, SCRIPT_ACTOR.name);
-  assert.deepEqual(pub?.payload, TEST_CLIENT_V1_PAYLOAD);
+  assert.deepEqual(pub?.payload, TEST_CLIENT_V2_PAYLOAD);
+  assert.deepEqual([pub?.core_version, pub?.pack_version], ['core@2', 'barberia@2'], 'saas-3.6: the test client is on core@2');
 
   const again = await applyEngineTestClient(c.s.tenantId, c.s.clientId, env);
   assert.equal(again.versionNo, null);

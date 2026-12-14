@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import { pool, withTransaction } from '../db/client.js';
 import { assistantEnvironment } from '../assistant/mode.js';
 import type { PublishedProfile } from './assemble.js';
-import { CURRENT_CORE, CURRENT_PACK } from './registry.js';
+import { CORES, CURRENT_CORE, CURRENT_PACK, PACKS } from './registry.js';
 import { parseProfilePayload } from './schema.js';
 import { validateProfile, type ValidationReport } from './validate.js';
 
@@ -97,14 +97,17 @@ async function audit(db: Runner, row: {
  */
 export async function saveDraft(params: {
   tenantId: string; clientId: string; payload: unknown; actor: ProfileActor; env?: Env;
+  /** saas-3.6: build against these versions instead of the defaults (they must exist in the registry). */
+  versions?: { core: string; pack: string };
 }): Promise<ProfileActionResult> {
   const env = params.env ?? process.env;
   const parsed = parseProfilePayload(params.payload);
   if (!parsed.ok) return { ok: false, code: 'invalid_payload', issues: parsed.issues };
   return withTransaction(async (db) => {
     if (!(await lockClient(db, params.tenantId, params.clientId))) return { ok: false, code: 'client_not_found' };
-    const coreVersion = CURRENT_CORE;
-    const packVersion = CURRENT_PACK[parsed.payload.vertical];
+    const coreVersion = params.versions?.core ?? CURRENT_CORE;
+    const packVersion = params.versions?.pack ?? CURRENT_PACK[parsed.payload.vertical];
+    if (!(coreVersion in CORES) || !(packVersion in PACKS)) return { ok: false, code: 'version_not_found' };
     const { report } = validateProfile(parsed.payload, { coreVersion, packVersion, activeSites: await activeSites(db, params.tenantId, params.clientId) });
     const existing = await current(db, params.tenantId, params.clientId, 'draft');
     let version: ProfileVersion;
@@ -155,18 +158,23 @@ async function swapPublished(db: Runner, tenantId: string, clientId: string): Pr
 
 /**
  * Publishes the client's draft: validates it again (schema, step order, what the core renders) against
- * the CURRENT core and pack, and in one transaction supersedes the published version and publishes the
+ * the CURRENT core and pack (or the explicit `versions`, saas-3.6), and in one transaction supersedes the published version and publishes the
  * draft. A refusal changes nothing and is audited with the validator's issues.
  */
-export async function publishDraft(params: { tenantId: string; clientId: string; actor: ProfileActor; env?: Env }): Promise<ProfileActionResult> {
+export async function publishDraft(params: {
+  tenantId: string; clientId: string; actor: ProfileActor; env?: Env;
+  /** saas-3.6: publish against these versions instead of the defaults (they must exist in the registry). */
+  versions?: { core: string; pack: string };
+}): Promise<ProfileActionResult> {
   const env = params.env ?? process.env;
   return withTransaction(async (db) => {
     if (!(await lockClient(db, params.tenantId, params.clientId))) return { ok: false, code: 'client_not_found' };
     const draft = await current(db, params.tenantId, params.clientId, 'draft');
     if (!draft) return { ok: false, code: 'no_draft' };
     const parsed = parseProfilePayload(draft.payload);
-    const coreVersion = CURRENT_CORE;
-    const packVersion = parsed.ok ? CURRENT_PACK[parsed.payload.vertical] : draft.pack_version;
+    const coreVersion = params.versions?.core ?? CURRENT_CORE;
+    const packVersion = params.versions?.pack ?? (parsed.ok ? CURRENT_PACK[parsed.payload.vertical] : draft.pack_version);
+    if (!(coreVersion in CORES) || !(packVersion in PACKS)) return { ok: false, code: 'version_not_found' };
     const checked = validateProfile(draft.payload, { coreVersion, packVersion, activeSites: await activeSites(db, params.tenantId, params.clientId) });
     const prevPublished = await current(db, params.tenantId, params.clientId, 'published');
     if (!checked.ok) {

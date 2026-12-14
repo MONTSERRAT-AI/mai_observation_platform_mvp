@@ -1,7 +1,7 @@
 import { query } from '../db/client.js';
 import type { ModelProvider, ModelRequest, ModelResponse } from '../engine/provider.js';
 import { ENGINE_TEST_CLIENTS_VAR } from '../assistant/mode.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V1_PAYLOAD } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD } from '../agentProfile/testClientV1.js';
 import { evaluateChecks, readSnapshot, type CheckReport } from './checks.js';
 import { BudgetBrake, callCostUsd, type CostRole } from './cost.js';
 import { SimulatedCustomer, type TranscriptLine } from './customer.js';
@@ -59,7 +59,7 @@ export function allowEngineClient(clientId: string, env: NodeJS.ProcessEnv = pro
 }
 
 export function businessFacts(): BusinessFacts {
-  const p = TEST_CLIENT_V1_PAYLOAD as unknown as { assistant_name?: string; legacy_overrides?: { direccion_sede?: string } };
+  const p = TEST_CLIENT_V2_PAYLOAD as unknown as { assistant_name?: string; legacy_overrides?: { direccion_sede?: string } };
   return {
     nombreAsistente: p.assistant_name ?? 'Mai',
     barberos: [...TEST_CLIENT_STAFF],

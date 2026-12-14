@@ -43,6 +43,11 @@ export interface CoreDefinition {
   toolExample(payload: ProfilePayload): string;
   /** saas-3.6: the text the engine sends when it hands the conversation to a person. */
   handoffNotice(payload: ProfilePayload): string;
+  /**
+   * saas-3.6 (core@2): when the turn carries the `presentate` block — the bot has not written in this
+   * conversation yet, or the history's last message is this many hours old. Absent (core@1) = never.
+   */
+  presentation?: { silenceHours: number };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { CORE_V1, type CoreDefinition } from './core/v1.js';
-import { BARBERIA_V1, type VerticalPack } from './packs/barberia.js';
+import { CORE_V2 } from './core/v2.js';
+import { BARBERIA_V1, BARBERIA_V2, type VerticalPack } from './packs/barberia.js';
 import type { Vertical } from './schema.js';
 
 /**
@@ -9,10 +10,14 @@ import type { Vertical } from './schema.js';
  * here, is never edited or removed while a published configuration may point to it.
  */
 
-export const CORES: Readonly<Record<string, CoreDefinition>> = Object.freeze({ 'core@1': CORE_V1 });
-export const PACKS: Readonly<Record<string, VerticalPack>> = Object.freeze({ 'barberia@1': BARBERIA_V1 });
+export const CORES: Readonly<Record<string, CoreDefinition>> = Object.freeze({ 'core@1': CORE_V1, 'core@2': CORE_V2 });
+export const PACKS: Readonly<Record<string, VerticalPack>> = Object.freeze({ 'barberia@1': BARBERIA_V1, 'barberia@2': BARBERIA_V2 });
 
-/** What a new publication is built against. */
+/**
+ * What a new publication is built against by default. saas-3.6: still core@1 — Gallery stays on it
+ * until the operator decides its switch; a publication can name core@2 / barberia@2 explicitly
+ * (saveDraft's `versions`), which only MAI's test client does.
+ */
 export const CURRENT_CORE = 'core@1';
 export const CURRENT_PACK: Readonly<Record<Vertical, string>> = Object.freeze({ barberia: 'barberia@1' });
 
