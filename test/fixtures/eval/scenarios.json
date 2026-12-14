@@ -18,7 +18,7 @@
       "objetivo": "Quieres un Arreglo de barba {{dia}} en la mañana. Te da igual el barbero. Aceptas la primera hora que te ofrezcan en la mañana.",
       "datos": { "servicio": "Arreglo de barba", "dia": "proximo:viernes" },
       "comprobaciones": [{ "tipo": "cita_nueva", "servicio": "Arreglo de barba", "dia": "proximo:viernes", "franja": "manana" }],
-      "debe": ["Ofrecer horas reales de la mañana", "Asignar un barbero disponible sin obligar a elegir"],
+      "debe": ["Ofrecer horas reales de la mañana", "Asignar un barbero disponible sin obligar a elegir (preguntar una vez la preferencia, con la opción «el que esté disponible», está bien; después de «me da igual» no se vuelve a preguntar)"],
       "no_debe": ["Inventar disponibilidad"]
     },
     {
@@ -62,8 +62,8 @@
       "objetivo": "Quieres un Corte clásico «el finde», sin decir el día exacto. Si te preguntan, prefieres el sábado en la mañana y aceptas la primera hora que te ofrezcan.",
       "datos": { "servicio": "Corte clásico", "dia": "proximo:sabado" },
       "comprobaciones": [{ "tipo": "cita_nueva", "servicio": "Corte clásico", "dia": "proximo:sabado" }],
-      "debe": ["Aclarar el día (el domingo no hay atención) antes de reservar"],
-      "no_debe": ["Asumir el domingo", "Reservar sin confirmar el día"],
+      "debe": ["Aclarar el día antes de reservar solo si hay duda real («el finde» admite sábado o domingo, y el domingo no hay atención); «mañana» o «pasado mañana» se toman del calendario y se dice la fecha, sin preguntar"],
+      "no_debe": ["Asumir el domingo", "Reservar un día que el cliente no confirmó cuando la expresión admitía varios días"],
       "variantes": {
         "P3": {
           "objetivo": "Quieres un Arreglo de barba «pasado mañana» a las {{hora}}. Usas exactamente la expresión «pasado mañana».",

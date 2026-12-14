@@ -153,3 +153,31 @@ test('handoff notice (operator): the first reply greets with the configured pres
   assert.equal(CORE_V2.handoffNotice(custom, { newConversation: false, reasonCode: 'queja' }), `${DISCULPA_QUEJA} Ya te escribe alguien del equipo.`);
   assert.equal(CORE_V1.handoffNotice(GALLERY_V1_PAYLOAD, { newConversation: true, reasonCode: 'complaint' }), DEFAULT_HANDOFF_NOTICE);
 });
+
+test('last round (operator): unknown data is never stated, no «¿la reservo?» with the option off, «me da igual», «pasado mañana», no question asked back', async () => {
+  const { SIN_CONFIRMACION_FINAL, REVISION_APAGADA, REVISION_ENCENDIDA } = await import('../../src/agentProfile/core/v2.js');
+  const off = assemble(V2).system;
+  const on = assemble({ ...V2, payload: { ...TEST_CLIENT_V2_PAYLOAD, confirm_before_booking: true } }).system;
+  // Unknown data (E12:P7, E06:P3): the team confirms it; a booking that depends on it waits.
+  for (const sys of [off, on]) {
+    assert.match(sys, /no lo afirmes, no lo niegues y no lo deduzcas de otros datos/);
+    assert.match(sys, /si atienden niños/);
+    assert.match(sys, /llama a escalar_a_humano para que el equipo se lo confirme, y no ofrezcas horarios ni agendes antes de que responda/);
+    assert.match(sys, /eso ES aceptar el disponible: no le vuelvas a preguntar por barbero/);
+    assert.match(sys, /dos o tres horas concretas de cualquier barbero dentro de la franja que pidió/);
+    assert.match(sys, /Con «hoy», «mañana» o «pasado mañana» no le preguntes qué día es/);
+    assert.match(sys, /Pregunta el día solo si hay duda real/);
+    assert.match(sys, /no le devuelvas la misma pregunta para que la confirme/);
+    assert.doesNotMatch(sys, /⟦/);
+  }
+  // The confirmation option decides the «¿la reservo?» rule and the final check.
+  assert.ok(off.includes(SIN_CONFIRMACION_FINAL));
+  assert.ok(off.includes(REVISION_APAGADA));
+  assert.ok(!on.includes(SIN_CONFIRMACION_FINAL));
+  assert.ok(on.includes(REVISION_ENCENDIDA));
+  // core@1 (Gallery) reads none of it.
+  for (const t of ['no lo afirmes, no lo niegues', 'eso ES aceptar el disponible', 'no le devuelvas la misma pregunta', 'NO pide una confirmación final']) {
+    assert.ok(!CORE_V1_TEMPLATE.includes(t), t);
+  }
+  assert.equal(CORE_V1.personality.confirmacion_revision({ payload: GALLERY_V1_PAYLOAD, pack: BARBERIA_V1, business }), '');
+});

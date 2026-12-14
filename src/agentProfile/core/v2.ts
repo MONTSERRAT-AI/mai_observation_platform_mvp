@@ -16,6 +16,11 @@ import { CORE_V2_TEMPLATE, STEP_3_V1 } from './v2Template.js';
  *  - The template edits in core/v2Template.ts: answer every question of the turn, hold the price when
  *    the customer haggles, say an impossible day/hour first, the handoff notice is the system's.
  *  - The handoff notice default needs no «tú» or «usted».
+ *  - Last round (operator, 2026-12-14): data that is not in the tools, the business data or «Sobre el
+ *    negocio» is never stated (the team confirms it); with the confirmation off, no «¿la reservo?»
+ *    once everything is there; «me da igual» the barber = the available one, with concrete hours;
+ *    «pasado mañana» is computed and said, asked only with real doubt; an answered question is not
+ *    asked back.
  * Same as core@1: one site, the emoji only after a booking, today's step order, the legacy texts and
  * the tools.
  */
@@ -25,10 +30,16 @@ export const PRESENTATION_SILENCE_HOURS = 12;
 
 /** Both modes of «pedir confirmación antes de agendar o reprogramar»: a different proposal always waits. */
 const PROPUESTA_DISTINTA = 'En cualquier caso, si lo que vas a reservar es distinto a lo que pidió el cliente (otra hora, otro barbero o un día que tuviste que interpretar, como «el finde» o «pasado mañana» cuando hay duda), propónlo y espera a que lo acepte antes de escribir.';
-export const CONFIRMACION_APAGADA = `${STEP_3_V1.replace(/^3\. /, '')} ${PROPUESTA_DISTINTA}`;
+/** saas-3.6 (operator, after the run following #209): with the option off, no «¿la reservo?» once everything is there (E01, E14, E23). */
+export const SIN_CONFIRMACION_FINAL = 'Este negocio NO pide una confirmación final: en cuanto tengas servicio, día, hora libre, barbero (o que aceptó el que esté disponible) y nombre, agenda en ese mismo turno y cuéntale que quedó. No preguntes «¿te la reservo?», «¿te la agendo?», «¿la confirmo?» ni «¿quieres que la agende?», tampoco cuando pregunta «¿sí hay disponibilidad?» por la hora que ya pidió y no falta nada. Si aceptó el que esté disponible, el barbero que asigna la herramienta no cuenta como una propuesta distinta.';
+export const CONFIRMACION_APAGADA = `${STEP_3_V1.replace(/^3\. /, '')} ${SIN_CONFIRMACION_FINAL} ${PROPUESTA_DISTINTA}`;
 export const CONFIRMACION_ENCENDIDA = `Antes de escribir, debe existir consentimiento inequívoco para CREAR esa reserva con esos datos. Este negocio pide una confirmación final: con todo completo y la hora validada (servicio, día, hora, barbero y nombre), escribe un resumen en una sola frase y pregunta si la agendas; agenda solo después de un sí en el mensaje actual. Elegir una hora de las que ofreciste no reemplaza este resumen. Si falta el nombre, pídelo antes del resumen. Un sí anterior sigue vigente solo para la misma propuesta; cambiar fecha, hora, servicio, artista solicitado o beneficiario requiere un resumen nuevo. ${PROPUESTA_DISTINTA}`;
 export const MOVER_APAGADA = 'Si el cliente ya dijo qué cita mover y a qué día y hora, y ese horario está libre, muévela sin pedir otra confirmación. Si el horario libre que encontraste es distinto al que pidió (otra hora, otro barbero u otro día), propónlo y espera a que lo acepte.';
 export const MOVER_ENCENDIDA = 'Antes de mover, resume en una frase qué cita se mueve y a qué nuevo horario, y espera un sí en el mensaje actual. Si el horario libre que encontraste es distinto al que pidió, propónlo y espera a que lo acepte.';
+
+/** The final check before each reply (the template's checklist), per mode. */
+export const REVISION_APAGADA = 'Si ya tenía todos los datos para agendar y la hora pedida estaba libre, ¿agendé sin preguntar «¿te la reservo?»?';
+export const REVISION_ENCENDIDA = 'Antes de agendar o mover, ¿escribí el resumen y recibí un sí en el mensaje actual?';
 
 /** The handoff notice (saas-3.6): the first reply of a conversation greets; a complaint gets an apology. */
 export const DISCULPA_QUEJA = 'Lamento mucho lo que pasó.';
@@ -90,6 +101,7 @@ export const CORE_V2: CoreDefinition = Object.freeze({
       `Si la entrada trae presentate, es tu primer mensaje de esta conversación nueva: empieza con un saludo breve y preséntate en una sola línea corta, con tu nombre y el negocio, tomando la presentación de este saludo sin su pregunta final: "${payload.greeting}" En ese mismo mensaje, después de presentarte, responde lo que el cliente pidió. Si el mensaje SOLO saluda, responde: "${payload.greeting}" Si la entrada trae saluda_de_nuevo, el cliente vuelve a esta misma conversación después de un silencio largo: empieza con un saludo breve, con su nombre si lo conoces (por ejemplo "¡Hola de nuevo, Kevin!"), sin volver a presentarte, y en ese mismo mensaje responde lo que pidió. Si la entrada no trae presentate, no te vuelvas a presentar.`,
     confirmacion: ({ payload }: CoreRenderContext) => (payload.confirm_before_booking ? CONFIRMACION_ENCENDIDA : CONFIRMACION_APAGADA),
     confirmacion_mover: ({ payload }: CoreRenderContext) => (payload.confirm_before_booking ? MOVER_ENCENDIDA : MOVER_APAGADA),
+    confirmacion_revision: ({ payload }: CoreRenderContext) => (payload.confirm_before_booking ? REVISION_ENCENDIDA : REVISION_APAGADA),
   }),
 
   /**

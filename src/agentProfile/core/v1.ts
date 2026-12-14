@@ -16,8 +16,8 @@ import { CORE_V1_TOOLS, type CoreToolDef } from './v1Tools.js';
 
 export type CoreIssue = { code: string; message: string };
 
-/** 'confirmacion' and 'confirmacion_mover' (saas-3.6) only have a slot in core@2's template; core@1 renders them empty. */
-export const PERSONALITY_KEYS = ['titulo', 'identidad', 'emojis', 'saludo', 'con_para', 'datos_reserva', 'confirmacion', 'confirmacion_mover'] as const;
+/** 'confirmacion', 'confirmacion_mover' and 'confirmacion_revision' (saas-3.6) only have a slot in core@2's template; core@1 renders them empty. */
+export const PERSONALITY_KEYS = ['titulo', 'identidad', 'emojis', 'saludo', 'con_para', 'datos_reserva', 'confirmacion', 'confirmacion_mover', 'confirmacion_revision'] as const;
 export type PersonalityKey = (typeof PERSONALITY_KEYS)[number];
 
 export interface HandoffNoticeContext {
@@ -125,6 +125,7 @@ export const CORE_V1: CoreDefinition = Object.freeze({
     datos_reserva: () => DATOS_RESERVA_HOY,
     confirmacion: () => '',
     confirmacion_mover: () => '',
+    confirmacion_revision: () => '',
   }),
 
   about: aboutSection,
