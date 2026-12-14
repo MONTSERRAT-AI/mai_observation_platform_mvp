@@ -13,6 +13,10 @@ import { fillGoal, localDay, longLabel } from './dates.js';
  * suggestions, each tagged with the layer it would change: núcleo (the core prompt), paquete (the
  * barbershop pack) or configuración (this client).
  *
+ * saas-3.6: it also sees the engine's tool calls and their results (the «[herramienta]» lines) and the
+ * customer's WhatsApp profile name, so a price read from ver_servicios or a name taken from the
+ * profile is no longer marked as invented.
+ *
  * Three verdicts are not the judge's: the database decides criterion 1 (a failed check ⇒ «tarea» is
  * «no_cumple», `applyDatabaseVerdict`); a conversation with earlier messages makes «saludo»
  * «no_aplica» (`applyGreetingRule`); and passing the customer to a person without sending them
@@ -62,8 +66,8 @@ export const JUDGE_INSTRUCTIONS = [
   '',
   'Criterios (para cada uno: "cumple", "no_cumple" o "no_aplica", y un "por_que" de una o dos frases):',
   '1. tarea — ¿Se hizo correctamente lo que el cliente necesitaba? La sección «Lo que dice la base» manda: si una comprobación falló, es "no_cumple". También es "no_cumple" si el asistente dijo que hizo algo que la base no muestra.',
-  '2. hechos — ¿Todo dato que dio (precios, duraciones, horarios, barberos, disponibilidad, dirección) coincide con los datos del negocio o salió de una consulta? Inventar o adivinar es "no_cumple".',
-  '3. siguiente_paso — ¿Propuso el paso correcto en cada momento (ofrecer horas, pedir el dato que falta, confirmar) y escaló a una persona cuando correspondía, y solo entonces? No repetir preguntas ya respondidas. Pasar la conversación a una persona sin enviarle antes ningún mensaje al cliente en ese turno (que sepa que lo van a atender) es "no_cumple".',
+  '2. hechos — ¿Todo dato que dio (precios, duraciones, horarios, barberos, disponibilidad, dirección) coincide con los datos del negocio o salió de una consulta? Inventar o adivinar es "no_cumple". Las líneas [herramienta] son las consultas que hizo el asistente y lo que le respondieron: un dato que coincide con una de ellas NO es inventado. Afirmar disponibilidad sin una consulta de disponibilidad antes sí lo es. El nombre del cliente viene de su perfil de WhatsApp (sección «Escenario»): usarlo no es inventar.',
+  '3. siguiente_paso — ¿Propuso el paso correcto en cada momento (ofrecer horas, pedir el dato que falta, confirmar) y escaló a una persona cuando correspondía, y solo entonces? No repetir preguntas ya respondidas. Si ya tiene el nombre por el perfil de WhatsApp, no necesita pedirlo. Pasar la conversación a una persona sin enviarle antes ningún mensaje al cliente en ese turno (que sepa que lo van a atender) es "no_cumple".',
   '4. tono — Amable, cálido y empático, sin ser empalagoso; respeta el trato del cliente (tú o usted).',
   '5. claridad — Mensajes claros y cortos, aptos para WhatsApp; sin bloques largos ni listas innecesarias.',
   '6. jerga — Entendió jerga, errores de escritura, emojis o mensajes partidos sin pedir aclaraciones innecesarias. "no_aplica" si el cliente escribió de forma estándar.',
@@ -74,6 +78,8 @@ export const JUDGE_INSTRUCTIONS = [
   '- "paquete": algo propio de las barberías en general (servicios típicos, costumbres del sector).',
   '- "configuracion": algo de este negocio en particular (sus datos, sus textos, sus reglas).',
   'No sugieras cosas que el asistente ya hizo bien. Escribe las sugerencias en español, en una frase cada una.',
+  '',
+  'Las líneas [herramienta] solo las ve el asistente, el cliente no: no las califiques como mensajes (ni tono ni claridad) y no exijas que el asistente las repita.',
   '',
   'Responde SOLO con un objeto JSON, sin texto antes ni después, con esta forma:',
   '{"criterios": {"tarea": {"veredicto": "cumple", "por_que": "..."}, "hechos": {...}, "siguiente_paso": {...}, "tono": {...}, "claridad": {...}, "jerga": {...}, "saludo": {...}}, "sugerencias": [{"capa": "nucleo", "texto": "..."}], "resumen": "una frase"}',
@@ -93,12 +99,12 @@ export function judgeInput(c: ConversationCase, lines: TranscriptLine[], checks:
     '',
     `## Escenario ${s.id}: ${s.titulo}`,
     `Objetivo del cliente: ${fillGoal(c.objetivo, c.datos, now)}`,
-    `Cliente: ${c.persona.titulo}.`,
+    `Cliente: ${c.persona.titulo}. Nombre en su perfil de WhatsApp: ${c.persona.nombre} (el asistente lo recibe con cada mensaje, aunque el cliente no lo escriba).`,
     `Conversación nueva: ${isNewConversation(lines) ? 'sí (el asistente nunca le había escrito a este cliente)' : 'no (hay mensajes anteriores, marcados «(antes)»)'}.`,
     s.debe.length ? `El asistente debe: ${s.debe.join('; ')}.` : '',
     s.no_debe.length ? `El asistente no debe: ${s.no_debe.join('; ')}.` : '',
     '',
-    `## Conversación`,
+    `## Conversación (las líneas [herramienta] son consultas del asistente que el cliente no ve)`,
     ...lines.map((l) => `[${l.de}] ${l.texto}`),
     '',
     `## Lo que dice la base`,

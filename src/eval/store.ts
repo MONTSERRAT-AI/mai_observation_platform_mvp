@@ -139,3 +139,9 @@ export async function latestRunIds(kind: string, n: number): Promise<string[]> {
   const r = await query<{ id: string }>(`SELECT id FROM eval_runs WHERE kind = $1 ORDER BY started_at DESC LIMIT $2`, [kind, n]);
   return r.rows.map((x) => x.id).reverse();
 }
+
+/** saas-3.6: the run's notes (the prompt versions it measured; NULL for the 3.5 runs, which were core@1). */
+export async function runNotesOf(runId: string): Promise<string | null> {
+  const r = await query<{ notes: string | null }>(`SELECT notes FROM eval_runs WHERE id = $1`, [runId]);
+  return r.rows[0]?.notes ?? null;
+}

@@ -10,7 +10,11 @@ import type { ConversationCase } from './fixtures.js';
  * and whether it is done.
  */
 
-export interface TranscriptLine { de: 'cliente' | 'asistente' | 'sistema'; texto: string }
+/** «herramienta» lines (saas-3.6) are the engine's tool calls, for the judge: the customer never sees them. */
+export interface TranscriptLine { de: 'cliente' | 'asistente' | 'sistema' | 'herramienta'; texto: string }
+
+/** What the customer sees: the conversation without the engine's tool calls. */
+export const customerView = (lines: TranscriptLine[]) => lines.filter((l) => l.de !== 'herramienta');
 export interface CustomerTurn { mensajes: string[]; terminar: boolean }
 
 const Out = z.object({ mensajes: z.array(z.string()), terminar: z.boolean() });
@@ -84,7 +88,7 @@ export class SimulatedCustomer {
   async next(lines: TranscriptLine[]): Promise<CustomerTurn> {
     const r = await this.provider.respond({
       instructions: customerInstructions(this.c, this.now),
-      input: [{ role: 'user', content: renderTranscript(lines) }],
+      input: [{ role: 'user', content: renderTranscript(customerView(lines)) }],
       tools: [],
       timeoutMs: 60_000,
       clientId: this.egressClientId,

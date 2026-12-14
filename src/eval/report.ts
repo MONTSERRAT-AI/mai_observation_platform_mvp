@@ -237,3 +237,96 @@ export function renderComparison(r: ComparisonInput): string {
   out.push('🔁 = la conversación tiene algún error que se repite en las dos corridas.', '');
   return out.join('\n');
 }
+
+// ── before / after a prompt change (saas-3.6) ────────────────────────────────────────────────
+
+export interface Side { label: string; runs: StoredConversation[][] }
+
+const doneOf = (rs: StoredConversation[]) => rs.filter((c) => c.status === 'done' && c.verdict && c.variant === 'original');
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+/** Per criterion over all the side's runs: cumple / (cumple + no_cumple). */
+export function criterionRates(side: Side): Record<string, { yes: number; no: number }> {
+  const out: Record<string, { yes: number; no: number }> = {};
+  for (const k of CRITERIA) out[k] = { yes: 0, no: 0 };
+  for (const run of side.runs) for (const c of doneOf(run)) for (const k of CRITERIA) {
+    const v = c.verdict!.criterios[k].veredicto;
+    if (v === 'cumple') out[k].yes++;
+    else if (v === 'no_cumple') out[k].no++;
+  }
+  return out;
+}
+
+/** Per scenario over all the side's runs: approved conversations / evaluated ones. */
+export function scenarioPasses(side: Side): Map<string, { ok: number; n: number }> {
+  const out = new Map<string, { ok: number; n: number }>();
+  for (const run of side.runs) for (const c of doneOf(run)) {
+    const sid = c.caseKey.split(':')[0];
+    const x = out.get(sid) ?? { ok: 0, n: 0 };
+    x.n++;
+    if (passes(c.verdict!)) x.ok++;
+    out.set(sid, x);
+  }
+  return out;
+}
+
+export interface BeforeAfterInput {
+  title: string;
+  before: Side;
+  after: Side;
+  fixtures: Fixtures;
+  /** Notes on how the measurement changed between the sides (judge fixes), printed as is. */
+  caveats?: string[];
+  totalSpentUsd?: number;
+}
+
+export function renderBeforeAfter(r: BeforeAfterInput): string {
+  const titleOf = new Map(r.fixtures.scenarios.map((s) => [s.id, s.titulo]));
+  const out: string[] = [`# ${r.title}`, ''];
+  const line = (s: Side) => {
+    const done = s.runs.flatMap(doneOf);
+    const ok = done.filter((c) => passes(c.verdict!)).length;
+    const okNoGreeting = done.filter((c) => CRITERIA.every((k) => k === 'saludo' || c.verdict!.criterios[k].veredicto !== 'no_cumple')).length;
+    const db = done.filter((c) => c.checks?.ok).length;
+    const cost = s.runs.flat().reduce((a, c) => a + c.costUsd, 0);
+    return `- **${s.label}** (${s.runs.length} corridas): aprobadas ${ok} de ${done.length} (${pct(ok, done.length)}); sin contar el saludo ${okNoGreeting} (${pct(okNoGreeting, done.length)}); tarea en la base ${db} de ${done.length}; ${usd(cost)}.`;
+  };
+  out.push(line(r.before), line(r.after));
+  if (r.totalSpentUsd !== undefined) out.push(`- Gastado en total en la evaluación: ${usd(r.totalSpentUsd)} de 10 USD.`);
+  out.push('');
+  if (r.caveats?.length) out.push('## Qué cambió en la medición', '', ...r.caveats.map((c) => `- ${c}`), '');
+
+  const a = criterionRates(r.before);
+  const b = criterionRates(r.after);
+  out.push('## Por criterio (% cumple, las corridas juntas)', '', `| Criterio | ${r.before.label} | ${r.after.label} | Cambio |`, '|---|---|---|---|');
+  for (const k of CRITERIA) {
+    const pa = a[k].yes + a[k].no ? Math.round((a[k].yes / (a[k].yes + a[k].no)) * 100) : null;
+    const pb = b[k].yes + b[k].no ? Math.round((b[k].yes / (b[k].yes + b[k].no)) * 100) : null;
+    out.push(`| ${CRITERION_LABEL[k]} | ${pa ?? '—'} % (${a[k].no} no cumple) | ${pb ?? '—'} % (${b[k].no} no cumple) | ${pa !== null && pb !== null ? `${signed(pb - pa)} pts` : '—'} |`);
+  }
+  out.push('');
+
+  const sa = scenarioPasses(r.before);
+  const sb = scenarioPasses(r.after);
+  out.push('## Por escenario (conversaciones aprobadas)', '', `| Escenario | ${r.before.label} | ${r.after.label} | Cambio |`, '|---|---|---|---|');
+  for (const sid of [...new Set([...sa.keys(), ...sb.keys()])].sort()) {
+    const x = sa.get(sid) ?? { ok: 0, n: 0 };
+    const y = sb.get(sid) ?? { ok: 0, n: 0 };
+    out.push(`| ${sid} ${cell(titleOf.get(sid) ?? '')} | ${x.ok} de ${x.n} | ${y.ok} de ${y.n} | ${signed(y.ok - x.ok)} |`);
+  }
+  out.push('');
+
+  if (r.after.runs.length === 2) {
+    const { repeated } = compareRuns(r.after.runs[0], r.after.runs[1]);
+    out.push(`## Problemas que quedan (se repiten en las dos corridas de «${r.after.label}») (${repeated.length})`, '');
+    if (!repeated.length) out.push('Ninguno.', '');
+    const groups = new Map<string, ComparedError[]>();
+    for (const e of repeated) groups.set(e.label, [...(groups.get(e.label) ?? []), e]);
+    for (const [label, es] of [...groups.entries()].sort((p, q) => q[1].length - p[1].length)) {
+      out.push(`### ${label} (${es.length})`, '');
+      for (const e of es) out.push(`- **${e.caseKey}** ${cell(titleOf.get(e.caseKey.split(':')[0]) ?? '')}: ${e.reasons.map(cell).join(' / ')}`);
+      out.push('');
+    }
+  }
+  return out.join('\n');
+}

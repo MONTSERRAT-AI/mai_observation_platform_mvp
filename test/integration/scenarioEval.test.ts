@@ -73,13 +73,14 @@ test('a booking conversation: the burst is ONE engine turn, the real tool writes
     { text: '¡Con gusto, te esperamos!' },
   ]);
   const judge = judgeAllGood();
+  const cust = customer(
+    { mensajes: ['hola', 'quiero un corte', 'con Tomás el jueves'], terminar: false },
+    { mensajes: ['a las 4 de la tarde'], terminar: false },
+    { mensajes: ['gracias'], terminar: true },
+  );
   const providers: EvalProviders = {
     engine,
-    customer: customer(
-      { mensajes: ['hola', 'quiero un corte', 'con Tomás el jueves'], terminar: false },
-      { mensajes: ['a las 4 de la tarde'], terminar: false },
-      { mensajes: ['gracias'], terminar: true },
-    ),
+    customer: cust,
     judge,
   };
   const r = await runConversation(c, providers);
@@ -94,6 +95,13 @@ test('a booking conversation: the burst is ONE engine turn, the real tool writes
   assert.equal(r.verdict?.criterios.tarea.veredicto, 'cumple');
   assert.equal(judge.requests.length, 1, 'one judge call per conversation');
   assert.match(userText(judge.requests[0]), /OK cita_nueva/);
+  // saas-3.6: the judge sees the tool call (before the reply it led to) and the profile name; the customer never does.
+  const toolAt = r.transcript.findIndex((l) => l.de === 'herramienta' && l.texto.startsWith('agendar_cita('));
+  assert.ok(toolAt > 0, JSON.stringify(r.transcript));
+  assert.match(r.transcript[toolAt + 1].texto, /^Listo, quedó/);
+  assert.match(userText(judge.requests[0]), /\[herramienta\] agendar_cita\(/);
+  assert.match(userText(judge.requests[0]), new RegExp(`perfil de WhatsApp: ${c.persona.nombre}`));
+  for (const req of cust.requests) assert.doesNotMatch(userText(req), /agendar_cita|herramienta/);
   assert.ok(r.cost.engine > 0 && r.cost.customer > 0 && r.cost.judge > 0);
   assert.equal(await evalTenants(), tenantsBefore, 'the conversation\'s tenant is dropped');
 });
@@ -109,7 +117,11 @@ test('the reminder «Confirmo»: the tap is deferred to the engine, which confir
   assert.equal(r.status, 'done', r.error ?? '');
   assert.equal(r.nativeButtonQueued, false, 'the known gap: a native button opens no turn');
   assert.ok(r.checks?.results.find((x) => x.tipo === 'confirmada')?.ok, JSON.stringify(r.checks?.results));
-  assert.match(r.transcript.map((l) => l.texto).join('\n'), /\(antes\)/, 'the seeded reminder is part of what the judge reads');
+  assert.match(r.transcript.map((l) => l.texto).join('\n'), /\(antes\)/, 'the seeded reminder is part of what the judge reads');  // saas-3.6: the tap reaches the engine (relayed as n8n's namespace would be), which sends the fixed confirmation.
+  const tapAt = r.transcript.findIndex((l) => l.texto.startsWith('[toca el botón'));
+  assert.match(r.transcript[tapAt + 1]?.texto ?? '', /^reminder_tap\(\) → .*"fixed_reply"/, JSON.stringify(r.transcript));
+  assert.equal(r.transcript[tapAt + 2]?.de, 'asistente', JSON.stringify(r.transcript));
+  assert.match(r.transcript[tapAt + 2].texto, /Te esperamos/);
 });
 
 test('an escalation ends the conversation; a failed database check overrides the judge', async () => {
