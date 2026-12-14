@@ -10,6 +10,7 @@ import { engineEscalationMailer, escalateConversation } from '../../src/engine/e
 import { claimNextTurn, closeTurn, confirmBeforeOutput, enqueueInbound, renewLease, sweepExpiredLeases, whoAnswersNow, type ClaimedTurn } from '../../src/engine/queue.js';
 import type { AgentResult, ReplySender, SendResult, TurnAgent, TurnContext } from '../../src/engine/agent.js';
 import { ENGINE_RULES } from '../../src/engine/rules.js';
+import { DEFAULT_HANDOFF_NOTICE } from '../../src/agentProfile/core/v1.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from './fixtures.js';
 
 /**
@@ -445,7 +446,7 @@ test('a client on n8n: its turns are never taken (not in the engine\'s list), an
   assert.equal(sender.sent.length, 0);
 });
 
-test('the turn\'s own escalation: as in n8n (its last check reads pending), nothing is sent and the turn ends «escalated»', async () => {
+test('saas-3.6 no silent handoff: a reply that already says a person continues (escalated) is the handoff notice; the turn ends «escalated»', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
   const { conversationId, turnId } = await queued(c, clock);
@@ -456,9 +457,66 @@ test('the turn\'s own escalation: as in n8n (its last check reads pending), noth
     return { kind: 'reply', text: 'Te paso con el equipo', escalated: true, contextMessageIds: ctx.turn.inboundMessageIds };
   } };
   await runOnce(runtime(c, clock, { agent, sender }));
-  assert.equal(sender.sent.length, 0);
-  assert.equal((await turnRow(turnId)).status, 'escalated');
+  assert.deepEqual(sender.sent.map((x) => x.text), ['Te paso con el equipo']);
+  const row = await turnRow(turnId);
+  assert.equal(row.status, 'escalated');
+  assert.ok(row.reply_message_id, 'the notice is the turn\'s reply');
   assert.deepEqual(await lastTransition(conversationId), { to_mode: 'pending', source: 'workflow', reason_code: 'user_requested', detail: 'Pide hablar con una persona' });
+  const step = (await query<{ payload: any }>(`SELECT payload FROM agent_turn_steps WHERE turn_id = $1 AND kind = 'send'`, [turnId])).rows[0];
+  assert.equal(step.payload.handoff_notice, true);
+});
+
+test('saas-3.6 no silent handoff: the bot\'s escalation tool (no_reply) → the default notice, then the turn ends; never when a person already took it, nor when no escalation happened', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  // 1) escalated by the bot's tool: the core@1 default notice (this client has no published configuration).
+  const a = await queued(c, clock);
+  clock.advance(7_000);
+  const sender = recordingSender(c);
+  const escalating: TurnAgent = { async run(ctx) {
+    await escalateConversation({ tenantId: c.tenantId, clientId: c.clientId, conversationId: ctx.turn.conversationId, reasonCode: 'queja', detail: 'Reclamo', source: 'workflow' }, { sendEmail: engineEscalationMailer });
+    return { kind: 'no_reply', escalated: true, contextMessageIds: [] };
+  } };
+  await runOnce(runtime(c, clock, { agent: escalating, sender }));
+  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE]);
+  assert.equal((await turnRow(a.turnId)).status, 'escalated');
+  assert.ok((await turnRow(a.turnId)).reply_message_id);
+
+  // 2) a person took the conversation in the meantime ('human'): nothing is sent.
+  const b = await queued(c, clock);
+  clock.advance(7_000);
+  const taken: TurnAgent = { async run(ctx) {
+    await escalateConversation({ tenantId: c.tenantId, clientId: c.clientId, conversationId: ctx.turn.conversationId, reasonCode: 'queja', detail: null, source: 'workflow' }, { sendEmail: engineEscalationMailer });
+    await query(`UPDATE conversations SET mode = 'human' WHERE id = $1`, [ctx.turn.conversationId]);
+    return { kind: 'no_reply', escalated: true, contextMessageIds: [] };
+  } };
+  const sender2 = recordingSender(c);
+  await runOnce(runtime(c, clock, { agent: taken, sender: sender2 }));
+  assert.equal(sender2.sent.length, 0);
+  assert.equal((await turnRow(b.turnId)).status, 'escalated');
+
+  // 3) the agent claims an escalation but the conversation is still the bot's: no notice (it would lie).
+  const d = await queued(c, clock);
+  clock.advance(7_000);
+  const sender3 = recordingSender(c);
+  await runOnce(runtime(c, clock, { agent: fixedAgent({ kind: 'no_reply', escalated: true }), sender: sender3 }));
+  assert.equal(sender3.sent.length, 0);
+  assert.equal((await convRow(d.conversationId)).mode, 'bot');
+
+  // 4) draft mode: the notice is recorded in the turn, never sent.
+  const sh = await setup({ mode: 'shadow' });
+  const sClock = new ManualClock(Date.now());
+  const e = await queued(sh, sClock, { kind: 'shadow' });
+  sClock.advance(7_000);
+  const sender4 = recordingSender(sh);
+  const escalatingSh: TurnAgent = { async run(ctx) {
+    await escalateConversation({ tenantId: sh.tenantId, clientId: sh.clientId, conversationId: ctx.turn.conversationId, reasonCode: 'queja', detail: null, source: 'workflow' }, { sendEmail: engineEscalationMailer });
+    return { kind: 'no_reply', escalated: true, contextMessageIds: [] };
+  } };
+  await runOnce(runtime(sh, sClock, { agent: escalatingSh, sender: sender4 }));
+  assert.equal(sender4.sent.length, 0);
+  const draft = (await query<{ payload: any }>(`SELECT payload FROM agent_turn_steps WHERE turn_id = $1 AND kind = 'send'`, [e.turnId])).rows[0];
+  assert.deepEqual(draft.payload, { mode: 'draft', text: DEFAULT_HANDOFF_NOTICE, handoff_notice: true });
 });
 
 // ── output modes ────────────────────────────────────────────────────────────────────────────────
@@ -526,7 +584,7 @@ test('without an agent (the 3.4a service) the engine takes no turn at all', asyn
 
 // ── D1, D2, D12 ─────────────────────────────────────────────────────────────────────────────────
 
-test('D1: a message older than 60 minutes goes to a person with the note, an alert fires, the bot says nothing', async () => {
+test('D1: a message older than 60 minutes goes to a person with the note, an alert fires, the customer gets only the handoff notice', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
   const { conversationId, turnId } = await queued(c, clock, { occurredAt: new Date(clock.now().getTime() - 61 * 60_000) });
@@ -535,7 +593,7 @@ test('D1: a message older than 60 minutes goes to a person with the note, an ale
   const sender = recordingSender(c);
   await runOnce(runtime(c, clock, { agent, sender }));
   assert.equal(agent.calls, 0);
-  assert.equal(sender.sent.length, 0);
+  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE], 'saas-3.6: no silent handoff');
   assert.equal((await turnRow(turnId)).status, 'stale');
   const tr = await lastTransition(conversationId);
   assert.deepEqual([tr.to_mode, tr.source, tr.reason_code], ['pending', 'platform_rule', 'respuesta_tardia']);
@@ -543,14 +601,14 @@ test('D1: a message older than 60 minutes goes to a person with the note, an ale
   assert.equal((await alerts(c, 'turn_stale')).length, 1);
 });
 
-test('D2: the model failed after its retries → nothing to the customer, a person takes it, alerts (rate-limit burst counted)', async () => {
+test('D2: the model failed after its retries → a person takes it, the customer gets only the handoff notice, alerts (rate-limit burst counted)', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
   const { conversationId, turnId } = await queued(c, clock);
   clock.advance(7_000);
   const sender = recordingSender(c);
   await runOnce(runtime(c, clock, { sender, agent: fixedAgent({ kind: 'failed', code: 'openai_429', rateLimited: true }) }));
-  assert.equal(sender.sent.length, 0);
+  assert.deepEqual(sender.sent.map((x) => x.text), [DEFAULT_HANDOFF_NOTICE], 'saas-3.6: no silent handoff');
   assert.deepEqual([(await turnRow(turnId)).status, (await turnRow(turnId)).error_code], ['failed', 'openai_429']);
   assert.equal((await lastTransition(conversationId)).reason_code, 'error_tecnico');
   assert.equal((await alerts(c, 'turn_failed')).length, 1);

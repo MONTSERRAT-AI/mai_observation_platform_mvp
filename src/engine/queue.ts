@@ -217,7 +217,7 @@ export async function leaseHeld(turn: Pick<ClaimedTurn, 'id' | 'tenantId' | 'cli
  * the conversation row is locked (FOR UPDATE) — transitionMode takes the same lock, so a person
  * taking the conversation and the engine's last check are serialized.
  */
-export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'clientId' | 'conversationId' | 'kind'>, db?: Runner, lock = false, env: NodeJS.ProcessEnv = process.env): Promise<WhoAnswers> {
+export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'clientId' | 'conversationId' | 'kind'>, db?: Runner, lock = false, env: NodeJS.ProcessEnv = process.env, expectMode: 'bot' | 'pending' = 'bot'): Promise<WhoAnswers> {
   let conversationMode: string | null = null;
   let owned: boolean | null = null;
   let switchMode: string | null = null;
@@ -234,7 +234,7 @@ export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'client
   } catch {
     return { ok: false, code: 'unreadable' };
   }
-  return whoAnswersGate({ kind: turn.kind, owned, conversationMode, switchMode, engineAvailable });
+  return whoAnswersGate({ kind: turn.kind, owned, conversationMode, switchMode, engineAvailable, expectMode });
 }
 
 // ── R6 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -317,6 +317,38 @@ export async function confirmBeforeOutput(input: ConfirmInput): Promise<ConfirmO
           [turn.id, turn.tenantId, turn.clientId, turn.leaseToken]);
         return { ...decision, status: 'sending' };
     }
+  });
+}
+
+export type HandoffNoticeDecision = 'send' | 'drafted' | 'skip' | 'lost_lease';
+
+/**
+ * saas-3.6 — the confirmation point of the HANDOFF NOTICE (the «una persona del equipo sigue» text
+ * after an escalation), in one transaction with the conversation row locked:
+ *   lease still ours → the conversation is exactly 'pending' (escalated, nobody took it: a person
+ *   handling it — 'human' — or an escalation that did not happen — still 'bot' — means no notice),
+ *   the owner and the switch as in R5 → then
+ *   - send mode: status 'sending' (never retried after a crash, §6.3); the caller sends and closes the
+ *     turn with its own status (escalated, stale, capped, failed);
+ *   - draft mode: the notice goes into a 'send' step marked draft; the caller closes the turn.
+ * A newer customer text does not supersede the notice: the next turn would not answer (the
+ * conversation is a person's now), so the notice is the last thing the bot says.
+ */
+export async function prepareHandoffNotice(input: { turn: ClaimedTurn; now: Date; text: string; nextSeq: number; env?: NodeJS.ProcessEnv }): Promise<HandoffNoticeDecision> {
+  const { turn } = input;
+  return withTransaction(async (db) => {
+    const who = await whoAnswersNow(turn, db, true, input.env, 'pending');
+    const held = await leaseHeld(turn, db, true);
+    if (!held) return 'lost_lease';
+    if (!who.ok) return 'skip';
+    if (turn.outputMode === 'draft') {
+      await appendStep({ tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: input.nextSeq, kind: 'send', name: 'draft',
+        startedAt: input.now, durationMs: 0, ok: true, payload: { mode: 'draft', text: input.text, handoff_notice: true } }, db);
+      return 'drafted';
+    }
+    await db.query(`UPDATE agent_turns SET status = 'sending' WHERE id = $1 AND tenant_id = $2 AND client_id = $3 AND lease_token = $4`,
+      [turn.id, turn.tenantId, turn.clientId, turn.leaseToken]);
+    return 'send';
   });
 }
 

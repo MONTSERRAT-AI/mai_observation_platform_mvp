@@ -41,7 +41,16 @@ export interface CoreDefinition {
   tools: readonly CoreToolDef[];
   /** The example staff name the slot ⟦ejemplo_herramienta⟧ takes. */
   toolExample(payload: ProfilePayload): string;
+  /** saas-3.6: the text the engine sends when it hands the conversation to a person. */
+  handoffNotice(payload: ProfilePayload): string;
 }
+
+/**
+ * saas-3.6: the default handoff notice (operator 2026-12-13, same text in every core; neither «tú» nor
+ * «usted»). It promises no immediacy and that nobody has written yet
+ * (core: «No prometas atención inmediata ni que alguien ya lo contactó»).
+ */
+export const DEFAULT_HANDOFF_NOTICE = 'Listo, una persona del equipo sigue con esta conversación por aquí apenas pueda.';
 
 function legacy(payload: ProfilePayload) {
   if (!payload.legacy_overrides) throw new Error('core@1 needs legacy_overrides');
@@ -113,5 +122,9 @@ export const CORE_V1: CoreDefinition = Object.freeze({
   toolExample(payload: ProfilePayload): string {
     const l = legacy(payload);
     return l.ejemplo_profesional_herramienta ?? l.ejemplos_profesionales[0];
+  },
+
+  handoffNotice(payload: ProfilePayload): string {
+    return payload.handoff_message ?? DEFAULT_HANDOFF_NOTICE;
   },
 });

@@ -113,12 +113,18 @@ export function whoAnswersGate(input: {
   conversationMode: string | null;
   switchMode: string | null;
   engineAvailable: boolean | null;
+  /**
+   * saas-3.6: the mode the conversation must be in. 'bot' for every answer; 'pending' only for the
+   * handoff notice — the conversation was just escalated and nobody took it yet. 'human' (a person
+   * is handling it) never passes.
+   */
+  expectMode?: 'bot' | 'pending';
 }): WhoAnswers {
   if (input.owned === null || input.conversationMode === null || (input.kind !== 'replay' && (input.switchMode === null || input.engineAvailable === null))) {
     return { ok: false, code: 'unreadable' };
   }
   if (!input.owned) return { ok: false, code: 'not_owner' };
-  if (input.conversationMode !== 'bot') return { ok: false, code: 'not_bot' };
+  if (input.conversationMode !== (input.expectMode ?? 'bot')) return { ok: false, code: 'not_bot' };
   if (input.kind === 'replay') return { ok: true };
   const expected = input.kind === 'shadow' ? 'shadow' : 'mai';
   if (input.switchMode !== expected) return { ok: false, code: 'switch_off' };
