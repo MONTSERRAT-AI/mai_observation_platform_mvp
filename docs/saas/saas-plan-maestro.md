@@ -237,6 +237,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - El arnés ya informaba mal los turnos: comparaba con una foto tomada después de encolar el turno actual, así que nunca veía sus herramientas ni un final sin respuesta. Arreglado.
   - La copia del cliente de prueba en la evaluación tiene un «concepto» neutro (el publicado dice «las citas no se atienden», para quien escriba al número de prueba). E20: el cliente ya no pide una cita normal.
   - Cada corrida guarda en `eval_runs.notes` las versiones que midió; `report --before … --after …` compara por criterio y por escenario y lista lo que se repite.
+  - `run --core core@1|core@2` (por defecto núcleo@2): el «antes» de la comparación es una corrida nueva de núcleo@1 con el arnés y el juez corregidos, no las corridas de la 3.5 (operador, 2026-12-14). Así la diferencia es solo el prompt; los arreglos del motor (PR 1) están en las dos partes.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 

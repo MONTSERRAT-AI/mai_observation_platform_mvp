@@ -1,7 +1,7 @@
 import { query } from '../db/client.js';
 import type { ModelProvider, ModelRequest, ModelResponse } from '../engine/provider.js';
 import { ENGINE_TEST_CLIENTS_VAR } from '../assistant/mode.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD } from '../agentProfile/testClientV1.js';
 import { evaluateChecks, readSnapshot, type CheckReport } from './checks.js';
 import { BudgetBrake, callCostUsd, type CostRole } from './cost.js';
 import { SimulatedCustomer, type TranscriptLine } from './customer.js';
@@ -9,7 +9,7 @@ import { EvalDriver, type DeliveryResult } from './driver.js';
 import { toolLine } from './toolTrace.js';
 import type { ConversationCase } from './fixtures.js';
 import { HANDOFF_LINE, Judge, type BusinessFacts, type JudgeOut } from './judge.js';
-import { dropEvalTenant, seedEvalBusiness, seedScenario, switchToMai } from './seed.js';
+import { DEFAULT_EVAL_PROMPT, EVAL_PROMPTS, dropEvalTenant, seedEvalBusiness, seedScenario, switchToMai, type EvalPromptName } from './seed.js';
 import { finishRun, recordSpend, saveConversation, startRun, totalSpentUsd, type StoredConversation } from './store.js';
 import { FLAWS, caught } from './calibration.js';
 
@@ -60,7 +60,7 @@ export function allowEngineClient(clientId: string, env: NodeJS.ProcessEnv = pro
 }
 
 /** saas-3.6: which prompt the run measured, kept in eval_runs.notes (the before/after report reads it). */
-export const runNotes = () => `${TEST_CLIENT_VERSIONS.core} ${TEST_CLIENT_VERSIONS.pack}`;
+export const runNotes = (prompt: EvalPromptName = DEFAULT_EVAL_PROMPT) => `${EVAL_PROMPTS[prompt].versions.core} ${EVAL_PROMPTS[prompt].versions.pack}`;
 
 export function businessFacts(): BusinessFacts {
   const p = TEST_CLIENT_V2_PAYLOAD as unknown as { assistant_name?: string; legacy_overrides?: { direccion_sede?: string } };
@@ -107,7 +107,7 @@ async function seededHistory(tenantId: string, namespace: string, waId: string):
 }
 
 /** One conversation of the matrix, from a fresh tenant to its verdict. Never throws: errors are a result. */
-export async function runConversation(c: ConversationCase, providers: EvalProviders, sink: SpendSink = () => {}): Promise<ConversationResult> {
+export async function runConversation(c: ConversationCase, providers: EvalProviders, sink: SpendSink = () => {}, prompt: EvalPromptName = DEFAULT_EVAL_PROMPT): Promise<ConversationResult> {
   const cost: Record<CostRole, number> = { engine: 0, customer: 0, judge: 0 };
   const meter: SpendSink = (role, model, usd) => { cost[role] += usd; sink(role, model, usd); };
   const startedAt = new Date();
@@ -121,7 +121,7 @@ export async function runConversation(c: ConversationCase, providers: EvalProvid
   let revoke: (() => void) | null = null;
   let driver: EvalDriver | null = null;
   try {
-    const b = await seedEvalBusiness();
+    const b = await seedEvalBusiness(EVAL_PROMPTS[prompt]);
     tenantId = b.tenantId;
     revoke = allowEngineClient(b.clientId);
     await switchToMai(b);
@@ -196,10 +196,11 @@ export async function runCases(
   cases: ConversationCase[],
   kind: 'pilot' | 'full' | 'subset',
   providers: EvalProviders,
-  opts: { capUsd: number; parallel?: number; log?: (line: string) => void },
+  opts: { capUsd: number; parallel?: number; log?: (line: string) => void; prompt?: EvalPromptName },
 ): Promise<RunSummary> {
   const log = opts.log ?? (() => {});
-  const runId = await startRun(kind, runNotes());
+  const prompt = opts.prompt ?? DEFAULT_EVAL_PROMPT;
+  const runId = await startRun(kind, runNotes(prompt));
   const spentBeforeUsd = await totalSpentUsd();
   const brake = new BudgetBrake(spentBeforeUsd, opts.capUsd);
   const observed: number[] = [];
@@ -224,7 +225,7 @@ export async function runCases(
       const r = await runConversation(c, providers, (role, model, usd) => {
         brake.add(usd);
         writes.push(recordSpend(runId, c.key, role, model, usd));
-      });
+      }, prompt);
       reserved -= expected;
       const total = r.cost.engine + r.cost.customer + r.cost.judge;
       if (r.status === 'done') observed.push(total);

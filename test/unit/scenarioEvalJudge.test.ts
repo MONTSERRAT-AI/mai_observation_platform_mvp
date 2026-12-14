@@ -88,3 +88,22 @@ test('before/after: per criterion and per scenario over both runs, and what stil
   assert.match(md, /- \*\*E14:P2\*\* .*por tono/);
   assert.match(md, /El juez ahora ve las herramientas\./);
 });
+
+test('eval prompts: core@1 baseline (tú, barberia@1) and core@2, both with the eval concept and accepted by their core', async () => {
+  const { EVAL_PROMPTS, DEFAULT_EVAL_PROMPT, isEvalPromptName } = await import('../../src/eval/seed.js');
+  const { CORES, PACKS } = await import('../../src/agentProfile/registry.js');
+  assert.equal(DEFAULT_EVAL_PROMPT, 'core@2');
+  assert.deepEqual(EVAL_PROMPTS['core@1'].versions, { core: 'core@1', pack: 'barberia@1' });
+  assert.deepEqual(EVAL_PROMPTS['core@2'].versions, { core: 'core@2', pack: 'barberia@2' });
+  assert.equal(EVAL_PROMPTS['core@1'].payload.address_form, 'tu');
+  assert.equal(EVAL_PROMPTS['core@2'].payload.address_form, 'espejo');
+  for (const name of ['core@1', 'core@2'] as const) {
+    const p = EVAL_PROMPTS[name];
+    assert.equal(p.payload.about.concepto, EVAL_CONCEPTO);
+    assert.equal(profilePayloadSchema.safeParse(p.payload).success, true);
+    const core = CORES[p.versions.core as keyof typeof CORES];
+    const pack = PACKS[p.versions.pack as keyof typeof PACKS];
+    assert.deepEqual(core.support(p.payload, { activeSites: 1, pack }), [], name);
+  }
+  assert.equal(isEvalPromptName('core@3'), false);
+});

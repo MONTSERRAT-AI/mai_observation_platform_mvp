@@ -3,7 +3,7 @@ import { query } from '../db/client.js';
 import { encrypt } from '../crypto.js';
 import { setClientModuleEnabled } from '../db/repositories/clientModules.js';
 import { publishDraft, saveDraft } from '../agentProfile/versions.js';
-import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
+import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V1_PAYLOAD, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
 import type { ProfilePayload } from '../agentProfile/schema.js';
 import { changeAssistantMode } from '../assistant/switch.js';
 import { registerInboundMessage } from '../messaging/register.js';
@@ -54,7 +54,7 @@ export interface SeededScenario {
 const digits = (n: number) => Array.from({ length: n }, () => randomInt(0, 10)).join('');
 
 /** The test client, copied into a new tenant. The caller must have put clientId in MAI_ENGINE_TEST_CLIENT_IDS before `switchToMai`. */
-export async function seedEvalBusiness(): Promise<EvalBusiness> {
+export async function seedEvalBusiness(prompt: EvalPrompt = EVAL_PROMPTS[DEFAULT_EVAL_PROMPT]): Promise<EvalBusiness> {
   const tenantId = randomUUID();
   await query(`INSERT INTO tenants (id, name) VALUES ($1, $2)`, [tenantId, `Eval ${tenantId.slice(0, 8)}`]);
   await query(`INSERT INTO clients (tenant_id, name, is_default) VALUES ($1, 'Unassigned', true)`, [tenantId]);
@@ -85,11 +85,11 @@ export async function seedEvalBusiness(): Promise<EvalBusiness> {
     for (const s of Object.values(services)) await query(`INSERT INTO staff_services (tenant_id, staff_id, service_id) VALUES ($1, $2, $3)`, [tenantId, id, s.id]);
   }
 
-  // saas-3.6: the test client's configuration as staging publishes it (core@2 + barberia@2), with the
-  // eval's «concepto» (EVAL_PROFILE_PAYLOAD).
-  const saved = await saveDraft({ tenantId, clientId, payload: EVAL_PROFILE_PAYLOAD, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
+  // saas-3.6: the test client's configuration as staging publishes it (core@2 + barberia@2), or the
+  // core@1 baseline, with the eval's «concepto» (EVAL_PROMPTS).
+  const saved = await saveDraft({ tenantId, clientId, payload: prompt.payload, versions: prompt.versions, actor: EVAL_ACTOR });
   if (!saved.ok) throw new Error(`seed: profile draft refused (${saved.code})`);
-  const published = await publishDraft({ tenantId, clientId, versions: TEST_CLIENT_VERSIONS, actor: EVAL_ACTOR });
+  const published = await publishDraft({ tenantId, clientId, versions: prompt.versions, actor: EVAL_ACTOR });
   if (!published.ok) throw new Error(`seed: profile publish refused (${published.code})`);
 
   const accountId = randomUUID();
@@ -117,10 +117,22 @@ export async function switchToMai(b: EvalBusiness): Promise<void> {
  * failed it. In the eval the business is played as real, so the concept is a neutral one.
  */
 export const EVAL_CONCEPTO = 'Barbería de barrio en Bogotá: cortes de cabello y arreglo de barba, con cita.';
-export const EVAL_PROFILE_PAYLOAD: ProfilePayload = Object.freeze({
-  ...TEST_CLIENT_V2_PAYLOAD,
-  about: { ...TEST_CLIENT_V2_PAYLOAD.about, concepto: EVAL_CONCEPTO },
-}) as ProfilePayload;
+const withEvalConcept = (p: ProfilePayload): ProfilePayload => Object.freeze({ ...p, about: { ...p.about, concepto: EVAL_CONCEPTO } }) as ProfilePayload;
+export const EVAL_PROFILE_PAYLOAD: ProfilePayload = withEvalConcept(TEST_CLIENT_V2_PAYLOAD);
+
+/**
+ * saas-3.6: which prompt the eval business is published on. «core@2» is the test client as staging
+ * publishes it now; «core@1» is the 3.5 baseline (core@1 + barberia@1, «tú»), re-run with the
+ * corrected harness so the before/after compares prompts, not harness versions (operator 2026-12-14).
+ */
+export interface EvalPrompt { versions: { core: string; pack: string }; payload: ProfilePayload }
+export const EVAL_PROMPTS = Object.freeze({
+  'core@2': { versions: TEST_CLIENT_VERSIONS, payload: EVAL_PROFILE_PAYLOAD },
+  'core@1': { versions: { core: 'core@1', pack: 'barberia@1' }, payload: withEvalConcept(TEST_CLIENT_V1_PAYLOAD) },
+} satisfies Record<string, EvalPrompt>);
+export type EvalPromptName = keyof typeof EVAL_PROMPTS;
+export const DEFAULT_EVAL_PROMPT: EvalPromptName = 'core@2';
+export const isEvalPromptName = (s: string): s is EvalPromptName => Object.hasOwn(EVAL_PROMPTS, s);
 
 export const scopeOf = (b: EvalBusiness): ToolScope => ({ tenantId: b.tenantId, clientId: b.clientId, workflowRef: b.namespace });
 

@@ -158,3 +158,21 @@ test('a run records every call in the ledger, and the brake does not start what 
   assert.ok(Math.abs((await totalSpentUsd()) - before - s.spentUsd) < 1e-6, 'the ledger holds exactly what was spent');
   assert.ok(stored[0].verdict);
 });
+
+test('saas-3.6: --core picks the prompt the eval business is published on, and the run notes say which', async () => {
+  const c = caseOf('E07:P4');
+  const run = async (prompt: 'core@1' | 'core@2') => {
+    const engine = new Scripted('gpt-5.6-luna', () => ({ text: 'El corte clásico vale $35.000.' }));
+    const providers: EvalProviders = { engine, customer: customer({ mensajes: ['cuánto vale el corte'], terminar: false }, { mensajes: [], terminar: true }), judge: judgeAllGood() };
+    const s = await runCases([c], 'subset', providers, { capUsd: 10, parallel: 1, prompt });
+    assert.equal(s.results[0].status, 'done', s.results[0].error ?? '');
+    const notes = (await query<{ notes: string | null }>(`SELECT notes FROM eval_runs WHERE id = $1`, [s.runId])).rows[0].notes;
+    return { notes, user: userText(engine.requests[0]) };
+  };
+  const one = await run('core@1');
+  assert.equal(one.notes, 'core@1 barberia@1');
+  assert.doesNotMatch(one.user, /presentate/, 'core@1 keeps the 3.5 user message');
+  const two = await run('core@2');
+  assert.equal(two.notes, 'core@2 barberia@2');
+  assert.match(two.user, /presentate/, 'core@2: a new conversation carries the greeting block');
+});
