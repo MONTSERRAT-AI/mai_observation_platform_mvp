@@ -534,3 +534,63 @@ test('saas-3.6 in draft a promise is only logged (simulated): no escalation, the
   assert.equal((await turnRow(turnId)).status, 'drafted');
   assert.equal((await stepsOf(turnId)).find((s) => s.name === 'handoff_promise')?.payload.simulated, true);
 });
+
+// ── saas-3.6 cancelling is an engine rule (src/engine/cancelGuard.ts) ──────────────────────────
+
+const cancelArgs = (c: ToolCtx, time: string) => ({ dia: day(c, 0), hora: time, motivo: '' });
+const toolOutput = (req: ModelRequest) => req.input.filter((i) => (i as { type?: string }).type === 'function_call_output').map((i) => JSON.parse((i as { output: string }).output));
+
+test('saas-3.6 cancel without a previous question (3.5 E10:P2): the engine does not cancel; the model reads confirmation_required with the question', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const appt = await book(c, '10:00');
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '10:00') }] },
+    { text: '¿Confirmas que cancelo tu cita del miércoles a las 10:00 a. m.?' },
+  ]);
+  const { turnId } = await register(c, 'Cancela mi cita del miércoles a las 10, porfa');
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+
+  assert.equal(await statusOf(appt), 'scheduled', 'nothing was cancelled (send mode: writes would execute)');
+  const step = (await stepsOf(turnId)).find((s) => s.name === 'cancelar_cita');
+  assert.equal(step?.ok, false);
+  assert.equal(step?.error_code, 'confirmation_required');
+  const [out] = toolOutput(model.requests[1]);
+  assert.equal(out.error.code, 'confirmation_required');
+  assert.equal(out.motivo_rechazo, 'no_previous_question');
+  assert.match(out.error.pregunta_sugerida, /^¿Confirmas que cancelo tu cita de Haircut del .+ a las 10:00/);
+});
+
+test('saas-3.6 cancel after the bot asked for THAT appointment and the customer said yes: cancelled', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const appt = await book(c, '10:00');
+  await registerBot(c, '¿Confirmas que cancelo tu cita de Haircut del miércoles a las 10:00 a. m.?');
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '10:00') }] },
+    { text: 'Listo, tu cita quedó cancelada.' },
+  ]);
+  await register(c, 'Sí, porfa');
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal(await statusOf(appt), 'cancelled');
+});
+
+test('saas-3.6 cancel refused when the question was about another appointment, or the answer is not a yes (draft: the rule runs before the simulation)', async () => {
+  const c = await setup();
+  const clock = new ManualClock(Date.now());
+  const ten = await book(c, '10:00');
+  const eleven = await book(c, '11:00');
+  await registerBot(c, '¿Confirmas que cancelo tu cita del miércoles a las 11:00 a. m.?');
+  const m1 = new ScriptedModel([{ calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '10:00') }] }, { text: '¿Cuál cita quieres cancelar?' }]);
+  await register(c, 'Sí');
+  await runDue(runtime(c, clock, m1), clock);
+  assert.equal(toolOutput(m1.requests[1])[0].motivo_rechazo, 'not_this_appointment');
+  assert.equal(await statusOf(ten), 'scheduled');
+
+  await registerBot(c, '¿Confirmas que cancelo tu cita del miércoles a las 11:00 a. m.?');
+  const m2 = new ScriptedModel([{ calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '11:00') }] }, { text: 'Entendido, ¿a qué hora la movemos?' }]);
+  await register(c, 'No, mejor la muevo');
+  await runDue(runtime(c, clock, m2), clock);
+  assert.equal(toolOutput(m2.requests[1])[0].motivo_rechazo, 'not_a_yes');
+  assert.equal(await statusOf(eleven), 'scheduled');
+});

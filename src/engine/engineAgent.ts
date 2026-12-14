@@ -17,6 +17,7 @@ import { escalateConversation } from './escalate.js';
 import { promisesHandoff } from './handoffPromise.js';
 import { ENGINE_RULES } from './rules.js';
 import { runEngineTool, senderIdentity, type EngineToolContext } from './tools.js';
+import { localIsoWithOffset } from '../tools/lib/localTime.js';
 import type { ClaimedTurn } from './queue.js';
 
 /**
@@ -168,6 +169,23 @@ async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversatio
   return { textoAgente: t.textoAgente, appointmentId };
 }
 
+/**
+ * saas-3.6 — the cancel rule's «previous message»: the newest message before the customer's current
+ * one (its first text), when the bot sent it; null when it was a person's, or there is none.
+ */
+async function previousBotText(turn: ClaimedTurn, conversationId: string, firstCurrentId: string): Promise<string | null> {
+  const r = await query<{ sender: string; text: string | null }>(
+    `SELECT sender, text FROM handoff_messages
+      WHERE tenant_id = $1 AND conversation_id = $2
+        AND ((sender = 'bot' AND status IN ('received', 'sent')) OR (sender = 'human_agent' AND status = 'sent'))
+        AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> ''
+        AND (created_at, id) < (SELECT cm.created_at, cm.id FROM handoff_messages cm WHERE cm.id = $3 AND cm.tenant_id = $1)
+      ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [turn.tenantId, conversationId, firstCurrentId]);
+  const row = r.rows[0];
+  return row && row.sender === 'bot' ? row.text : null;
+}
+
 const errMessage = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
 
 export class EngineAgent implements TurnAgent {
@@ -275,6 +293,10 @@ export class EngineAgent implements TurnAgent {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
+      cancelCheck: {
+        previousBotText: await previousBotText(turn, conversation.id, currentMessageIds[0]),
+        currentText, today: localIsoWithOffset(ctx.now(), business.timeZone).slice(0, 10),
+      },
     };
     const provider = this.o.provider;
     const tariff = modelTariff(provider.model);
