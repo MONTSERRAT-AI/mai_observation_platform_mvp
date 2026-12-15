@@ -1,7 +1,7 @@
 import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { LEGACY_BOT_VALUE } from '../scheduling/botValues.js';
-import { buttonAgentTurn, confirmationReply, confirmRefusalReason, type ConfirmedAppointment } from '../agentProfile/reminderButton.js';
+import { buttonAgentTurn, confirmationReply, confirmRefusalReason, reminderTapAction, reminderTapAppointmentId, type ConfirmedAppointment, type ReminderButtonAction } from '../agentProfile/reminderButton.js';
 
 /**
  * saas-3.4-0 (option C) — the reminder's «Confirmo» while a client is on 'mai' and its messages still
@@ -33,10 +33,10 @@ export const TAP_LINK_WINDOW_MINUTES = 5;
 // Per-process counters (a health signal; on globalThis because web routes load this module through
 // the @worker alias, a separate module instance from src/ imports).
 const COUNTERS_KEY = Symbol.for('mai.reminderTaps.counters');
-type Counters = { deferred: number; recordFailures: number; linked: number; linkFailures: number; answeredByN8n: number };
+type Counters = { deferred: number; recordFailures: number; linked: number; linkFailures: number; answeredByN8n: number; native: number; nativeFailures: number };
 const counters: Counters =
   ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] as Counters | undefined)
-  ?? ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] = { deferred: 0, recordFailures: 0, linked: 0, linkFailures: 0, answeredByN8n: 0 }) as Counters;
+  ?? ((globalThis as Record<symbol, unknown>)[COUNTERS_KEY] = { deferred: 0, recordFailures: 0, linked: 0, linkFailures: 0, answeredByN8n: 0, native: 0, nativeFailures: 0 }) as Counters;
 export function getReminderTapCounters(): Counters {
   return { ...counters };
 }
@@ -79,7 +79,68 @@ export async function recordReminderTap(scope: ReminderTapScope, appointmentId: 
 export interface LinkedReminderTap {
   tapId: string;
   appointmentId: string;
-  action: 'confirm';
+  /** 'change' only for a native tap (the n8n bridge defers «Confirmo» only). */
+  action: ReminderButtonAction;
+}
+
+// ── saas-B: taps that arrive through MAI's NATIVE entry ────────────────────────────────────────
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A reminder button tap as the native entry receives it: Meta's `button` message. */
+export interface NativeReminderTap {
+  action: ReminderButtonAction;
+  appointmentId: string;
+}
+
+/**
+ * saas-B — is this `button` message (its parsed details: `{ button: { payload, text } }`) a tap on a
+ * reminder button? The same entry switch as n8n's «¿Botón del recordatorio?»: the payload starts with
+ * `confirm:` or `change:` (src/outbound/buttonActions.ts writes them). The appointment id must be a
+ * UUID; anything else is not a reminder tap and keeps today's path (a `button` opens no turn). PURE.
+ */
+export function parseNativeReminderTap(details: Record<string, unknown> | null | undefined): NativeReminderTap | null {
+  const button = details && typeof details.button === 'object' && details.button ? details.button as { payload?: unknown; text?: unknown } : null;
+  if (!button || typeof button.payload !== 'string') return null;
+  const tap = { payload: button.payload };
+  const action = reminderTapAction(tap);
+  const appointmentId = reminderTapAppointmentId(tap);
+  return action && UUID.test(appointmentId) ? { action, appointmentId } : null;
+}
+
+/**
+ * saas-B — record a native reminder tap, ALREADY LINKED to the message it arrived in, and hand it to
+ * the engine (outcome 'deferred', source 'native'). The appointment's contact and booking
+ * conversation are read within the client (unknown or foreign id → both NULL; the engine's
+ * confirmation then refuses it as /confirm would). One row per message (unique index); never throws
+ * (a failure is logged and counted — the engine then sees the plain label text).
+ */
+export async function recordNativeReminderTap(
+  tenantId: string, clientId: string, conversationId: string, messageId: string, tap: NativeReminderTap,
+): Promise<LinkedReminderTap | null> {
+  try {
+    const r = await query<{ id: string }>(
+      `INSERT INTO assistant_reminder_taps
+              (tenant_id, client_id, action, source, thread_namespace, appointment_id, contact_id, conversation_id, linked_message_id, linked_at)
+       SELECT $1, $2, $3, 'native', c.n8n_workflow_id, $5::uuid, a.contact_id, a.source_conversation_id, $6, now()
+         FROM conversations c
+         LEFT JOIN appointments a ON a.id = $5::uuid AND a.tenant_id = $1 AND a.client_id = $2
+        WHERE c.id = $4 AND c.tenant_id = $1
+       ON CONFLICT (linked_message_id) WHERE linked_message_id IS NOT NULL DO NOTHING
+       RETURNING id`,
+      [tenantId, clientId, tap.action, conversationId, tap.appointmentId, messageId]);
+    const id = r.rows[0]?.id
+      ?? (await query<{ id: string }>(`SELECT id FROM assistant_reminder_taps WHERE linked_message_id = $1 AND tenant_id = $2`, [messageId, tenantId])).rows[0]?.id;
+    if (!id) throw new Error('the tap row was not written');
+    counters.native += 1;
+    logger.info({ event: 'reminder_tap_native', tenantId, clientId, tapId: id, action: tap.action }, 'reminder button tap from the native entry handed to the engine');
+    return { tapId: id, appointmentId: tap.appointmentId, action: tap.action };
+  } catch (err) {
+    counters.nativeFailures += 1;
+    logger.error({ event: 'reminder_tap_native_failed', tenantId, clientId, err: String(err) },
+      'native reminder tap could not be recorded — the engine sees the plain label');
+    return null;
+  }
 }
 
 /**

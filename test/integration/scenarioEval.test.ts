@@ -106,7 +106,7 @@ test('a booking conversation: the burst is ONE engine turn, the real tool writes
   assert.equal(await evalTenants(), tenantsBefore, 'the conversation\'s tenant is dropped');
 });
 
-test('the reminder «Confirmo»: the tap is deferred to the engine, which confirms the seeded appointment; a native button queues nothing', async () => {
+test('saas-B the reminder «Confirmo» through the native entry: the button opens the turn, the engine confirms the seeded appointment and sends the fixed text', async () => {
   const c = caseOf('E17:P4');
   const providers: EvalProviders = {
     engine: new Scripted('gpt-5.6-luna', () => ({ text: 'Con gusto, su cita queda confirmada.' })),
@@ -115,7 +115,7 @@ test('the reminder «Confirmo»: the tap is deferred to the engine, which confir
   };
   const r = await runConversation(c, providers);
   assert.equal(r.status, 'done', r.error ?? '');
-  assert.equal(r.nativeButtonQueued, false, 'the known gap: a native button opens no turn');
+  assert.equal(r.nativeButtonQueued, true, 'saas-B: a native reminder button opens the turn');
   assert.ok(r.checks?.results.find((x) => x.tipo === 'confirmada')?.ok, JSON.stringify(r.checks?.results));
   assert.match(r.transcript.map((l) => l.texto).join('\n'), /\(antes\)/, 'the seeded reminder is part of what the judge reads');  // saas-3.6: the tap reaches the engine (relayed as n8n's namespace would be), which sends the fixed confirmation.
   const tapAt = r.transcript.findIndex((l) => l.texto.startsWith('[toca el botón'));

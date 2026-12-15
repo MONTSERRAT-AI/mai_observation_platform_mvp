@@ -52,7 +52,8 @@ import type { ClaimedTurn } from './queue.js';
 /** n8n's «Send message»: an empty model output is replaced by this text (§7.3). */
 export const FALLBACK_REPLY = 'Perdón, se me cruzaron los cables un segundo 🙈 ¿Me repites lo último?';
 
-/** The label of the «change» button of Gallery's reminder (the default n8n's «Contexto del botón» uses). */
+/** The default label of the «change» button (n8n's «Contexto del botón» default). saas-B: the client's
+ *  own labels come from its reminder buttons (changeButtonLabels) — Gallery's says «Reprogramar». */
 export const CHANGE_BUTTON_LABELS: readonly string[] = ['necesito cambiarla'];
 /** A «Necesito cambiarla» refers to the appointment whose reminder went out in this window. */
 export const CHANGE_REMINDER_WINDOW_DAYS = 7;
@@ -104,15 +105,56 @@ async function loadTurn(turn: ClaimedTurn): Promise<Loaded> {
   };
 }
 
-/** The «Confirmo» taps the bridge deferred to the engine and linked to a message of this turn. */
-async function linkedTaps(turn: ClaimedTurn): Promise<Array<{ id: string; appointmentId: string; messageId: string }>> {
+type LinkedTap = { id: string; appointmentId: string; messageId: string; action: 'confirm' | 'change' };
+
+/** The reminder taps handed to the engine and linked to a message of this turn: «Confirmo» deferred by
+ *  the n8n bridge, and (saas-B) native taps — «Confirmar» and «Reprogramar» — from the direct entry. */
+async function linkedTaps(turn: ClaimedTurn): Promise<LinkedTap[]> {
   if (!turn.inboundMessageIds.length) return [];
-  const r = await query<{ id: string; appointment_id: string; linked_message_id: string }>(
-    `SELECT id, appointment_id, linked_message_id FROM assistant_reminder_taps
+  const r = await query<{ id: string; appointment_id: string; linked_message_id: string; action: 'confirm' | 'change' }>(
+    `SELECT id, appointment_id, linked_message_id, action FROM assistant_reminder_taps
       WHERE tenant_id = $1 AND client_id = $2 AND outcome = 'deferred' AND linked_message_id = ANY($3::uuid[])
       ORDER BY received_at`,
     [turn.tenantId, turn.clientId, turn.inboundMessageIds]);
-  return r.rows.map((x) => ({ id: x.id, appointmentId: x.appointment_id, messageId: x.linked_message_id }));
+  return r.rows.map((x) => ({ id: x.id, appointmentId: x.appointment_id, messageId: x.linked_message_id, action: x.action }));
+}
+
+/**
+ * saas-B — the operator's rule for a REPEATED «Confirmar» (2026-12-15): it does nothing, unless the
+ * first confirmation text failed to send — then it is sent again. «Answered» = an earlier confirm tap
+ * of the same appointment (outside this turn) that n8n answered itself, or whose live turn ended
+ * sent, uncertain (never re-sent: a duplicate is worse), or with a person handling it (no text by
+ * design). A turn that failed, went stale or capped, was superseded, or whose reply Meta refused for
+ * sure, did NOT answer — the text goes out again.
+ */
+async function earlierConfirmAnswered(turn: ClaimedTurn, tap: LinkedTap): Promise<boolean> {
+  const r = await query<{ answered: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM assistant_reminder_taps e
+        WHERE e.tenant_id = $1 AND e.client_id = $2 AND e.appointment_id = $3 AND e.action = 'confirm' AND e.id <> $4
+          AND e.received_at <= (SELECT received_at FROM assistant_reminder_taps WHERE id = $4)
+          AND (e.linked_message_id IS NULL OR NOT (e.linked_message_id = ANY($5::uuid[])))
+          AND (e.outcome = 'answered_by_n8n' OR EXISTS (
+                SELECT 1 FROM agent_turns t
+                  LEFT JOIN handoff_messages rm ON rm.id = t.reply_message_id AND rm.tenant_id = t.tenant_id
+                 WHERE t.tenant_id = $1 AND t.client_id = $2 AND t.kind = 'live' AND e.linked_message_id = ANY(t.inbound_message_ids)
+                   AND t.status IN ('sending', 'sent', 'unknown', 'skipped_mode', 'escalated')
+                   AND NOT (rm.id IS NOT NULL AND rm.status = 'failed' AND COALESCE(rm.failure_code, '') <> 'send_outcome_unknown')))
+     ) AS answered`,
+    [turn.tenantId, turn.clientId, tap.appointmentId, tap.id, turn.inboundMessageIds]);
+  return r.rows[0]?.answered ?? false;
+}
+
+/** saas-B — the client's «change» button labels: its reminder templates' buttons with action
+ *  'change' (Gallery: «Reprogramar»), plus the default. Normalized like the tapped text. */
+async function changeButtonLabels(turn: ClaimedTurn): Promise<string[]> {
+  const r = await query<{ label: string }>(
+    `SELECT DISTINCT b->>'text' AS label
+       FROM outbound_triggers t, jsonb_array_elements(COALESCE(t.whatsapp_template->'buttons', '[]'::jsonb)) b
+      WHERE t.tenant_id = $1 AND t.client_id = $2 AND t.deleted_at IS NULL AND t.whatsapp_template IS NOT NULL
+        AND jsonb_typeof(t.whatsapp_template->'buttons') = 'array' AND b->>'action' = 'change' AND COALESCE(b->>'text', '') <> ''`,
+    [turn.tenantId, turn.clientId]);
+  return [...new Set([...CHANGE_BUTTON_LABELS, ...r.rows.map((x) => normalizeLabel(x.label))])];
 }
 
 const scopeFor = (turn: ClaimedTurn, workflowRef: string): ToolScope => ({ tenantId: turn.tenantId, clientId: turn.clientId, workflowRef, botValue: BOT_VALUE });
@@ -146,14 +188,19 @@ async function confirmTap(scope: ToolScope, conversationRef: string, appointment
 const normalizeLabel = (t: string) => t.trim().toLowerCase().replace(/[\s.!¡?¿]+$/u, '');
 
 /**
- * A «Necesito cambiarla» that came through n8n as plain text (n8n registers only the button's label):
- * the appointment is the contact's active one whose reminder went out most recently (last 7 days),
- * else the soonest active one. Returns the agent's current message, or null when the text is not
- * that label.
+ * A «change» tap. Through n8n it arrives as plain text (n8n registers only the button's label): when
+ * the text is one of the client's «change» labels, the appointment is the contact's active one whose
+ * reminder went out most recently (last 7 days), else the soonest active one. saas-B: a native tap
+ * carries its appointment (`knownAppointmentId`) — no guessing. Returns the agent's current message,
+ * or null when the text is not a «change» label (and no native tap says so).
  */
-async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversationRef: string, text: string): Promise<{ textoAgente: string; appointmentId: string | null } | null> {
-  if (!CHANGE_BUTTON_LABELS.includes(normalizeLabel(text))) return null;
+async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversationRef: string, text: string, knownAppointmentId?: string): Promise<{ textoAgente: string; appointmentId: string | null } | null> {
+  if (!knownAppointmentId && !(await changeButtonLabels(turn)).includes(normalizeLabel(text))) return null;
   const list = await activeAppointments(scope, conversationRef);
+  if (knownAppointmentId) {
+    const t = buttonAgentTurn({ tap: { payload: `change:${knownAppointmentId}`, text }, appointments: list });
+    return { textoAgente: t.textoAgente, appointmentId: knownAppointmentId };
+  }
   let appointmentId: string | null = null;
   const ids = list.map((a) => a.id).filter((x): x is string => typeof x === 'string');
   if (ids.length) {
@@ -203,7 +250,7 @@ export class EngineAgent implements TurnAgent {
    * entry in the Inbox appointment strip (operator decision, 2026-12-10).
    */
   async settleWithoutReply(input: SettleInput): Promise<void> {
-    const taps = await linkedTaps(input.turn);
+    const taps = (await linkedTaps(input.turn)).filter((t) => t.action === 'confirm'); // a person answers a «change»
     if (!taps.length) return;
     const loaded = await loadTurn(input.turn);
     if (!loaded.ok) return;
@@ -237,7 +284,22 @@ export class EngineAgent implements TurnAgent {
     let replaced = false;
     const taps = await linkedTaps(turn);
     for (const tap of taps) {
+      if (tap.action === 'change') {
+        // saas-B: a native «Reprogramar» — the agent gets THAT appointment's context.
+        if (tap.messageId !== cursor.id) continue;
+        const change = await changeTapContext(scope, turn, conversation.ref, cursor.text, tap.appointmentId);
+        if (change) { currentText = change.textoAgente; replaced = true; }
+        await ctx.step({ kind: 'tool_call', name: 'reminder_change', startedAt: ctx.now(), durationMs: 0, ok: true, payload: { tap: tap.id, appointment: tap.appointmentId } });
+        continue;
+      }
       const started = ctx.now();
+      if (await earlierConfirmAnswered(turn, tap)) {
+        // saas-B: a repeated «Confirmar» whose first answer went out (or was not due) does nothing.
+        await ctx.step({ kind: 'tool_call', name: 'reminder_tap', startedAt: started, durationMs: ctx.now().getTime() - started.getTime(), ok: true,
+          payload: { tap: tap.id, appointment: tap.appointmentId, repeated: true } });
+        if (tap.messageId === cursor.id) return { kind: 'no_reply', timings: timings() };
+        continue;
+      }
       const { confirmation, simulated } = await confirmTap(scope, conversation.ref, tap.appointmentId, writes);
       const plan = planReminderTap({ conversationMode: 'bot', tapText: cursor.id === tap.messageId ? cursor.text : null, confirmation });
       await ctx.step({ kind: 'tool_call', name: 'reminder_tap', startedAt: started, durationMs: ctx.now().getTime() - started.getTime(), ok: confirmation.ok,
