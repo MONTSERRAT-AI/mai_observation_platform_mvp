@@ -4,6 +4,7 @@ import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import { emitConversationEscalated } from '../../outbound/emit.js';
 import {lockNativeAssistantForReturn,NativeAssistantUnavailableError} from '../../nativeAssistant/handoff.js';
+import {linkedConversationHasBotLocked} from '../../assistant/returnToBot.js';
 import { ownerJoin, ownedBy, stampConversationOwner } from '../../conversations/owner.js';
 
 /**
@@ -451,8 +452,9 @@ export interface TransitionOptions {
    * back, no mode change, no audit). Used by escalation + human-intervention edges.
    */
   inboxGate?: { clientId: string };
-  /** Only the native pilot return path. Account/configuration are locked before the
-   * conversation, then assignment is checked again under that lock. Legacy unchanged. */
+  /** The return path of a Meta-linked conversation: the native pilot (account/configuration locked
+   * before the conversation, assignment checked again under that lock), or — saas-B — a bot that
+   * answers the thread without the pilot (src/assistant/returnToBot.ts). */
   nativeAssistantGate?: {clientId:string;canSupervise:boolean};
 }
 
@@ -495,7 +497,10 @@ export async function transitionMode(
   try {
     await client.query('BEGIN');
     if(opts.nativeAssistantGate){
-      if(toMode!=='bot'||opts.source!=='agent'||!await lockNativeAssistantForReturn(client,tenantId,opts.nativeAssistantGate.clientId,conversationId))throw new NativeAssistantUnavailableError();
+      // The prototype pilot, OR (saas-B) a bot that answers this linked thread without it: its client's
+      // n8n workflow namespace, or the engine (src/assistant/returnToBot.ts).
+      const gate=opts.nativeAssistantGate.clientId;
+      if(toMode!=='bot'||opts.source!=='agent'||!(await lockNativeAssistantForReturn(client,tenantId,gate,conversationId)||await linkedConversationHasBotLocked(client,tenantId,gate,conversationId)))throw new NativeAssistantUnavailableError();
     }
     // Inbox module gate (race-safe): FOR SHARE on the client_modules row serializes
     // with a concurrent disable. Disabled → abort with ModuleDisabledError (nothing

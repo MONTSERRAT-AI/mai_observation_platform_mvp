@@ -65,6 +65,20 @@ test('direct Meta histories never return to an unconfigured bot merely because t
   }
 });
 
+test('saas-B: a client\'s n8n WORKFLOW thread that is also linked to a Meta connection (#219) still returns after the threshold', async () => {
+  const s = await scenario();
+  const c = await conv(s);
+  await setInboxAutoReturnMinutes(s.tenantId, s.clientId, 60);
+  const account = (await query<{ id: string }>(
+    `INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,transport,label,state,thread_namespace) VALUES($1,$2,'whatsapp','meta','Prueba local','disconnected',$3) RETURNING id`,
+    [s.tenantId, s.clientId, c.wf])).rows[0].id;
+  await query(`INSERT INTO inbox_channel_conversations(tenant_id,client_id,account_id,conversation_id,recipient_address) VALUES($1,$2,$3,$4,$5)`, [s.tenantId, s.clientId, account, c.id, c.ref]);
+  await escalate(s, c.id);
+  await ageTransition(c.id, 'pending', 61);
+  assert.equal((await runAutoReturnOnce({ tenantId: s.tenantId })).returned, 1);
+  assert.equal(await modeOf(s, c), 'bot');
+});
+
 test('PENDING returns to the bot after the threshold, never before; the event is written once (idempotent)', async () => {
   const s = await scenario();
   const c = await conv(s);

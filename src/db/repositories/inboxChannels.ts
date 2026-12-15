@@ -165,6 +165,20 @@ export async function listConversationChannels(tenantId:string,clientId:string,c
 export async function getConversationChannel(tenantId:string,clientId:string,conversationId:string):Promise<ConversationChannel|null>{
   return (await listConversationChannels(tenantId,clientId,[conversationId])).get(conversationId)??null;
 }
+/**
+ * saas-B — how a linked conversation's thread relates to its Meta connection: the connection's own
+ * `inbox-channel:<id>` namespace ('own'), the connection's configured thread_namespace — a client's
+ * n8n workflow, linked since #219 ('workflow') — or neither ('other'). null = not linked to Meta.
+ */
+export async function linkedThreadKind(tenantId:string,clientId:string,conversationId:string):Promise<{kind:'own'|'workflow'|'other';namespace:string;conversationRef:string}|null>{
+  const r=await query<{kind:'own'|'workflow'|'other';namespace:string;conversation_ref:string}>(`SELECT c.n8n_workflow_id AS namespace,c.conversation_ref,
+      CASE WHEN c.n8n_workflow_id='inbox-channel:'||a.id::text THEN 'own'
+           WHEN a.thread_namespace IS NOT NULL AND c.n8n_workflow_id=a.thread_namespace THEN 'workflow' ELSE 'other' END AS kind
+    FROM inbox_channel_conversations cc JOIN inbox_channel_accounts a ON a.id=cc.account_id AND a.tenant_id=cc.tenant_id AND a.client_id=cc.client_id
+    JOIN conversations c ON c.id=cc.conversation_id AND c.tenant_id=cc.tenant_id
+    WHERE cc.tenant_id=$1 AND cc.client_id=$2 AND cc.conversation_id=$3 AND a.transport='meta'`,[tenantId,clientId,conversationId]);
+  const row=r.rows[0];return row?{kind:row.kind,namespace:row.namespace,conversationRef:row.conversation_ref}:null;
+}
 export async function getConversationRecipient(tenantId:string,clientId:string,conversationId:string,accountId:string):Promise<string|null>{
   const r=await query<{recipient_address:string}>(`SELECT recipient_address FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND conversation_id=$3 AND account_id=$4`,[tenantId,clientId,conversationId,accountId]);
   return r.rows[0]?.recipient_address??null;
