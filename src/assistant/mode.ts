@@ -4,7 +4,7 @@ import { query } from '../db/client.js';
 /**
  * saas-2.6 — WHO ANSWERS a client's WhatsApp (design saas-1 §15). One switch per client:
  *   - 'n8n'    today's behavior and the default (a client without a settings row is on n8n);
- *   - 'shadow' n8n answers, MAI drafts without sending (piece 6.1);
+ *   - 'shadow' n8n answers, MAI drafts without sending (saas-S; allowed per shadowAvailability);
  *   - 'mai'    the engine answers (piece 3.4); while messages still arrive through n8n, n8n becomes
  *              a silent relay (src/assistant/bridge.ts).
  *
@@ -84,4 +84,60 @@ export function engineAvailability(clientId: string, env: Env = process.env): En
     return { available: false, code: 'not_test_client', detail: 'En staging, MAI solo puede responder por el cliente de prueba de MAI.' };
   }
   return { available: true, code: 'staging_test_client', detail: 'Cliente de prueba de MAI en staging.' };
+}
+
+/**
+ * saas-3.4a — the ONLY clients whose turns an engine process may take (src/engine/runtime.ts passes
+ * this list to every claim and sweep). The same rule as engineAvailability, as a list: production →
+ * none (so the Engine service in production takes no turn at all, whatever the table says); staging
+ * → MAI_ENGINE_TEST_CLIENT_IDS, lower-cased, uuid-shaped only.
+ */
+export function engineClientIds(env: Env = process.env): string[] {
+  if (assistantEnvironment(env) === 'production') return [];
+  return uuidList(env[ENGINE_TEST_CLIENTS_VAR]);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function uuidList(raw: string | undefined): string[] {
+  return (raw ?? '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => UUID_RE.test(s));
+}
+
+// ── shadow (saas-S) ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * saas-S — comma-separated client ids allowed on «sombra», in production AND staging. Shadow never
+ * sends and never writes (src/engine/runtime.ts, src/engine/tools.ts): n8n keeps answering.
+ */
+export const ENGINE_SHADOW_CLIENTS_VAR = 'MAI_ENGINE_SHADOW_CLIENT_IDS';
+
+/**
+ * The clients whose SHADOW turns an engine process may take, on top of engineClientIds() (which may
+ * take every kind). The claim restricts these to kind 'shadow' + output 'draft' (src/engine/queue.ts),
+ * so a client listed here can never get a live turn — in production that is the only engine work.
+ */
+export function engineShadowClientIds(env: Env = process.env): string[] {
+  return uuidList(env[ENGINE_SHADOW_CLIENTS_VAR]);
+}
+
+export type ShadowAvailability =
+  | { available: true; code: 'shadow_client' | 'staging_test_client'; detail: string }
+  | { available: false; code: 'not_shadow_client'; detail: string };
+
+/**
+ * May this client be on «sombra»? Listed in MAI_ENGINE_SHADOW_CLIENT_IDS (any environment), or — in
+ * staging only — MAI's test client (MAI_ENGINE_TEST_CLIENT_IDS). «MAI responde» keeps its own,
+ * stricter rule (engineAvailability: never in production).
+ */
+export function shadowAvailability(clientId: string, env: Env = process.env): ShadowAvailability {
+  const id = clientId.toLowerCase();
+  if (engineShadowClientIds(env).includes(id)) {
+    return { available: true, code: 'shadow_client', detail: 'El cliente está en la lista de sombra: MAI redacta sin enviar.' };
+  }
+  if (engineClientIds(env).includes(id)) {
+    return { available: true, code: 'staging_test_client', detail: 'Cliente de prueba de MAI en staging.' };
+  }
+  return {
+    available: false, code: 'not_shadow_client',
+    detail: `La sombra solo se permite para los clientes de ${ENGINE_SHADOW_CLIENTS_VAR}${assistantEnvironment(env) === 'staging' ? ' o el cliente de prueba de MAI' : ''}.`,
+  };
 }

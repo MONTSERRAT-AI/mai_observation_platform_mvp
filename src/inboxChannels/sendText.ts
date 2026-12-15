@@ -43,6 +43,26 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
   }
   return result;
 }
+/** saas-3.4c: the Graph «send text» body, shared by the Inbox send and the engine's reply. */
+export function metaTextBody(recipient:string,text:string,messageId:string):string{
+  return JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:text},biz_opaque_callback_data:messageId});
+}
+/** saas-3.4c: what one Graph «send text» answer proves (shared by both senders). */
+export async function readMetaTextResponse(response:Response):Promise<ChannelTextResult>{
+  const reject=(code:string,error:string):ChannelTextResult=>({kind:'rejected',code,error});
+  let body:Record<string,unknown>={};
+  try{body=await response.json() as Record<string,unknown>;}catch{/* A malformed success has unknown outcome. */}
+  const list=Array.isArray(body?.messages)?body.messages:[];
+  const id=list[0]&&typeof list[0]==='object'?(list[0] as Record<string,unknown>).id:null;
+  if(response.ok&&typeof id==='string'&&id.length>0&&id.length<=240)return {kind:'sent',externalId:id};
+  const providerError=body?.error&&typeof body.error==='object'?body.error as Record<string,unknown>:null;
+  // Only an explicit Graph client rejection proves this attempt was not accepted.
+  if(response.status>=400&&response.status<500&&response.status!==408&&providerError){
+    const code=typeof providerError.code==='number'?providerError.code:null;
+    return reject(code===190?'authorization_revoked':code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
+  }
+  return {kind:'unknown',error:'No pudimos confirmar si Meta recibió el mensaje. Revisa el hilo antes de enviarlo otra vez para evitar duplicados.'};
+}
 /** Transport only. Callers must persist their one-shot send claim and enforce their own actor policy.
  * No retry: an interrupted HTTP call may already have been accepted by Meta. */
 export async function sendOfficialMetaText(input:{credentials:{graphVersion:string;phoneNumberId:string;accessToken:string};recipient:string;messageId:string;text:string;appSecret:string},fetcher:typeof fetch=fetch):Promise<ChannelTextResult>{
@@ -54,19 +74,8 @@ export async function sendOfficialMetaText(input:{credentials:{graphVersion:stri
     if(!checkEgress(url,'meta_send_text',{method:'POST'}))return reject(STAGING_BLOCKED_CODE,STAGING_BLOCKED_MESSAGE);
     url.searchParams.set('appsecret_proof',createHmac('sha256',input.appSecret).update(credentials.accessToken).digest('hex'));
     const response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${credentials.accessToken}`,'Content-Type':'application/json'},
-      body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:input.text},biz_opaque_callback_data:input.messageId}),redirect:'error',signal:AbortSignal.timeout(15_000)});
-    let body:Record<string,unknown>={};
-    try{body=await response.json() as Record<string,unknown>;}catch{/* A malformed success has unknown outcome. */}
-    const list=Array.isArray(body?.messages)?body.messages:[];
-    const id=list[0]&&typeof list[0]==='object'?(list[0] as Record<string,unknown>).id:null;
-    if(response.ok&&typeof id==='string'&&id.length>0&&id.length<=240)return {kind:'sent',externalId:id};
-    const providerError=body?.error&&typeof body.error==='object'?body.error as Record<string,unknown>:null;
-    // Only an explicit Graph client rejection proves this attempt was not accepted.
-    if(response.status>=400&&response.status<500&&response.status!==408&&providerError){
-      const code=typeof providerError.code==='number'?providerError.code:null;
-      return reject(code===190?'authorization_revoked':code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
-    }
-    return {kind:'unknown',error:'No pudimos confirmar si Meta recibió el mensaje. Revisa el hilo antes de enviarlo otra vez para evitar duplicados.'};
+      body:metaTextBody(recipient,input.text,input.messageId),redirect:'error',signal:AbortSignal.timeout(15_000)});
+    return await readMetaTextResponse(response);
   }catch{
     return {kind:'unknown',error:'Se perdió la conexión al enviar. El resultado es desconocido; revisa el hilo antes de enviar otra vez para evitar duplicados.'};
   }

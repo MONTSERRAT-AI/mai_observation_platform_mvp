@@ -306,8 +306,10 @@ test('test send: never a conversation or an Inbox message; «Sí, llegó» → �
   assert.equal(meta.calls.filter((c) => c.path === `${PHONE}/messages`).length, 1);
   assert.equal(await count(), before, 'no conversation, message or channel association was created');
 
+  // saas-ES: the Dueño may confirm only a test they sent themselves (this one went to the agency's phone).
   asUser(who.owner);
-  assert.equal((await call(R.confirm.POST, 'POST', s.clientId, { account_id: row.id, log_id: sent.body.log_id, received: true })).status, 404);
+  const notTheirs = await call(R.confirm.POST, 'POST', s.clientId, { account_id: row.id, log_id: sent.body.log_id, received: true });
+  assert.deepEqual([notTheirs.status, notTheirs.body.code], [422, 'not_pending']);
   asUser(who.agency);
   const ok = await call(R.confirm.POST, 'POST', s.clientId, { account_id: row.id, log_id: sent.body.log_id, received: true });
   assert.equal(ok.status, 200);

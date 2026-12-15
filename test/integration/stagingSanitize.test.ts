@@ -86,6 +86,9 @@ before(async () => {
     [randomUUID(), userId],
   );
   await query(`INSERT INTO verification (id, identifier, value, "expiresAt") VALUES ($1, 'x', 'y', now() + interval '1 day')`, [randomUUID()]);
+  // saas-3.4a: an engine turn copied from production.
+  const conv = await query<{ id: string }>(`INSERT INTO conversations (tenant_id, n8n_workflow_id, conversation_ref, client_id) VALUES ($1, 'wf-x', '573001234567', $2) RETURNING id`, [s.tenantId, s.clientId]);
+  await query(`INSERT INTO agent_turns (tenant_id, client_id, conversation_id, due_at, first_inbound_at, last_inbound_at) VALUES ($1, $2, $3, now(), now(), now())`, [s.tenantId, s.clientId, conv.rows[0].id]);
   await query(
     `INSERT INTO account (id, "accountId", "providerId", "userId", "accessToken", "refreshToken", password, "createdAt", "updatedAt")
      VALUES ($1, $1, 'google', $2, 'ya29.prod', '1//prod', NULL, now(), now()), ($3, $3, 'credential', $2, NULL, NULL, 'scrypt-hash', now(), now())`,
@@ -171,6 +174,9 @@ test('sanitize: every step verified OK, and nothing in the copy can reach a real
       assert.match(st.phone, /^\+5700\d{6}11$/);
       assert.match(st.email, /^s-[0-9a-f]{16}@staging\.invalid$/);
       assert.match((await one<{ phone_e164: string }>(`SELECT phone_e164 FROM user_profiles WHERE user_id = $1`, [userId])).phone_e164, /^\+5700\d{6}22$/);
+
+      // saas-3.4a: production's engine turns (customer texts) are gone.
+      assert.equal((await one<{ n: number }>(`SELECT count(*)::int n FROM agent_turns`)).n, 0);
 
       // No original number survives anywhere it was stored.
       for (const n of ['573001234567', '573109999967', '573155550011', '573207770022']) {

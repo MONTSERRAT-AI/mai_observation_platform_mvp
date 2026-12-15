@@ -5,7 +5,7 @@ import { logger } from '../logger.js';
  * saas-2.7 — the last run of each background loop, in the database (ops_heartbeats), so the web's
  * /api/health can tell whether the worker's loops are alive. Counts and codes only in `detail`.
  */
-export type HeartbeatName = 'entry_watcher' | 'alert_notifier' | 'health_monitor' | 'openai_billing';
+export type HeartbeatName = 'entry_watcher' | 'alert_notifier' | 'health_monitor' | 'openai_billing' | 'engine';
 export type HeartbeatStatus = 'ok' | 'inert' | 'error';
 
 export interface HeartbeatRow {

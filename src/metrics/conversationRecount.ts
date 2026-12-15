@@ -19,6 +19,7 @@
  */
 import type { QueryResult, QueryResultRow } from 'pg';
 import { ownerJoin, ownedUnambiguouslyBy } from '../conversations/owner.js';
+import { botValueSql } from '../scheduling/botValues.js';
 
 /** `at` and every instant below are MICROSECONDS since the epoch: PostgreSQL orders by µs, a JS Date only keeps ms. */
 export interface RecountMessage { conversationId: string; id: string; sender: string; at: number }
@@ -166,7 +167,7 @@ export async function loadRecountInput(
     query<{ conversation_id: string }>(
       `SELECT DISTINCT a.source_conversation_id AS conversation_id
          FROM appointments a LEFT JOIN contacts ct ON ct.id = a.contact_id LEFT JOIN opportunities o ON o.id = a.opportunity_id
-        WHERE a.tenant_id = $1 AND a.client_id = $2 AND a.origin = 'n8n' AND a.created_at >= $3 AND a.created_at < $4
+        WHERE a.tenant_id = $1 AND a.client_id = $2 AND ${botValueSql('a.origin')} AND a.created_at >= $3 AND a.created_at < $4
           AND a.source_conversation_id IN (${CONVS})
           AND coalesce(upper(trim(ct.name)), '') <> 'TEST'
           AND NOT EXISTS (SELECT 1 FROM attribution_touches t JOIN ads d ON d.id = t.ad_id

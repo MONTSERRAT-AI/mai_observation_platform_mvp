@@ -70,8 +70,8 @@ import { afterInboundRegistered, assistantRoutingFor, type AssistantRouting, typ
  * saas-2.6 — WHO ANSWERS. After the message is registered (new or repeated), the result carries the
  * routing of the conversation's owner (src/assistant/bridge.ts: the client's switch, read once and
  * never throwing) and the engine hook runs. The n8n route uses the routing to tell n8n «not bot»
- * while the client is on 'mai'; the hook is where piece 3.4 enqueues the engine turn (it does
- * nothing yet). Nothing registered depends on the switch.
+ * while the client is on 'mai'; the hook queues the engine's turn (saas-3.4a, src/engine/queue.ts).
+ * Nothing registered depends on the switch.
  *
  * Not here yet (later pieces): queuing a shadow run (6.1).
  */
@@ -237,7 +237,7 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
   return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped) };
 }
 
-/** saas-2.6 — the owner's switch (never throws) and the engine hook (piece 3.4; a no-op today). */
+/** saas-2.6 — the owner's switch (never throws) and the engine hook (saas-3.4a: queues the engine's turn when the client is on mai). */
 async function whoAnswers(input: RegisterInboundMessageInput, conv: ConversationRow, messageId: string, deduped: boolean) {
   const routing = await assistantRoutingFor(input.tenantId, input.threadNamespace, input.conversationRef);
   const engine = await afterInboundRegistered({

@@ -468,12 +468,16 @@ describe('source contracts', () => {
       assert.ok(!/[^.\w]fetch\(/.test(read(p)), `${p} calls fetch directly`);
     }
   });
-  test('the Dueño gate is the owner-only key; the staff routes require the agency tier', () => {
+  test('the Dueño gate is the owner-only key; the checks require the agency tier; the test send is the Dueño\'s too', () => {
     const gate = read('web/lib/whatsappConnectionAccess.ts');
     assert.match(gate, /can\(scope, "inbox\.channels\.manage", clientId\)/);
     assert.match(gate, /opts\.staffOnly && !staff/);
-    for (const r of ['check', 'test-send', 'test-send/confirm']) {
-      assert.match(read(`web/app/api/whatsapp-connection/[clientId]/${r}/route.ts`), /staffOnly: true/, r);
+    assert.match(read('web/app/api/whatsapp-connection/[clientId]/check/route.ts'), /staffOnly: true/);
+    // saas-ES, operator decision 4: the Dueño sends the test and answers «¿Te llegó?» — and gets the owner view.
+    for (const r of ['test-send', 'test-send/confirm']) {
+      const s = read(`web/app/api/whatsapp-connection/[clientId]/${r}/route.ts`);
+      assert.match(s, /staffOnly: false/, r);
+      assert.match(s, /viewer: ctx\.viewer/, r);
     }
   });
 });

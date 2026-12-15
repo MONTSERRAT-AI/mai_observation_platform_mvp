@@ -330,7 +330,7 @@ test('tooltips: exact numbers per segment and per day; unknown stays unknown, ne
     { canal: 'public', estado: 'upcoming', count: 2, withPrice: 0, value: null },
   ]);
   const d = fixture({ created });
-  const bot = channelRows(d, 'creadas', 'count').find((r) => r.channel === 'n8n')!;
+  const bot = channelRows(d, 'creadas', 'count').find((r) => r.channel === 'bot')!;
   const done = bot.segments.find((x) => x.key === 'completed')!;
   assert.equal(done.tip.title, 'Bot de WhatsApp · Atendidas');
   assert.deepEqual(done.tip.lines, ['3 citas · 75% del canal'], 'an attended list price is never shown as money');

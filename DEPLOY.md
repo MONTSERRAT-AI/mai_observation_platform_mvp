@@ -121,11 +121,12 @@ They differ only in build/start commands (provided as per-service config files).
 
 ## Node version
 
-Pinned to **Node 22 (LTS "Jod")** via [`.nvmrc`](.nvmrc) (Nixpacks reads it),
-with `engines.node: ">=20"` in both `package.json` files. Local dev is on Node 24;
-22 is the safe, broadly-supported LTS for the host and is fully compatible with
-Next 16, Better Auth, and `pg`. Bump `.nvmrc` to `24` if you want to match local
-exactly.
+Pinned to **Node 22 (LTS "Jod")** everywhere (saas-3.2): `engines.node: "22.x"` in both
+`package.json` files (Nixpacks reads it first), [`.nvmrc`](.nvmrc) (nvm, CI's
+`actions/setup-node`) and [`.node-version`](.node-version) (fnm, nodenv, asdf and others). Staging
+and production report `v22.23.5`. Run tests locally under Node 22 too: Node 24 ships a different
+ICU, and Spanish time labels («a. m.») render with a different space, so snapshots recorded on 24
+do not match CI. `npm ci` on another major only warns. Change all four files together.
 
 ## Per-service configuration
 

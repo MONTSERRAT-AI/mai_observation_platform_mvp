@@ -82,6 +82,8 @@ function countLiterals(src: string): number {
 // `max` is the number of such literals allowed (the audited baseline). A new literal pushes a file
 // over its max (or appears in a file not listed here, allowed = 0) and fails this guard.
 const ALLOWLIST: Record<string, { max: number; why: string }> = {
+  'unit/agentProfileParts.test.ts': { max: 16, why: 'saas-3.3 prompt clock/calendar/user-message tests pass the turn time explicitly to pure functions (n8n rendering parity); nothing is compared to the real clock' },
+  'integration/agentProfileOutsideWeb.test.ts': { max: 1, why: 'saas-3.3: the same explicit turn time is given to both assemblies being compared; no real-clock gate' },
   'integration/nativeAssistantCostAccess.test.ts': { max: 1, why: 'tariff validity is an explicit fixed input; tests verify scope/immutability, never eligibility relative to the real clock' },
   'integration/nativeAssistantUsage.test.ts': { max: 5, why: 'usage timestamps, tariff windows and period filters are fixed-vs-fixed accounting evidence; reservations are inserted with explicit claimed_at, no real-clock booking gate' },
   'unit/nativeAssistantCosts.test.ts': { max: 6, why: 'pure tariff snapshot and report tests compare explicit occurredAt to the fixed catalog checkedAt; no real-now dependency' },

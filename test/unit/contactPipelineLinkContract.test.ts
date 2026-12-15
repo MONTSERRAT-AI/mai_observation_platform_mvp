@@ -48,7 +48,8 @@ test('§6 the record links every sale to its own drawer', () => {
 });
 
 test('§5/§9 the machine (bot) contact shape never carried owner / tasks / do_not_contact — and still does not', () => {
-  const src = stripComments(read('lib/crmApi.ts'));
+  // saas-3.1: the projections moved to the shared tools layer; the web crmApi.ts re-exports them.
+  const src = stripComments(readFileSync(fileURLToPath(new URL('../../src/tools/crm/contacts.ts', import.meta.url)), 'utf8'));
   for (const retired of ['owner_user_id', 'assigned_to', 'do_not_contact', 'crm_tasks']) {
     assert.ok(!src.includes(retired), `the machine projection must not reference "${retired}"`);
   }

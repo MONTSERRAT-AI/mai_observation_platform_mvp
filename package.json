@@ -5,7 +5,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -14,6 +14,7 @@
     "build:worker": "tsc",
     "start:worker": "node dist/index.js",
     "start:maintenance": "node dist/maintenanceMain.js",
+    "start:engine": "node dist/engineMain.js",
     "meetings:preflight": "tsx src/scripts/meetingsPreflight.ts",
     "test:migrations:meetings": "bash test/migrations/meetings/run.sh",
     "test:migrations:acceso": "bash test/migrations/acceso/run.sh",
@@ -43,6 +44,7 @@
     "web:install": "cd web && npm install",
     "test": "npm run test:auth && npm run test:unit && npm run test:integration",
     "test:unit": "NODE_ENV=test node --import tsx --test test/unit/*.test.ts",
+    "test:unit:ci": "NODE_ENV=test node --max-old-space-size=1024 --import tsx --test --test-concurrency=2 test/unit/*.test.ts",
     "test:integration": "NODE_ENV=test node --conditions=react-server --experimental-test-module-mocks --test-concurrency=1 --import tsx --import ./test/integration/env.ts --test test/integration/*.test.ts",
     "test:db:migrate": "DATABASE_URL=$TEST_DATABASE_URL node-pg-migrate --tsx up",
     "seed:scheduling": "tsx src/scripts/seedScheduling.ts",
@@ -54,6 +56,10 @@
     "backfill:conversation-contacts": "tsx src/scripts/backfillConversationContacts.ts",
     "conversation-owner:backfill": "tsx src/scripts/conversationOwnerBackfill.ts",
     "saas:test-message-cleanup": "tsx src/scripts/saasTestMessageCleanup.ts",
+    "saas:meta-wizard-cleanup": "tsx src/scripts/saasMetaWizardCleanup.ts",
+    "saas:engine-test-client": "tsx src/scripts/engineTestClient.ts",
+    "saas:shadow-config": "tsx src/scripts/shadowConfig.ts",
+    "saas:scenario-eval": "tsx src/scripts/scenarioEval.ts",
     "typecheck": "tsc --noEmit",
     "n8n:build": "node n8n/build-reminder-workflow.mjs && node n8n/build-bot-buttons.mjs",
     "w3:seed": "tsx src/scripts/meetingsStagingSeed.ts",

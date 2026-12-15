@@ -4,6 +4,7 @@ import type { LostReason, OpportunityStage, OpportunityStatus } from "@worker/db
 import type { PermissionKey } from "@/lib/permissions/catalog";
 import { appointmentActionPlan } from "@/lib/appointmentActionPlan";
 import { isUnclosedAppointment, UNCLOSED_LABEL } from "@worker/metrics/state.js";
+import { botKey } from "@worker/scheduling/botValues.js";
 import { customFieldLabel, customerTypeLabel, CUSTOMER_TYPE_HELP } from "@/lib/contactLabels";
 import { priceLabelCOP } from "@/lib/money";
 import { originColumnAdName, originColumnChip, originColumnDetail, originGroupOf, originKindLabel } from "@/lib/originDisplay";
@@ -381,9 +382,10 @@ export interface AppointmentRaw {
   person: PersonRaw | null;
 }
 
+/** «Reservada por». saas-3.2: the lookup turns either bot value into the "bot" key. */
 export const BOOKED_VIA: Record<string, string> = {
   public: "Reserva en línea",
-  n8n: "Agente de reservas",
+  bot: "Agente de reservas",
   internal: "Mostrador",
   walk_in: "Atención sin cita",
 };
@@ -511,7 +513,7 @@ export function buildAppointmentFicha(raw: AppointmentRaw, viewer: FichaViewer, 
         editable: plan.correctTime && !a.paymentLocked && !viewer.isProfessional,
       },
       origin: person?.identity.origin ?? null,
-      bookedVia: BOOKED_VIA[a.origin] ?? "—",
+      bookedVia: BOOKED_VIA[botKey(a.origin)] ?? "—",
       lockedHint,
     },
     payment,

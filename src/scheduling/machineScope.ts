@@ -1,5 +1,5 @@
 import { resolveWorkflowForConnection } from '../db/repositories/workflows.js';
-import { isSchedulingBookable } from '../db/repositories/clientModules.js';
+import { toolModuleEnabled } from '../tools/gate.js';
 
 /**
  * THE machine-API scheduling scope resolver — pure worker code (no server-only,
@@ -33,7 +33,7 @@ export async function resolveMachineSchedulingScope(params: {
   // absent/disabled, both surface as module_disabled (403) — never as a
   // workflow_not_found, since the workflow DOES belong to the token.
   if (wf.client_is_default) return { ok: false, reason: 'module_disabled' };
-  const enabled = await isSchedulingBookable(params.tenantId, wf.client_id);
+  const enabled = await toolModuleEnabled(params.tenantId, wf.client_id, 'scheduling');
   if (!enabled) return { ok: false, reason: 'module_disabled' };
   return { ok: true, clientId: wf.client_id, workflowRef: wf.n8n_workflow_id, workflowId: wf.id };
 }

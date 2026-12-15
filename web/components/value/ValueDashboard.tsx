@@ -367,7 +367,7 @@ export function ValueDashboard({
                           {...tipAttr(b.tip, loading)}
                           className={cx(
                             s.dayBar,
-                            b.v === null ? s.dayUnknown : b.v === 0 ? s.dayEmpty : detail.metric === "time" ? s["t-time"] : s["t-n8n"],
+                            b.v === null ? s.dayUnknown : b.v === 0 ? s.dayEmpty : detail.metric === "time" ? s["t-time"] : s["t-bot"],
                           )}
                           style={{ height: loading ? "2%" : b.v === null ? "18%" : `${Math.max(maxBar > 0 ? (b.v / maxBar) * 100 : 0, 2)}%` }}
                         />

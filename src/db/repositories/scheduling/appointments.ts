@@ -2,6 +2,7 @@ import type { PoolClient, QueryResultRow } from 'pg';
 import { query, firstRowOrThrow } from '../../client.js';
 import { utcToZonedParts } from '../../../scheduling/timezone.js';
 import { ownerClientIdOf } from '../../../conversations/owner.js';
+import type { BotValue } from '../../../scheduling/botValues.js';
 
 /**
  * Appointments repository — low-level, client-aware primitives (they accept an
@@ -11,8 +12,9 @@ import { ownerClientIdOf } from '../../../conversations/owner.js';
  */
 
 export type AppointmentStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no_show';
-export type AppointmentOrigin = 'public' | 'n8n' | 'internal' | 'walk_in';
-export type ActorType = 'system' | 'agent' | 'public' | 'n8n';
+/** saas-3.2: the bot is either BotValue (the history or the engine's value) — src/scheduling/botValues.ts. */
+export type AppointmentOrigin = 'public' | BotValue | 'internal' | 'walk_in';
+export type ActorType = 'system' | 'agent' | 'public' | BotValue;
 
 export type AppointmentEventType =
   | 'appointment_created'

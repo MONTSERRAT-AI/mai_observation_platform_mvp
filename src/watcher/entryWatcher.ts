@@ -16,9 +16,13 @@ import { isOwnEntryUrl } from '../ops/publicUrl.js';
  *     - webhook_route = 'phone_override' → the override must point at THIS environment's native
  *       entry (src/ops/publicUrl.ts). Removed → 'override_removed'; elsewhere → 'override_elsewhere'.
  *     - webhook_route = 'app' → there must be NO override ('override_unexpected').
- *     - a WABA-level override on the number's account is never expected ('waba_override_present').
+ *     - webhook_route = 'waba_override' (saas-ES: an Embedded Signup routes the whole new account to
+ *       MAI) → no number-level override other than MAI's ('override_unexpected'), and the account
+ *       level must be MAI's entry: gone → 'waba_override_removed', elsewhere → 'waba_override_elsewhere'.
+ *     - otherwise a WABA-level override on the number's account is never expected ('waba_override_present').
  *  2. Each watched connection's ACCOUNT (GET /{waba}/subscribed_apps): the MAI app must still be
- *     subscribed ('app_unsubscribed').
+ *     subscribed ('app_unsubscribed'), its override never foreign ('waba_override_elsewhere') and, for
+ *     a 'waba_override' account, present ('waba_override_removed').
  *  3. The APP's general subscription (GET /{app}/subscriptions, as the app — needs the app secret,
  *     which the base Meta configuration includes): the WhatsApp subscription must exist, be active
  *     and include the `messages` field (level checks — n8n deleting it would cut every delivery);
@@ -29,7 +33,7 @@ import { isOwnEntryUrl } from '../ops/publicUrl.js';
  * resolves its alert. A subject Meta cannot be read for 3 runs in a row raises a warning. URLs are
  * stored and compared as a kind + SHA-256 fingerprint, never in clear, and never logged.
  *
- * Watched connections: the WhatsApp connections created by the manual form (origin set) with a token
+ * Watched connections: the WhatsApp connections created by the manual form or Embedded Signup (origin set) with a token
  * and a number (staging: MAI's test number, D1). Without the base Meta variables the watcher is
  * INERT: no SQL beyond the heartbeat, no call (production today). In staging, Graph calls go only
  * through `fetchForWhatsappConnection` for the numbers in STAGING_META_PHONE_ALLOW.
@@ -59,11 +63,12 @@ interface WatchedConnection {
   client_id: string;
   external_account_id: string;
   waba_id: string | null;
-  webhook_route: 'app' | 'phone_override';
+  webhook_route: WebhookRoute;
   access_token_encrypted: string;
 }
 
 type UrlKind = 'own' | 'n8n' | 'other' | 'none';
+export type WebhookRoute = 'app' | 'phone_override' | 'waba_override';
 const asObject = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 function urlFacts(url: unknown, env: NodeJS.ProcessEnv): { kind: UrlKind; fp: string | null } {
@@ -78,12 +83,18 @@ function urlFacts(url: unknown, env: NodeJS.ProcessEnv): { kind: UrlKind; fp: st
 }
 
 /** Pure: what the number's webhook_configuration says against what MAI expects. */
-export function evaluateNumber(body: Record<string, unknown>, route: 'app' | 'phone_override', env: NodeJS.ProcessEnv): { observed: Record<string, unknown>; reason: string | null } {
+export function evaluateNumber(body: Record<string, unknown>, route: WebhookRoute, env: NodeJS.ProcessEnv): { observed: Record<string, unknown>; reason: string | null } {
   const wc = asObject(body.webhook_configuration);
   const phone = urlFacts(wc.phone_number, env);
   const waba = urlFacts(wc.whatsapp_business_account, env);
   const observed = { route, phone: phone.kind, phoneFp: phone.fp, waba: waba.kind, wabaFp: waba.fp };
   let reason: string | null = null;
+  if (route === 'waba_override') {
+    if (phone.kind !== 'none' && phone.kind !== 'own') reason = 'override_unexpected';
+    else if (waba.kind === 'none') reason = 'waba_override_removed';
+    else if (waba.kind !== 'own') reason = 'waba_override_elsewhere';
+    return { observed, reason };
+  }
   if (route === 'phone_override') {
     if (phone.kind === 'none') reason = 'override_removed';
     else if (phone.kind !== 'own') reason = 'override_elsewhere';
@@ -93,13 +104,14 @@ export function evaluateNumber(body: Record<string, unknown>, route: 'app' | 'ph
 }
 
 /** Pure: is the MAI app among the account's subscribed apps? */
-export function evaluateWaba(body: Record<string, unknown>, appId: string, env: NodeJS.ProcessEnv): { observed: Record<string, unknown>; reason: string | null } {
+export function evaluateWaba(body: Record<string, unknown>, appId: string, env: NodeJS.ProcessEnv, route: WebhookRoute = 'app'): { observed: Record<string, unknown>; reason: string | null } {
   const apps = Array.isArray(body.data) ? body.data.map(asObject) : [];
   const mine = apps.find((a) => String(asObject(a.whatsapp_business_api_data).id ?? '') === appId);
   const override = urlFacts(mine?.override_callback_uri, env);
   const observed = { subscribed: Boolean(mine), apps: apps.length, override: override.kind, overrideFp: override.fp };
   if (!mine) return { observed, reason: 'app_unsubscribed' };
   if (override.kind !== 'none' && override.kind !== 'own') return { observed, reason: 'waba_override_elsewhere' };
+  if (route === 'waba_override' && override.kind === 'none') return { observed, reason: 'waba_override_removed' };
   return { observed, reason: null };
 }
 
@@ -218,7 +230,7 @@ export async function runEntryWatcherOnce(opts: { env?: NodeJS.ProcessEnv; fetch
       const wread = await graph.get(`${c.waba_id}/subscribed_apps`);
       findings.push(await settle({
         scope: 'waba_subscription', subjectRef: c.waba_id, accountId: c.id, tenantId: c.tenant_id, clientId: c.client_id, read: wread,
-        evaluate: (body) => evaluateWaba(body, config.appId, env),
+        evaluate: (body) => evaluateWaba(body, config.appId, env, c.webhook_route),
       }));
     }
   }

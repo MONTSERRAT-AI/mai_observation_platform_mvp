@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
 
 test('the bot lists only bookable services; the agenda/settings list is unchanged', () => {
-  const route = read('web/app/api/scheduling/v1/services/route.ts');
-  assert.match(route, /listBookableServicesForSite\(auth\.auth\.tenantId, owned\.site\.id\)/);
+  // saas-3.1: the route is a thin adapter over the ver_servicios tool (src/tools).
+  assert.match(read('web/app/api/scheduling/v1/services/route.ts'), /servicesTool\(/);
+  const route = read('src/tools/scheduling/services.ts');
+  assert.match(route, /listBookableServicesForSite\(scope\.tenantId, owned\.site\.id\)/);
   assert.doesNotMatch(route, /listServicesForSite\(/);
   for (const rel of ['web/app/clients/[clientId]/scheduling/agenda/page.tsx', 'web/lib/schedulingSettingsData.ts']) {
     assert.match(read(rel), /listServicesForSite\(/, `${rel} keeps the full list`);

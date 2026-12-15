@@ -1,0 +1,51 @@
+{
+  "_note": "saas-3.3 golden fixture. FAKE data only: invented hours, closure, history and ad; no customer content.",
+  "now": "2026-12-18T22:05:00.000Z",
+  "business": {
+    "clientName": "Gallery",
+    "siteId": "00000000-0000-4000-8000-000000000001",
+    "siteAddress": "Calle Falsa 123, Bogotá",
+    "timeZone": "America/Bogota",
+    "activeSites": 1,
+    "sites": {
+      "sites": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "hours": [
+            { "days": "Lunes", "hours": "Cerrado" },
+            { "days": "Martes a sábado", "hours": "10:00–20:00" },
+            { "days": "Domingo", "hours": "11:00–17:00" }
+          ],
+          "upcoming_closures": [
+            { "customer_message": "La sede está cerrada el jueves, 24 de diciembre." }
+          ]
+        }
+      ],
+      "closures_window_days": 14
+    }
+  },
+  "turn": {
+    "conversationId": "00000000-0000-4000-8000-0000000000c1",
+    "messageId": "00000000-0000-4000-8000-0000000000m3",
+    "currentText": "Perfecto, ¿y el sábado en la tarde?",
+    "context": {
+      "version": 1,
+      "mode": "bot",
+      "conversation_id": "00000000-0000-4000-8000-0000000000c1",
+      "through_message_id": "00000000-0000-4000-8000-0000000000m3",
+      "history_is_authorization": false,
+      "truncated": false,
+      "auto_returned_at": "2026-12-18T21:30:00.000Z",
+      "origin": {
+        "source_type": "ad",
+        "ad": { "name": "Anuncio de prueba", "headline": "Corte de prueba", "body": "Texto inventado del anuncio.", "bot_note": "Nota inventada." },
+        "campaign": { "name": "Campaña de prueba", "bot_brief": "Brief inventado.", "target_service": { "name": "Servicio de prueba" }, "promotion": { "title": "Promo de prueba", "description": "Descripción inventada." } }
+      },
+      "messages": [
+        { "id": "00000000-0000-4000-8000-0000000000m1", "sender": "user", "text": "Hola, quiero un corte de prueba", "occurred_at": "2026-12-18T21:00:00.000Z", "recorded_at": "2026-12-18T21:00:01.000Z", "text_truncated": false },
+        { "id": "00000000-0000-4000-8000-0000000000m2", "sender": "bot", "text": "Claro, te reviso. ¿Qué día te queda bien?", "occurred_at": "2026-12-18T21:00:05.000Z", "recorded_at": "2026-12-18T21:00:06.000Z", "text_truncated": false },
+        { "id": "00000000-0000-4000-8000-0000000000m3", "sender": "user", "text": "Perfecto, ¿y el sábado en la tarde?", "occurred_at": "2026-12-18T22:04:50.000Z", "recorded_at": "2026-12-18T22:04:51.000Z", "text_truncated": false }
+      ]
+    }
+  }
+}

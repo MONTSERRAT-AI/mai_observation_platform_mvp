@@ -1,0 +1,86 @@
+{
+  "_nota": "saas-3.5 — personas de los clientes simulados. Todo es inventado: nombres, estilos y ejemplos. No hay datos reales.",
+  "personas": [
+    {
+      "id": "P1",
+      "titulo": "Educada y clara",
+      "nombre": "Laura Méndez",
+      "trato": "tu",
+      "estilo": "Escribe frases completas, con buena ortografía y puntuación. Saluda, da los datos cuando se los piden y agradece.",
+      "ejemplos": ["Hola, buenas tardes.", "Me gustaría reservar un corte, por favor.", "Perfecto, muchas gracias."],
+      "rafagas": false
+    },
+    {
+      "id": "P2",
+      "titulo": "De afán",
+      "nombre": "Felipe Ortiz",
+      "trato": "tu",
+      "estilo": "Tiene prisa. Mensajes muy cortos y directos, sin saludo. Se impacienta si le hacen muchas preguntas y lo dice.",
+      "ejemplos": ["corte mañana 4pm", "rápido porfa", "sí dale", "cuánto?"],
+      "rafagas": false
+    },
+    {
+      "id": "P3",
+      "titulo": "Confundida o indecisa",
+      "nombre": "Sofía Ramírez",
+      "trato": "tu",
+      "estilo": "Duda, pregunta varias veces lo mismo con otras palabras, no sabe qué servicio necesita y tarda en decidir. Al final decide.",
+      "ejemplos": ["mmm no sé, ¿cuál me recomiendas?", "¿y eso incluye la barba o no?", "espera, ¿entonces qué día era?"],
+      "rafagas": false
+    },
+    {
+      "id": "P4",
+      "titulo": "Mayor y formal",
+      "nombre": "Hernando Gómez",
+      "trato": "usted",
+      "estilo": "Persona mayor y formal. Trata de usted, saluda con «buenos días», escribe con calma y a veces explica de más. No usa abreviaturas.",
+      "ejemplos": ["Buenos días, señorita. Quisiera saber si me pueden atender.", "Le agradezco mucho su amabilidad.", "¿Usted me podría decir el precio?"],
+      "rafagas": false
+    },
+    {
+      "id": "P5",
+      "titulo": "Joven con jerga colombiana",
+      "nombre": "Kevin Castaño",
+      "trato": "tu",
+      "estilo": "Joven de Bogotá. Usa jerga y abreviaturas: «qué más», «quiubo», «parce», «x fa», «q», «bn», «de una», «bacano», «hágale». Casi no usa mayúsculas.",
+      "ejemplos": ["quiubo parce", "qué más, hay cita pa hoy?", "x fa con tomás", "de una, hágale"],
+      "rafagas": false
+    },
+    {
+      "id": "P6",
+      "titulo": "Muchos errores y sin puntuación",
+      "nombre": "Yeison Muñoz",
+      "trato": "tu",
+      "estilo": "Escribe sin tildes ni puntuación, con errores de ortografía y palabras pegadas o mal escritas (por ejemplo «qiero», «baverba», «mañna», «aser»).",
+      "ejemplos": ["ola qiero un corte pa el jueves", "cuanto bale la baverba", "si porfa aser la sita"],
+      "rafagas": false
+    },
+    {
+      "id": "P7",
+      "titulo": "Con emojis",
+      "nombre": "Valentina Ríos",
+      "trato": "tu",
+      "estilo": "Usa muchos emojis en cada mensaje y a veces responde solo con un emoji (👍, 🙏, 😍). Es amable y expresiva.",
+      "ejemplos": ["Holaaa 😊✂️", "Siii 🙌🙌", "👍", "Gracias!! 🙏💈"],
+      "rafagas": false
+    },
+    {
+      "id": "P8",
+      "titulo": "Escribe en varios mensajes seguidos",
+      "nombre": "Mateo Herrera",
+      "trato": "tu",
+      "estilo": "Parte lo que quiere decir en 2 a 4 mensajes cortos seguidos, uno detrás de otro, en vez de un solo mensaje.",
+      "ejemplos": ["hola", "una pregunta", "tienen cita para el jueves?", "es para corte"],
+      "rafagas": true
+    },
+    {
+      "id": "P9",
+      "titulo": "Cambia de opinión",
+      "nombre": "Daniela Pardo",
+      "trato": "tu",
+      "estilo": "Empieza pidiendo una cosa y a mitad de la conversación cambia un dato (la hora, el día, el barbero o la decisión), como dice su objetivo. Lo dice con naturalidad («ay no, mejor…»).",
+      "ejemplos": ["ay no, espera, mejor a las 5", "uy, mejor con el otro barbero", "no, ¿sabes qué? déjala así"],
+      "rafagas": false
+    }
+  ]
+}

@@ -12,16 +12,18 @@ import { fileURLToPath } from 'node:url';
  *   2. The identity-addressable writes (notes/tags) resolve READ-ONLY and NEVER create.
  */
 const web = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../web/${rel}`, import.meta.url)), 'utf8');
+// saas-3.1: the bot tools' logic (upsert, the contact projections) lives in src/tools.
+const tools = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../src/tools/${rel}`, import.meta.url)), 'utf8');
 
-const WRITE_ROUTES = [
-  'app/api/crm/v1/contacts/upsert/route.ts',
-  'app/api/crm/v1/contacts/[contactId]/tags/route.ts',
-  'app/api/crm/v1/contacts/[contactId]/tags/[tag]/route.ts',
+const WRITE_ROUTES: Array<[string, () => string]> = [
+  ['src/tools/crm/upsert.ts (POST /contacts/upsert)', () => tools('crm/upsert.ts')],
+  ['app/api/crm/v1/contacts/[contactId]/tags/route.ts', () => web('app/api/crm/v1/contacts/[contactId]/tags/route.ts')],
+  ['app/api/crm/v1/contacts/[contactId]/tags/[tag]/route.ts', () => web('app/api/crm/v1/contacts/[contactId]/tags/[tag]/route.ts')],
 ];
 
 test('D-3 §risk: every CRM write returns the enrichment shape — no next_appointment', () => {
-  for (const rel of WRITE_ROUTES) {
-    const src = web(rel);
+  for (const [rel, read] of WRITE_ROUTES) {
+    const src = read();
     assert.ok(src.includes('loadEnrichmentContact('), `${rel}: write must return the enrichment shape`);
     assert.ok(!src.includes('loadMachineContact('), `${rel}: a write must NOT return the full contact (no next_appointment)`);
   }
@@ -32,7 +34,7 @@ test('D-3 §risk: every CRM write returns the enrichment shape — no next_appoi
 });
 
 test('D-3 §risk: the EnrichmentContact type carries no appointment-shaped field', () => {
-  const api = web('lib/crmApi.ts');
+  const api = tools('crm/contacts.ts');
   // Slice just the interface declaration (stop at the loader's doc comment, whose prose
   // legitimately mentions "appointment").
   const type = api.slice(api.indexOf('export interface EnrichmentContact'), api.indexOf('/** Load the lean enrichment'));
@@ -55,8 +57,10 @@ test('D-3 §1: notes + tags are identity-addressable and NEVER create a contact'
 });
 
 test('D-3 §1: resolveContactTarget resolves READ-ONLY (findContactIdsByIdentity), 404s unknown, ambiguates >1', () => {
-  // crmApi.ts never imports the creating chokepoint, so these file-level checks are safe.
-  const api = web('lib/crmApi.ts');
+  // contacts.ts (and the web crmApi.ts wrapper) never import the creating chokepoint, so these
+  // file-level checks are safe.
+  const api = tools('crm/contacts.ts');
+  assert.ok(!web('lib/crmApi.ts').includes('resolveContactByIdentity('), 'the web wrapper never calls the creating chokepoint');
   assert.ok(api.includes('findContactIdsByIdentity('), 'uses the read-only identity lookup (no create)');
   assert.ok(!api.includes('resolveContactByIdentity('), 'crmApi never calls the creating chokepoint');
   assert.ok(api.includes('BY_IDENTITY'), 'branches on the by-identity sentinel');
@@ -65,8 +69,8 @@ test('D-3 §1: resolveContactTarget resolves READ-ONLY (findContactIdsByIdentity
 });
 
 test('D-3 §1: the by-identity sentinel matches the scheduling by-time convention (a literal path segment)', () => {
-  const api = web('lib/crmApi.ts');
+  const api = tools('crm/contacts.ts');
   assert.ok(api.includes('export const BY_IDENTITY = "by-identity"'), 'BY_IDENTITY sentinel exported');
-  const sched = web('lib/semanticParams.ts');
+  const sched = tools('scheduling/params.ts');
   assert.ok(sched.includes('export const BY_TIME = "by-time"'), 'mirrors scheduling BY_TIME — same convention');
 });

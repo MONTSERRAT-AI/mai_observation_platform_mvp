@@ -19,6 +19,9 @@ function createPool(): Pool {
   const created = new Pool({
     connectionString: runtimeEnv.DATABASE_URL,
     application_name: 'obs-worker',
+    // saas-3.4a (design §6.4): the pool size is explicit. 10 is pg's own default, so nothing changes
+    // for Web and Worker; the Engine service may set PG_POOL_MAX.
+    max: Number(process.env.PG_POOL_MAX) || 10,
   });
   // Surface errors from idle clients (e.g. the DB dropping a connection) instead
   // of letting them crash the process silently. Attached once, on creation, so a

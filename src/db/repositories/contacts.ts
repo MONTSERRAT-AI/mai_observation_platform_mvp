@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { contactNotTestWhere } from '../../metrics/sql.js';
 import { query, withTransaction } from '../client.js';
 import { normalizeE164 } from '../../scheduling/phone.js';
+import { botValueSql } from '../../scheduling/botValues.js';
 import { recordCrmActivity, type ActorKind } from './crmActivityEvents.js';
 import { isSentinelIdentifier } from '../../identity/sentinel.js';
 import { logger } from '../../logger.js';
@@ -93,10 +94,10 @@ export type PreferredChannel = (typeof PREFERRED_CHANNELS)[number];
 /** §3: the DERIVED "Canal preferido" vocabulary — the channel a contact BOOKS through. */
 export type PreferredBookingChannel = 'whatsapp' | 'pagina_reservas' | 'presencial';
 
-/** appointments.origin → the booking channel. n8n = the bot (WhatsApp); public = the booking page;
+/** appointments.origin → the booking channel. Either bot value (saas-3.2) = the bot (WhatsApp); public = the booking page;
  *  internal / walk_in = created in the agenda (Presencial). The single source of the mapping. */
 export const BOOKING_CHANNEL_CASE =
-  `CASE a.origin WHEN 'n8n' THEN 'whatsapp' WHEN 'public' THEN 'pagina_reservas' ELSE 'presencial' END`;
+  `CASE WHEN ${botValueSql('a.origin')} THEN 'whatsapp' WHEN a.origin = 'public' THEN 'pagina_reservas' ELSE 'presencial' END`;
 
 /**
  * The SELECT that derives (id, ch, is_first) for every contact matched by `ctWhere` — the single source

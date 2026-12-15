@@ -663,8 +663,8 @@
   min-width: 4px;
   transition: flex-grow 260ms var(--vd-ease), background-color 180ms ease;
 }
-.c-n8n-completed { background: var(--vd-bot); }
-.c-n8n-pending { background: var(--vd-bot-l); }
+.c-bot-completed { background: var(--vd-bot); }
+.c-bot-pending { background: var(--vd-bot-l); }
 .c-public-completed { background: var(--vd-page); }
 .c-public-pending { background: var(--vd-page-l); }
 .c-team-completed { background: var(--vd-team); }
@@ -672,7 +672,7 @@
 .c-no_show { background: var(--vd-ns); }
 .c-cancelled { background: var(--vd-canc); }
 .c-unclosed { background: var(--vd-unclosed); }
-.t-n8n { background: var(--vd-bot); }
+.t-bot { background: var(--vd-bot); }
 .t-public { background: var(--vd-page); }
 .t-team { background: var(--vd-team); }
 .t-completed { background: var(--vd-secondary); }

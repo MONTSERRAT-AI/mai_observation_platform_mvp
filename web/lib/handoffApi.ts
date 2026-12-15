@@ -7,7 +7,6 @@ import {
   type Capability,
 } from "@worker/db/repositories/handoffTokens.js";
 import { resolveWorkflowForConnection } from "@worker/db/repositories/workflows.js";
-import { getAgentSummary, type ConversationRow } from "@worker/db/repositories/handoff.js";
 
 /**
  * Shared auth + scoping + response helpers for the internet-reachable handoff API
@@ -96,14 +95,5 @@ export function moduleDisabled(module: string): Response {
   return Response.json({ error: "module_disabled", module }, { status: 403 });
 }
 
-/** The contract's conversation projection: { id, mode, assigned_agent:{id,name}|null }. */
-export async function formatConversation(conv: ConversationRow): Promise<{
-  id: string;
-  mode: ConversationRow["mode"];
-  assigned_agent: { id: string; name: string | null } | null;
-}> {
-  const assigned_agent = conv.assigned_agent_user_id
-    ? await getAgentSummary(conv.assigned_agent_user_id)
-    : null;
-  return { id: conv.id, mode: conv.mode, assigned_agent };
-}
+// saas-3.1: the contract's conversation projection ({ id, mode, assigned_agent }) lives in the tool layer.
+export { formatConversation } from "@worker/tools/handoff/conversation.js";

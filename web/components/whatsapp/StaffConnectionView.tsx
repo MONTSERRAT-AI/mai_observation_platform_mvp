@@ -42,6 +42,7 @@ const SOURCE_LABEL: Record<ConnectionLogDTO["source"], string> = {
   health_token: "Revisión diaria del token",
   health_number: "Revisión del número",
   test_send: "Envío de prueba",
+  signup: "Alta con «Conectar WhatsApp»",
 };
 
 type Check = { step: number; mark: Mark; reason: string; code: string; action?: "subscribe" };

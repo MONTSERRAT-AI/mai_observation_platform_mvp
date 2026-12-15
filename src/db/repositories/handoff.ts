@@ -1167,7 +1167,8 @@ export interface ConversationSchedulingEventRow {
   id: string;
   appointment_id: string;
   event_type: ConversationSchedulingEventType;
-  /** 'bot' | 'user' | 'system' — what the strip's label says did it. */
+  /** The raw appointment_events.actor_type (either bot value, agent, public, system); web/lib/inboxData.ts
+   *  turns both bot values into 'bot' (saas-3.2). */
   actor_type: string;
   actor_name: string | null;
   detail: unknown;

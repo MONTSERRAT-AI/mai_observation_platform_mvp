@@ -254,7 +254,10 @@ function schedulingEventLabel(e: ThreadSchedulingEventView): string {
   };
   const key = e.eventType.toLowerCase().replace(/^appointment_/, "");
   const verb = VERB[key] ?? key.replace(/[_-]+/g, " ");
-  const who = e.actorType === "bot" ? "el bot" : firstName(e.actorName) ?? (e.actorType === "system" ? "el sistema" : null);
+  // saas-3.2: the bot's events reach here as "bot" whichever value the row carries. They keep
+  // today's wording (the verb alone, as the n8n rows have always shown): «por el bot» would be a
+  // visible change for Gallery — an operator decision, not part of this piece.
+  const who = e.actorType === "bot" ? null : firstName(e.actorName) ?? (e.actorType === "system" ? "el sistema" : null);
   return who ? `${verb} por ${who}` : verb;
 }
 

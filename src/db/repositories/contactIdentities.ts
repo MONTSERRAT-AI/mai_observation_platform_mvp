@@ -557,7 +557,7 @@ export async function getContactCardById(
             (SELECT ci.value FROM contact_identities ci
               WHERE ci.tenant_id = c.tenant_id AND ci.client_id = c.client_id AND ci.contact_id = c.id
                 AND ci.kind IN ('phone','email')
-              ORDER BY (ci.kind = 'phone') DESC, ci.created_at ASC LIMIT 1) AS primary_identity
+              ORDER BY (ci.kind = 'phone') DESC, ci.created_at ASC, ci.id ASC LIMIT 1) AS primary_identity
        FROM contacts c
       WHERE c.id = $1 AND c.tenant_id = $2 AND c.client_id = $3`,
     [contactId, tenantId, clientId],
@@ -721,7 +721,7 @@ export interface IdentityRow {
 export async function listIdentitiesForContact(tenantId: string, clientId: string, contactId: string): Promise<IdentityRow[]> {
   const r = await query<IdentityRow>(
     `SELECT id, kind, value, label, created_at FROM contact_identities
-      WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3 ORDER BY created_at ASC`,
+      WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3 ORDER BY created_at ASC, id ASC`,
     [tenantId, clientId, contactId],
   );
   return r.rows;
@@ -892,6 +892,8 @@ export async function mergeContacts(
     await run(`UPDATE payments SET contact_id=$4, updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
     await run(`UPDATE crm_activity_events SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
     await run(`UPDATE meeting_speakers SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
+    // saas-3.4-0: an open reminder tap deferred to the engine keeps matching the surviving contact.
+    await run(`UPDATE assistant_reminder_taps SET contact_id=$4 WHERE tenant_id=$1 AND client_id=$2 AND contact_id=$3`, [tenantId, clientId, dropId, keepId]);
 
     // ID-H §3: consent = the MOST RESTRICTIVE of the two (never widen permission on a merge):
     // opted_out beats unknown beats opted_in.

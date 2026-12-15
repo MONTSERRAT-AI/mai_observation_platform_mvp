@@ -13,8 +13,9 @@ import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from '
 /**
  * saas-2.6 — THE N8N BRIDGE, proven against the real conditions of Gallery's n8n workflow.
  *
- * test/fixtures/n8nModeChecks.json holds ONLY the four «who is answering?» checks of «Gallery - Visto
- * y escribiendo» (QgFYQ30VWaup56zH), extracted read-only from its export by
+ * test/fixtures/n8nModeChecks.json holds the four «who is answering?» checks of «Gallery - Visto
+ * y escribiendo» (QgFYQ30VWaup56zH) — and, since 3.4-0, its WhatsApp sends, replayed by
+ * test/unit/n8nSendPaths.test.ts — extracted read-only from its export by
  * scripts/saas/n8n-mode-checks.mjs: each IF node's expression, operator and type validation and the
  * MAI route it reads. This file replays one n8n run per scenario through the REAL route handlers
  * (POST /messages, GET /mode, GET /context, GET /mode) and evaluates each expression exactly as
@@ -77,7 +78,7 @@ const { GET: modeRoute } = await import('../../web/app/api/handoff/v1/mode/route
 const { GET: contextRoute } = await import('../../web/app/api/handoff/v1/context/route.js');
 
 const tenants: string[] = [];
-const savedEnv = { MAI_ENV: process.env.MAI_ENV, RAILWAY_ENVIRONMENT_NAME: process.env.RAILWAY_ENVIRONMENT_NAME, MAI_ENGINE_TEST_CLIENT_IDS: process.env.MAI_ENGINE_TEST_CLIENT_IDS };
+const savedEnv = { MAI_ENV: process.env.MAI_ENV, RAILWAY_ENVIRONMENT_NAME: process.env.RAILWAY_ENVIRONMENT_NAME, MAI_ENGINE_TEST_CLIENT_IDS: process.env.MAI_ENGINE_TEST_CLIENT_IDS, MAI_ENGINE_SHADOW_CLIENT_IDS: process.env.MAI_ENGINE_SHADOW_CLIENT_IDS };
 const engineClients = new Set<string>();
 /** Staging, with the engine "available" for the clients a test lists (MAI's test client in real staging). */
 function allowEngineFor(clientId: string) {
@@ -215,11 +216,22 @@ test('client on n8n: pending and human conversations → n8n stays silent exactl
   }
 });
 
-test('client on shadow (if it were set): n8n keeps answering — the bridge only acts on mai', async () => {
+test('client on shadow: n8n keeps answering all four checks — not listed: no draft; listed (saas-S): a shadow turn is queued, still no «human»', async () => {
   const c = await setup();
   await query(`INSERT INTO client_assistant_settings (tenant_id, client_id, mode) VALUES ($1,$2,'shadow')`, [c.tenantId, c.clientId]);
   const r = await run(c, '573001110003', 'wamid.shadow.1');
   assert.deepEqual(r.verdicts, all(true));
+  const turns = async () => (await query<{ kind: string; output_mode: string }>(`SELECT kind, output_mode FROM agent_turns WHERE tenant_id = $1`, [c.tenantId])).rows;
+  assert.deepEqual(await turns(), []);
+
+  process.env.MAI_ENGINE_SHADOW_CLIENT_IDS = c.clientId;
+  try {
+    const listed = await run(c, '573001110004', 'wamid.shadow.2');
+    assert.deepEqual(listed.verdicts, all(true));
+    assert.deepEqual(await turns(), [{ kind: 'shadow', output_mode: 'draft' }]);
+  } finally {
+    delete process.env.MAI_ENGINE_SHADOW_CLIENT_IDS;
+  }
 });
 
 // ── client on mai: the silent relay ─────────────────────────────────────────────────────────────
@@ -290,7 +302,7 @@ test('a repeated wamid on mai is still «not bot», and the engine hook sees it 
   assert.equal(ifPasses(CHECK.gate, again.json, again.json), false);
 });
 
-test('engine hook: decides nothing and writes nothing today (piece 3.4 enqueues turns there)', async () => {
+test('engine hook: queues the engine turn only on mai, never for a duplicate or a bot message', async () => {
   const c = await setup();
   const base = { tenantId: c.tenantId, clientId: c.clientId, threadNamespace: c.wfRef, text: 'hola', contentType: 'text', contentDetail: null, occurredAt: new Date(), metadata: null } as const;
   const onN8n = await registerInboundMessage({ ...base, conversationRef: '573007770001', sender: 'user', externalMessageId: 'wamid.hook.0' });
@@ -302,7 +314,9 @@ test('engine hook: decides nothing and writes nothing today (piece 3.4 enqueues 
   const dup = await registerInboundMessage({ ...base, conversationRef: '573007770001', sender: 'user', externalMessageId: 'wamid.hook.1' });
   const bot = await registerInboundMessage({ ...base, conversationRef: '573007770001', sender: 'bot', externalMessageId: 'wamid.hook.2' });
   assert.ok(fresh.ok && dup.ok && bot.ok);
-  assert.deepEqual(fresh.assistant, { routing: { clientId: c.clientId, mode: 'mai', relay: true }, engine: { triggered: false, reason: 'engine_not_built' } });
+  assert.deepEqual(fresh.assistant.routing, { clientId: c.clientId, mode: 'mai', relay: true });
+  // saas-3.4a: the hook now queues the engine's turn (src/engine/queue.ts).
+  assert.equal(fresh.assistant.engine.triggered, true);
   assert.deepEqual(dup.assistant.engine, { triggered: false, reason: 'duplicate' });
   assert.deepEqual(bot.assistant.engine, { triggered: false, reason: 'not_customer_text' });
 });

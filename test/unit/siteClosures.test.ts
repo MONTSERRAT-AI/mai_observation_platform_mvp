@@ -67,11 +67,16 @@ test('a closure already running is kept (it ends after now)', () => {
 });
 
 test('/sites wiring: hours from the booking-page projection, closures with public reason only', () => {
-  const src = readFileSync(fileURLToPath(new URL('../../web/app/api/scheduling/v1/sites/route.ts', import.meta.url)), 'utf8');
-  assert.match(src, /projectPublicSite\(s\)/);
-  assert.match(src, /loadExplainExceptions\(\{ tenantId: auth\.auth\.tenantId, siteId: s\.id/);
-  assert.match(src, /staffIds: \[\]/, 'site-wide blocks only — never a professional’s absence');
-  assert.match(src, /upcoming_closures: projectSiteClosures\(exc\.site,/);
-  assert.doesNotMatch(src, /\.reason\b|\breason:/, 'the internal block text must never be read or sent');
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  const route = read('../../web/app/api/scheduling/v1/sites/route.ts');
+  // saas-3.3: the route and the engine's prompt read hours and closures through one shared function.
+  assert.match(route, /listAssistantSites\(\{/);
+  assert.match(route, /projectPublicSite\(s\)/);
+  const shared = read('../../src/tools/scheduling/sites.ts');
+  assert.match(shared, /hours: hoursLines\(row\.opening_hours\)/, 'the same lines the booking page shows');
+  assert.match(shared, /loadExplainExceptions\(\{ tenantId: params\.tenantId, siteId: row\.id/);
+  assert.match(shared, /staffIds: \[\]/, 'site-wide blocks only — never a professional’s absence');
+  assert.match(shared, /upcoming_closures: projectSiteClosures\(exc\.site,/);
+  for (const src of [route, shared]) assert.doesNotMatch(src, /\.reason\b|\breason:/, 'the internal block text must never be read or sent');
   assert.equal(SITE_CLOSURE_WINDOW_DAYS, 14);
 });

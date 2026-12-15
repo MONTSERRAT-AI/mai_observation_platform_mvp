@@ -40,7 +40,7 @@ async function call(h: unknown, method: string, clientId: string, body?: unknown
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
-const ENV_KEYS = ['MAI_ENV', 'RAILWAY_ENVIRONMENT_NAME', 'MAI_ENGINE_TEST_CLIENT_IDS', 'META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'META_GRAPH_VERSION'] as const;
+const ENV_KEYS = ['MAI_ENV', 'RAILWAY_ENVIRONMENT_NAME', 'MAI_ENGINE_TEST_CLIENT_IDS', 'MAI_ENGINE_SHADOW_CLIENT_IDS', 'META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'META_GRAPH_VERSION'] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 const META_ENV = { META_APP_ID: '1308753707747423', META_APP_SECRET: 'fake-secret', META_WEBHOOK_VERIFY_TOKEN: 'fake-verify', META_GRAPH_VERSION: 'v25.0' };
 function production() { process.env.MAI_ENV = 'production'; process.env.RAILWAY_ENVIRONMENT_NAME = 'production'; }
@@ -66,6 +66,7 @@ before(async () => {
 beforeEach(async () => {
   production();
   delete process.env.MAI_ENGINE_TEST_CLIENT_IDS;
+  delete process.env.MAI_ENGINE_SHADOW_CLIENT_IDS;
   for (const t of [s.tenantId, other.tenantId]) {
     await query(`DELETE FROM client_assistant_settings WHERE tenant_id=$1`, [t]);
     await query(`DELETE FROM inbox_channel_accounts WHERE tenant_id=$1`, [t]);
@@ -106,22 +107,24 @@ test('every client starts on n8n with no row and no history', async () => {
 
 // ── guard rails ─────────────────────────────────────────────────────────────────────────────────
 
-test('shadow is refused until the engine exists — with and without a connection — and each refusal is audited', async () => {
-  staging([s.clientId]);
+test('shadow (saas-S) needs the client on the shadow list — not a connection: refused when not listed (audited), applied when listed', async () => {
+  staging([]);
   const before = (await audit()).length;
-  const noConn = await change('shadow');
-  assert.ok(!noConn.ok && noConn.code === 'refused');
-  assert.equal(noConn.refusal, 'connection');
-  await connection(s.clientId, 'ready');
-  const withConn = await change('shadow');
-  assert.ok(!withConn.ok && withConn.code === 'refused');
-  assert.equal(withConn.refusal, 'drafts');
-  assert.match(withConn.error, /borradores/);
+  const refused = await change('shadow');
+  assert.ok(!refused.ok && refused.code === 'refused');
+  assert.equal(refused.refusal, 'engine_shadow');
+  assert.match(refused.error, /MAI_ENGINE_SHADOW_CLIENT_IDS/);
   assert.equal(await getAssistantMode(s.tenantId, s.clientId), 'n8n');
+  process.env.MAI_ENGINE_SHADOW_CLIENT_IDS = s.clientId;
+  const applied = await change('shadow'); // no WhatsApp connection: shadow never sends
+  assert.ok(applied.ok && applied.changed, JSON.stringify(applied));
+  assert.equal(await getAssistantMode(s.tenantId, s.clientId), 'shadow');
   const rows = await audit();
   assert.equal(rows.length, before + 2);
-  assert.deepEqual(rows.slice(0, 2).map((r) => [r.from_mode, r.to_mode, r.outcome, r.refusal_code]), [['n8n', 'shadow', 'refused', 'drafts'], ['n8n', 'shadow', 'refused', 'connection']]);
-  assert.deepEqual(rows[0].checks.map((c) => [c.key, c.ok]), [['connection', true], ['drafts', false]]);
+  assert.deepEqual(rows.slice(0, 2).map((r) => [r.from_mode, r.to_mode, r.outcome, r.refusal_code]), [['n8n', 'shadow', 'applied', null], ['n8n', 'shadow', 'refused', 'engine_shadow']]);
+  assert.deepEqual(rows[0].checks.map((c) => [c.key, c.ok]), [['engine_shadow', true]]);
+  assert.ok((await change('n8n', null)).ok);
+  delete process.env.MAI_ENGINE_SHADOW_CLIENT_IDS;
 });
 
 test('production: mai is refused even with a ready connection and the client listed in the staging variable', async () => {

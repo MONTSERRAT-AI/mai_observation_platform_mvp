@@ -30,7 +30,7 @@ Cuando MAI sea Tech Provider, debe poder conectar números que hoy usan la app d
 1. **Gallery no se pausa ni nota el trabajo.** Ni el bot ni las pantallas cambian para ellos hasta el día del cambio.
 2. **Se construye al lado, no encima.** Módulos y tablas nuevas. Nada actual se borra hasta la fase 7.
 3. **Un interruptor por cliente:** n8n o MAI. Volver atrás toma minutos.
-4. **Lo comprobado es el comportamiento.** El motor nuevo debe demostrar que hace lo mismo que el bot actual antes de atender a un cliente real.
+4. **Lo comprobado es el comportamiento.** Antes de atender a un cliente real, el motor demuestra que hace bien su trabajo: evaluación de escenarios con juez (3.5), barbería de prueba y sombra. Desde el 2026-12-13, la paridad exacta con el bot de n8n ya no es requisito (decisión del líder de producto).
 5. **El cliente no edita el prompt.** Configura personalidad y conversación; MAI arma el prompt.
 6. **Calidad primero:** aislamiento entre clientes, secretos cifrados, pruebas, staging y RELEASE.md en todo.
 
@@ -61,8 +61,8 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 | 0 | Mapa de impacto y disección del bot | **Cerrada el 2026-11-28** |
 | 1 | Diseño (`docs/saas/saas-1-diseno.md`) | **Cerrada el 2026-11-28.** D1 a D12 aprobadas |
 | 2 | Cimientos. Primero el dueño único de cada conversación; después conexión manual de WhatsApp, entrada única, interruptor por cliente con puente, registro de turnos, alertas y vigía | Desplegado y apagado; Gallery sin cambios |
-| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y repetición | Pasa la repetición con los umbrales del diseño |
-| S | **Modo sombra con Gallery.** Empieza al cerrar la fase 3 y corre en paralelo con 4A y 5 | Dos semanas sin diferencias graves |
+| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y evaluación de escenarios | Evaluación de escenarios hecha (3.5) y las mejoras que apruebe el operador, aplicadas |
+| S | **Modo sombra con Gallery.** Empieza al cerrar la fase 3 y corre en paralelo con 4A y 5 | **Una semana** sin un problema grave: una reserva que habría salido mal, un dato inventado o una respuesta a quien no debía recibirla. Si aparece uno, se arregla y la sombra empieza de nuevo antes del cambio (operador, 2026-12-14) |
 | 4A | Lo que hoy vive en n8n y bloquea el cambio: envío, respuestas humanas y recordatorios desde MAI | Funciona en la barbería de prueba |
 | 5 | Pantallas de agencia: turnos del asistente, comparación de sombra, configuración del asistente | La agencia opera la barbería de prueba sin tocar código |
 | 6 | Barbería de prueba en vivo, en staging y en producción | El equipo la usa a diario sin incidentes |
@@ -72,10 +72,15 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 
 **Camino crítico hasta el cambio de Gallery:** fases 2, 3, sombra y 4A.
 
+**Bloqueantes del cambio de Gallery (fase 7).** Sin esto, Gallery no pasa al motor:
+
+- Responder a los clientes que escriben solo con BSUID, sin número de teléfono. Hoy son el 38 % de los clientes de Gallery, y el motor no les responde: el envío se rechaza con `recipient_unsupported` (3.4c). Decidido por el operador el 2026-12-11.
+- Atender los toques de los botones del recordatorio («Confirmo», «Necesito cambiarla») que llegan por la entrada directa como mensajes `button`. Hoy el gancho del motor los ignora (`not_customer_text`): solo atiende los que llegan por el puente de n8n. El día que la entrada de Gallery pase a MAI (C2), ningún toque se puede perder. Decidido por el operador el 2026-12-13.
+
 ## Cómo se prueba, en orden
 
 1. Pruebas automáticas.
-2. Repetición: conversaciones pasadas de Gallery por el motor nuevo, sin enviar nada.
+2. Evaluación de escenarios (3.5): clientes simulados, con distintas personalidades y formas de escribir, conversan con el motor en staging, con la barbería de prueba y herramientas reales sobre una base aislada. Un juez califica cada conversación y propone mejoras. Reemplaza a la repetición contra n8n, cancelada el 2026-12-13.
 3. Barbería de prueba con número propio, en staging y luego en producción.
 4. Sombra: el motor nuevo recibe copia de los mensajes de Gallery, redacta y no envía.
 5. Cambio, con n8n intacto para volver atrás.
@@ -92,7 +97,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - **La conexión de n8n se desactiva, nunca se borra:** borrarla elimina tokens y deja las conversaciones sin dueño.
 - **El modo sombra se dispara desde el registro de mensajes que n8n ya hace en MAI,** sin tocar Meta ni n8n.
 - **Faltan alertas:** un envío fallido hoy no deja rastro. Se resuelve antes del cambio de Gallery.
-- **La tabla de ejecuciones de MAI es el material de prueba** (2.151 turnos). No se borra.
+- **La tabla de ejecuciones de MAI era el material de la repetición** (2.151 turnos). La repetición se canceló el 2026-12-13; la tabla, su guarda en CI y la copia cifrada se mantienen hasta la fase 7 (decisión del operador, 2026-12-13).
 
 ## Decisiones tomadas
 
@@ -119,8 +124,20 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Costo de IA | Incluido en el precio de MAI, con tope de uso. |
 | Costo de Meta | Lo paga el cliente directamente a Meta, con su propio medio de pago. Desde el 2026-10-01 Meta cobra los mensajes de servicio después de 1.000 gratis por número al mes, y sin medio de pago deja de entregarlos. MAI muestra al cliente su consumo del mes y el motor responde en un solo mensaje cuando puede. Tener medio de pago en Meta es requisito de alta. |
 | Regla operativa desde hoy | Nadie activa, desactiva ni edita un workflow de n8n con disparador de WhatsApp hasta la fase 7: al desactivarse, n8n borra la suscripción de la app en Meta y corta la entrada de todos los números. |
+| Dónde corre el motor | En su propio servicio de Railway («engine»), con el mismo código y el mismo repo que Web y Worker. Así, si el motor se cuelga o se queda sin memoria, no se lleva consigo al vigía ni a las alertas, y escala por su cuenta. Se construye así en la pieza 3.4. Decidido el 2026-12-09. |
+| Rotación de los secretos de n8n (2.8) | No se hace. Los receptores de n8n se retiran en la fase 7 y la exposición está limitada a la cuenta de n8n y al Mac de Juan Pablo. A cambio: se borran o cifran las exportaciones locales y se revisa quién tiene acceso a n8n. El mecanismo queda construido por si hace falta. Decidido el 2026-12-09. |
+| «Sobre el negocio» de Gallery v1 (3.3) | Queda como está: concepto, lema, Instagram, sede única y «el servicio a domicilio lo coordina el equipo». Se edita desde MAI cuando exista la pantalla de configuración. Decidido el 2026-12-10. |
+| Dirección de Gallery en MAI (3.3) | La corrige Juan Pablo en MAI (hoy dice «…Chapinero. Bogotra, Colombia»). Gallery v1 sigue usando el texto del prompt de hoy (`legacy_overrides.direccion_sede`); pasar a leerla del dato es de la versión 2. Decidido el 2026-12-10. |
+| Descripciones de las herramientas (3.3) | Pasan al núcleo en la pieza 3.4, junto con las herramientas internas del motor. Núcleo@1 tiene solo el prompt. Decidido el 2026-12-10. |
+| Prueba de la fase 3 (3.5) | Se cancela la repetición contra n8n (sin tres brazos, sin copia nueva, sin base `mai_replay`, sin publicación a producción para esto). El bot de Gallery es funcional, no una identidad muy personalizada: el objetivo es que el bot de MAI haga bien su trabajo con un tono amable y empático por defecto, y cada cliente lo personalice después en MAI. La 3.5 pasa a ser una **evaluación de escenarios con juez**, solo en staging, con el cliente de prueba de MAI y un presupuesto fijo de 10 USD. Su resultado es una lista de mejoras al núcleo, al paquete de barbería o a la configuración, que se aplican después con el OK del operador. La paridad con n8n deja de ser requisito. Decidido por el líder de producto el 2026-12-13. |
+| Modo sombra sin paridad con n8n | La sombra no mide si el motor iguala a n8n, sino si habría hecho bien su trabajo. Una persona revisa los borradores en `/sombra`, empezando por las marcas automáticas, calculadas sin modelo. Decidido por el operador el 2026-12-13; criterio fijado el 2026-12-14. |
+| Configuración de Gallery para la sombra | Núcleo@2 + barbería@2, «Siempre tú», confirmación apagada, publicada como versión nueva de la configuración de Gallery. n8n no la lee. Decidido por el operador el 2026-12-14. |
+| Sombra en producción | Solo para los clientes de la variable `MAI_ENGINE_SHADOW_CLIENT_IDS`. «MAI responde» sigue imposible en producción. La sombra nunca envía ni escribe: lo que habría hecho queda en el registro del turno. Presupuesto: los borradores cuestan lo mismo que el tráfico de Gallery (unos 3 USD por semana), y cualquier revisión automática con modelo, menos de 3 USD por semana. Decidido por el operador el 2026-12-14. |
+| Tabla `executions` después de cancelar la repetición | Se mantienen la tabla, su guarda en CI y la copia cifrada hasta la fase 7. Decidido por el operador el 2026-12-13. |
+| Orden de secciones del diseño (8.0) | Llega con núcleo@2, en la versión 2. Núcleo@1 conserva el orden de hoy, donde las capas van intercaladas, porque es la única forma de que el prompt sea idéntico. Decidido el 2026-12-10. |
 
 ## Decisiones abiertas
+
 
 - Cuánto historial de ejecuciones de n8n se conserva después del retiro.
 - Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.
@@ -138,18 +155,133 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Pieza 2.3 (función única de registro): PR #156. 59 pruebas de contrato sin editar; 640 de 640 llamadas idénticas en staging; sin diferencia de tiempos.
 - Pieza 2.4 (conexión manual de WhatsApp): PR #157. Número de prueba de MAI «Lista para enviar» en staging; usuario del sistema «MAI Motor» con solo la cuenta MontserratAI; Gallery sin cambios. Primera vez que MAI envía un WhatsApp sin n8n.
 - Siguiente: publicación de staging a main (2.3 y 2.4 más lo que haya en staging), después la 2.5.
+- 2026-12-07: publicación #159 a main con 2.3, 2.4 y el arreglo #158. 923 de 923 sin desacuerdos; ruta de n8n más rápida que la base.
 - Pieza 2.5 (entrada única endurecida): PR a staging. Idempotencia real y efectos independientes en el registro; la entrada nativa registra todo tipo de mensaje por la función única, con remitentes BSUID, anuncios, usuario, ediciones, borrados y estados. En producción, 0 ids repetidos de n8n en 30 días (0 efectos duplicados) y la entrada nativa sin tráfico. Ningún número se movió.
 - 2026-12-07: 2.5 en staging (PR #160). Punto D (PR #161): desvío por número solo para el número de prueba de MAI hacia staging, aplicado a las 23:58 UTC. Meta hizo la comprobación contra la URL de desvío. El primer mensaje real llegó a staging y la conexión de prueba pasó a «conectada»; 0 ejecuciones de n8n desde ese número; Gallery sin cambios. Limpieza en producción del mensaje de prueba del 7 que había caído en los datos de Gallery: 2 mensajes y 1 identidad borrados, la conversación vuelta a su última actividad real.
+- Cierre de la 2.5: Gallery tuvo 0 duplicados en 30 días. Meta verifica la URL del desvío D1 en ~11 s. Limpieza del mensaje de prueba en Gallery: 2 / 1 / 1. **Cerrada**, salvo confirmar el próximo mensaje real de Gallery por n8n (se revisa al inicio de la 2.6).
 - Pieza 2.6 (interruptor por cliente y puente con n8n): PR a staging, migración 1851400000000 (aditiva, sin filas: un cliente sin fila está en n8n). Solo el equipo de MAI ve y cambia el interruptor; cada intento queda auditado, aplicado o rechazado. Sombra se rechaza hasta que exista el motor; MAI exige conexión «lista para enviar» o «conectada» y motor disponible, que en producción no existe hasta la 3.4 (en staging, solo el cliente de prueba de MAI, variable `MAI_ENGINE_TEST_CLIENT_IDS`). Volver a n8n no tiene requisitos. Con el cliente en MAI, las cuatro comprobaciones del workflow de Gallery (registro, re-chequeo, contexto, antes de enviar) reciben «human» y n8n calla, también en ejecuciones en curso; el modo real de la conversación no cambia. Producción: 3 clientes, 0 conexiones manuales.
 - Pieza 2.7 (registro de turnos, alertas, salud y vigía): PR a staging, migración 1851500000000 (aditiva, sin filas). Tablas de turnos listas para la 3.4 (nada escribe en ellas todavía). Alertas con tiempo de espera y correo a los destinatarios de la tabla `ops_alert_recipients`, editable en «Alertas» por los administradores de plataforma y auditada; desde staging nunca se escribe a los destinatarios de un cliente. Sentry para web y worker, solo errores y trazas, con los datos de clientes borrados antes de salir. `/api/health` en staging ya no da 503 por n8n. El vigía revisa cada 5 minutos, solo lectura, el desvío del número de prueba, la suscripción de la app a su cuenta y la suscripción general de la app; en producción queda inerte mientras Meta no esté configurado. La facturación de OpenAI sale del ciclo de ingesta.
+- Pieza 2.7 en staging: PR #164, más el arreglo del doble correo en #165. La alerta de entrada cambiada llegó a los dos destinatarios, sin repetirse, y se cerró sola. Destinatarios en /alertas, editables desde MAI.
 - Piezas 2.8 y 2.9 (un PR a staging, migración 1851600000000, aditiva). **2.8:** el nodo de n8n de respuestas humanas compara la cabecera entera con una sola firma, así que el solapamiento de 24 horas del recordatorio no sirve aquí; decisión del operador: cambio rápido en dos pasos («Preparar clave nueva», que no firma, y «Activar clave nueva»), con las respuestas humanas de los últimos 30 minutos a la vista y auditoría sin secretos. Una respuesta rechazada por la firma queda «No se envió.» con `INVALID_SIGNATURE` y «Reintentar». Ninguno de los dos workflows tiene disparador de WhatsApp; ningún commit de la historia tuvo exportaciones ni los valores. **2.9:** prueba en CI que impide borrar o reescribir `executions` (y las tablas que la borran en cascada) y copia cifrada con verificación y restauración (`npm run executions:backup`, clave `EXECUTIONS_BACKUP_KEY`). Las reglas de retención existentes no tocan el material de la repetición. Guía: `docs/saas/guia-operador-2.8-2.9.md`.
+- Piezas 2.8/2.9 en staging: PR #166. Copia cifrada probada en staging (5.570 filas, sumas de control iguales). Bucket privado mai-executions-backup creado.
+- **Fase 2 completa en staging.** Siguiente: publicación 3 a producción y pasos del operador (variables, destinatarios, rotación de secretos, primera copia).
+- Pieza 3.1 (capa compartida de herramientas): PR #168. 322 pruebas de contrato sin cambios; 736 llamadas reales repetidas, idénticas salvo marcas de tiempo; las herramientas corren fuera de la app web.
+- 2026-12-09: pieza 3.2 en staging (PR #171, migración 1851700000000, aditiva, sin filas). Valor «bot» en el origen de las citas, en quién las creó y en el actor de sus eventos; «n8n» sigue válido. Todos los lectores tratan «n8n» y «bot» como un solo bot a través de `src/scheduling/botValues.ts`, y una prueba guardiana impide filtrar por «n8n» solo. El diseño contaba 12 lectores; son 17 (faltaban la agrupación por origen de las métricas, la cuadrícula de reservas, el reconteo de conversaciones, el script de verificación de métricas, «Reservada por» en la ficha de la cita, la actividad de la Agenda y la franja de citas del Inbox). Comparación en producción, solo lectura: código viejo y nuevo dan lo mismo en los 3 clientes de septiembre a diciembre; 0 filas «bot». Además: desempate por id en las identidades de un contacto (deuda de la 3.1) y Node 22 fijado en el proyecto.
+- 2026-12-09: limpieza de las 2 cuentas del antiguo asistente «Canales» en producción (#170): 0 cuentas de canal.
+- 2026-12-09: publicación #167 a producción con la fase 2 completa (2.5 a 2.9). 958 de 958 conversaciones con dueño; entrada directa sin tráfico; 3 clientes en n8n.
+- 2026-12-09: primera copia cifrada de ejecuciones en producción, verificada: 7.102 filas (2026-06-24 a 2026-12-09), carpeta `private/executions-backup/production/20261209T230121Z-c07e7f46f19534846d605acbb99b7c16`, huella de clave cf392574.
+- 2026-12-09: publicación #159 cerrada tras 23 h: 87 de 87 registros, p95 de 301 ms (antes 733), 933 de 933 conversaciones con dueño, 0 errores.
+- Mientras el desvío D1 esté puesto, el número de prueba no responde. Si se quita, vuelve a entrar al bot de Gallery.
+- 2026-12-10: pieza 3.3 en staging (PR #174, migración 1851800000000, aditiva, sin filas). Versiones de configuración por cliente (`agent_profile_versions`: un borrador y una publicada; publicar es atómico y auditado en `agent_profile_audit`; volver atrás publica una copia de una versión anterior). Núcleo@1 y barbería@1 en código (`src/agentProfile`), armado del prompt, validador de pasos (prueba exhaustiva, 8,7 millones de órdenes) y «Gallery v1». **Prueba dorada en producción, solo lectura: 1.800 de 1.800 turnos idénticos** (todos los del prompt actual, desde el 2026-11-05), salvo las 4 diferencias decididas: las 3 menciones de la base de conocimiento (el diseño contaba 1) y la sección «Sobre el negocio». La base de conocimiento decía que Gallery sí hace domicilios y casi todo era «[CONFIRMAR]». Los horarios y cierres de `/sites` y del motor salen ahora de una sola función. Repetir: `scripts/saas/agent-profile-golden.sh production`.
+
+- 2026-12-10: revisión 3.4-0 del bot de Gallery en n8n, solo lectura (`saas-0`, sección 12).
+  - Desde la fase 0 cambió dos veces:
+    - descripciones de cuatro herramientas (2026-12-06);
+    - los botones del recordatorio, procesados por el bot (2026-12-07, versión `136f9643`).
+  - **El diseño estaba mal en un punto:** el «Confirmo» envía su texto fijo sin comprobación de modo, así que el puente habría respondido dos veces.
+  - Decisión del operador: **opción C** (`/confirm` responde 202 y guarda el toque; n8n no envía; el motor confirma y responde). Con una persona atendiendo: confirmar, sin texto, con nota interna.
+  - PR a staging:
+    - #179 vigilancia de envíos;
+    - #180 `/confirm` compartido;
+    - #181 textos de los botones, con dorada 7/7 y 16/16;
+    - #182 la regla del puente, migración 1851900000000, aditiva, sin filas;
+    - #184 vigía de versiones de n8n: alerta «Cambió el bot de un cliente en n8n» cuando n8n corre otra versión de un workflow que atiende conversaciones. Usa la misma lista que la sincronización, sin llamadas nuevas. Migración 1852000000000, aditiva; va después de la #182.
+  - La copia vigente del bot es la exportación «(21) + botones recordatorio», fuera del repositorio; `n8n/exports/…(21).json` está una versión atrás.
+- 2026-12-10: el operador aprueba unir #179, #180, #181, #182 y #184. Antes pidió una prueba: si `/confirm` no puede leer el interruptor y confirma como siempre, el motor no debe responder también. La prueba encontró que sí respondería; se corrigió en la #182 (`answered_by_n8n`, con la confirmación misma como marca). Decisiones:
+  - nota interna en la franja de citas;
+  - contexto de «Necesito cambiarla» en la 3.4;
+  - concurrencia de las pruebas de unidad limitada en CI (#186).
+
+- 2026-12-11: pieza 3.4, paso 0 aprobado por el operador: tres PR.
+  - **3.4a** cola y servicio «Engine», sin modelo ni envío;
+  - **3.4b** el agente, solo en borrador;
+  - **3.4c** envío y staging.
+
+  Correcciones al diseño aprobadas: el índice «uno a la vez» cubre también `sending` (con la tabla de la 2.7 quedaba abierto el hueco de las dos respuestas seguidas); el modelo ve 12 herramientas, no 13; la nota de D1 va en el motivo y el detalle del escalamiento; los borradores son turnos `drafted`. Presupuesto diario por defecto: 2 USD por cliente. El punto B va en dos partes.
+
+  Corrección en la 3.4b: el modelo ve **13** herramientas, no 12. La versión vigente de n8n tiene 14 (13 por HTTP y la de base de conocimiento); al retirar la de base de conocimiento quedan 13. El comportamiento no cambia: son las mismas que usa hoy el agente de n8n.
+- Pieza 3.4a: PR a staging, migración 1852100000000 (aditiva, sin filas).
+  - El gancho del registro encola el turno.
+  - La cola en la base: espera de 7 s, uno a la vez, arriendos con recuperación, punto de confirmación, D1 y D12.
+  - El servicio `npm run start:engine` con `/health` y cierre ordenado. Sin agente, no toma turnos; en producción no atiende a ningún cliente.
+  - Hallazgo en la exportación de n8n: después de `escalar_a_humano`, la última comprobación de modo ve «pending» y n8n **no envía** el texto del modelo. En producción, solo lectura: 93 de 99 escalamientos del bot en 90 días no tienen ningún mensaje del bot en los 3 minutos siguientes. El motor hace lo mismo: el turno termina «escalated» sin enviar. El mapa de impacto (§3.4) decía que el bot avisa al cliente al escalar; corregido después de la 3.4a. Avisarle al cliente queda para la versión 2 (decisión del operador, 2026-12-10).
+  - Lo que el servicio necesita: solo `DATABASE_URL` (y `PORT`, que pone Railway). Con eso arranca, responde `/health` y no atiende a nadie.
+- Pieza 3.4b: PR a staging, sin migración. El agente del turno, solo en borrador.
+  - `src/engine/engineAgent.ts` hace lo que hace hoy el nodo «AI Agent» de n8n: la configuración publicada, los datos del negocio, el mismo historial que `/context`, hasta 10 rondas de modelo y herramientas, 120 s por turno y 60 s por llamada, y el texto de respaldo de n8n si el modelo no escribe nada.
+  - `src/engine/provider.ts`: la API Responses de OpenAI con `gpt-5.6-luna` y razonamiento «medium». Ante 429 o 503 espera lo que pide `Retry-After`, como mucho dos reintentos; la falta de saldo no se reintenta.
+  - `src/engine/tools.ts`: las 13 herramientas llaman a las mismas funciones que las rutas de n8n (3.1), con un único chequeo de módulo (`src/tools/gate.ts`) para la ruta web y el motor. En borrador, las que escriben se simulan.
+  - Las descripciones de las 13 herramientas pasaron al núcleo (`src/agentProfile/core/v1Tools.ts`), copiadas de la versión vigente (`136f9643`); el nombre del negocio, la zona y el barbero de ejemplo salen de los datos y de la configuración.
+  - Los botones del recordatorio: «Confirmo» confirma y responde el texto fijo sin llamar al modelo; con una persona atendiendo, confirma sin texto. «Necesito cambiarla» llega al modelo con el contexto de la cita.
+  - Cada llamada al modelo y a una herramienta queda como paso del turno (tokens, costo a precio de lista, tiempos, lo que entró y salió). El turno guarda las versiones y el `prompt_hash`.
+  - La clave va en `ENGINE_OPENAI_API_KEY` (no en `OPENAI_API_KEY`, que es la de las reuniones). Sin clave, el servicio no toma turnos, como en la 3.4a. En staging, la salida hacia OpenAI la abre la 3.4c.
+- Pieza 3.4c: PR a staging, sin migración. El envío y las barreras de staging.
+  - `src/engine/sender.ts`: la respuesta sale por la conexión de WhatsApp del propio cliente, con la misma llamada a Meta y las mismas reglas que el envío humano del Inbox. Antes de llamar a Meta queda en el Inbox como mensaje del bot «enviando»; después, «enviado» con el id de Meta o «fallido» con el motivo. Si la respuesta de Meta no prueba nada, el turno queda «sin confirmar» y nunca se reenvía.
+  - R4: «visto» y «escribiendo» sobre el último mensaje del cliente al empezar a trabajar, renovado cada 20 s.
+  - Un envío fallido pasa la conversación a una persona (`error_tecnico`) y dispara la alerta, como hacía el prototipo.
+  - Staging: OpenAI solo para los clientes de `MAI_ENGINE_TEST_CLIENT_IDS`; Meta solo por los números de `STAGING_META_PHONE_ALLOW` y solo hacia los teléfonos de `STAGING_ENGINE_RECIPIENT_ALLOW` (vacía = a nadie), con el «visto» incluido.
+  - El cliente de prueba de MAI tiene su propia configuración y sus propios datos de negocio, todos ficticios (decisión del operador, 2026-12-11): `src/agentProfile/testClientV1.ts` y `npm run saas:engine-test-client`, que solo corre en staging y solo para ese cliente.
+  - Lo que el servicio «Engine» necesita para enviar: las variables base de Meta (`META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_VERSION`) y `ENCRYPTION_KEY`, más las dos listas de staging. Sin las de Meta, todo turno queda en borrador.
+  - Enviar a clientes que escriben solo con BSUID queda como bloqueante del cambio de Gallery (ver «Fases»); hoy se rechaza con `recipient_unsupported`.
+- 2026-12-13: cambio de plan del líder de producto. Se cancela la repetición contra n8n. Del plan de la repetición no se construyó nada: no hubo copia nueva, ni base `mai_replay`, ni publicación. La 3.5 pasa a ser la evaluación de escenarios con juez (ver «Decisiones tomadas»). Dato que queda de ese análisis, contado en producción en solo lectura: el bot de n8n no calcula «primer contacto» ni «tiempo de silencio». Saluda solo cuando el mensaje del cliente es solo un saludo, y en el primer mensaje de un lead de anuncio.
+- 2026-12-13: **3.5 cerrada.** Dos corridas de las 72 conversaciones (2,05 USD de 10, veredictos estables en 70 de 72). Problemas que se repiten: pasa a una persona sin avisar, no se presenta, pierde el «sí» que llega en una ráfaga, escala el regateo, pregunta el barbero antes de decir que la hora no se puede y tutea a quien escribe de usted. El informe es la base de la 3.6.
+- Pieza 3.6, PR 1 (arreglos del motor, sin cambio de prompt), a staging, sin migración:
+  - **Una ráfaga es un solo mensaje actual.** Todos los textos que el turno agrupa van en `mensaje_actual`, uno por línea; ninguno queda en el historial, donde el núcleo lo lee como cita pasada que no autoriza. Así se perdían 4 de las 5 reservas perdidas de la 3.5.
+  - **Sin paso a persona en silencio.** Tras cada escalamiento del turno (la herramienta del bot o las reglas D1, D2 y D12), el motor le envía al cliente un mensaje corto de que una persona sigue y termina el turno. El texto sale de la configuración (`handoff_message`) o, si no hay, del núcleo. Nunca si una persona ya tomó la conversación (modo `human`) ni si el escalamiento no ocurrió. No aplica tras un envío fallido ni al barrido de turnos vencidos.
+  - **Una promesa debe coincidir con una acción.** Si la respuesta le dice al cliente que pasa su caso a una persona y el turno no escaló, el motor escala (motivo `promesa_de_paso`) y esa respuesta es el aviso. Si no puede, dispara la alerta «El bot prometió una persona y no se pudo escalar». Las ofertas («puedo pedirle al equipo…»), las preguntas y las negaciones no cuentan.
+- Pieza 3.6, PR 2 (núcleo@2 y barbería@2, cambios de prompt como versiones nuevas), a staging, sin migración. Cada versión nueva es la anterior más una lista de ediciones con su motivo (`src/agentProfile/core/v2Template.ts`, `packs/barberia.ts`); núcleo@1 y barbería@1 quedan idénticos.
+  - Saludo: en el primer mensaje de una conversación nueva se presenta en una línea y responde en el mismo mensaje (bloque `presentate` del turno). Si el cliente vuelve a la misma conversación tras 12 horas o más, saluda breve, con su nombre si lo tiene («¡Hola de nuevo, Kevin!»), sin volver a presentarse (bloque `saluda_de_nuevo`; ajuste del operador, 2026-12-14). Lo decide el motor.
+  - Trato «espejo»: de usted a quien escribe de usted, de tú en lo demás; la configuración puede forzar uno.
+  - Contesta todas las preguntas del turno; ante un regateo sostiene el precio y ofrece reservar; un día cerrado o una hora imposible se dice antes de preguntar el barbero.
+  - Gallery sigue publicado en núcleo@1 y publicar por defecto sigue siendo núcleo@1. Solo el cliente de prueba (y la evaluación) pasa a núcleo@2 + barbería@2, con versiones explícitas al publicar.
+- Pieza 3.6, PR 3 (solo la evaluación), a staging, sin migración:
+  - El juez ve las llamadas a herramientas del motor y sus resultados (líneas «[herramienta]», que el cliente simulado no ve) y el nombre del perfil de WhatsApp del cliente.
+  - El toque «Confirmo» llega al motor como llegaría con n8n (antes tomaba el camino «responde n8n»: se confirmaba en silencio y el motor no contestaba; por eso E17 parecía sin texto de confirmación).
+  - El arnés ya informaba mal los turnos: comparaba con una foto tomada después de encolar el turno actual, así que nunca veía sus herramientas ni un final sin respuesta. Arreglado.
+  - La copia del cliente de prueba en la evaluación tiene un «concepto» neutro (el publicado dice «las citas no se atienden», para quien escriba al número de prueba). E20: el cliente ya no pide una cita normal.
+  - Cada corrida guarda en `eval_runs.notes` las versiones que midió; `report --before … --after …` compara por criterio y por escenario y lista lo que se repite.
+  - `run --core core@1|core@2` (por defecto núcleo@2): el «antes» de la comparación es una corrida nueva de núcleo@1 con el arnés y el juez corregidos, no las corridas de la 3.5 (operador, 2026-12-14). Así la diferencia es solo el prompt; los arreglos del motor (PR 1) están en las dos partes.
+- Pieza 3.6, correcciones del operador a la ronda (2026-12-14), a staging, sin migración:
+  - Opción de configuración «pedir confirmación antes de agendar o reprogramar» (`confirm_before_booking`, apagada por defecto, solo núcleo@2). Apagada: con todos los datos, agenda o reprograma sin preguntar. Encendida: resumen y «sí» antes de escribir. En los dos modos, una propuesta distinta a lo pedido (otra hora, otro barbero, un día ambiguo) espera a que el cliente la acepte. Cancelar pide confirmación siempre.
+  - Trato con tres opciones: «Siempre tú» (`tu`), «Siempre usted» (`usted`), «Adaptarse al cliente» (`espejo`). El cliente de prueba queda en «Siempre tú».
+  - Escalar en la primera respuesta (núcleo@2): el aviso empieza con la presentación del saludo configurado; ante una queja, con una disculpa. Lo arma el motor, no el modelo.
+  - El juez lee la configuración del cliente: lo que la barbería eligió no cuenta como falla. También deja de calificar el historial sembrado «(antes)», y el cliente de E19 ya no reserva.
+- 2026-12-14: empieza la fase S (sombra con Gallery, una semana). PR #213: sombra en el motor. Los borradores nunca envían ni escriben; las reglas que escalaban de verdad también en borrador (respuesta tardía, tope, fallo) solo lo anotan en la sombra. PR #214: página `/sombra`, marcas sin modelo y resumen diario al equipo de MAI. Después: publicación a producción, servicio Engine en producción y Gallery en sombra, cada paso con el OK del operador.
+- 2026-12-14: última ronda de la 3.6, a staging, sin migración. **Evaluación de escenarios cerrada.**
+  - #210: cancelar es una regla del motor (`src/engine/cancelGuard.ts`). Solo se cancela si el mensaje anterior del bot pidió confirmar esa cita concreta y el cliente respondió que sí; si no, el motor rechaza la cancelación y le da al bot la pregunta.
+  - #211 (núcleo@2): lo que no está en las herramientas, en los datos del negocio ni en «Sobre el negocio» nunca se afirma; con la confirmación apagada, se agenda sin «¿la reservo?»; «me da igual» del barbero es aceptar el disponible; «pasado mañana» se toma del calendario y se pregunta solo con duda real; no se repite una pregunta ya respondida.
+  - Corrida de los 8 escenarios afectados con sus tres personajes: 21 de 24 aprobadas (antes 15 de 24). E10:P2 y E12:P7 arreglados. Gasto total de la evaluación: unos 7,05 de 10 USD; la base `mai_eval` se borró.
+
+## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
+
+- ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
+- El escalamiento se identifica hoy por conexión más el `workflow_ref` de n8n. En el motor se identifica por conversación y cliente. También necesita el envío de alertas y emite `conversation.escalated`.
+
+## Requisitos para la pieza 3.4 (el motor), salidos de la 3.4-0
+
+- **Modelo:** `gpt-5.6-luna`, con razonamiento «medium» y lo demás por defecto: sin temperatura, sin formato de salida, las iteraciones por defecto del agente de n8n. El historial sale de `/context`, porque el nodo de memoria está apagado.
+- **Herramientas:** las 13 por HTTP (la de base de conocimiento se retira; corregido en la 3.4b, antes decía 12), con las descripciones **de hoy**. Incluyen las frases de alternativas del 2026-12-06. Se toman de la versión vigente (`136f9643`), no de `n8n/exports/…(21).json`.
+- **Botones del recordatorio** (diseño §9.1):
+  - «Confirmo»: confirmar con `confirmAppointmentTool` y `{"source":"reminder"}`.
+    - Modo `bot`: el texto fijo de `confirmationReply`. Si se rechaza, el turno de `buttonAgentTurn`.
+    - Persona atendiendo: sin texto, con nota interna. Lo dice `planReminderTap` (`src/assistant/reminderTaps.ts`).
+  - «Necesito cambiarla»: el turno con el contexto de la cita.
+  - Se registran el toque y la respuesta.
+- **Durante el puente:**
+  - `afterInboundRegistered` devuelve `reminderTap` cuando el texto registrado es un toque que `/confirm` dejó al motor. El motor lo confirma y responde con esas reglas.
+  - Devuelve `answered_by_n8n` cuando n8n ya confirmó y contestó ese «Confirmo». Pasa si `/confirm` no pudo leer el interruptor y confirmó como siempre (lo que pide la salvaguarda), o si el interruptor cambió entre las dos llamadas. **El motor no responde ese texto.** El siguiente mensaje del cliente sí le llega normal.
+- **Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`). Desde el 2026-12-13 es bloqueante del cambio de Gallery (ver «Fases»).
+- **«Necesito cambiarla» o un «Confirmo» rechazado que entran por n8n** llegan como texto plano, sin el contexto de la cita. **Decisión del operador (2026-12-10):** el motor arma ese contexto en la 3.4, con las citas activas del contacto.
+- **La prueba dorada** de los botones hoy compara con lo que produjo n8n. Con el motor, MAI produce los textos: repetir la comparación sobre los turnos del motor.
+- **La nota interna** (persona atendiendo) va en la **franja de citas del Inbox**, como el evento de confirmación con su motivo (decisión del operador, 2026-12-10). Las notas internas de verdad quedan para la fase 5.
 
 ## Deuda pendiente
 
 **Para el inicio de la fase 3 (dejada por la 2.9):**
-- La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Antes de la repetición (3.5) hay que decidir dónde corre (staging, producción o una base aparte) y limpiar staging, en el saneado del refresh y en la copia que ya está allí.
+- La tabla `executions` de staging tiene texto real de conversaciones sin limpiar: `staging:refresh` copia `raw_data` tal cual. Hay que limpiar staging, en el saneado del refresh y en la copia que ya está allí. Ya no bloquea a la 3.5: la evaluación de escenarios no usa `executions` (la repetición se canceló el 2026-12-13).
 
 **Resuelta en la pieza 2.5:** el id de mensaje repetido ya no repite efectos del CRM, y cada efecto falla solo con su registro.
+
+**Resueltas en la pieza 3.2 (pedidas para el inicio de la fase 3):** desempate fijo por id en las identidades empatadas en `created_at`, como se hizo con las citas en la #127, y versión de Node del proyecto fijada en 22 (la de CI y producción).
 
 **Para la pieza 3.4 (dejadas por la 2.7):**
 - Escribir cada turno con `src/agentTurns/repository.ts` (crear, pasos, cerrar); la apertura ya exige que el resolvedor dé la conversación al cliente.
@@ -157,10 +289,32 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - La purga de textos de 90 días (`purgeTurnPayloads`) existe pero no está programada: el diseño los conserva hasta la fase 7.
 
 **Para la pieza 3.4 (dejadas por la 2.6):**
-- El turno del motor se encola en `afterInboundRegistered` (`src/assistant/bridge.ts`), que hoy no hace nada.
+- ~~El turno del motor se encola en `afterInboundRegistered` (`src/assistant/bridge.ts`), que hoy no hace nada.~~ Hecho en la 3.4a (`src/engine/queue.ts`).
 - `engineAvailability` (`src/assistant/mode.ts`) pasa a medir la salud real del motor en producción.
 - Si el interruptor no se puede leer, n8n responde: el motor debe cancelar su turno en ese caso (regla R5) para que conteste uno solo.
 - Un workflow de n8n compartido por dos clientes (dueño ambiguo) nunca se silencia; hoy hay 0 en producción.
+
+**Para la pieza 3.4 (dejada por la 3.2):**
+- ~~El motor escribe `BOT_VALUE` («bot») como origen, creador y actor; las rutas de n8n siguen con `LEGACY_BOT_VALUE` («n8n»). Hoy las herramientas de `src/tools/scheduling` fijan «n8n»: deben recibir el valor de quien llama.~~ Hecho en la 3.4b (`writerValue` en `src/tools/outcome.ts`).
+
+**Para la pieza 3.4 (dejadas por la 3.3):**
+- ~~Las descripciones de las 13 herramientas (menos la de base de conocimiento, que se retira) pasan al núcleo. Hoy llevan escritos el `site_id` de Gallery y los nombres de ejemplo; salen de los datos y de la configuración.~~ Hecho en la 3.4b (`src/agentProfile/core/v1Tools.ts`).
+- Gallery v1 vive en código (`src/agentProfile/galleryV1.ts`); nada la guarda todavía en la base. Se publica para el cliente de Gallery cuando el motor la necesite, con el OK del operador.
+- ~~Cada turno guarda `prompt_hash`, `core_version`, `pack_version` y `config_version_id` del resultado de `assemblePrompt`.~~ Hecho en la 3.4b.
+
+**Fase 5 (decisión del operador en la 3.4-0):**
+- Notas internas de verdad en el Inbox. Hasta entonces, la nota de un toque con una persona atendiendo va en la franja de citas.
+
+**Fase 5 (decisión del operador en la 3.2):**
+- La franja de citas del Inbox dice «Agendada» sin actor para los eventos del bot (el código comparaba con «bot», que nunca existió). Pasar a «Agendada por el bot» es un cambio de una línea en `MessageTranscript.tsx`.
+
+**Fase 5 (decisión del operador en la 3.6):**
+- La pantalla de configuración del asistente trae las dos opciones de la 3.6: «pedir confirmación antes de agendar o reprogramar» (apagada por defecto) y el trato («Siempre tú», «Siempre usted», «Adaptarse al cliente»; etiquetas en `ADDRESS_FORM_LABELS`).
+- El género o la palabra del rol del asistente («el recepcionista», «la recepcionista», «asistente») sale de la configuración del cliente. Hoy núcleo@1 y núcleo@2 dicen fijo «el recepcionista virtual» en la identidad.
+- Lista para el dueño de «preguntas que el bot no supo responder»: cada vez que el bot dijo que el equipo lo confirma porque el dato no estaba en las herramientas, en los datos del negocio ni en «Sobre el negocio». Cada pregunta enlaza a su conversación y tiene la opción de agregar la respuesta a «Sobre el negocio», que pasa por el borrador y la versión publicada de la configuración, como cualquier otro cambio (decidido el 2026-12-14).
+
+**Para la sombra (fase S), dejada por la 3.6:**
+- Con la confirmación apagada, el bot a veces pregunta «¿Quieres que la reserve?» aunque ya tiene todos los datos (E14:P2, E01:P5, E21:P9 en la última corrida). El prompt solo no lo elimina. Se revisa en la sombra; si sigue, la salida es una regla del motor como la de cancelar.
 
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
@@ -175,6 +329,11 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 **Versión 2:**
 - Un mensaje simple en un chat ya vinculado no guarda el nombre de usuario de WhatsApp ni el origen.
 - Comparar tiempos de la ruta en producción después de publicar la 2.3 (hoy p50 70 ms y p95 988 ms, con solo 25 muestras).
+- Ordenar por nombre (y luego id) las listas de profesionales que el bot recibe hoy en orden de uuid: el personal de la explicación de disponibilidad y «Staff who do: …» (decisión del operador en la 3.2). La asignación automática no depende de ese orden.
+- Un escalamiento sobre una conversación ya pendiente o humana responde 200 sin revisar el permiso del Inbox.
+- Núcleo@2: el orden de secciones del diseño (8.0), los pasos configurables, «usted», varias sedes, la dirección leída del dato y las contradicciones de D6. Cada cambio pasa otra vez la prueba dorada y la repetición.
+- La lista cerrada de motivos de escalamiento (3.3, `src/agentProfile/escalation.ts`) está definida pero núcleo@1 no la usa: Gallery v1 conserva los códigos de hoy.
+- Cuando el bot pasa la conversación a una persona, avisarle al cliente con un mensaje breve. Hoy no recibe nada: n8n no envía el texto del modelo al escalar, y el motor hace lo mismo para no cambiar lo que ve Gallery (hallazgo de la 3.4a). Es el mismo aviso que ya se decidió para las imágenes (fila «Imágenes» de «Decisiones tomadas»). Decidido por el operador el 2026-12-10.
 
 
 - ~~`/api/health` en staging responde 503 siempre~~ Resuelto en la 2.7: en staging la ingesta de n8n se informa (`ingestion_enforced: false`) pero no da 503.

@@ -144,16 +144,16 @@ test('metrics: channels, unknown vs $0, other client/tenant excluded', async () 
     assert.equal(d.period.fromDay, '2026-09-20');
     assert.equal(d.period.toDay, '2026-10-19');
     // Created in period: n8n 2 (one unpriced), public 2, team 1.
-    assert.deepEqual(d.created.n8n.completed, { count: 2, withPrice: 1, value: 50000 }, 'partial: value of the priced one, 1 missing');
+    assert.deepEqual(d.created.bot.completed, { count: 2, withPrice: 1, value: 50000 }, 'partial: value of the priced one, 1 missing');
     assert.deepEqual(d.created.public.completed, { count: 1, withPrice: 1, value: 0 }, '$0 with a saved price is a REAL $0, not unknown');
     assert.deepEqual(d.created.public.cancelled, { count: 1, withPrice: 1, value: 40000 });
     assert.equal(d.created.team.completed.count, 1);
-    assert.equal(d.created.n8n.no_show.count, 0, 'created before the period: not in «creadas»');
-    assert.equal(d.dated.n8n.no_show.count, 1, '…but dated in it: in «atendidas»');
+    assert.equal(d.created.bot.no_show.count, 0, 'created before the period: not in «creadas»');
+    assert.equal(d.dated.bot.no_show.count, 1, '…but dated in it: in «atendidas»');
     // D1: «valor generado» is money by appointment date. No payment can exist before the client's
     // payment tracking started, so an attended visit then counts its list price, marked «estimado».
-    assert.deepEqual(d.dated.n8n.completed, { count: 2, withPrice: 2, value: 50000, estimated: 50000 });
-    assert.equal(d.dated.n8n.no_show.value, 0, 'a no-show has no money and no estimate');
+    assert.deepEqual(d.dated.bot.completed, { count: 2, withPrice: 2, value: 50000, estimated: 50000 });
+    assert.equal(d.dated.bot.no_show.value, 0, 'a no-show has no money and no estimate');
     // Nothing from the other tenant (777000) or the other client (999000).
     const all = JSON.stringify(d);
     assert.ok(!all.includes('777000') && !all.includes('999000'), 'no foreign amounts');
@@ -207,7 +207,7 @@ test('charges: N de M citas cobradas counts automation appointments by appointme
     assert.ok(r.ok);
     assert.deepEqual(r.data.charges, { citas: 4, cobradas: 2 });
     assert.equal(r.data.dated.public.upcoming.count, 1, 'the one later today is dated in the period…');
-    const happened = ['n8n', 'public'].reduce((n, c) => n + (['completed', 'no_show', 'unclosed'] as const).reduce((m, o) => m + r.data.dated[c as 'n8n' | 'public'][o].count, 0), 0);
+    const happened = ['bot', 'public'].reduce((n, c) => n + (['completed', 'no_show', 'unclosed'] as const).reduce((m, o) => m + r.data.dated[c as 'bot' | 'public'][o].count, 0), 0);
     assert.equal(r.data.charges.citas, happened, '…but not in «citas»: only the ones that already happened, cancelled aside');
   } finally {
     await cleanupTenant(s.tenantId);

@@ -4,6 +4,7 @@ import { createN8nClient } from '../n8n/client.js';
 import { upsertWorkflows, type WorkflowUpsert } from '../db/repositories/workflows.js';
 import { getDefaultClientForTenant } from '../db/repositories/clients.js';
 import type { N8nConnectionRow } from '../db/types.js';
+import { recordWorkflowVersions, runningVersion } from '../watcher/n8nVersionWatch.js';
 
 /** Page size when listing workflows. */
 const PAGE_LIMIT = 100;
@@ -45,6 +46,7 @@ export async function syncWorkflowsForConnection(
 
     // Page through all workflows.
     const toUpsert: WorkflowUpsert[] = [];
+    const versions: Array<{ n8nWorkflowId: string; version: string | null }> = [];
     let cursor: string | undefined;
     for (;;) {
       const page = await n8n.listWorkflows({ limit: PAGE_LIMIT, cursor });
@@ -57,12 +59,15 @@ export async function syncWorkflowsForConnection(
           active: wf.active,
           client_id: defaultClient.id,
         });
+        versions.push({ n8nWorkflowId: wf.id, version: runningVersion(wf) });
       }
       if (!page.nextCursor) break;
       cursor = page.nextCursor;
     }
 
     const synced = await upsertWorkflows(toUpsert);
+    // saas-3.4-0 drift watch: same list, no extra call; never throws.
+    await recordWorkflowVersions(tenantId, connectionId, versions);
     logger.info(
       { connection: connection.name, connectionId, tenantId, synced },
       'workflow sync complete',

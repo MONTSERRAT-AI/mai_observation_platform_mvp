@@ -46,6 +46,26 @@ function bodyHasForbiddenKey(v: unknown): boolean {
   return false;
 }
 
+/** One Graph response → GraphResult (shared with the signup writes, src/connections/signupGraph.ts). */
+export async function readGraphResponse(response: Response): Promise<GraphResult> {
+  let body: Record<string, unknown> = {};
+  try {
+    body = asObject(await response.json());
+  } catch {
+    /* unreadable body: decided below */
+  }
+  if (response.ok && !body.error) return { ok: true, body };
+  const e = asObject(body.error);
+  if (!body.error && response.status >= 500) return { ok: false, kind: 'network' };
+  return {
+    ok: false,
+    kind: 'graph',
+    status: response.status,
+    code: typeof e.code === 'number' ? e.code : null,
+    subcode: typeof e.error_subcode === 'number' ? e.error_subcode : null,
+  };
+}
+
 /** Refusals that never reach the network (programming errors, not Meta answers). */
 export class GraphUsageError extends Error {}
 
@@ -66,22 +86,7 @@ export function createConnectionGraph(input: {
     } catch (err) {
       return err instanceof EgressBlockedError ? { ok: false, kind: 'blocked' } : { ok: false, kind: 'network' };
     }
-    let body: Record<string, unknown> = {};
-    try {
-      body = asObject(await response.json());
-    } catch {
-      /* unreadable body: decided below */
-    }
-    if (response.ok && !body.error) return { ok: true, body };
-    const e = asObject(body.error);
-    if (!body.error && response.status >= 500) return { ok: false, kind: 'network' };
-    return {
-      ok: false,
-      kind: 'graph',
-      status: response.status,
-      code: typeof e.code === 'number' ? e.code : null,
-      subcode: typeof e.error_subcode === 'number' ? e.error_subcode : null,
-    };
+    return readGraphResponse(response);
   }
 
   function idUrl(path: string, params: Record<string, string> = {}): URL {

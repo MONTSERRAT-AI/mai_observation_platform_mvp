@@ -2,6 +2,7 @@ import { pool, query } from '../db/client.js';
 import { setClientModuleEnabled } from '../db/repositories/clientModules.js';
 import { utcToZonedParts, zonedPartsToUtc, type Weekday } from '../scheduling/timezone.js';
 import type { WeeklyHours } from '../scheduling/types.js';
+import type { AppointmentOrigin } from '../db/repositories/scheduling/appointments.js';
 
 /**
  * DEV-ONLY Agenda fixture: a self-contained sandbox client whose day covers every
@@ -271,7 +272,7 @@ type Booking = {
   from: string;
   status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no_show';
   contact?: string | null;
-  origin?: 'internal' | 'public' | 'n8n' | 'walk_in';
+  origin?: AppointmentOrigin;
   /** Days from today; 0 = today. */
   day?: number;
   note?: string;

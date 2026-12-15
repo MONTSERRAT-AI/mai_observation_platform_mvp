@@ -1,0 +1,765 @@
+{
+  "confirm (scheduling.write) · auth · missing X-Workflow-Ref → 400": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "workflow_ref_required",
+        "message": "X-Workflow-Ref header is required."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · no Authorization header → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · scheduling module disabled → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · token without scheduling.write → the same 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · unknown bearer token → 401": {
+    "status": 401,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "Invalid or missing credentials."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · unknown workflow ref → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · workflow of another connection → 404": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "Workflow not found."
+      }
+    },
+    "effects": {}
+  },
+  "confirm (scheduling.write) · auth · workflow on the default client → 403": {
+    "status": 403,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "module_disabled",
+        "message": "Scheduling module is disabled for this client."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · another client's appointment": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No appointment with that id exists for this client. Call GET /api/scheduling/v1/appointments to list valid ids."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · another source": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "The body is optional; when sent it must be {\"source\":\"reminder\"}."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · body an array": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "The body is optional; when sent it must be {\"source\":\"reminder\"}."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · body not JSON": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "The body is optional; when sent it must be {\"source\":\"reminder\"}."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · cancelled": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_cancelled",
+        "message": "This appointment was cancelled; it cannot be confirmed."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · completed": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_completed",
+        "message": "This appointment is already completed."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · double tap": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:wamid.r2>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts~1>",
+        "contact": {
+          "id": "<contacts~1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations~1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "confirmed",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      },
+      "already_confirmed": true
+    },
+    "effects": {}
+  },
+  "confirm · empty body after confirm": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:wamid.r3>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts~1>",
+        "contact": {
+          "id": "<contacts~1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations~1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "confirmed",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      },
+      "already_confirmed": true
+    },
+    "effects": {}
+  },
+  "confirm · en-US labels": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:wamid.r4>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts~1>",
+        "contact": {
+          "id": "<contacts~1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations~1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 AM",
+        "end_label": "11:00 AM",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "confirmed",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      },
+      "already_confirmed": false
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:wamid.r4>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": "Confirmada por el cliente desde el recordatorio",
+              "to": "confirmed"
+            },
+            "event_type": "appointment_confirmed",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:wamid.r4>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "confirmed"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.status_changed",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:wamid.r4>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>",
+              "status": "confirmed"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "confirm · id not a uuid": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "appointment id must be a valid UUID."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · in the past": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_in_past",
+        "message": "This appointment has already started or passed; it cannot be confirmed."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · invalid tz": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tz is not a valid IANA timezone name: Nope/Zone"
+      }
+    },
+    "effects": {}
+  },
+  "confirm · no body": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:wamid.r3>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts~1>",
+        "contact": {
+          "id": "<contacts~1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations~1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "confirmed",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      },
+      "already_confirmed": false
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:wamid.r3>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": null,
+              "to": "confirmed"
+            },
+            "event_type": "appointment_confirmed",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:wamid.r3>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "confirmed"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.status_changed",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:wamid.r3>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>",
+              "status": "confirmed"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "confirm · no_show": {
+    "status": 409,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_no_show",
+        "message": "This appointment was marked as a no-show."
+      }
+    },
+    "effects": {}
+  },
+  "confirm · reminder tap": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:wamid.r1>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts~1>",
+        "contact": {
+          "id": "<contacts~1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations~1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "confirmed",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      },
+      "already_confirmed": false
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:wamid.r1>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": "Confirmada por el cliente desde el recordatorio",
+              "to": "confirmed"
+            },
+            "event_type": "appointment_confirmed",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:wamid.r1>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "confirmed"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.status_changed",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:wamid.r1>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>",
+              "status": "confirmed"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "confirm · source null = plain": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "appointment": {
+        "id": "<appt:wamid.ref>",
+        "public_reference": "<unlabeled-uuid>",
+        "site_id": "<site>",
+        "staff_id": "<staffA>",
+        "staff_name": "Ana",
+        "service_id": "<svcHaircut>",
+        "contact_id": "<contacts~1>",
+        "contact": {
+          "id": "<contacts~1>",
+          "name": "Juan",
+          "primary_identity": "+573001234567"
+        },
+        "source_conversation_id": "<conversations~1>",
+        "start_at": "<D+0 10:00 ss.000Z>",
+        "service_end_at": "<D+0 11:00 ss.000Z>",
+        "start_local": "<D+0 10:00 ss-05:00>",
+        "end_local": "<D+0 11:00 ss-05:00>",
+        "start_label": "10:00 a. m.",
+        "end_label": "11:00 a. m.",
+        "date_label": "<label:D+0>",
+        "day": "<D+0>",
+        "status": "confirmed",
+        "origin": "n8n",
+        "service_name": "Haircut",
+        "duration_min": 60,
+        "price": "30.00",
+        "version": 2,
+        "created_at": "<now>",
+        "updated_at": "<now>"
+      },
+      "already_confirmed": false
+    },
+    "effects": {
+      "appointment_events": {
+        "inserted": [
+          {
+            "actor_type": "n8n",
+            "actor_user_id": null,
+            "appointment_id": "<appt:wamid.ref>",
+            "created_at": "<now>",
+            "detail": {
+              "from": "scheduled",
+              "reason": null,
+              "to": "confirmed"
+            },
+            "event_type": "appointment_confirmed",
+            "id": "<appointment_events#1>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      },
+      "appointments": {
+        "updated": [
+          {
+            "key": {
+              "id": "<appt:wamid.ref>"
+            },
+            "changes": {
+              "status": [
+                "scheduled",
+                "confirmed"
+              ],
+              "updated_at": [
+                "<now>",
+                "<now>"
+              ],
+              "version": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "occupancy_dirty_days": {
+        "updated": [
+          {
+            "key": {
+              "client_id": "<client>",
+              "day": "<date D+0>",
+              "site_id": "<site>",
+              "staff_id": "<staffA>",
+              "tenant_id": "<tenant>"
+            },
+            "changes": {
+              "enqueued_at": [
+                "<now>",
+                "<now>"
+              ]
+            }
+          }
+        ]
+      },
+      "scheduling_events": {
+        "inserted": [
+          {
+            "client_id": "<client>",
+            "created_at": "<now>",
+            "event_type": "appointment.status_changed",
+            "id": "<unlabeled-uuid>",
+            "payload": {
+              "appointment_id": "<appt:wamid.ref>",
+              "staff_id": "<staffA>",
+              "start_at": "<D+0 10:00>",
+              "status": "confirmed"
+            },
+            "seq": "<seq>",
+            "site_id": "<site>",
+            "tenant_id": "<tenant>"
+          }
+        ]
+      }
+    }
+  },
+  "confirm · unknown id": {
+    "status": 404,
+    "contentType": "application/json",
+    "body": {
+      "error": {
+        "code": "appointment_not_found",
+        "message": "No appointment with that id exists for this client. Call GET /api/scheduling/v1/appointments to list valid ids."
+      }
+    },
+    "effects": {}
+  }
+}
