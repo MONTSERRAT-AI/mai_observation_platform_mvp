@@ -21,6 +21,8 @@ export const NATIVE_ENTRY_SIGNALS = [
   'namespace_not_owned', // the connection's thread namespace is not owned by its client (config error → 503)
   'rejected_item', // an item that can never be valid (no id, no sender, a future timestamp, a refused ref)
   'update_original_not_found', // an edit/deletion of a message MAI never registered
+  'identity_changed', // saas-B: a customer's BSUID changed; the new one joined the contact holding the old one
+  'identity_change_unmatched', // saas-B: a BSUID change for an id no single contact holds (nothing to attach)
   'unhandled_field', // a change field this entry does not handle (templates, …)
   'invalid_signature', // a POST whose signature did not verify (403)
   'processing_failed', // an internal failure; the payload is answered 503 so Meta retries
@@ -45,7 +47,7 @@ export interface NativeEntryContext {
 const WARN: ReadonlySet<NativeEntrySignal> = new Set(['unknown_account', 'namespace_not_owned', 'processing_failed']);
 
 export function recordNativeEntry(signal: NativeEntrySignal, context: NativeEntryContext = {}): void {
-  counts[signal] += 1;
+  counts[signal] = (counts[signal] ?? 0) + 1;
   const line = { event: 'native_entry', signal, ...context };
   if (WARN.has(signal)) logger.warn(line, `native entry: ${signal}`);
   else logger.info(line, `native entry: ${signal}`);

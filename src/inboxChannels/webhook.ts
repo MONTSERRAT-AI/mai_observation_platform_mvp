@@ -82,14 +82,34 @@ export interface MetaDeliveryStatus extends Base {
   pricing?: { category: 'service' | 'utility' | 'marketing' | 'authentication' | null; billable: boolean | null; pricingModel: string | null; recipientMarket: null };
 }
 
-export type MetaRejectReason = 'invalid_id' | 'no_sender' | 'bad_timestamp' | 'invalid_update' | 'invalid_status';
+/**
+ * saas-B — Meta's `system` message saying a customer's business-scoped id changed
+ * (`user_changed_user_id`, or `user_changed_number`, which regenerates the BSUID too). Every id is
+ * inside `messages[].system`; usually there is no `from` and no `contacts[]` (business-scoped user
+ * ids, «System messages webhooks»). It carries no conversation of its own: the native entry attaches
+ * the new BSUID (and the new phone, when Meta shares it) to the contact that holds the previous one,
+ * so the person stays ONE contact. The thread rule is n8n's and does not change: the customer's next
+ * message keys its own thread by its own address.
+ */
+export interface MetaIdentityChange extends Base {
+  kind: 'identity_change';
+  externalId: string;
+  change: 'user_changed_user_id' | 'user_changed_number';
+  previousUserId: string;
+  userId: string;
+  /** system.wa_id as phone digits, when Meta could share it. */
+  phone: string | null;
+  occurredAt: Date;
+}
+
+export type MetaRejectReason = 'invalid_id' | 'no_sender' | 'bad_timestamp' | 'invalid_update' | 'invalid_status' | 'invalid_identity_change';
 export interface MetaRejectedItem extends Base {
   kind: 'rejected';
   item: 'message' | 'status';
   reason: MetaRejectReason;
 }
 
-export type MetaWebhookEvent = MetaInboundMessage | MetaMessageUpdate | MetaDeliveryStatus | MetaRejectedItem;
+export type MetaWebhookEvent = MetaInboundMessage | MetaMessageUpdate | MetaDeliveryStatus | MetaIdentityChange | MetaRejectedItem;
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -226,6 +246,17 @@ export function parseMetaWebhookEvents(payload: unknown, now = new Date()): Meta
         if (typeof m.id !== 'string' || !m.id || m.id.length > 240 || typeof m.type !== 'string' || !m.type || m.type.length > 30) { reject('invalid_id'); continue; }
         const at = atOf(m.timestamp);
         if (!at) { reject('bad_timestamp'); continue; }
+        if (m.type === 'system') {
+          const sys = obj(m.system);
+          if (sys.type === 'user_changed_user_id' || sys.type === 'user_changed_number') {
+            const bsuid = (v: unknown) => (typeof v === 'string' && BSUID.test(v) && v.length <= 128 ? v : null);
+            const previousUserId = bsuid(sys.previous_user_id), userId = bsuid(sys.user_id);
+            if (!previousUserId || !userId || previousUserId === userId) { reject('invalid_identity_change'); continue; }
+            const phone = typeof sys.wa_id === 'string' && PHONE.test(sys.wa_id) ? sys.wa_id.replace(/^\+/, '') : null;
+            events.push({ ...base, kind: 'identity_change', externalId: m.id, change: sys.type, previousUserId, userId, phone, occurredAt: at });
+            continue;
+          }
+        }
         const sender = deriveMetaSender(m, contacts);
         if (!sender) { reject('no_sender'); continue; }
 

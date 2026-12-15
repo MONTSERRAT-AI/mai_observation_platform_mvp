@@ -8,6 +8,7 @@ import { getConversationForClient } from "@worker/db/repositories/handoff.js";
 import { getConversationChannel, getConversationRecipient, listChannelAccounts } from "@worker/db/repositories/inboxChannels.js";
 import { getChannelCredentials, getChannelCatalogCredentials } from "@worker/inboxChannels/credentials.js";
 import { readMetaConfiguration } from "@worker/inboxChannels/meta.js";
+import { metaRecipient } from "@worker/inboxChannels/recipient.js";
 import { getOfficialCatalog, replaceOfficialCatalog, recordOfficialCatalogError, getTemplateAttempt, claimTemplateAttempt, finishTemplateAttempt } from "@worker/db/repositories/inboxTemplates.js";
 import { fetchTemplateCatalog, fetchCurrentTemplate, sendOfficialTemplate } from "@worker/inboxTemplates/meta.js";
 import { renderTemplateText, sameTemplateDefinition, templateDisabledReason, templateMessagePayload, validateTemplateValues, type TemplateCatalog } from "@worker/inboxTemplates/model.js";
@@ -68,7 +69,7 @@ export async function sendTemplateAction(clientId: string, input: { conversation
   const previous = await getTemplateAttempt(key, conversationId, input.requestKey);
   if (previous) return previous.outcome === "rejected" ? { ok: false, error: "Meta rechazó este intento. No se volvió a enviar." } : { ok: true, kind: previous.outcome, messageId: previous.messageId };
   const [credentials, recipient] = await Promise.all([getChannelCredentials(scope.tenantId, clientId, accountId), getConversationRecipient(scope.tenantId, clientId, conversationId, accountId)]);
-  if (!credentials || credentials.kind !== "whatsapp" || credentials.state !== "connected" || !credentials.providerReady || !credentials.wabaId || !credentials.phoneNumberId || !credentials.accessToken || !recipient) return { ok: false, error: "La cuenta no tiene una conexión verificada para enviar. Tu borrador sigue guardado." };
+  if (!credentials || credentials.kind !== "whatsapp" || credentials.state !== "connected" || !credentials.providerReady || !credentials.wabaId || !credentials.phoneNumberId || !credentials.accessToken || !recipient || !metaRecipient(recipient)) return { ok: false, error: "La cuenta no tiene una conexión verificada para enviar. Tu borrador sigue guardado." };
   const remote = { ...credentials, wabaId: credentials.wabaId, phoneNumberId: credentials.phoneNumberId, accessToken: credentials.accessToken, appSecret: readMetaConfiguration()?.appSecret };
   const catalog = await getOfficialCatalog(key);
   const cached = catalog.templates.find(t => t.id === input.templateId);
