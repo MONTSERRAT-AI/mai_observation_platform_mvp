@@ -43,6 +43,9 @@ export interface ConversationChannel {
   transport: ChannelTransport;
   /** Safe capability read by MAI; Meta transport alone never implies a bot. */
   assistantAvailable?: boolean;
+  /** saas-4A-2 (thread header only): which way a human reply leaves (src/inboxChannels/replyRoute.ts).
+   * 'workflow' = the n8n webhook: the 24 h window does not block the composer. */
+  replyRoute?: 'direct' | 'workflow';
 }
 export interface ChannelAvailability {
   kind: ChannelKind;

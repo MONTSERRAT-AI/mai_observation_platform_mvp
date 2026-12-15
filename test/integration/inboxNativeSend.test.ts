@@ -62,6 +62,9 @@ async function fixture() {
   const accountId = (await query<{ id: string }>(`INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,transport,label,address,state,external_account_id,waba_id,access_token_encrypted,last_verified_at,webhook_verified_at)
     VALUES($1,$2,'whatsapp','meta','Cuenta nativa de prueba','+57 300 000 0000','connected',$3,'12345','fake-encrypted',now(),now()) RETURNING id`, [s.tenantId, s.clientId, `test-${randomUUID()}`])).rows[0].id;
   await query(`INSERT INTO inbox_channel_conversations(tenant_id,client_id,account_id,conversation_id,recipient_address) VALUES($1,$2,$3,$4,'573001234567')`, [s.tenantId, s.clientId, accountId, conv.id]);
+  // saas-4A-2: a linked workflow thread replies directly only when MAI answers this client; on n8n the
+  // same thread goes through the workflow's webhook (test/integration/humanReplyRoute.test.ts).
+  await query(`INSERT INTO client_assistant_settings (tenant_id, client_id, mode) VALUES ($1, $2, 'mai')`, [s.tenantId, s.clientId]);
   return { ...s, userId, accountId, conversationId: conv.id };
 }
 const messages = async (id: string) => (await query('SELECT * FROM handoff_messages WHERE conversation_id=$1 ORDER BY created_at', [id])).rows;

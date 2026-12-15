@@ -179,6 +179,17 @@ export async function linkedThreadKind(tenantId:string,clientId:string,conversat
     WHERE cc.tenant_id=$1 AND cc.client_id=$2 AND cc.conversation_id=$3 AND a.transport='meta'`,[tenantId,clientId,conversationId]);
   const row=r.rows[0];return row?{kind:row.kind,namespace:row.namespace,conversationRef:row.conversation_ref}:null;
 }
+/**
+ * saas-4A-2 — the ONE connected WhatsApp connection (Meta) of this client whose `thread_namespace` is
+ * this n8n workflow namespace (Gallery's connection once it exists), as a channel view. null when there
+ * is none or more than one: the Inbox never guesses which number answers a thread.
+ */
+export async function findThreadNamespaceChannel(tenantId:string,clientId:string,namespace:string):Promise<ConversationChannel|null>{
+  const r=await query<ConversationChannel>(`SELECT ${safeChannelSelect} FROM inbox_channel_accounts a
+    WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.thread_namespace=$3 AND a.transport='meta' AND a.kind='whatsapp' AND a.state='connected'
+    ORDER BY a.id LIMIT 2`,[tenantId,clientId,namespace]);
+  return r.rows.length===1?r.rows[0]:null;
+}
 export async function getConversationRecipient(tenantId:string,clientId:string,conversationId:string,accountId:string):Promise<string|null>{
   const r=await query<{recipient_address:string}>(`SELECT recipient_address FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND conversation_id=$3 AND account_id=$4`,[tenantId,clientId,conversationId,accountId]);
   return r.rows[0]?.recipient_address??null;

@@ -40,11 +40,16 @@ test('admin actions stay inside the URL client', () => {
 test('retry uses an atomic failed-only claim after each transport guard', () => {
   const s = read('web/lib/sendActions.ts');
   const body = s.slice(s.indexOf('export async function retrySendAction'), s.indexOf('async function deliverNativeMessage'));
-  const nativeStart = body.indexOf('if (channel?.transport === "meta")');
+  // saas-4A-2: the reply route (src/inboxChannels/replyRoute.ts) picks the transport; each branch checks
+  // the channel policy before it can claim the failed row.
+  const nativeStart = body.indexOf('if (route.route === "direct") {');
   const legacyStart = body.indexOf('const guard = await resolveEnabledWebhook(');
-  assert.ok(nativeStart > body.indexOf('if (!policy.allowed) return'), 'channel policy is checked before either transport can claim');
+  assert.ok(body.indexOf('ensureReplyRoute(') >= 0 && body.indexOf('ensureReplyRoute(') < nativeStart, 'the route is resolved before either transport');
   assert.ok(nativeStart >= 0 && legacyStart > nativeStart, 'both transport branches are covered');
   const native = body.slice(nativeStart, legacyStart);
+  assert.ok(native.indexOf('if (!policy.allowed) return') >= 0 && native.indexOf('if (!policy.allowed) return') < native.indexOf('claimFailedMessageForRetry('), 'channel policy is checked before the direct transport can claim');
+  const workflowGuard = body.slice(body.indexOf('if (channel && channel.transport !== "meta")'), legacyStart);
+  assert.ok(body.indexOf('if (channel && channel.transport !== "meta")') > nativeStart && workflowGuard.includes('if (!policy.allowed) return'), 'a non-Meta channel policy is checked before the webhook can claim');
   assert.ok(native.indexOf('claimFailedMessageForRetry(') < native.indexOf('deliverNativeMessage('), 'native sends claim the original failed row first');
   assert.ok(native.includes('if(!msg) return {ok:false'), 'a native duplicate/uncertain/non-failed row cannot be sent');
   const legacy = body.slice(legacyStart);
