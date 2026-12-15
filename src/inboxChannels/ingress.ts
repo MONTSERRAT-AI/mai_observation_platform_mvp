@@ -3,6 +3,7 @@ import type { ChannelAccountRow } from '../db/repositories/inboxChannels.js';
 import { resolveNamespaceOwner } from '../conversations/owner.js';
 import { registerInboundMessage, registerMessageUpdate } from '../messaging/register.js';
 import { markNativeConversationPending } from '../db/repositories/nativeAssistant.js';
+import { attachChangedWhatsappIdentity } from '../db/repositories/contactIdentities.js';
 import { recordNativeAssistantDeliveryUsage } from '../db/repositories/nativeAssistantUsage.js';
 import { identityForJob, type NativeAssistantJobRow } from '../nativeAssistant/types.js';
 import { recordNativeEntry, recordUnknownAccount } from './entryLog.js';
@@ -10,6 +11,7 @@ import { parseNativeReminderTap } from '../assistant/reminderTaps.js';
 import {
   parseMetaWebhookEvents,
   type MetaDeliveryStatus,
+  type MetaIdentityChange,
   type MetaInboundMessage,
   type MetaMessageUpdate,
   type MetaWebhookEvent,
@@ -138,7 +140,9 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
     identities: e.sender.identities,
     ...(e.sender.username ? { whatsappUsername: e.sender.username } : {}),
     profileName: e.sender.name,
-    ...(thread.native ? { channelLink: { accountId: account.id, recipientAddress: e.sender.conversationRef } } : {}),
+    // saas-B: every thread this connection receives is linked to it (native or its workflow
+    // namespace): the senders find the connection and the recipient through the link.
+    channelLink: { accountId: account.id, recipientAddress: e.sender.conversationRef },
     ...(reminderTap ? { reminderTap } : {}),
   });
   if (!result.ok) { recordNativeEntry('rejected_item', { ...ctx(e, account, 'message'), reason: result.refusal }); return 'ignored'; }
@@ -240,11 +244,28 @@ async function ingestStatus(e: MetaDeliveryStatus): Promise<IngestOutcome> {
   return 'processed';
 }
 
+/**
+ * saas-B: a customer's BSUID changed (Meta's `system` message). The connection must be one that may
+ * receive messages, exactly as for a message; then the new BSUID (and phone, when shared) joins the
+ * contact holding the previous one. No conversation, no message, no turn. Idempotent.
+ */
+async function ingestIdentityChange(e: MetaIdentityChange): Promise<IngestOutcome> {
+  const account = await findAccount(e.phoneNumberId, e.wabaId);
+  if (!account) { await recordUnknownAccount(ctx(e, null, 'identity_change')); return 'ignored'; }
+  if (!canReceiveMessages(account)) { recordNativeEntry('account_not_ready', { ...ctx(e, account, 'identity_change'), reason: account.state }); return 'ignored'; }
+  if (!(await inboxEnabled(account.tenant_id, account.client_id))) { recordNativeEntry('inbox_disabled', ctx(e, account, 'identity_change')); return 'ignored'; }
+  const r = await attachChangedWhatsappIdentity({ tenantId: account.tenant_id, clientId: account.client_id, previousUserId: e.previousUserId, userId: e.userId, phone: e.phone });
+  recordNativeEntry(r.contactId ? 'identity_changed' : 'identity_change_unmatched', { ...ctx(e, account, 'identity_change'), reason: e.change });
+  await recordEvent(account, `identity:${e.externalId}`, 'message', e.occurredAt);
+  return 'processed';
+}
+
 export async function ingestMetaEvent(event: MetaWebhookEvent): Promise<IngestOutcome> {
   switch (event.kind) {
     case 'message': return ingestMessage(event);
     case 'update': return ingestUpdate(event);
     case 'status': return ingestStatus(event);
+    case 'identity_change': return ingestIdentityChange(event);
     case 'rejected':
       recordNativeEntry('rejected_item', { phoneNumberId: event.phoneNumberId, wabaId: event.wabaId, item: event.item, reason: event.reason });
       return 'ignored';

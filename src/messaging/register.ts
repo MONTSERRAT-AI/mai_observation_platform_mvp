@@ -105,7 +105,12 @@ export interface RegisterInboundMessageInput {
   profileName?: string | null;
   /**
    * saas-2.5: a NATIVE thread (namespace `inbox-channel:<account>`) is linked to its channel account
-   * so the owner resolver can answer for it. Never passed for a workflow namespace.
+   * so the owner resolver can answer for it.
+   * saas-B: the native entry also passes it for a connection whose thread_namespace is its client's
+   * n8n workflow id (Gallery after C2): the link is how the senders find the thread's connection and
+   * recipient. It never grants ownership there (the resolver's native branch requires the
+   * `inbox-channel:` namespace; the workflow decides), and a link that cannot be made is logged, not
+   * fatal — the message is registered all the same.
    */
   channelLink?: { accountId: string; recipientAddress: string };
   /** saas-B: a native reminder button tap (src/assistant/reminderTaps.ts parseNativeReminderTap). */
@@ -367,6 +372,14 @@ async function linkChannelConversation(
     const linked = await associateChannelConversation(db, {
       tenantId: input.tenantId, clientId: input.clientId, accountId: link.accountId, conversationId: conv.id, recipientAddress: link.recipientAddress,
     });
+    if (!linked && input.threadNamespace !== `inbox-channel:${link.accountId}`) {
+      // saas-B: a workflow-namespace thread already linked elsewhere (or a recipient clash). Ownership
+      // does not depend on the link, so the message goes in; the sender will refuse this thread
+      // (channel_unavailable), which escalates and alerts.
+      logger.warn({ event: 'channel_link_conflict', tenantId: input.tenantId, conversationId: conv.id, accountId: link.accountId },
+        'workflow-namespace thread could not be linked to the connection');
+      return conv;
+    }
     if (!linked) throw new Error('registration: the conversation is linked to another channel account or recipient');
     if (conv.client_id !== null) return conv;
     const stamped = await stampConversationOwner(input.tenantId, conv.id, db);

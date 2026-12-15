@@ -75,7 +75,13 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 **Bloqueantes del cambio de Gallery (fase 7).** Sin esto, Gallery no pasa al motor:
 
 - Responder a los clientes que escriben solo con BSUID, sin número de teléfono. Hoy son el 38 % de los clientes de Gallery, y el motor no les responde: el envío se rechaza con `recipient_unsupported` (3.4c). Decidido por el operador el 2026-12-11.
-- Atender los toques de los botones del recordatorio («Confirmo», «Necesito cambiarla») que llegan por la entrada directa como mensajes `button`. Hoy el gancho del motor los ignora (`not_customer_text`): solo atiende los que llegan por el puente de n8n. El día que la entrada de Gallery pase a MAI (C2), ningún toque se puede perder. Decidido por el operador el 2026-12-13.
+- Atender los toques de los botones del recordatorio que llegan por la entrada directa como mensajes `button`. Hoy el gancho del motor los ignora (`not_customer_text`): solo atiende los que llegan por el puente de n8n. El día que la entrada de Gallery pase a MAI (C2), ningún toque se puede perder. Decidido por el operador el 2026-12-13. Los botones reales de Gallery dicen «Confirmar» y «Reprogramar» (plantilla `recordatorio_cita_final`), no «Confirmo» y «Necesito cambiarla»: la etiqueta de «cambiar» se lee de la configuración de botones del cliente, no de un texto fijo (operador, 2026-12-15).
+- Enlazar a la conexión las conversaciones del espacio de n8n. La entrada nativa solo enlazaba los hilos de su propio espacio (`inbox-channel:<id>`); los de Gallery viven en el espacio del workflow de n8n, así que después de C2 el motor no habría podido responder a ningún cliente de Gallery, con o sin teléfono (`channel_unavailable`). Hallado en el paso 0 de saas-B; va en la PR 1 de saas-B (operador, 2026-12-15).
+
+**saas-B (2026-12-15), decisiones del operador:**
+- Un toque repetido de «Confirmar» no hace nada, salvo que el primer texto de confirmación haya fallado al enviarse: en ese caso se reenvía.
+- La respuesta a clientes con solo BSUID se prueba con mensajes grabados: no hay una cuenta de WhatsApp con nombre de usuario y teléfono oculto para una prueba real en staging. Meta no ofrece una herramienta que cree un remitente así, y el botón «Test» de webhooks del panel de Meta envía a la URL de la app, que hoy es el n8n de Gallery: no se usa.
+- A clientes con solo BSUID se les puede enviar cualquier mensaje, plantillas de recordatorio incluidas, salvo plantillas de autenticación (Meta, error 131062). No hay recordatorios que saltar.
 
 ## Cómo se prueba, en orden
 
@@ -317,6 +323,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - Con la confirmación apagada, el bot a veces pregunta «¿Quieres que la reserve?» aunque ya tiene todos los datos (E14:P2, E01:P5, E21:P9 en la última corrida). El prompt solo no lo elimina. Se revisa en la sombra; si sigue, la salida es una regla del motor como la de cancelar.
 
 **Antes de mover cualquier número a la entrada nativa (C2):**
+- **Paso de operador, antes del cambio de Gallery:** crear en producción la conexión del número de Gallery en MAI, con el token de «MAI Motor» (operador, 2026-12-15). Hoy Gallery no tiene conexión en MAI en producción: sin ella, la entrada nativa no reconoce el número y el motor no tiene con qué enviar. Crearla no cambia nada mientras Meta siga enviando a n8n: la entrada nativa solo actúa cuando el número se desvía a MAI.
 - La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
 - El workflow de Gallery en n8n tiene una rama para el número de prueba de MAI. Con el desvío D ya no le llega nada desde ese número; si se quita D, vuelve a escribir en los datos de Gallery.
 - Los contadores de la entrada nativa viven en memoria y en los logs. Desde la 2.7 los mensajes para números desconocidos también se cuentan en `ops_alerts`; las demás señales siguen solo en logs.

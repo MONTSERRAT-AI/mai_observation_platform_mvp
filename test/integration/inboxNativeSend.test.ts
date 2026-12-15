@@ -29,7 +29,7 @@ const tenants: string[] = [];
 const originalFetch = globalThis.fetch;
 type TransportMode = 'sent' | 'timeout' | 'rejected' | 'server-error' | 'malformed-success' | 'receipt-sent-timeout' | 'receipt-failed-success';
 let transportMode: TransportMode = 'sent';
-const posts: Array<{ messaging_product: string; to: string; type: string; text: { body: string }; biz_opaque_callback_data: string }> = [];
+const posts: Array<{ messaging_product: string; to?: string; recipient?: string; type: string; text: { body: string }; biz_opaque_callback_data: string }> = [];
 globalThis.fetch = async (url, init) => {
   const parsed = new URL(String(url));
   assert.equal(parsed.host, 'graph.facebook.com', 'all provider requests are intercepted, never sent');
@@ -163,5 +163,23 @@ test('an explicitly associated automation account keeps its existing dismiss, ta
   assert.equal((await takeConversationAction(s.clientId, s.conversationId)).ok, true);
   assert.equal((await returnConversationToBotAction(s.clientId, s.conversationId)).ok, true);
   assert.equal((await query('SELECT mode FROM conversations WHERE id=$1', [s.conversationId])).rows[0].mode, 'bot');
+  assert.equal(posts.length, 0);
+});
+
+test('saas-B: a person replies from the Inbox to a customer known only by a BSUID — `recipient`, no `to`', async () => {
+  const s = await fixture();
+  await query(`UPDATE inbox_channel_conversations SET recipient_address='CO.2405000000000002' WHERE conversation_id=$1`, [s.conversationId]);
+  const result = await sendMessageAction(s.clientId, s.conversationId, 'Hola, te escribe el equipo');
+  assert.ok(result.ok); if (result.ok) assert.equal(result.message.status, 'sent');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].recipient, 'CO.2405000000000002');
+  assert.equal('to' in posts[0], false);
+});
+test('saas-B: a thread address that is neither a phone nor a BSUID is refused before any send', async () => {
+  const s = await fixture();
+  await query(`UPDATE inbox_channel_conversations SET recipient_address='laura.prueba' WHERE conversation_id=$1`, [s.conversationId]);
+  const result = await sendMessageAction(s.clientId, s.conversationId, 'Hola');
+  // Same contract as before saas-B: the row is claimed, the send refuses it, the draft text is kept.
+  if (result.ok) { assert.equal(result.message.status, 'failed'); assert.equal(result.message.failureCode, 'channel_unavailable'); }
   assert.equal(posts.length, 0);
 });

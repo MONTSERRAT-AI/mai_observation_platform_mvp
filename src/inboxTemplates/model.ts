@@ -1,4 +1,5 @@
 /** Client-safe official catalog model. No account secrets or provider calls. */
+import { metaRecipient, recipientFields } from '../inboxChannels/recipient.js';
 export interface TemplateVariable { key: string; component: 'header' | 'body' | 'button'; index: string; buttonIndex?: number; label: string; example: string; named: boolean }
 export interface TemplateButton { type: string; text: string; url?: string; phone_number?: string }
 export interface OfficialTemplate {
@@ -111,7 +112,11 @@ export function validateTemplateValues(template: OfficialTemplate, values: unkno
   }
   return { ok: true, values: clean };
 }
+/** saas-B: `recipient` is the thread's address — a phone goes in `to`, a BSUID in `recipient`
+ *  (src/inboxChannels/recipient.ts). Throws for anything else (callers check metaRecipient first). */
 export function templateMessagePayload(template: OfficialTemplate, values: Record<string, string>, recipient: string): Record<string, unknown> {
+  const address = metaRecipient(recipient);
+  if (!address) throw new Error('templateMessagePayload: the recipient is neither a phone nor a BSUID');
   const components: Record<string, unknown>[] = [];
   for (const component of ['header', 'body'] as const) {
     const vars = template.variables.filter(v => v.component === component).sort((a, b) => a.named ? 0 : Number(a.index) - Number(b.index));
@@ -121,5 +126,5 @@ export function templateMessagePayload(template: OfficialTemplate, values: Recor
   template.buttons.forEach((button, index) => {
     if (button.type === 'QUICK_REPLY') components.push({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload: button.text }] });
   });
-  return { messaging_product: 'whatsapp', to: recipient, type: 'template', template: { name: template.name, language: { code: template.language }, ...(components.length ? { components } : {}) } };
+  return { messaging_product: 'whatsapp', ...recipientFields(address), type: 'template', template: { name: template.name, language: { code: template.language }, ...(components.length ? { components } : {}) } };
 }

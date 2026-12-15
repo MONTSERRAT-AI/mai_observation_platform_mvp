@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { normalizeTemplate, type OfficialTemplate } from './model.js';
 import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
+import { META_BSUID_UNSUPPORTED } from '../inboxChannels/recipient.js';
 
 export interface TemplateCredentials { accessToken: string; graphVersion: string; wabaId: string; phoneNumberId: string; appSecret?: string }
 export type TemplateSendOutcome = { kind: 'sent'; externalMessageId: string } | { kind: 'rejected'; error: string } | { kind: 'unknown'; error: string };
@@ -45,7 +46,12 @@ export async function sendOfficialTemplate(credentials: TemplateCredentials, pay
   if (!checkEgress('https://graph.facebook.com/', 'meta_send_template', { method: 'POST' })) return { kind: 'rejected', error: STAGING_BLOCKED_MESSAGE };
   try {
     const response = await transport(graph(credentials, `${credentials.phoneNumberId}/messages`), { method: 'POST', headers: headers(credentials), body: JSON.stringify(payload), signal: AbortSignal.timeout(15_000), cache: 'no-store' });
-    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 499) return { kind: 'rejected', error: 'Meta rechazó el envío. Revisa los datos, la aprobación de la plantilla y la conexión antes de iniciar otro envío.' };
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 499) {
+      // saas-B: Meta refuses some templates (authentication) for a customer known only by a BSUID.
+      const err = await response.json().then((b: unknown) => (b as { error?: { code?: unknown } } | null)?.error?.code, () => null);
+      if (err === META_BSUID_UNSUPPORTED) return { kind: 'rejected', error: 'Meta no admite esta plantilla para un cliente sin número (BSUID).' };
+      return { kind: 'rejected', error: 'Meta rechazó el envío. Revisa los datos, la aprobación de la plantilla y la conexión antes de iniciar otro envío.' };
+    }
     if (!response.ok) return { kind: 'unknown', error: 'No pudimos confirmar si Meta recibió la plantilla. Revisa el hilo antes de iniciar otro envío.' };
     const body = await response.json() as { messages?: { id?: unknown }[] };
     const id = body.messages?.[0]?.id;
