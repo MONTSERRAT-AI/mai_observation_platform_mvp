@@ -64,6 +64,7 @@ export const REFERENCES: readonly { table: string; column: string }[] = [
   { table: 'native_assistant_execution_usage', column: 'channel_account_id' },
   { table: 'native_assistant_jobs', column: 'channel_account_id' },
   { table: 'whatsapp_signup_sessions', column: 'account_id' },
+  { table: 'whatsapp_template_catalog_state', column: 'account_id' }, // saas-4A-3
 ];
 /** The wizard rows themselves: the only reference the cleanup removes. */
 export const OWN_TABLE = { table: 'inbox_channel_onboarding', column: 'account_id' } as const;

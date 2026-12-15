@@ -1,14 +1,18 @@
-import { decrypt, encrypt } from '../crypto.js';
+import { encrypt } from '../crypto.js';
 import { withTransaction } from '../db/client.js';
 import { getTrigger, insertOutboundAudit, updateTriggerFields } from '../db/repositories/outbound.js';
+import { listClientsWithCatalogCandidatesWithoutState } from '../db/repositories/inboxChannels.js';
 import {
+  claimStaleCatalogStates,
   claimStaleConnections,
   deleteConnection as deleteConnectionRow,
+  ensureCatalogState,
   getConnection,
-  getConnectionSecret,
   getTemplate,
   listTemplateTriggers,
   listTemplates as listTemplateRows,
+  recordCatalogStateCheck,
+  recordCatalogStateTemplatesError,
   recordConnectionCheck,
   recordTemplatesError,
   replaceTemplates,
@@ -23,6 +27,7 @@ import { parseWhatsappTemplate, triggerPayloadType, type WhatsappTemplate } from
 import { normalizeMetaTemplate, type MetaTemplateView } from './catalog.js';
 import { checkConnection, DEFAULT_GRAPH_API_VERSION, fetchTemplates, MetaApiError, META_ERROR_MESSAGE, type MetaClientDeps, type MetaCredentials } from './client.js';
 import { linkManualTemplate, resolveLinkedConfig, reviewReason } from './link.js';
+import { resolveCatalogSource, sourceCredentials, sourceFetchedAt, sourceStatus, type CatalogSource } from './source.js';
 
 /**
  * WA-1 — THE WHATSAPP (META) TEMPLATE SERVICE behind /api/outbound/{clientId}/whatsapp/… The route
@@ -32,6 +37,10 @@ import { linkManualTemplate, resolveLinkedConfig, reviewReason } from './link.js
  * READ-ONLY toward Meta (src/whatsappMeta/client.ts issues GETs only). The token: validated BEFORE it
  * is stored, stored encrypted, decrypted only right before a Meta call, never returned (the view
  * carries «…» + its last 4 characters), never logged, never in an audit row.
+ *
+ * saas-4A-3: the catalog is read through the client's WhatsApp CONNECTION (saas-2.4) when it may read
+ * it and is on the same WABA as any WA-1 token; otherwise through the WA-1 token as before. The rule
+ * lives in ./source.ts; nothing here picks a source on its own.
  *
  * Catalog freshness: refreshed on save, on «Actualizar desde Meta», when the WhatsApp step opens and
  * the cache is older than 10 minutes, and daily by the worker (runTemplateSweepOnce). Every refresh
@@ -67,6 +76,12 @@ export interface ConnectionView {
   templates_error: string | null;
   templates_total: number;
   templates_approved: number;
+  /** saas-4A-3: 'connection' = read through the WhatsApp connection (no token on this page). */
+  source: 'integration' | 'connection';
+  /** The connection's name / number when `source` is 'connection'. */
+  connection_label: string | null;
+  /** A WhatsApp connection exists but on ANOTHER WABA: the Integraciones token is still used. */
+  waba_mismatch: boolean;
 }
 
 export type ConnectionState = ConnectionView | { connected: false };
@@ -87,6 +102,34 @@ export function connectionView(r: ConnectionRow, templates: readonly Pick<Templa
     templates_error: r.templates_error,
     templates_total: templates.length,
     templates_approved: templates.filter((t) => t.status === 'APPROVED').length,
+    source: 'integration',
+    connection_label: null,
+    waba_mismatch: false,
+  };
+}
+
+/** The view for whichever source the catalog is read from (./source.ts). */
+export function sourceView(source: CatalogSource, templates: readonly Pick<TemplateRow, 'status'>[]): ConnectionState {
+  if (source.kind === 'integration') return { ...connectionView(source.connection, templates), waba_mismatch: source.wabaMismatch };
+  if (source.kind === 'none') return { connected: false };
+  const st = source.state;
+  const a = source.account;
+  return {
+    connected: true,
+    waba_id: a.waba_id,
+    waba_name: null,
+    token_hint: '',
+    graph_api_version: '',
+    status: st?.status ?? 'unchecked',
+    last_checked_at: iso(st?.last_checked_at ?? null),
+    last_error: st?.last_error ?? null,
+    templates_fetched_at: iso(st?.templates_fetched_at ?? null),
+    templates_error: st?.templates_error ?? null,
+    templates_total: templates.length,
+    templates_approved: templates.filter((t) => t.status === 'APPROVED').length,
+    source: 'connection',
+    connection_label: [a.label, a.address].filter(Boolean).join(' · ') || null,
+    waba_mismatch: false,
   };
 }
 
@@ -96,17 +139,16 @@ export function viewFromRow(r: TemplateRow): MetaTemplateView | null {
 }
 
 export async function getConnectionState(ctx: Pick<WaCtx, 'tenantId' | 'clientId'>): Promise<ConnectionState> {
-  const row = await getConnection(ctx.tenantId, ctx.clientId);
-  if (!row) return { connected: false };
-  return connectionView(row, await listTemplateRows(ctx.tenantId, ctx.clientId));
+  const source = await resolveCatalogSource(ctx.tenantId, ctx.clientId);
+  if (source.kind === 'none') return { connected: false };
+  return sourceView(source, await listTemplateRows(ctx.tenantId, ctx.clientId));
 }
 
-async function credentials(tenantId: string, clientId: string): Promise<(MetaCredentials & { wabaId: string }) | null> {
-  const s = await getConnectionSecret(tenantId, clientId);
-  if (!s) return null;
-  return { accessToken: decrypt(s.access_token_encrypted), graphApiVersion: s.graph_api_version, wabaId: s.waba_id };
+async function currentView(tenantId: string, clientId: string): Promise<ConnectionState> {
+  return sourceView(await resolveCatalogSource(tenantId, clientId), await listTemplateRows(tenantId, clientId));
 }
 
+const CONNECTION_UNAVAILABLE = 'La conexión de WhatsApp no tiene una autorización vigente para leer las plantillas. Revísala en «Conexión de WhatsApp».';
 const metaMessage = (err: unknown) => (err instanceof MetaApiError ? err.message : META_ERROR_MESSAGE.unavailable);
 
 // ── connection ────────────────────────────────────────────────────────────────
@@ -150,12 +192,21 @@ export async function saveConnection(ctx: WaCtx, input: { waba_id?: unknown; acc
     return saved;
   });
   await refreshCatalog(ctx.tenantId, ctx.clientId, deps);
-  return { ok: true, value: connectionView((await getConnection(ctx.tenantId, ctx.clientId)) ?? row, await listTemplateRows(ctx.tenantId, ctx.clientId)) };
+  const view = await currentView(ctx.tenantId, ctx.clientId);
+  return { ok: true, value: view.connected ? view : connectionView(row, await listTemplateRows(ctx.tenantId, ctx.clientId)) };
 }
 
 /** «Probar conexión» on a saved connection: the same two GETs with the stored token. */
 export async function recheckConnection(ctx: WaCtx, deps?: MetaClientDeps): Promise<WaResult<ConnectionView>> {
-  const creds = await credentials(ctx.tenantId, ctx.clientId);
+  const source = await resolveCatalogSource(ctx.tenantId, ctx.clientId);
+  // saas-4A-3: through the WhatsApp connection there is no token to probe here — the check IS a
+  // catalog read (the connection's own checks live in its page).
+  if (source.kind === 'connection') {
+    await refreshCatalog(ctx.tenantId, ctx.clientId, deps);
+    const view = await currentView(ctx.tenantId, ctx.clientId);
+    return view.connected ? { ok: true, value: view } : fail(404, 'Todavía no hay una conexión con WhatsApp.');
+  }
+  const creds = source.kind === 'integration' ? await sourceCredentials(ctx.tenantId, ctx.clientId, source) : null;
   if (!creds) return fail(404, 'Todavía no hay una conexión con WhatsApp.');
   try {
     const waba = await checkConnection(creds, creds.wabaId, deps);
@@ -166,17 +217,20 @@ export async function recheckConnection(ctx: WaCtx, deps?: MetaClientDeps): Prom
     const prev = await getConnection(ctx.tenantId, ctx.clientId);
     await recordConnectionCheck(ctx.tenantId, ctx.clientId, { status: invalid ? 'invalid' : (prev?.status ?? 'unchecked'), error: metaMessage(err) });
   }
-  const row = await getConnection(ctx.tenantId, ctx.clientId);
-  return row ? { ok: true, value: connectionView(row, await listTemplateRows(ctx.tenantId, ctx.clientId)) } : fail(404, 'Todavía no hay una conexión con WhatsApp.');
+  const view = await currentView(ctx.tenantId, ctx.clientId);
+  return view.connected ? { ok: true, value: view } : fail(404, 'Todavía no hay una conexión con WhatsApp.');
 }
 
 /** Removes the token and the cached catalog. Linked triggers keep sending (their snapshot is on the
  *  trigger; n8n sends); they just can't be re-checked until a connection exists again. */
 export async function deleteConnection(ctx: WaCtx): Promise<WaResult<{ deleted: true }>> {
+  // saas-4A-3: when the catalog is read through the WhatsApp connection (same WABA), only the WA-1
+  // token goes; the cache it shares stays.
+  const keepTemplates = (await resolveCatalogSource(ctx.tenantId, ctx.clientId)).kind === 'connection';
   return withTransaction(async (c) => {
     const row = await getConnection(ctx.tenantId, ctx.clientId, c);
     if (!row) return fail(404, 'Todavía no hay una conexión con WhatsApp.');
-    await deleteConnectionRow(c, ctx.tenantId, ctx.clientId);
+    await deleteConnectionRow(c, ctx.tenantId, ctx.clientId, { keepTemplates });
     await insertOutboundAudit(c, {
       tenantId: ctx.tenantId,
       clientId: ctx.clientId,
@@ -197,15 +251,28 @@ export type RefreshOutcome = { ok: true; count: number } | { ok: false; error: s
 /** Fetch the WHOLE catalog from Meta and replace the cache; then auto-link + review. Never throws. */
 export async function refreshCatalog(tenantId: string, clientId: string, deps?: MetaClientDeps): Promise<RefreshOutcome> {
   try {
-    const creds = await credentials(tenantId, clientId);
-    if (!creds) return { ok: false, error: 'Todavía no hay una conexión con WhatsApp.' };
+    const source = await resolveCatalogSource(tenantId, clientId);
+    if (source.kind === 'none') return { ok: false, error: 'Todavía no hay una conexión con WhatsApp.' };
+    const via = source.kind;
+    if (source.kind === 'connection') await withTransaction((c) => ensureCatalogState(c, tenantId, clientId, source.account.id, source.account.waba_id));
+    const creds = await sourceCredentials(tenantId, clientId, source);
+    if (!creds) {
+      if (via === 'connection') await recordCatalogStateTemplatesError(tenantId, clientId, CONNECTION_UNAVAILABLE);
+      return { ok: false, error: via === 'connection' ? CONNECTION_UNAVAILABLE : 'Todavía no hay una conexión con WhatsApp.' };
+    }
     let raw: unknown[];
     try {
       raw = await fetchTemplates(creds, creds.wabaId, deps);
     } catch (err) {
       const msg = metaMessage(err);
-      await recordTemplatesError(tenantId, clientId, msg);
-      if (err instanceof MetaApiError && INVALIDATING.has(err.kind)) await recordConnectionCheck(tenantId, clientId, { status: 'invalid', error: msg });
+      const invalid = err instanceof MetaApiError && INVALIDATING.has(err.kind);
+      if (via === 'connection') {
+        await recordCatalogStateTemplatesError(tenantId, clientId, msg);
+        await recordCatalogStateCheck(tenantId, clientId, { status: invalid ? 'invalid' : (source.state?.status ?? 'unchecked'), error: msg });
+      } else {
+        await recordTemplatesError(tenantId, clientId, msg);
+        if (invalid) await recordConnectionCheck(tenantId, clientId, { status: 'invalid', error: msg });
+      }
       return { ok: false, error: msg };
     }
     // Unreadable objects are skipped (logged by count); the rest keep Meta's raw components.
@@ -227,9 +294,11 @@ export async function refreshCatalog(tenantId: string, clientId: string, deps?: 
           components: r.components,
           structure_hash: v.structure_hash,
         })),
+        via,
       ),
     );
-    await recordConnectionCheck(tenantId, clientId, { status: 'ok', error: null });
+    if (via === 'connection') await recordCatalogStateCheck(tenantId, clientId, { status: 'ok', error: null });
+    else await recordConnectionCheck(tenantId, clientId, { status: 'ok', error: null });
     await afterCatalogRefresh(tenantId, clientId, views);
     return { ok: true, count: views.length };
   } catch (err) {
@@ -247,11 +316,12 @@ export interface TemplateList {
 
 /** The cached catalog; `auto` refreshes first when the cache is older than 10 minutes. */
 export async function listTemplatesForClient(ctx: Pick<WaCtx, 'tenantId' | 'clientId'>, opts: { auto?: boolean; force?: boolean } = {}, deps?: MetaClientDeps): Promise<TemplateList> {
-  const conn = await getConnection(ctx.tenantId, ctx.clientId);
+  const source = await resolveCatalogSource(ctx.tenantId, ctx.clientId);
   let refreshError: string | null = null;
-  if (conn) {
-    const stale = !conn.templates_fetched_at || Date.now() - new Date(conn.templates_fetched_at).getTime() > AUTO_REFRESH_MS;
-    if (opts.force || (opts.auto && stale && conn.status !== 'invalid')) {
+  if (source.kind !== 'none') {
+    const fetchedAt = sourceFetchedAt(source);
+    const stale = !fetchedAt || Date.now() - new Date(fetchedAt).getTime() > AUTO_REFRESH_MS;
+    if (opts.force || (opts.auto && stale && sourceStatus(source) !== 'invalid')) {
       const r = await refreshCatalog(ctx.tenantId, ctx.clientId, deps);
       if (!r.ok) refreshError = r.error;
     }
@@ -260,8 +330,7 @@ export async function listTemplatesForClient(ctx: Pick<WaCtx, 'tenantId' | 'clie
   const views = rows.map(viewFromRow).filter((v): v is MetaTemplateView => v !== null);
   // Usable first, then by name.
   views.sort((a, b) => Number(b.usable) - Number(a.usable) || a.name.localeCompare(b.name) || a.language.localeCompare(b.language));
-  const fresh = await getConnection(ctx.tenantId, ctx.clientId);
-  return { connection: fresh ? connectionView(fresh, rows) : { connected: false }, templates: views, refresh_error: refreshError };
+  return { connection: sourceView(await resolveCatalogSource(ctx.tenantId, ctx.clientId), rows), templates: views, refresh_error: refreshError };
 }
 
 // ── triggers ──────────────────────────────────────────────────────────────────
@@ -278,8 +347,9 @@ export async function resolveTriggerTemplate(ctx: Pick<WaCtx, 'tenantId' | 'clie
   const parsed = parseWhatsappTemplate(raw, payloadType);
   if (!parsed.ok) return { ok: false, status: 422, error: parsed.error };
   if (parsed.value.source !== 'meta') return { ok: true, value: parsed.value };
-  const conn = await getConnection(ctx.tenantId, ctx.clientId);
-  if (!conn) return { ok: false, status: 422, error: 'Conecta WhatsApp en Ajustes → Integraciones para elegir una plantilla, o configúrala a mano.' };
+  if ((await resolveCatalogSource(ctx.tenantId, ctx.clientId)).kind === 'none') {
+    return { ok: false, status: 422, error: 'Conecta WhatsApp en Ajustes → Integraciones para elegir una plantilla, o configúrala a mano.' };
+  }
   const row = await getTemplate(ctx.tenantId, ctx.clientId, parsed.value.template_id!);
   const entity = payloadTypeDef(payloadType)!.entity;
   const r = resolveLinkedConfig(parsed.value, row ? viewFromRow(row) : null, entity);
@@ -330,9 +400,9 @@ export async function autoLinkManualTriggers(tenantId: string, clientId: string,
 
 /** «Necesita revisión» for the client's ENABLED linked triggers, from a fresh catalog. */
 export async function reviewLinkedTriggers(tenantId: string, clientId: string, views?: MetaTemplateView[]): Promise<void> {
-  const conn = await getConnection(tenantId, clientId);
+  const status = sourceStatus(await resolveCatalogSource(tenantId, clientId));
   // An invalid connection is ONE banner on the page, not a reason per trigger.
-  if (!conn || conn.status === 'invalid') return;
+  if (!status || status === 'invalid') return;
   const list = views ?? (await listTemplateRows(tenantId, clientId)).map(viewFromRow).filter((v): v is MetaTemplateView => v !== null);
   const byId = new Map(list.map((v) => [v.id, v]));
   for (const t of await listTemplateTriggers(tenantId, clientId)) {
@@ -355,8 +425,8 @@ export async function noteTemplateAtSend(
   try {
     const cfg = trigger.whatsapp_template as WhatsappTemplate | null;
     if (!cfg || cfg.source !== 'meta' || !cfg.template_id) return;
-    const conn = await getConnection(trigger.tenant_id, trigger.client_id, runner);
-    if (!conn || conn.status === 'invalid') return;
+    const status = sourceStatus(await resolveCatalogSource(trigger.tenant_id, trigger.client_id));
+    if (!status || status === 'invalid') return;
     const row = await getTemplate(trigger.tenant_id, trigger.client_id, cfg.template_id, runner);
     await setTriggerReview(runner, trigger.tenant_id, trigger.client_id, trigger.id, reviewReason(cfg, row ? viewFromRow(row) : null));
   } catch (err) {
@@ -368,7 +438,13 @@ export async function noteTemplateAtSend(
 
 /** Refresh every connection whose catalog is older than a day (lease-claimed, a few per run). */
 export async function runTemplateSweepOnce(deps?: MetaClientDeps, limit = 20): Promise<{ refreshed: number; failed: number }> {
-  const due = await claimStaleConnections(DAILY_MS, 15 * 60_000, limit);
+  // saas-4A-3: a client read through its WhatsApp connection gets its state row the first time (the
+  // resolver decides; a WA-1 client is left to the WA-1 claim), then both claims run.
+  for (const c of await listClientsWithCatalogCandidatesWithoutState(limit)) {
+    const source = await resolveCatalogSource(c.tenant_id, c.client_id);
+    if (source.kind === 'connection') await withTransaction((tx) => ensureCatalogState(tx, c.tenant_id, c.client_id, source.account.id, source.account.waba_id));
+  }
+  const due = [...(await claimStaleConnections(DAILY_MS, 15 * 60_000, limit)), ...(await claimStaleCatalogStates(DAILY_MS, 15 * 60_000, limit))];
   let refreshed = 0;
   let failed = 0;
   for (const c of due) {

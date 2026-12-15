@@ -1,3 +1,4 @@
+import { appSecretProof } from '../inboxChannels/meta.js';
 import { logger } from '../logger.js';
 
 /**
@@ -29,6 +30,9 @@ const PATH_RE = /^[0-9]{1,30}(\/[a-z_]{1,40})?$/;
 export interface MetaCredentials {
   accessToken: string;
   graphApiVersion: string;
+  /** saas-4A-3: set only when the token belongs to MAI's own Meta app (the WhatsApp connection,
+   *  saas-2.4) — every request then carries `appsecret_proof`. The WA-1 token never sets it. */
+  appSecret?: string;
 }
 
 /** The transport seam: same shape as fetch, but this module only ever passes GET. */
@@ -169,6 +173,11 @@ const logPath = (url: string) => {
 /** One GET with timeout + retries. Returns the parsed JSON object. */
 export async function metaGetUrl(creds: MetaCredentials, url: string, deps: MetaClientDeps = defaultMetaDeps()): Promise<Record<string, unknown>> {
   const headers = { Authorization: `Bearer ${creds.accessToken}`, Accept: 'application/json' };
+  if (creds.appSecret) {
+    const u = new URL(url);
+    u.searchParams.set('appsecret_proof', appSecretProof(creds.appSecret, creds.accessToken));
+    url = u.toString();
+  }
   let last: MetaApiError | null = null;
   for (let attempt = 1; attempt <= META_MAX_ATTEMPTS; attempt += 1) {
     let res: Response;

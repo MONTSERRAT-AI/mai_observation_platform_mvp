@@ -159,6 +159,12 @@ export const WA_META_COPY = {
   statusOk: "Conectado",
   statusInvalid: "La conexión no funciona",
   statusUnchecked: "Sin revisar",
+  // saas-4A-3: the catalog read through the client's WhatsApp connection (no token on this page)
+  viaConnection: "Conectado por la conexión de WhatsApp",
+  viaConnectionBody: "MAI lee tus plantillas aprobadas con tu conexión de WhatsApp. Aquí no hace falta un token.",
+  viaConnectionLink: "Ver la conexión de WhatsApp",
+  viaConnectionShort: "por la conexión de WhatsApp",
+  wabaMismatch: "Tu conexión de WhatsApp está en otra cuenta de WhatsApp Business. MAI sigue leyendo las plantillas con este token para no romper tus automatizaciones; avisa al equipo de MAI.",
   approvedCount: (n: number) => `${n} ${n === 1 ? "plantilla aprobada" : "plantillas aprobadas"}`,
   checked: "revisado",
   never: "nunca",
