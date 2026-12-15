@@ -1,7 +1,7 @@
 import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { ownerJoin, resolveNamespaceOwner } from '../conversations/owner.js';
-import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, type AssistantMode } from './mode.js';
+import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, shadowAvailability, type AssistantMode } from './mode.js';
 import { claimN8nAnsweredTap, linkReminderTap, type LinkedReminderTap } from './reminderTaps.js';
 import { enqueueInbound } from '../engine/queue.js';
 import { inboundOpensTurn } from '../engine/rules.js';
@@ -47,6 +47,12 @@ export interface AssistantRouting {
   mode: AssistantMode;
   /** True → answer n8n «not bot». */
   relay: boolean;
+  /**
+   * saas-S: true → the owner is on 'shadow' (unambiguous, and allowed by shadowAvailability). n8n
+   * keeps answering exactly as before (relay stays false); the hook queues a draft turn. Absent when
+   * the client is not on shadow.
+   */
+  shadow?: true;
 }
 
 const N8N_ANSWERS = (clientId: string | null, mode: AssistantMode = DEFAULT_ASSISTANT_MODE): AssistantRouting => ({ clientId, mode, relay: false });
@@ -109,6 +115,13 @@ function readFailed(tenantId: string, err: unknown): AssistantRouting {
 function decide(tenantId: string, row: { client_id: string | null; ambiguous: boolean; mode: string | null }): AssistantRouting {
   const mode: AssistantMode = isAssistantMode(row.mode) ? row.mode : DEFAULT_ASSISTANT_MODE;
   if (!row.client_id || row.ambiguous) return N8N_ANSWERS(row.client_id, mode);
+  if (mode === 'shadow') {
+    // saas-S: n8n answers as always; the engine only drafts. A stored 'shadow' for a client that is
+    // not on the shadow list (only by writing the table by hand) drafts nothing.
+    if (shadowAvailability(row.client_id).available) return { ...N8N_ANSWERS(row.client_id, mode), shadow: true };
+    logger.warn({ event: 'assistant_mode_shadow_not_allowed', tenantId, clientId: row.client_id }, 'client stored on shadow but not on the shadow list — no drafts');
+    return N8N_ANSWERS(row.client_id, mode);
+  }
   if (mode !== 'mai') return N8N_ANSWERS(row.client_id, mode);
   const engine = engineAvailability(row.client_id);
   if (!engine.available) {
@@ -150,6 +163,10 @@ export interface InboundRegisteredEvent {
 export type EngineHookResult =
   /** saas-3.4a: the engine's waiting turn was opened (or pushed to 7 s after this message — R1). */
   | { triggered: true; turnId: string; extended: boolean; reminderTap?: LinkedReminderTap }
+  /** saas-S: a shadow (draft) turn was opened or extended. */
+  | { triggered: true; turnId: string; extended: boolean; shadow: true }
+  /** saas-S: the shadow turn could not be queued — logged only: n8n answers anyway, Gallery sees nothing. */
+  | { triggered: false; reason: 'shadow_enqueue_failed'; code: string }
   | { triggered: false; reason: 'not_on_mai' | 'duplicate' | 'not_customer_text' }
   /** saas-3.4-0: a reminder «Confirmo» that n8n already confirmed AND answered (src/assistant/
    *  reminderTaps.ts, claimN8nAnsweredTap). The engine must not answer it too. */
@@ -168,9 +185,14 @@ export type EngineHookResult =
  *   - a deferred reminder tap (reminderTap) opens the turn like any text; the engine (3.4b) confirms
  *     and answers per planReminderTap.
  * Never throws: a failure to queue is logged and alerted (the customer would otherwise get no answer).
- * Shadow turns (client on 'shadow') are queued by piece 6.1, not here.
+ *
+ * saas-S — a client on 'shadow': the same R9/R10 rule opens a SHADOW turn (kind 'shadow', output
+ * 'draft'). Nothing else: no reminder-tap link or claim (those belong to the bridge, and n8n still
+ * answers every tap), no alert on failure (only a log — n8n answers anyway, and nothing may reach the
+ * client's alert recipients).
  */
 export async function afterInboundRegistered(event: InboundRegisteredEvent): Promise<EngineHookResult> {
+  if (event.routing.shadow && event.routing.clientId && !event.routing.relay) return queueShadow(event, event.routing.clientId);
   if (!event.routing.relay || !event.routing.clientId) return { triggered: false, reason: 'not_on_mai' };
   const opens = inboundOpensTurn(event);
   if (!opens.open) return { triggered: false, reason: opens.reason };
@@ -191,6 +213,24 @@ export async function afterInboundRegistered(event: InboundRegisteredEvent): Pro
     return await enqueueFailed(event, r.code, tap);
   } catch (err) {
     return enqueueFailed(event, 'error', tap, err);
+  }
+}
+
+async function queueShadow(event: InboundRegisteredEvent, clientId: string): Promise<EngineHookResult> {
+  const opens = inboundOpensTurn(event);
+  if (!opens.open) return { triggered: false, reason: opens.reason };
+  try {
+    const r = await enqueueInbound({
+      tenantId: event.tenantId, clientId, conversationId: event.conversationId, messageId: event.messageId,
+      registeredAt: event.registeredAt ?? new Date(), kind: 'shadow', outputMode: 'draft',
+    });
+    if (r.ok) return { triggered: true, turnId: r.turnId, extended: r.extended, shadow: true };
+    logger.warn({ event: 'engine_shadow_enqueue_failed', tenantId: event.tenantId, clientId, conversationId: event.conversationId, code: r.code }, 'shadow turn not queued');
+    return { triggered: false, reason: 'shadow_enqueue_failed', code: r.code };
+  } catch (err) {
+    logger.warn({ event: 'engine_shadow_enqueue_failed', tenantId: event.tenantId, clientId, conversationId: event.conversationId, code: 'error',
+      err: err instanceof Error ? err.message : undefined }, 'shadow turn not queued');
+    return { triggered: false, reason: 'shadow_enqueue_failed', code: 'error' };
   }
 }
 

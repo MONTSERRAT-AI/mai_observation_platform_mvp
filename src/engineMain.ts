@@ -2,7 +2,7 @@ import { closePool } from './db/client.js';
 import { logger } from './logger.js';
 import { installFetchGuard } from './egress.js';
 import { flushSentry, initSentry, installProcessErrorReporting } from './observability/sentry.js';
-import { engineClientIds } from './assistant/mode.js';
+import { engineClientIds, engineShadowClientIds } from './assistant/mode.js';
 import { systemClock } from './engine/clock.js';
 import { engineEscalationMailer } from './engine/escalate.js';
 import { EngineRuntime } from './engine/runtime.js';
@@ -20,7 +20,8 @@ import { readMetaBaseConfiguration } from './inboxChannels/meta.js';
  *   - Staging kill switch (src/egress.ts) before anything else, as in the worker.
  *   - Sentry with the same scrubbing as Web and Worker, tagged service=engine (off without SENTRY_DSN).
  *   - The loop (src/engine/runtime.ts) serves ONLY src/assistant/mode.ts engineClientIds(): none in
- *     production, MAI_ENGINE_TEST_CLIENT_IDS in staging.
+ *     production, MAI_ENGINE_TEST_CLIENT_IDS in staging — plus, saas-S, the SHADOW turns (drafts,
+ *     never sent, writes simulated) of MAI_ENGINE_SHADOW_CLIENT_IDS, in any environment.
  *   - The agent (saas-3.4b, src/engine/engineAgent.ts) exists only when ENGINE_OPENAI_API_KEY is
  *     set: the engine's own OpenAI project key, with a spending limit (not the meetings key,
  *     OPENAI_API_KEY). Without it the service boots, answers /health («agent_not_built»), sweeps
@@ -55,11 +56,12 @@ const runtime = new EngineRuntime({
   sender,
   sendEmail: engineEscalationMailer,
   clientIds: () => engineClientIds(),
+  shadowClientIds: () => engineShadowClientIds(),
 });
 
 const server = startHealthServer({ port, health: () => runtime.health() });
 runtime.start();
-logger.info({ port, clients: engineClientIds().length, agent: agent !== null, sender: sender !== null }, 'engine started');
+logger.info({ port, clients: engineClientIds().length, shadowClients: engineShadowClientIds().length, agent: agent !== null, sender: sender !== null }, 'engine started');
 
 let shuttingDown = false;
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
