@@ -30,6 +30,8 @@ export function assistantModeConsequence(to: AssistantMode, clientName: string):
       return [
         `n8n sigue contestando los mensajes de ${clientName}, igual que hoy.`,
         'MAI lee cada mensaje y redacta la respuesta que habría dado, sin enviarla, para compararla.',
+        'MAI no agenda, no cancela, no escala y no envía nada: solo anota lo que habría hecho.',
+        'Para volver atrás, cambia a «n8n responde». Es inmediato.',
       ];
     case 'mai':
       return [
@@ -43,7 +45,8 @@ export function assistantModeConsequence(to: AssistantMode, clientName: string):
 }
 
 export interface PrerequisiteCheck {
-  key: 'connection' | 'connection_ready' | 'drafts' | 'engine';
+  /** 'drafts' only in audit rows written before saas-S (the shadow check it stood for is now 'engine_shadow'). */
+  key: 'connection' | 'connection_ready' | 'drafts' | 'engine' | 'engine_shadow';
   ok: boolean;
   /** Plain words. Never a token or a Meta value. */
   detail: string;
@@ -54,6 +57,7 @@ export const PREREQUISITE_LABEL: Record<PrerequisiteCheck['key'], string> = {
   connection_ready: 'Conexión «Lista para enviar» o «Conectada»',
   drafts: 'Dónde guardar los borradores',
   engine: 'Motor de MAI disponible para este cliente',
+  engine_shadow: 'Sombra permitida para este cliente',
 };
 
 export interface AssistantModeOption {

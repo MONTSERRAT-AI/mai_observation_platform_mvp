@@ -45,8 +45,10 @@ export interface EngineRuntimeOptions {
   agent: TurnAgent | null;
   sender: ReplySender | null;
   sendEmail: EscalationMailer;
-  /** The clients this process may serve, read on every tick (env may be reloaded by tests). */
+  /** The clients this process may serve (every kind), read on every tick (env may be reloaded by tests). */
   clientIds: () => string[];
+  /** saas-S: clients whose shadow (draft) turns only this process may take (src/assistant/mode.ts engineShadowClientIds). */
+  shadowClientIds?: () => string[];
   env?: NodeJS.ProcessEnv;
   instanceConcurrency?: number;
   clientConcurrency?: number;
@@ -99,6 +101,7 @@ export class EngineRuntime {
       pollMs: 1_000,
       sweepMs: 30_000,
       typingRenewMs: ENGINE_RULES.typingRenewMs,
+      shadowClientIds: () => [],
       ...opts,
     };
     this.startedAt = opts.clock.now();
@@ -128,20 +131,22 @@ export class EngineRuntime {
     if (this.stopping) return;
     const now = this.o.clock.now();
     const clientIds = this.o.clientIds();
+    const shadowClientIds = this.o.shadowClientIds();
+    const allIds = this.allClientIds();
     try {
       if (now.getTime() - this.lastSweepAt >= this.o.sweepMs) {
         this.lastSweepAt = now.getTime();
-        await this.sweep(clientIds, now);
+        await this.sweep(allIds, now);
       }
-      if (this.o.agent && clientIds.length > 0) {
+      if (this.o.agent && allIds.length > 0) {
         while (!this.stopping && this.running.size < this.o.instanceConcurrency) {
-          const turn = await claimNextTurn({ clientIds, now: this.o.clock.now(), clientConcurrency: this.o.clientConcurrency });
+          const turn = await claimNextTurn({ clientIds, shadowClientIds, now: this.o.clock.now(), clientConcurrency: this.o.clientConcurrency });
           if (!turn) break;
           this.count('claimed');
           this.launch(turn);
         }
       }
-      this.lastOldestDueMs = await oldestDueAgeMs({ clientIds, now });
+      this.lastOldestDueMs = await oldestDueAgeMs({ clientIds: allIds, now });
       this.lastTickOk = true;
       this.consecutiveTickErrors = 0;
     } catch (err) {
@@ -205,8 +210,13 @@ export class EngineRuntime {
     }
   }
 
+  /** Every client this process serves in some way (sweeps, health): all kinds + shadow-only. */
+  private allClientIds(): string[] {
+    return [...new Set([...this.o.clientIds(), ...(this.o.shadowClientIds())])];
+  }
+
   health(): EngineHealth {
-    const clients = this.o.clientIds().length;
+    const clients = this.allClientIds().length;
     const idleReason = !this.o.agent ? 'agent_not_built' : clients === 0 ? 'no_clients' : null;
     const status = this.stopping ? 'stopping' : this.consecutiveTickErrors >= 3 ? 'error' : idleReason ? 'idle' : 'ok';
     return {
@@ -226,6 +236,14 @@ export class EngineRuntime {
     const { turn } = entry;
     const clock = this.o.clock;
     let seq = await nextStepSeq(turn);
+    /**
+     * saas-S — a shadow turn never changes anything outside its own turn log: an escalation is
+     * recorded as a «would_escalate» step (the conversation, the Inbox, the team's email untouched)
+     * and no alert fires (an alert can reach the client's own recipients — the client must not notice).
+     * The daily shadow summary and the review page report what went wrong instead.
+     */
+    const shadow = turn.kind === 'shadow';
+    const alert = (input: Parameters<typeof raiseAlertSafely>[0]) => shadow ? Promise.resolve(null) : raiseAlertSafely(input);
     const timings = (extra: Record<string, number> = {}) => {
       const end = clock.now().getTime();
       return {
@@ -240,9 +258,15 @@ export class EngineRuntime {
       return closeTurn(turn, { status, errorCode: extra.errorCode ?? null, errorDetail: extra.errorDetail ?? null, replyMessageId: extra.replyMessageId ?? null,
         contextMessageIds: extra.contextMessageIds, versions: extra.versions, timings: timings(extra.timings) });
     };
-    const escalate = (reasonCode: string, detail: string) =>
-      escalateConversation({ tenantId: turn.tenantId, clientId: turn.clientId, conversationId: turn.conversationId, reasonCode, detail, source: 'platform_rule' }, { sendEmail: this.o.sendEmail })
+    const escalate = async (reasonCode: string, detail: string) => {
+      if (shadow) {
+        await appendStep({ tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: seq++, kind: 'tool_call', name: 'would_escalate',
+          startedAt: clock.now(), durationMs: 0, ok: true, payload: { simulated: true, reason_code: reasonCode, detail } }).catch((err) => reportError(err, { where: 'engine.shadow_escalate' }));
+        return null;
+      }
+      return escalateConversation({ tenantId: turn.tenantId, clientId: turn.clientId, conversationId: turn.conversationId, reasonCode, detail, source: 'platform_rule' }, { sendEmail: this.o.sendEmail })
         .catch((err) => { reportError(err, { where: 'engine.escalate' }); return null; });
+    };
     /**
      * saas-3.6 — the handoff notice, after an escalation of this turn: the configured text (or the
      * bot's own words when it already said a person continues), only while the conversation is
@@ -251,6 +275,14 @@ export class EngineRuntime {
     const notifyHandoff = async (text?: string): Promise<{ replyMessageId?: string; errorCode?: string }> => {
       try {
         const notice = text ?? await resolveHandoffNotice(turn.tenantId, turn.clientId, await handoffNoticeContext(turn.tenantId, turn.conversationId));
+        if (shadow) {
+          // The conversation was not escalated (shadow), so the 'pending' check would skip it: record
+          // the notice the customer would have read, as a draft.
+          await appendStep({ tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: seq++, kind: 'send', name: 'draft',
+            startedAt: clock.now(), durationMs: 0, ok: true, payload: { mode: 'draft', text: notice, handoff_notice: true } });
+          this.count('handoff_notice_drafted');
+          return {};
+        }
         const effective = turn.outputMode === 'send' && !this.o.sender ? { ...turn, outputMode: 'draft' as const } : turn;
         const decision = await prepareHandoffNotice({ turn: effective, now: clock.now(), text: notice, nextSeq: seq, env: this.o.env });
         this.count(`handoff_notice_${decision}`);
@@ -262,7 +294,7 @@ export class EngineRuntime {
         await appendStep({ tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: seq++, kind: 'send', name: 'whatsapp.send', startedAt: started,
           durationMs: clock.now().getTime() - started.getTime(), ok: sent.ok, errorCode: sent.ok ? null : sent.code, payload: { mode: 'send', text: notice, handoff_notice: true } });
         if (sent.ok) return { replyMessageId: sent.replyMessageId };
-        await raiseAlertSafely({ kind: 'bot_send_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: sent.code, turn: turn.id, handoff_notice: true } });
+        await alert({ kind: 'bot_send_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: sent.code, turn: turn.id, handoff_notice: true } });
         return { replyMessageId: sent.replyMessageId, errorCode: 'handoff_notice_failed' };
       } catch (err) {
         reportError(err, { where: 'engine.handoff_notice' });
@@ -271,8 +303,8 @@ export class EngineRuntime {
     };
 
     try {
-      // R5 at claim.
-      const who = await whoAnswersNow(turn, undefined, false, this.o.env);
+      // R5 at claim (for a shadow turn, the only check of the conversation's mode — rules.ts atClaim).
+      const who = await whoAnswersNow(turn, undefined, false, this.o.env, 'bot', true);
       if (!who.ok) {
         // A person handles the conversation: what does not depend on answering still happens (a
         // reminder «Confirmo» is confirmed, with no text — src/engine/engineAgent.ts).
@@ -290,7 +322,7 @@ export class EngineRuntime {
         await escalate('respuesta_tardia', STALE_NOTE);
         const notice = await notifyHandoff();
         await finish('stale', { errorCode: 'stale', errorDetail: STALE_NOTE, replyMessageId: notice.replyMessageId });
-        await raiseAlertSafely({ kind: 'turn_stale', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { turn: turn.id } });
+        await alert({ kind: 'turn_stale', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { turn: turn.id } });
         return;
       }
 
@@ -301,7 +333,7 @@ export class EngineRuntime {
         await escalate('tope_de_uso', usage.note);
         const notice = await notifyHandoff();
         await finish('capped', { errorCode: usage.code, errorDetail: usage.note, replyMessageId: notice.replyMessageId });
-        await raiseAlertSafely({ kind: 'usage_cap_reached', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: `${turn.clientId}:${budgetDayStart(now).toISOString().slice(0, 10)}`, detail: { code: usage.code } });
+        await alert({ kind: 'usage_cap_reached', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: `${turn.clientId}:${budgetDayStart(now).toISOString().slice(0, 10)}`, detail: { code: usage.code } });
         return;
       }
 
@@ -348,8 +380,8 @@ export class EngineRuntime {
         const notice = await notifyHandoff();
         await finish('failed', { errorCode: result.code.slice(0, 60).toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'model_failed', errorDetail: result.detail, versions: result.versions,
           replyMessageId: notice.replyMessageId });
-        await raiseAlertSafely({ kind: 'turn_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: result.code, turn: turn.id } });
-        if (result.rateLimited) await raiseAlertSafely({ kind: 'openai_rate_limited', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, notifyThreshold: 3 });
+        await alert({ kind: 'turn_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: result.code, turn: turn.id } });
+        if (result.rateLimited) await alert({ kind: 'openai_rate_limited', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, notifyThreshold: 3 });
         return;
       }
       if (result.kind === 'no_reply') {
@@ -397,7 +429,7 @@ export class EngineRuntime {
         await finish(sent.uncertain ? 'unknown' : 'failed', { errorCode: sent.code, errorDetail: sent.detail, replyMessageId: sent.replyMessageId,
           contextMessageIds: result.contextMessageIds, versions: result.versions, timings: { ...result.timings, send_ms: sendMs } });
         await escalate('error_tecnico', SYSTEM_TECH_NOTE);
-        await raiseAlertSafely({ kind: 'bot_send_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: sent.code, turn: turn.id } });
+        await alert({ kind: 'bot_send_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: sent.code, turn: turn.id } });
       }
     } catch (err) {
       if (err instanceof TurnAbortedError) {
@@ -412,7 +444,7 @@ export class EngineRuntime {
       await escalate('error_tecnico', SYSTEM_TECH_NOTE);
       const notice = await notifyHandoff();
       await finish('failed', { errorCode: 'engine_error', errorDetail: err instanceof Error ? err.name : 'error', replyMessageId: notice.replyMessageId }).catch(() => false);
-      await raiseAlertSafely({ kind: 'turn_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: 'engine_error', turn: turn.id } });
+      await alert({ kind: 'turn_failed', tenantId: turn.tenantId, clientId: turn.clientId, subjectRef: turn.clientId, detail: { code: 'engine_error', turn: turn.id } });
     }
   }
 
@@ -421,6 +453,7 @@ export class EngineRuntime {
   private async sweep(clientIds: string[], now: Date): Promise<void> {
     for (const t of await sweepExpiredLeases({ clientIds, now })) {
       this.count(t.outcome === 'unknown' ? 'unknown' : 'failed');
+      if (t.kind === 'shadow') continue; // saas-S: a dead draft escalates nothing and alerts nobody (the summary counts it).
       if (t.outcome === 'unknown') {
         await raiseAlertSafely({ kind: 'bot_send_failed', tenantId: t.tenantId, clientId: t.clientId, subjectRef: t.clientId, detail: { code: 'send_unconfirmed', turn: t.id } });
       } else {
@@ -430,6 +463,7 @@ export class EngineRuntime {
       }
     }
     for (const t of await stuckTurns({ clientIds, now })) {
+      if (t.kind === 'shadow') continue;
       await raiseAlertSafely({ kind: 'turn_failed', tenantId: t.tenantId, clientId: t.clientId, subjectRef: `${t.clientId}:stuck`, detail: { code: 'stuck', turn: t.id } });
     }
     await this.checkSlowResponses(clientIds, now);

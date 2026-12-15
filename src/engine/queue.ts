@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { isUniqueViolation, query, withTransaction } from '../db/client.js';
 import { isConversationOwnedBy } from '../conversations/owner.js';
 import { appendStep, finishTurn, type FinishTurnInput, type TurnKind } from '../agentTurns/repository.js';
-import { DEFAULT_ASSISTANT_MODE, engineAvailability, getAssistantSettings } from '../assistant/mode.js';
+import { DEFAULT_ASSISTANT_MODE, engineAvailability, getAssistantSettings, shadowAvailability } from '../assistant/mode.js';
 import { confirmGate, dueAtAfter, ENGINE_RULES, whoAnswersGate, type ConfirmDecision, type WhoAnswers } from './rules.js';
 
 /**
@@ -129,8 +129,13 @@ export async function enqueueInbound(input: EnqueueInput): Promise<EnqueueResult
 // ── claim and lease ─────────────────────────────────────────────────────────────────────────────
 
 export interface ClaimOptions {
-  /** The clients this process may serve (src/assistant/mode.ts engineClientIds). Empty → nothing. */
+  /** The clients this process may serve, every kind (src/assistant/mode.ts engineClientIds). */
   clientIds: string[];
+  /**
+   * saas-S: clients whose SHADOW turns only (kind 'shadow', output 'draft') this process may take
+   * (src/assistant/mode.ts engineShadowClientIds). In production this is the only engine work.
+   */
+  shadowClientIds?: string[];
   now: Date;
   clientConcurrency?: number;
   maxAttempts?: number;
@@ -144,13 +149,15 @@ export interface ClaimOptions {
  * turn's cursor (R6). Returns null when there is nothing to take.
  */
 export async function claimNextTurn(opts: ClaimOptions): Promise<ClaimedTurn | null> {
-  if (opts.clientIds.length === 0) return null;
+  const shadowIds = opts.shadowClientIds ?? [];
+  if (opts.clientIds.length === 0 && shadowIds.length === 0) return null;
   const token = randomUUID();
   try {
     const r = await query<TurnDbRow>(
       `WITH cand AS (
          SELECT t.id FROM agent_turns t
-          WHERE t.client_id = ANY($1::uuid[]) AND t.kind <> 'replay'
+          WHERE (t.client_id = ANY($1::uuid[]) OR (t.kind = 'shadow' AND t.output_mode = 'draft' AND t.client_id = ANY($7::uuid[])))
+            AND t.kind <> 'replay'
             AND ((t.status = 'waiting' AND t.due_at <= $2)
               OR (t.status = 'running' AND t.lease_until < $2 AND t.attempt_no < $4))
             AND NOT EXISTS (SELECT 1 FROM agent_turns a
@@ -172,7 +179,7 @@ export async function claimNextTurn(opts: ClaimOptions): Promise<ClaimedTurn | n
          FROM cand WHERE t.id = cand.id
        RETURNING ${TURN_COLUMNS}`,
       [opts.clientIds, opts.now, token, opts.maxAttempts ?? ENGINE_RULES.maxAttempts, opts.clientConcurrency ?? ENGINE_RULES.clientConcurrency,
-        (opts.leaseMs ?? ENGINE_RULES.leaseMs) / 1000],
+        (opts.leaseMs ?? ENGINE_RULES.leaseMs) / 1000, shadowIds],
     );
     return r.rows[0] ? toClaimed(r.rows[0]) : null;
   } catch (err) {
@@ -217,7 +224,7 @@ export async function leaseHeld(turn: Pick<ClaimedTurn, 'id' | 'tenantId' | 'cli
  * the conversation row is locked (FOR UPDATE) — transitionMode takes the same lock, so a person
  * taking the conversation and the engine's last check are serialized.
  */
-export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'clientId' | 'conversationId' | 'kind'>, db?: Runner, lock = false, env: NodeJS.ProcessEnv = process.env, expectMode: 'bot' | 'pending' = 'bot'): Promise<WhoAnswers> {
+export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'clientId' | 'conversationId' | 'kind'>, db?: Runner, lock = false, env: NodeJS.ProcessEnv = process.env, expectMode: 'bot' | 'pending' = 'bot', atClaim = false): Promise<WhoAnswers> {
   let conversationMode: string | null = null;
   let owned: boolean | null = null;
   let switchMode: string | null = null;
@@ -229,12 +236,13 @@ export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'client
     owned = await isConversationOwnedBy(turn.tenantId, turn.clientId, turn.conversationId, db);
     if (turn.kind !== 'replay') {
       switchMode = (await getAssistantSettings(turn.tenantId, turn.clientId, db))?.mode ?? DEFAULT_ASSISTANT_MODE;
-      engineAvailable = engineAvailability(turn.clientId, env).available;
+      // saas-S: a shadow turn needs the client on the shadow list; a live one, the engine itself.
+      engineAvailable = turn.kind === 'shadow' ? shadowAvailability(turn.clientId, env).available : engineAvailability(turn.clientId, env).available;
     }
   } catch {
     return { ok: false, code: 'unreadable' };
   }
-  return whoAnswersGate({ kind: turn.kind, owned, conversationMode, switchMode, engineAvailable, expectMode });
+  return whoAnswersGate({ kind: turn.kind, owned, conversationMode, switchMode, engineAvailable, expectMode, atClaim });
 }
 
 // ── R6 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -308,8 +316,13 @@ export async function confirmBeforeOutput(input: ConfirmInput): Promise<ConfirmO
         return { ...decision, status: 'superseded' };
       case 'proceed':
         if (turn.outputMode === 'draft') {
+          // saas-S: the conversation's mode when the draft was recorded (a shadow draft may land on a
+          // conversation n8n escalated or a person took meanwhile — the review flags it).
+          const mode = turn.kind === 'shadow'
+            ? (await db.query<{ mode: string }>(`SELECT mode FROM conversations WHERE id = $1 AND tenant_id = $2`, [turn.conversationId, turn.tenantId])).rows[0]?.mode ?? null
+            : undefined;
           await appendStep({ tenantId: turn.tenantId, clientId: turn.clientId, turnId: turn.id, seq: input.nextSeq, kind: 'send', name: 'draft',
-            startedAt: input.now, durationMs: 0, ok: true, payload: { mode: 'draft', text: input.text } }, db);
+            startedAt: input.now, durationMs: 0, ok: true, payload: { mode: 'draft', text: input.text, ...(mode !== undefined ? { conversation_mode: mode } : {}) } }, db);
           await close('drafted');
           return { ...decision, status: 'drafted' };
         }
@@ -406,6 +419,7 @@ export interface ExpiredTurn {
   tenantId: string;
   clientId: string;
   conversationId: string;
+  kind: TurnKind;
   outcome: 'failed' | 'unknown';
 }
 
@@ -417,7 +431,7 @@ export interface ExpiredTurn {
  */
 export async function sweepExpiredLeases(opts: { clientIds: string[]; now: Date; maxAttempts?: number }): Promise<ExpiredTurn[]> {
   if (opts.clientIds.length === 0) return [];
-  const r = await query<{ id: string; tenant_id: string; client_id: string; conversation_id: string; status: string }>(
+  const r = await query<{ id: string; tenant_id: string; client_id: string; conversation_id: string; status: string; kind: TurnKind }>(
     `UPDATE agent_turns t
         SET status = CASE WHEN t.status = 'sending' THEN 'unknown' ELSE 'failed' END,
             error_code = CASE WHEN t.status = 'sending' THEN 'send_unconfirmed' ELSE 'lease_expired' END,
@@ -427,20 +441,20 @@ export async function sweepExpiredLeases(opts: { clientIds: string[]; now: Date;
             finished_at = $2, lease_token = NULL, lease_until = NULL
       WHERE t.client_id = ANY($1::uuid[]) AND t.kind <> 'replay' AND t.lease_until < $2
         AND (t.status = 'sending' OR (t.status = 'running' AND t.attempt_no >= $3))
-     RETURNING t.id, t.tenant_id, t.client_id, t.conversation_id, t.status`,
+     RETURNING t.id, t.tenant_id, t.client_id, t.conversation_id, t.status, t.kind`,
     [opts.clientIds, opts.now, opts.maxAttempts ?? ENGINE_RULES.maxAttempts]);
-  return r.rows.map((x) => ({ id: x.id, tenantId: x.tenant_id, clientId: x.client_id, conversationId: x.conversation_id, outcome: x.status === 'unknown' ? 'unknown' : 'failed' }));
+  return r.rows.map((x) => ({ id: x.id, tenantId: x.tenant_id, clientId: x.client_id, conversationId: x.conversation_id, kind: x.kind, outcome: x.status === 'unknown' ? 'unknown' : 'failed' }));
 }
 
 /** Running turns that have been at it longer than the «stuck» limit (their lease is still renewed). */
-export async function stuckTurns(opts: { clientIds: string[]; now: Date; stuckAfterMs?: number }): Promise<Array<{ id: string; tenantId: string; clientId: string }>> {
+export async function stuckTurns(opts: { clientIds: string[]; now: Date; stuckAfterMs?: number }): Promise<Array<{ id: string; tenantId: string; clientId: string; kind: TurnKind }>> {
   if (opts.clientIds.length === 0) return [];
-  const r = await query<{ id: string; tenant_id: string; client_id: string }>(
-    `SELECT id, tenant_id, client_id FROM agent_turns
+  const r = await query<{ id: string; tenant_id: string; client_id: string; kind: TurnKind }>(
+    `SELECT id, tenant_id, client_id, kind FROM agent_turns
       WHERE client_id = ANY($1::uuid[]) AND kind <> 'replay' AND status IN ('running','sending')
         AND started_at < $2::timestamptz - make_interval(secs => $3) AND lease_until >= $2`,
     [opts.clientIds, opts.now, (opts.stuckAfterMs ?? ENGINE_RULES.stuckAfterMs) / 1000]);
-  return r.rows.map((x) => ({ id: x.id, tenantId: x.tenant_id, clientId: x.client_id }));
+  return r.rows.map((x) => ({ id: x.id, tenantId: x.tenant_id, clientId: x.client_id, kind: x.kind }));
 }
 
 /** The age of the oldest due waiting turn of the listed clients, in ms (0 = none): a health signal. */

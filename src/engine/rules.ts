@@ -119,12 +119,20 @@ export function whoAnswersGate(input: {
    * is handling it) never passes.
    */
   expectMode?: 'bot' | 'pending';
+  /**
+   * saas-S: true only for the check when the turn is taken. A SHADOW turn checks the conversation's
+   * mode only then (a person already handling it → no draft). Later checks ignore it: n8n answers the
+   * same message meanwhile and may escalate it, and a draft writes and sends nothing — the review
+   * flags a draft whose conversation a person took during the turn instead.
+   */
+  atClaim?: boolean;
 }): WhoAnswers {
   if (input.owned === null || input.conversationMode === null || (input.kind !== 'replay' && (input.switchMode === null || input.engineAvailable === null))) {
     return { ok: false, code: 'unreadable' };
   }
   if (!input.owned) return { ok: false, code: 'not_owner' };
-  if (input.conversationMode !== (input.expectMode ?? 'bot')) return { ok: false, code: 'not_bot' };
+  const modeMatters = input.kind !== 'shadow' || input.atClaim === true || input.expectMode === 'pending';
+  if (modeMatters && input.conversationMode !== (input.expectMode ?? 'bot')) return { ok: false, code: 'not_bot' };
   if (input.kind === 'replay') return { ok: true };
   const expected = input.kind === 'shadow' ? 'shadow' : 'mai';
   if (input.switchMode !== expected) return { ok: false, code: 'switch_off' };

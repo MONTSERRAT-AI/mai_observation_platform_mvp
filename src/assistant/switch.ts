@@ -3,7 +3,7 @@ import { pool, query, withTransaction } from '../db/client.js';
 import type { ConnectionRow } from '../db/repositories/whatsappConnections.js';
 import { connectionStatus } from '../connections/whatsapp.js';
 import {
-  ASSISTANT_MODES, assistantEnvironment, engineAvailability, getAssistantSettings, isAssistantMode, type AssistantMode,
+  ASSISTANT_MODES, assistantEnvironment, engineAvailability, getAssistantSettings, isAssistantMode, shadowAvailability, type AssistantMode,
 } from './mode.js';
 import {
   ASSISTANT_MODE_LABEL, ASSISTANT_MODE_SUMMARY, assistantModeConsequence,
@@ -14,8 +14,9 @@ import {
  * saas-2.6 — THE way to change who answers a client's WhatsApp. Server-side guard rails (the UI only
  * mirrors them):
  *   - back to 'n8n': always allowed, no prerequisite (rollback must never be blocked);
- *   - 'shadow': needs a WhatsApp connection for the client AND a place to record drafts. Drafts are
- *     recorded by the engine's turn log (pieces 3.4 / 6.1), which does not exist yet → refused;
+ *   - 'shadow' (saas-S): the client must be on the shadow list (src/assistant/mode.ts
+ *     shadowAvailability — production: MAI_ENGINE_SHADOW_CLIENT_IDS only). No connection needed:
+ *     shadow never sends;
  *   - 'mai': needs a connection «lista para enviar» or «conectada» AND the engine available for the
  *     client (src/assistant/mode.ts: never in production until 3.4; in staging only MAI's test client).
  * Every attempt that would change the mode is audited — applied or refused, with each check's result.
@@ -39,14 +40,13 @@ export async function evaluatePrerequisites(
   tenantId: string, clientId: string, to: AssistantMode, env: Env = process.env, db: Runner = pool,
 ): Promise<PrerequisiteCheck[]> {
   if (to === 'n8n') return [];
-  const statuses = (await clientConnections(db, tenantId, clientId)).map(connectionStatus);
   if (to === 'shadow') {
-    const any = statuses.some((s) => s !== 'disconnected');
-    return [
-      { key: 'connection', ok: any, detail: any ? 'El cliente tiene una conexión de WhatsApp.' : 'El cliente no tiene una conexión de WhatsApp en MAI.' },
-      { key: 'drafts', ok: false, detail: 'Todavía no hay dónde guardar los borradores de MAI: llegan con el motor (pieza 3.4) y el modo sombra (pieza 6.1).' },
-    ];
+    // saas-S: shadow never sends, so it needs no WhatsApp connection (Gallery's messages arrive by
+    // n8n); it needs the client on the shadow list (production: MAI_ENGINE_SHADOW_CLIENT_IDS only).
+    const shadow = shadowAvailability(clientId, env);
+    return [{ key: 'engine_shadow', ok: shadow.available, detail: shadow.detail }];
   }
+  const statuses = (await clientConnections(db, tenantId, clientId)).map(connectionStatus);
   const ready = statuses.some((s) => s === 'ready_to_send' || s === 'connected');
   const engine = engineAvailability(clientId, env);
   return [

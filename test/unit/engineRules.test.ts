@@ -6,7 +6,7 @@ import {
   STALE_NOTE, TYPING_RENEW_MS, usageGate, whoAnswersGate,
 } from '../../src/engine/rules.js';
 import { ManualClock } from '../../src/engine/clock.js';
-import { engineAvailability, engineClientIds } from '../../src/assistant/mode.js';
+import { engineAvailability, engineClientIds, engineShadowClientIds, shadowAvailability } from '../../src/assistant/mode.js';
 import { engineHealthBody } from '../../src/engine/health.js';
 import type { EngineHealth } from '../../src/engine/runtime.js';
 
@@ -199,4 +199,32 @@ test('saas-3.6 R5 for the handoff notice: only an escalated conversation nobody 
   assert.deepEqual(whoAnswersGate({ ...ok, conversationMode: 'bot' }), { ok: false, code: 'not_bot' }, 'no escalation happened: no notice');
   assert.deepEqual(whoAnswersGate({ ...ok, switchMode: 'n8n' }), { ok: false, code: 'switch_off' });
   assert.deepEqual(whoAnswersGate({ ...ok, owned: false }), { ok: false, code: 'not_owner' });
+});
+
+// ── saas-S: shadow ──────────────────────────────────────────────────────────────────────────────
+
+test('saas-S: shadow is allowed by MAI_ENGINE_SHADOW_CLIENT_IDS in production and staging; the staging test client too; never live work in production', () => {
+  const C = '22222222-2222-4222-8222-222222222222';
+  const prod = { RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_SHADOW_CLIENT_IDS: ` ${C.toUpperCase()} , not-a-uuid`, MAI_ENGINE_TEST_CLIENT_IDS: C };
+  assert.deepEqual(engineShadowClientIds(prod), [C]);
+  assert.equal(shadowAvailability(C, prod).available, true);
+  assert.deepEqual(engineClientIds(prod), [], 'production: no client gets live turns, whatever the variables say');
+  assert.equal(engineAvailability(C, prod).available, false);
+  assert.equal(shadowAvailability(C, { RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_TEST_CLIENT_IDS: C }).available, false, 'the staging variable means nothing in production');
+  assert.equal(shadowAvailability(C, { MAI_ENV: 'staging', MAI_ENGINE_TEST_CLIENT_IDS: C }).code, 'staging_test_client');
+  assert.equal(shadowAvailability(C, { MAI_ENV: 'staging' }).code, 'not_shadow_client');
+});
+
+test('saas-S: a shadow turn checks the conversation mode only when it is taken; the switch, the owner and the list always', () => {
+  const base = { kind: 'shadow' as const, owned: true, switchMode: 'shadow', engineAvailable: true };
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'human', atClaim: true }), { ok: false, code: 'not_bot' });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'pending' }), { ok: true });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'human' }), { ok: true });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'bot', switchMode: 'n8n' }), { ok: false, code: 'switch_off' });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'bot', switchMode: 'mai' }), { ok: false, code: 'switch_off' });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'bot', engineAvailable: false }), { ok: false, code: 'engine_unavailable' });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: 'bot', owned: false }), { ok: false, code: 'not_owner' });
+  assert.deepEqual(whoAnswersGate({ ...base, conversationMode: null }), { ok: false, code: 'unreadable' });
+  // A live turn keeps the strict rule at every check.
+  assert.deepEqual(whoAnswersGate({ ...base, kind: 'live', switchMode: 'mai', conversationMode: 'pending' }), { ok: false, code: 'not_bot' });
 });

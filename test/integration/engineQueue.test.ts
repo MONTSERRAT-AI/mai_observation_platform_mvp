@@ -560,7 +560,7 @@ test('draft mode never sends: the reply is recorded in the turn, not in the Inbo
   const row = await turnRow(turnId);
   assert.deepEqual([row.status, row.output_mode, row.kind], ['drafted', 'draft', 'shadow']);
   const draft = (await query<{ payload: any }>(`SELECT payload FROM agent_turn_steps WHERE turn_id = $1 AND kind = 'send'`, [turnId])).rows[0];
-  assert.deepEqual(draft.payload, { mode: 'draft', text: 'borrador' });
+  assert.deepEqual(draft.payload, { mode: 'draft', text: 'borrador', conversation_mode: 'bot' });
   assert.equal((await query(`SELECT 1 FROM handoff_messages WHERE conversation_id = $1 AND sender = 'bot'`, [conversationId])).rowCount, 0);
   // A live client's send turn with no sender configured (3.4a/b) is a draft too, and says why.
   const live = await setup();

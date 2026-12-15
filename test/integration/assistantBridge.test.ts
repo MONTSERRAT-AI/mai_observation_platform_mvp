@@ -78,7 +78,7 @@ const { GET: modeRoute } = await import('../../web/app/api/handoff/v1/mode/route
 const { GET: contextRoute } = await import('../../web/app/api/handoff/v1/context/route.js');
 
 const tenants: string[] = [];
-const savedEnv = { MAI_ENV: process.env.MAI_ENV, RAILWAY_ENVIRONMENT_NAME: process.env.RAILWAY_ENVIRONMENT_NAME, MAI_ENGINE_TEST_CLIENT_IDS: process.env.MAI_ENGINE_TEST_CLIENT_IDS };
+const savedEnv = { MAI_ENV: process.env.MAI_ENV, RAILWAY_ENVIRONMENT_NAME: process.env.RAILWAY_ENVIRONMENT_NAME, MAI_ENGINE_TEST_CLIENT_IDS: process.env.MAI_ENGINE_TEST_CLIENT_IDS, MAI_ENGINE_SHADOW_CLIENT_IDS: process.env.MAI_ENGINE_SHADOW_CLIENT_IDS };
 const engineClients = new Set<string>();
 /** Staging, with the engine "available" for the clients a test lists (MAI's test client in real staging). */
 function allowEngineFor(clientId: string) {
@@ -216,11 +216,22 @@ test('client on n8n: pending and human conversations → n8n stays silent exactl
   }
 });
 
-test('client on shadow (if it were set): n8n keeps answering — the bridge only acts on mai', async () => {
+test('client on shadow: n8n keeps answering all four checks — not listed: no draft; listed (saas-S): a shadow turn is queued, still no «human»', async () => {
   const c = await setup();
   await query(`INSERT INTO client_assistant_settings (tenant_id, client_id, mode) VALUES ($1,$2,'shadow')`, [c.tenantId, c.clientId]);
   const r = await run(c, '573001110003', 'wamid.shadow.1');
   assert.deepEqual(r.verdicts, all(true));
+  const turns = async () => (await query<{ kind: string; output_mode: string }>(`SELECT kind, output_mode FROM agent_turns WHERE tenant_id = $1`, [c.tenantId])).rows;
+  assert.deepEqual(await turns(), []);
+
+  process.env.MAI_ENGINE_SHADOW_CLIENT_IDS = c.clientId;
+  try {
+    const listed = await run(c, '573001110004', 'wamid.shadow.2');
+    assert.deepEqual(listed.verdicts, all(true));
+    assert.deepEqual(await turns(), [{ kind: 'shadow', output_mode: 'draft' }]);
+  } finally {
+    delete process.env.MAI_ENGINE_SHADOW_CLIENT_IDS;
+  }
 });
 
 // ── client on mai: the silent relay ─────────────────────────────────────────────────────────────
