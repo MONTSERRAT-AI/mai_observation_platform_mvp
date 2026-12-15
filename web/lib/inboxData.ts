@@ -1,6 +1,7 @@
 import "server-only";
 import { getConversationChannel, listConversationChannels } from "@worker/db/repositories/inboxChannels.js";
 import {isNativeAssistantConversationAvailable} from '@worker/db/repositories/nativeAssistant.js';
+import { linkedConversationHasBot } from '@worker/assistant/returnToBot.js';
 import { getSessionScope, can, inClientScope, type AccessScope } from "./access";
 import { getClientById } from "@worker/db/repositories/clients.js";
 import { botKey } from "@worker/scheduling/botValues.js";
@@ -46,7 +47,7 @@ export function isUuid(value: string): boolean {
  * from Meta transport, the sender's phone, or the shared workflow's owner. */
 export async function loadInboxChannel(tenantId:string,clientId:string,conversationId:string){
   const channel=await getConversationChannel(tenantId,clientId,conversationId);
-  return channel?{...channel,assistantAvailable:channel.transport!=='meta'||await isNativeAssistantConversationAvailable(tenantId,clientId,conversationId)}:null;
+  return channel?{...channel,assistantAvailable:channel.transport!=='meta'||await isNativeAssistantConversationAvailable(tenantId,clientId,conversationId)||await linkedConversationHasBot(tenantId,clientId,conversationId)}:null;
 }
 
 /**
