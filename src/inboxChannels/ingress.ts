@@ -6,6 +6,7 @@ import { markNativeConversationPending } from '../db/repositories/nativeAssistan
 import { recordNativeAssistantDeliveryUsage } from '../db/repositories/nativeAssistantUsage.js';
 import { identityForJob, type NativeAssistantJobRow } from '../nativeAssistant/types.js';
 import { recordNativeEntry, recordUnknownAccount } from './entryLog.js';
+import { parseNativeReminderTap } from '../assistant/reminderTaps.js';
 import {
   parseMetaWebhookEvents,
   type MetaDeliveryStatus,
@@ -115,6 +116,11 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
   const { account, thread } = gate;
   const whatsapp: Record<string, unknown> = { type: e.type, ...e.details };
   if (e.contextMessageId) whatsapp.context_message_id = e.contextMessageId;
+  // saas-B: a tap on a reminder button (payload confirm:/change:<appointment>) is registered the way
+  // n8n registers taps — its label as the customer's text — so the turn, the burst and the history
+  // treat it as the customer's words; `metadata.whatsapp.type` stays 'button' with the payload, and the
+  // engine hook gets the action + appointment. Any other `button` keeps its type (no turn, as today).
+  const reminderTap = e.type === 'button' ? parseNativeReminderTap(e.details) : null;
   const result = await registerInboundMessage({
     tenantId: account.tenant_id,
     clientId: account.client_id,
@@ -122,7 +128,7 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
     conversationRef: e.sender.conversationRef,
     sender: 'user',
     text: e.text,
-    contentType: e.type,
+    contentType: reminderTap ? 'text' : e.type,
     contentDetail: null,
     externalMessageId: e.externalId,
     occurredAt: e.occurredAt,
@@ -133,6 +139,7 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
     ...(e.sender.username ? { whatsappUsername: e.sender.username } : {}),
     profileName: e.sender.name,
     ...(thread.native ? { channelLink: { accountId: account.id, recipientAddress: e.sender.conversationRef } } : {}),
+    ...(reminderTap ? { reminderTap } : {}),
   });
   if (!result.ok) { recordNativeEntry('rejected_item', { ...ctx(e, account, 'message'), reason: result.refusal }); return 'ignored'; }
   await recordEvent(account, `message:${e.externalId}`, 'message', e.occurredAt);

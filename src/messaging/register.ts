@@ -15,6 +15,7 @@ import { withTransaction } from '../db/client.js';
 import { associateChannelConversation } from '../db/repositories/inboxChannels.js';
 import { stampConversationOwner } from '../conversations/owner.js';
 import { afterInboundRegistered, assistantRoutingFor, type AssistantRouting, type EngineHookResult } from '../assistant/bridge.js';
+import type { NativeReminderTap } from '../assistant/reminderTaps.js';
 
 /**
  * saas-2.3 — THE single registration of a conversation message and its side effects.
@@ -107,6 +108,8 @@ export interface RegisterInboundMessageInput {
    * so the owner resolver can answer for it. Never passed for a workflow namespace.
    */
   channelLink?: { accountId: string; recipientAddress: string };
+  /** saas-B: a native reminder button tap (src/assistant/reminderTaps.ts parseNativeReminderTap). */
+  reminderTap?: NativeReminderTap | null;
 }
 
 export type RegistrationRefusalCode = 'invalid_conversation_ref' | 'invalid_identity';
@@ -242,6 +245,7 @@ async function whoAnswers(input: RegisterInboundMessageInput, conv: Conversation
   const routing = await assistantRoutingFor(input.tenantId, input.threadNamespace, input.conversationRef);
   const engine = await afterInboundRegistered({
     tenantId: input.tenantId, conversationId: conv.id, messageId, sender: input.sender, contentType: input.contentType, deduped, routing,
+    ...(input.reminderTap ? { reminderTap: input.reminderTap } : {}),
   });
   return { routing, engine };
 }
