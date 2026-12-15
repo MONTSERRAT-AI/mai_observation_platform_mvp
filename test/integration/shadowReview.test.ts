@@ -154,3 +154,22 @@ test('the daily summary goes once, to the MAI team only, with counts and no cust
   assert.deepEqual(await runShadowSummaryOnce({ now: tomorrow, env: mailEnv, send }), { sent: false, reason: 'already_sent' });
   assert.equal(sent.length, 1);
 });
+
+test('Gallery\'s shadow configuration: only for a shadow-listed client, published on núcleo@2 + barbería@2, idempotent, and a shadow turn drafts with it', async () => {
+  const { applyShadowConfig, planShadowConfig, ShadowConfigRefused } = await import('../../src/saas/shadowConfig.js');
+  const { c, env } = await setup();
+  await assert.rejects(planShadowConfig(c.s.clientId, { RAILWAY_ENVIRONMENT_NAME: 'production' }), ShadowConfigRefused);
+  const r = await applyShadowConfig(c.s.clientId, env);
+  assert.equal(r.plan.action, 'publish');
+  assert.ok(r.versionNo && r.versionNo >= 2);
+  const v = (await query<{ core_version: string; pack_version: string; payload: Record<string, unknown> }>(
+    `SELECT core_version, pack_version, payload FROM agent_profile_versions WHERE tenant_id = $1 AND client_id = $2 AND status = 'published'`, [c.s.tenantId, c.s.clientId])).rows[0];
+  assert.deepEqual([v.core_version, v.pack_version, v.payload.address_form, v.payload.confirm_before_booking], ['core@2', 'barberia@2', 'tu', false]);
+  assert.equal((await applyShadowConfig(c.s.clientId, env)).plan.action, 'unchanged');
+
+  assert.ok((await push(c, '573001110301', 'user', 'hola')).ok);
+  await draft(c, env, [{ text: '¡Hola! Soy Nick.' }]);
+  const t = (await query<{ status: string; core_version: string; pack_version: string }>(
+    `SELECT status, core_version, pack_version FROM agent_turns WHERE tenant_id = $1 AND kind = 'shadow' ORDER BY created_at DESC LIMIT 1`, [c.s.tenantId])).rows[0];
+  assert.deepEqual([t.status, t.core_version, t.pack_version], ['drafted', 'core@2', 'barberia@2']);
+});
