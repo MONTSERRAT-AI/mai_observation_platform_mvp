@@ -171,6 +171,10 @@ export async function getConversationRecipient(tenantId:string,clientId:string,c
 }
 
 /** Only called from the authenticated ingress transaction. Explicit association, never contact metadata.
+ * ON CONFLICT without a target: two concurrent deliveries of the same message race on BOTH unique keys
+ * (conversation_id, and account_id + recipient_address); a targeted ON CONFLICT only absorbs its own
+ * key, so the loser raised a unique violation (a 503 Meta retried). The «same» check below still
+ * refuses a link to another account or recipient.
  * saas-B: the thread is the connection's own `inbox-channel:<id>` namespace, or the connection's
  * configured thread_namespace (its client's n8n workflow id — the ingress checked the owner first). */
 export async function associateChannelConversation(db:PoolClient,input:{tenantId:string;clientId:string;accountId:string;conversationId:string;recipientAddress:string}):Promise<boolean>{
@@ -178,7 +182,7 @@ export async function associateChannelConversation(db:PoolClient,input:{tenantId
     SELECT $1,$2,$3,c.id,$5 FROM conversations c
     JOIN inbox_channel_accounts a ON a.id=$3 AND a.tenant_id=$1 AND a.client_id=$2
     WHERE c.id=$4 AND c.tenant_id=$1 AND (c.n8n_workflow_id='inbox-channel:'||a.id::text OR (a.thread_namespace IS NOT NULL AND c.n8n_workflow_id=a.thread_namespace))
-    ON CONFLICT (conversation_id) DO NOTHING RETURNING conversation_id`,[input.tenantId,input.clientId,input.accountId,input.conversationId,input.recipientAddress]);
+    ON CONFLICT DO NOTHING RETURNING conversation_id`,[input.tenantId,input.clientId,input.accountId,input.conversationId,input.recipientAddress]);
   if(r.rowCount)return true;
   const same=await db.query(`SELECT 1 FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND conversation_id=$4 AND recipient_address=$5`,[input.tenantId,input.clientId,input.accountId,input.conversationId,input.recipientAddress]);
   return !!same.rowCount;
