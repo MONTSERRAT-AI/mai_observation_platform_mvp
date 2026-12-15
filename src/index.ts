@@ -17,6 +17,7 @@ import { startEntryWatcher, stopEntryWatcher } from './watcher/entryWatcher.js';
 import { startHealthMonitor, stopHealthMonitor } from './health/monitor.js';
 import { startOpenAiBilling, stopOpenAiBilling } from './analytics/openaiBillingCycle.js';
 import { initSentry, installProcessErrorReporting } from './observability/sentry.js';
+import { startShadowSummary, stopShadowSummary } from './shadow/dailySummary.js';
 
 // Staging kill switch (src/egress.ts): in staging, every fetch from this process passes the egress
 // policy first. A no-op in production. Installed before any loop starts.
@@ -100,6 +101,9 @@ startAlertNotifier();
 startEntryWatcher();
 startHealthMonitor();
 startOpenAiBilling();
+// saas-S: the daily shadow summary to the MAI team's alert recipients (a 15-min tick; sends once a day
+// from 07:00 Bogotá, only when some client had shadow turns the day before).
+startShadowSummary();
 // El barrido de eliminaciones de Reuniones NO va aquí: tiene su propio
 // entrypoint (`src/maintenanceMain.ts`) y su propio servicio. Este proceso es
 // el de la ingesta de n8n, y mezclarlos haría que reiniciar uno reiniciara el
@@ -129,6 +133,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     stopEntryWatcher();
     stopHealthMonitor();
     await stopOpenAiBilling();
+    stopShadowSummary();
     await closePool();
   } catch (err) {
     logger.error({ err }, 'error during shutdown');
