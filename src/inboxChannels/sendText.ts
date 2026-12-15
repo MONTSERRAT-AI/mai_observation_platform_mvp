@@ -5,6 +5,7 @@ import { getChannelCredentials } from './credentials.js';
 import { readMetaConfiguration } from './meta.js';
 import { channelSendPolicy } from './policy.js';
 import { STAGING_BLOCKED_CODE, STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
+import { META_BSUID_UNSUPPORTED, metaRecipient, recipientFields } from './recipient.js';
 
 export type ChannelTextResult=
   |{kind:'sent';externalId:string}
@@ -20,7 +21,7 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
     getConversationRecipient(input.tenantId,input.clientId,input.conversationId,input.channelAccountId),
     getChannelCredentials(input.tenantId,input.clientId,input.channelAccountId),
   ]);
-  if(!channel||channel.accountId!==input.channelAccountId||channel.transport!=='meta'||channel.kind!=='whatsapp'||!credentials||!recipient||!/^[1-9]\d{6,14}$/.test(recipient)){
+  if(!channel||channel.accountId!==input.channelAccountId||channel.transport!=='meta'||channel.kind!=='whatsapp'||!credentials||!recipient||!metaRecipient(recipient)){
     return reject('channel_unavailable','La cuenta o el destinatario no están verificados para este hilo. Tu borrador se conserva.');
   }
   const message=await query<{last_user_message_at:Date|null}>(`SELECT c.last_user_message_at
@@ -43,9 +44,13 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
   }
   return result;
 }
-/** saas-3.4c: the Graph «send text» body, shared by the Inbox send and the engine's reply. */
+/** saas-3.4c: the Graph «send text» body, shared by the Inbox send and the engine's reply.
+ * saas-B: a phone goes in `to`, a BSUID in `recipient` (src/inboxChannels/recipient.ts). An address
+ * that is neither is a programming error — every caller checked it with metaRecipient first. */
 export function metaTextBody(recipient:string,text:string,messageId:string):string{
-  return JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:text},biz_opaque_callback_data:messageId});
+  const r=metaRecipient(recipient);
+  if(!r)throw new Error('metaTextBody: the recipient is neither a phone nor a BSUID');
+  return JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',...recipientFields(r),type:'text',text:{body:text},biz_opaque_callback_data:messageId});
 }
 /** saas-3.4c: what one Graph «send text» answer proves (shared by both senders). */
 export async function readMetaTextResponse(response:Response):Promise<ChannelTextResult>{
@@ -59,6 +64,8 @@ export async function readMetaTextResponse(response:Response):Promise<ChannelTex
   // Only an explicit Graph client rejection proves this attempt was not accepted.
   if(response.status>=400&&response.status<500&&response.status!==408&&providerError){
     const code=typeof providerError.code==='number'?providerError.code:null;
+    // saas-B: Meta refuses this message type for a customer known only by a BSUID.
+    if(code===META_BSUID_UNSUPPORTED)return reject('recipient_unsupported','Meta no admite este tipo de mensaje para un cliente sin número (BSUID).');
     return reject(code===190?'authorization_revoked':code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
   }
   return {kind:'unknown',error:'No pudimos confirmar si Meta recibió el mensaje. Revisa el hilo antes de enviarlo otra vez para evitar duplicados.'};

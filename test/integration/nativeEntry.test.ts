@@ -375,7 +375,12 @@ test('native entry and n8n racing on the same wamid in the shared workflow threa
   assert.equal(await n(`SELECT count(*) n FROM handoff_messages WHERE tenant_id=$1`, [a.tenantId]), 1);
   assert.equal(await n(`SELECT count(*) n FROM contacts WHERE tenant_id=$1`, [a.tenantId]), 1);
   assert.equal(await n(`SELECT count(*) n FROM opportunities WHERE tenant_id=$1`, [a.tenantId]), 1);
-  assert.equal(await n(`SELECT count(*) n FROM inbox_channel_conversations WHERE tenant_id=$1`, [a.tenantId]), 0, 'a workflow thread is not re-linked as native');
+  // saas-B: the workflow thread IS linked to the connection (that is how the senders find it), but
+  // ownership stays with the workflow (the resolver's native branch needs `inbox-channel:<id>`).
+  assert.equal(await n(`SELECT count(*) n FROM inbox_channel_conversations WHERE tenant_id=$1 AND account_id=$2 AND recipient_address=$3`, [a.tenantId, a.id, PHONE]), 1);
+  const owner = (await query<{ client_id: string; channel_account_id: string | null }>(`SELECT client_id, channel_account_id FROM conversations WHERE tenant_id=$1`, [a.tenantId])).rows[0];
+  assert.equal(owner.client_id, a.clientId);
+  assert.equal(owner.channel_account_id, null, 'not stamped as a native thread');
   await assertNoReply(a.tenantId);
 });
 
@@ -385,4 +390,56 @@ test('without a shared namespace the native entry writes its OWN thread (why Gal
   await post(inbound(a, { id: wamid, type: 'text', text: { body: 'Hola' } }));
   const conv = (await query<{ n8n_workflow_id: string }>(`SELECT n8n_workflow_id FROM conversations WHERE tenant_id=$1`, [a.tenantId])).rows;
   assert.deepEqual(conv.map((c) => c.n8n_workflow_id), [`inbox-channel:${a.id}`]);
+});
+
+// ── saas-B: the same person later with a phone, or with a new BSUID ────────────────────────────
+
+const BSUID_NEW = 'CO.ENT.22926800323997955941';
+const contactsOf = (tenantId: string) => n(`SELECT count(*) n FROM contacts WHERE tenant_id=$1`, [tenantId]);
+const bsuidOnly = (a: Account, wamid: string, bsuid = BSUID) =>
+  payload(a, { contacts: [contactFor({ bsuid })], messages: [{ from_user_id: bsuid, id: wamid, timestamp: nowTs(), type: 'text', text: { body: 'Hola' } }] });
+const systemChange = (a: Account, sys: Record<string, unknown>, wamid = 'wamid.sys-' + randomUUID()) =>
+  payload(a, { messages: [{ id: wamid, timestamp: nowTs(), type: 'system', system: { body: 'User changed', ...sys } }] });
+
+test('saas-B: a BSUID-only customer who later writes with a phone stays ONE contact (n8n keys the new thread by the phone)', async () => {
+  const a = await setup({ namespace: 'wf-gallery', workflow: 'wf-gallery' });
+  await post(bsuidOnly(a, 'wamid.first-' + randomUUID()));
+  await post(payload(a, { contacts: [contactFor({ phone: PHONE, bsuid: BSUID })], messages: [{ from: PHONE, from_user_id: BSUID, id: 'wamid.later-' + randomUUID(), timestamp: nowTs(), type: 'text', text: { body: 'Ahora con número' } }] }));
+  assert.equal(await contactsOf(a.tenantId), 1, 'one person, one contact');
+  const convs = (await query<{ conversation_ref: string; contact_id: string }>(`SELECT conversation_ref, contact_id FROM conversations WHERE tenant_id=$1 ORDER BY created_at`, [a.tenantId])).rows;
+  assert.deepEqual(convs.map((c) => c.conversation_ref), [BSUID, PHONE]);
+  assert.equal(convs[0].contact_id, convs[1].contact_id);
+  const links = (await query<{ recipient_address: string }>(`SELECT recipient_address FROM inbox_channel_conversations WHERE account_id=$1 ORDER BY created_at`, [a.id])).rows;
+  assert.deepEqual(links.map((l) => l.recipient_address), [BSUID, PHONE], 'each thread answers to its own address');
+  const kinds = (await query<{ kind: string }>(`SELECT kind FROM contact_identities WHERE contact_id=$1 ORDER BY kind`, [convs[0].contact_id])).rows.map((r) => r.kind);
+  assert.deepEqual(kinds, ['external', 'phone']);
+});
+
+test("saas-B: Meta's «user_changed_user_id» joins the new BSUID to the same contact; the next message is not a stranger", async () => {
+  const a = await setup({ namespace: 'wf-gallery', workflow: 'wf-gallery' });
+  await post(bsuidOnly(a, 'wamid.before-' + randomUUID()));
+  const sysId = 'wamid.sys-' + randomUUID();
+  const change = systemChange(a, { type: 'user_changed_user_id', user_id: BSUID_NEW, previous_user_id: BSUID }, sysId);
+  assert.equal(await delta('identity_changed', async () => assert.equal((await post(change)).status, 200)), 1);
+  assert.equal(await delta('identity_changed', () => post(change)), 1, 'a redelivery is harmless');
+  assert.equal(await n(`SELECT count(*) n FROM handoff_messages WHERE tenant_id=$1`, [a.tenantId]), 1, 'the system message is not a customer message');
+  await post(bsuidOnly(a, 'wamid.after-' + randomUUID(), BSUID_NEW));
+  assert.equal(await contactsOf(a.tenantId), 1, 'the new BSUID resolves to the same contact');
+  const ids = (await query<{ value: string }>(`SELECT value FROM contact_identities WHERE tenant_id=$1 AND kind='external' ORDER BY value`, [a.tenantId])).rows.map((r) => r.value);
+  assert.deepEqual(ids, [BSUID, BSUID_NEW].sort());
+  assert.equal(await n(`SELECT count(*) n FROM inbox_channel_conversations WHERE account_id=$1 AND recipient_address=$2`, [a.id, BSUID_NEW]), 1, 'replies in the new thread go to the new BSUID');
+  await assertNoReply(a.tenantId);
+});
+
+test('saas-B: «user_changed_number» with the new phone attaches it too; an unknown previous id or a malformed change attaches nothing', async () => {
+  const a = await setup({ namespace: 'wf-gallery', workflow: 'wf-gallery' });
+  await post(bsuidOnly(a, 'wamid.b-' + randomUUID()));
+  await post(systemChange(a, { type: 'user_changed_number', wa_id: PHONE, user_id: BSUID_NEW, previous_user_id: BSUID }));
+  const contactId = (await query<{ contact_id: string }>(`SELECT contact_id FROM conversations WHERE tenant_id=$1`, [a.tenantId])).rows[0].contact_id;
+  const ids = (await query<{ kind: string; value: string }>(`SELECT kind, value FROM contact_identities WHERE contact_id=$1 ORDER BY kind, value`, [contactId])).rows;
+  assert.ok(ids.some((i) => i.kind === 'phone' && i.value.endsWith(PHONE)));
+  assert.ok(ids.some((i) => i.kind === 'external' && i.value === BSUID_NEW));
+  assert.equal(await delta('identity_change_unmatched', () => post(systemChange(a, { type: 'user_changed_user_id', user_id: 'CO.ENT.3', previous_user_id: 'CO.ENT.4' }))), 1);
+  assert.equal(await delta('rejected_item', () => post(systemChange(a, { type: 'user_changed_user_id', user_id: BSUID_NEW }))), 1);
+  assert.equal(await contactsOf(a.tenantId), 1);
 });

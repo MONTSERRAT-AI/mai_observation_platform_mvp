@@ -3,6 +3,7 @@ import { insertMessage } from '../db/repositories/handoff.js';
 import { getChannelAccount, getConversationChannel, getConversationRecipient } from '../db/repositories/inboxChannels.js';
 import { engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedError, STAGING_BLOCKED_CODE } from '../egress.js';
 import { appSecretProof, readMetaBaseConfiguration, type MetaBaseConfiguration } from '../inboxChannels/meta.js';
+import { metaRecipient } from '../inboxChannels/recipient.js';
 import { metaTextBody, readMetaTextResponse, type ChannelTextResult } from '../inboxChannels/sendText.js';
 import type { PresenceResult, ReplySender, SendResult } from './agent.js';
 import type { ClaimedTurn } from './queue.js';
@@ -25,13 +26,13 @@ import type { ClaimedTurn } from './queue.js';
  *    to a recipient in STAGING_ENGINE_RECIPIENT_ALLOW — read receipts and «typing» included. A refused
  *    recipient is a definite «not sent», checked before anything is stored or called.
  *
- * Phone recipients only for now: a BSUID-only customer is refused (recipient_unsupported) — sending to
- * BSUIDs belongs with the direct entry (C2), before Gallery moves.
+ * saas-B: the recipient is the thread's address — phone digits (`to`) or, for a customer who writes
+ * with a username and no visible phone, the BSUID (`recipient`, `to` omitted: src/inboxChannels/
+ * recipient.ts). Only an address that is neither is refused (recipient_unsupported).
  */
 
 const SEND_TIMEOUT_MS = 15_000;
 const PRESENCE_TIMEOUT_MS = 5_000;
-const PHONE = /^[1-9]\d{6,14}$/;
 
 export interface WhatsappSenderOptions {
   /** Tests only: replaces the network after the egress decision. */
@@ -82,7 +83,7 @@ export class WhatsappReplySender implements ReplySender {
     if (!config) return { ok: false, code: 'meta_not_configured', detail: 'Faltan las variables base de Meta en el servicio.' };
     const channel = await channelFor(turn);
     if (!channel) return { ok: false, code: 'channel_unavailable', detail: 'La conversación no tiene una conexión de WhatsApp conectada de este cliente.' };
-    if (!PHONE.test(channel.recipient)) return { ok: false, code: 'recipient_unsupported', detail: 'El cliente escribe sin número (BSUID): el motor todavía no le envía.' };
+    if (!metaRecipient(channel.recipient)) return { ok: false, code: 'recipient_unsupported', detail: 'El destinatario del hilo no es un teléfono ni un BSUID.' };
     if (!engineRecipientAllowed(channel.recipient, this.env)) {
       return { ok: false, code: 'recipient_not_allowed', detail: 'En staging, el motor solo envía a los teléfonos de prueba (STAGING_ENGINE_RECIPIENT_ALLOW).' };
     }
