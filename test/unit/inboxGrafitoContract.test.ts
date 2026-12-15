@@ -34,7 +34,7 @@ test('every Inbox function is kept (history shown in full, search, filters, fich
   // pre-handoff history inline at the top — nothing folded behind a button.
   assert.ok(thread.includes('<HistoryInline turns={history} />') && !thread.includes('Historial antes del escalado ·'), 'history: shown in full, reconstructed history inline');
   assert.ok(thread.includes('<ThreadActions plan={plan} busy={busy} onRequest={setConfirm} />') && thread.includes('<InboxConfirm'), 'take / return with confirmation');
-  assert.ok(thread.includes('channelSendPolicy({channel:header.channelAccount??null,lastCustomerMessageAt:header.lastUserMessageAt,now})') && thread.includes('blockedReason={blockLine}'), 'send limitation comes from the channel and last inbound customer message');
+  assert.ok(thread.includes('const routedChannel = header.channelAccount?.replyRoute === "workflow" ? null : header.channelAccount ?? null;') && thread.includes('channelSendPolicy({channel:routedChannel,lastCustomerMessageAt:header.lastUserMessageAt,now})') && thread.includes('blockedReason={blockLine}'), 'send limitation comes from the channel and last inbound customer message');
   assert.ok(thread.includes('const whatsapp = header.channelAccount?.kind === "whatsapp";') && thread.includes('const chip = whatsapp ? windowChip(win) : null;'), 'the WhatsApp window is shown only for WhatsApp');
   assert.ok(thread.includes('{chip ? <StateChip kind={chip.open ? "open" : "closed"}>{chip.label}</StateChip> : null}'), 'the window has a visible textual chip');
   assert.ok(thread.includes('aria-label="Ficha del cliente"'), 'the ficha');
