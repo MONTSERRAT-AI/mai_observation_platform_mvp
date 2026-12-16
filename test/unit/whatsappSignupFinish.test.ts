@@ -113,8 +113,9 @@ describe('the guard: Meta setup writes live in ONE file', () => {
     for (const p of files) {
       if (p === 'src/connections/signupGraph.ts') continue;
       const s = code(p);
-      // The test-number script (2.4, staff-run, its own guard) sets a NUMBER override on MAI's test number only.
-      if (/override_callback_uri['"]?\s*:/.test(s) && p !== 'src/saas/testNumberOverride.ts') offenders.push(`${p}: override`);
+      // The test-number script (2.4, staff-run, its own guard) sets a NUMBER override on MAI's test number only;
+      // entryGraph.ts (saas-C2-4, its own guard in whatsappConnectionEntry.test.ts) moves a connection's own number.
+      if (/override_callback_uri['"]?\s*:/.test(s) && p !== 'src/saas/testNumberOverride.ts' && p !== 'src/connections/entryGraph.ts') offenders.push(`${p}: override`);
       if (/[`'"/]\}?\/register['"`]/.test(s) || /\$\{[^}]+\}\/register/.test(s)) offenders.push(`${p}: /register`);
       if (/subscribed_apps[\s\S]{0,200}'DELETE'|'DELETE'[\s\S]{0,200}subscribed_apps/.test(s)) offenders.push(`${p}: DELETE subscribed_apps`);
       // The archived wizard's helper stays in meta.ts but nothing may import it (checked below).

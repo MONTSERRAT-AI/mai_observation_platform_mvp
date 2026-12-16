@@ -4,7 +4,7 @@ import { query, withTransaction } from '../db/client.js';
 import { ciphertextKeyVersion, currentKeyVersion, decrypt, encryptVersioned } from '../crypto.js';
 import { META_BASE_VARIABLES, readMetaBaseConfiguration, type MetaBaseConfiguration } from '../inboxChannels/meta.js';
 import {
-  describeThreadNamespace, getClientConnection, getTestSendLog, insertConnectionLog, latestFailureCodes, listClientConnections, listConnectionLog, phoneNumberHolder,
+  describeThreadNamespace, getClientConnection, getNumberEntryWatch, getTestSendLog, insertConnectionLog, latestFailureCodes, listClientConnections, listConnectionLog, phoneNumberHolder,
   storeSendCapacity, type ConnectionLogRow, type ConnectionRow,
 } from '../db/repositories/whatsappConnections.js';
 import {
@@ -100,6 +100,7 @@ export async function toStaffDTO(row: ConnectionRow): Promise<StaffConnectionDTO
   const lastFailure = [...log.recent, ...log.lastRun].filter((r) => r.ok === false).sort((x, y) => +new Date(y.created_at) - +new Date(x.created_at))[0];
   const ns = row.thread_namespace ? await describeThreadNamespace(row.tenant_id, row.client_id, row.thread_namespace) : null;
   const namespace = row.thread_namespace && ns ? { workflowId: row.thread_namespace, workflowName: ns.workflowName, conversations: ns.conversations } : null;
+  const watch = row.external_account_id ? await getNumberEntryWatch(row.id, row.external_account_id) : null;
   return {
     ...toOwnerDTO(row, lastFailure?.code ?? null),
     status,
@@ -112,6 +113,8 @@ export async function toStaffDTO(row: ConnectionRow): Promise<StaffConnectionDTO
     connectionType: row.connection_type,
     webhookRoute: row.webhook_route,
     threadNamespace: namespace,
+    overrideSetAt: iso(row.webhook_override_set_at),
+    entryWatch: watch ? { status: watch.status, reason: watch.reason, checkedAt: iso(watch.checked_at)! } : null,
     tokenHint: row.token_hint ? `…${row.token_hint}` : null,
     tokenExpiresAt: iso(row.token_expires_at),
     tokenKeyVersion: row.token_key_version,

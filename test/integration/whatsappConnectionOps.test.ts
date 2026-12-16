@@ -16,6 +16,9 @@ import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from 
  *    locked while the entry is moved to MAI; every change in the connection's history; staff only.
  *  - C2-2 «Desactivar»: a reason; refused on «mai» or with the entry moved; nothing deleted; the
  *    Dueño reads plain words; the switch cannot go to «mai»; «Reactivar» = a passing check run.
+ *  - C2-4 «Entrada de mensajes»: move needs «mai» + ready + n8n threads + the app subscribed; one
+ *    write on the own number; the route is recorded only after Meta shows it; a late Meta is
+ *    recorded on the next click; restore after the watcher saw a change; return is never blocked.
  */
 
 let CURRENT: { id: string; email: string } | null = null;
@@ -36,6 +39,7 @@ const R = {
   check: await import('../../web/app/api/whatsapp-connection/[clientId]/check/route.ts'),
   namespace: await import('../../web/app/api/whatsapp-connection/[clientId]/thread-namespace/route.ts'),
   deactivate: await import('../../web/app/api/whatsapp-connection/[clientId]/deactivate/route.ts'),
+  entry: await import('../../web/app/api/whatsapp-connection/[clientId]/entry/route.ts'),
 };
 
 // ── fake Meta ─────────────────────────────────────────────────────────────────────────────────
@@ -44,7 +48,18 @@ const APP = '1308753707747423';
 const TOKEN = 'EAAfakeSystemUserTokenForOperations0123456789QRSTU';
 const WABA = '203040506070';
 const PHONE = String(Math.floor(1e15 + Math.random() * 8e15));
-const meta = { calls: [] as { method: string; path: string; body?: unknown }[] };
+const meta = {
+  calls: [] as { method: string; path: string; body?: unknown }[],
+  /** The number's override as Meta shows it (null = none), what the last write asked for, and how
+   *  many reads still show the old value after a write (a slow Meta). */
+  override: null as string | null,
+  lagReads: 0,
+  pending: undefined as string | null | undefined,
+  subscribed: true,
+  rejectWrite: false,
+};
+const N8N_APP_URL = 'https://n8n.example/webhook/whatsapp-trigger';
+const MAI_ENTRY = 'https://mai-ops.example/api/inbox-channels/meta';
 const realFetch = globalThis.fetch;
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -62,11 +77,25 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (auth !== `Bearer ${TOKEN}`) return reply(401, { error: { code: 190 } });
   if (path === WABA) return reply(200, { id: WABA, name: 'Barbería de Prueba' });
   if (path === `${WABA}/phone_numbers`) return reply(200, { data: [{ id: PHONE }] });
+  if (path === PHONE && method === 'POST') {
+    const wc = (JSON.parse(String(init?.body)) as { webhook_configuration: { override_callback_uri: string } }).webhook_configuration;
+    if (meta.rejectWrite) return reply(400, { error: { code: 100 } });
+    meta.pending = wc.override_callback_uri || null;
+    if (meta.lagReads === 0) { meta.override = meta.pending; meta.pending = undefined; }
+    return reply(200, { success: true });
+  }
   if (path === PHONE && method === 'GET') {
     if (u.searchParams.get('fields') === 'is_on_biz_app') return reply(200, { id: PHONE, is_on_biz_app: false });
+    if (u.searchParams.get('fields') === 'webhook_configuration') {
+      if (meta.pending !== undefined) {
+        if (meta.lagReads > 0) meta.lagReads -= 1;
+        else { meta.override = meta.pending; meta.pending = undefined; }
+      }
+      return reply(200, { id: PHONE, webhook_configuration: { application: N8N_APP_URL, ...(meta.override ? { phone_number: meta.override } : {}) } });
+    }
     return reply(200, { id: PHONE, display_phone_number: '+57 300 765 4321', verified_name: 'Barbería de Prueba', quality_rating: 'GREEN', platform_type: 'CLOUD_API', status: 'CONNECTED' });
   }
-  if (path === `${WABA}/subscribed_apps`) return reply(200, { data: [{ whatsapp_business_api_data: { id: APP } }] });
+  if (path === `${WABA}/subscribed_apps`) return reply(200, { data: meta.subscribed ? [{ whatsapp_business_api_data: { id: APP } }] : [] });
   if (path === `${WABA}/message_templates`) return reply(200, { data: [] });
   return reply(400, { error: { code: 100 } });
 }) as typeof fetch;
@@ -304,4 +333,141 @@ test('C2-2 «Reactivar» is a passing check run with the stored token, recorded 
   const h = await history('activation');
   assert.deepEqual(h.map((x) => [x.code, x.ok]), [['deactivated', false], ['reactivated', true]]);
   assert.equal(h[1].actor_user_id, who.agency);
+});
+
+// ── C2-4: «Entrada de mensajes» ──────────────────────────────────────────────────────────────
+
+const ENTRY_ENV_KEYS = ['MAI_PUBLIC_URL', 'MAI_ENV', 'RAILWAY_ENVIRONMENT_NAME', 'MAI_ENGINE_TEST_CLIENT_IDS', 'STAGING_META_PHONE_ALLOW'] as const;
+async function withEntryEnv(fn: () => Promise<void>) {
+  const saved = Object.fromEntries(ENTRY_ENV_KEYS.map((k) => [k, process.env[k]]));
+  // Staging with MAI's test client = this client (so «mai» has an engine), the number allowed to talk to Meta.
+  Object.assign(process.env, { MAI_PUBLIC_URL: 'https://mai-ops.example', MAI_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'staging', MAI_ENGINE_TEST_CLIENT_IDS: s.clientId, STAGING_META_PHONE_ALLOW: PHONE });
+  meta.override = null; meta.lagReads = 0; meta.pending = undefined; meta.subscribed = true; meta.rejectWrite = false;
+  try { await fn(); } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+const entry = (action: string) => call(R.entry.POST, 'POST', s.clientId, { account_id: accountId, action });
+const writes = () => meta.calls.filter((c) => c.method === 'POST');
+
+test('C2-4 only MAI staff; move refuses until the connection can send, the switch is on «mai» and the n8n threads are set', async () => {
+  await withEntryEnv(async () => {
+    asUser(who.owner);
+    assert.equal((await entry('move')).status, 404);
+    asUser(who.agency);
+    assert.equal((await call(R.entry.POST, 'POST', s.clientId, { account_id: accountId, action: 'move' }, { crossSite: true })).status, 403);
+    assert.deepEqual((await entry('jump')).body.code, 'invalid_input');
+
+    // Checks passed, test send not confirmed.
+    await query(`UPDATE inbox_channel_accounts SET send_verified_at=NULL WHERE id=$1`, [accountId]);
+    assert.equal((await entry('move')).body.code, 'not_ready');
+    await query(`UPDATE inbox_channel_accounts SET send_verified_at=now() WHERE id=$1`, [accountId]);
+    // Still on n8n.
+    assert.equal((await entry('move')).body.code, 'assistant_not_mai');
+    await setMode('mai');
+    // The client has conversations in its n8n workflow: the threads must be set first.
+    await query(`UPDATE inbox_channel_accounts SET thread_namespace=NULL WHERE id=$1`, [accountId]);
+    assert.equal((await entry('move')).body.code, 'namespace_missing');
+    await query(`UPDATE inbox_channel_accounts SET thread_namespace=$2 WHERE id=$1`, [accountId, WF]);
+    // The app is not subscribed to the account: Meta would deliver nothing.
+    meta.subscribed = false;
+    assert.equal((await entry('move')).body.code, 'app_unsubscribed');
+    meta.subscribed = true;
+    // A foreign override is never overwritten by «Mover».
+    meta.override = 'https://other.example/hook';
+    assert.equal((await entry('move')).body.code, 'override_elsewhere');
+    meta.override = null;
+    assert.equal(writes().length, 0, 'no refusal ever writes to Meta');
+    assert.equal((await row()).webhook_route, 'app');
+    assert.equal((await history('entry')).length, 0);
+  });
+});
+
+test('C2-4 «Mover entrada a MAI»: one write on the own number, recorded only after Meta shows it', async () => {
+  await withEntryEnv(async () => {
+    const r = await entry('move');
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.body.changed, true);
+    assert.equal(r.body.connection.webhookRoute, 'phone_override');
+    assert.ok(r.body.connection.overrideSetAt);
+    assert.deepEqual(writes().map((c) => [c.path, c.body]), [[PHONE, { webhook_configuration: { override_callback_uri: MAI_ENTRY, verify_token: META_ENV.META_WEBHOOK_VERIFY_TOKEN } }]]);
+    assert.ok(!meta.calls.some((c) => /subscriptions$/.test(c.path) || (c.method === 'POST' && /subscribed_apps$/.test(c.path))), 'never the account or app level');
+    const after = await row();
+    assert.equal(after.webhook_route, 'phone_override');
+    assert.notEqual(after.webhook_override_set_at, null);
+    const h = await history('entry');
+    assert.equal(h.length, 1);
+    assert.deepEqual([h[0].code, h[0].ok, h[0].actor_user_id], ['moved', true, who.agency]);
+    assert.deepEqual(h[0].detail, { action: 'move', before: 'none', after: 'own', account: 'none', recorded: 'app' });
+    assert.ok(!JSON.stringify(h).includes('mai-ops.example'), 'never a URL in the history');
+    // Moved: the n8n threads and the connection cannot be changed or turned off from under it.
+    assert.equal((await call(R.namespace.POST, 'POST', s.clientId, { account_id: accountId, workflow_id: null })).body.code, 'entry_moved');
+    // «Mover» again is refused: it is already recorded.
+    assert.equal((await entry('move')).body.code, 'already_moved');
+  });
+});
+
+test('C2-4 «Restaurar entrada» after the watcher saw the override removed; then «Devolver» works even back on n8n', async () => {
+  await withEntryEnv(async () => {
+    // Someone removed the override in Meta; the watcher recorded it.
+    meta.override = null;
+    await query(`INSERT INTO entry_watch_state (scope, subject_ref, tenant_id, client_id, account_id, status, reason, checked_at)
+      VALUES ('phone_override',$1,$2,$3,$4,'changed','override_removed',now())`, [PHONE, s.tenantId, s.clientId, accountId]);
+    const view = await call(R.view.GET, 'GET', s.clientId);
+    assert.deepEqual([view.body.connections[0].entryWatch.status, view.body.connections[0].entryWatch.reason], ['changed', 'override_removed']);
+
+    const restored = await entry('restore');
+    assert.equal(restored.status, 200, restored.text);
+    assert.equal(meta.override, MAI_ENTRY);
+    assert.equal((await row()).webhook_route, 'phone_override');
+
+    // The way back is never blocked: not by the switch, not by the namespace.
+    await setMode(null);
+    meta.calls = [];
+    const back = await entry('return');
+    assert.equal(back.status, 200, back.text);
+    assert.equal(back.body.connection.webhookRoute, 'app');
+    assert.deepEqual(writes().map((c) => c.body), [{ webhook_configuration: { override_callback_uri: '' } }]);
+    assert.equal(meta.override, null);
+    const after = await row();
+    assert.deepEqual([after.webhook_route, after.webhook_override_set_at, after.thread_namespace], ['app', null, WF]);
+    assert.deepEqual((await history('entry')).map((x) => x.code), ['moved', 'restored', 'returned']);
+    // Nothing to restore any more.
+    assert.equal((await entry('restore')).body.code, 'not_moved');
+  });
+});
+
+test('C2-4 a slow Meta: nothing recorded until it shows the override; the next click records it without writing again', async () => {
+  await withEntryEnv(async () => {
+    await setMode('mai');
+    meta.lagReads = 10;
+    const slow = await entry('move');
+    assert.deepEqual([slow.status, slow.body.code], [422, 'not_confirmed']);
+    assert.equal((await row()).webhook_route, 'app', 'not recorded while Meta does not show it');
+    const failed = (await history('entry')).at(-1)!;
+    assert.deepEqual([failed.code, failed.ok], ['not_confirmed', false]);
+
+    // Meta catches up.
+    meta.lagReads = 0;
+    meta.calls = [];
+    const again = await entry('move');
+    assert.equal(again.status, 200, again.text);
+    assert.equal(writes().length, 0, 'Meta already showed it: no second write');
+    assert.equal((await row()).webhook_route, 'phone_override');
+    assert.match((await history('entry')).at(-1)!.reason, /ya lo mostraba/);
+
+    // Meta refusing the write: logged, nothing recorded.
+    meta.rejectWrite = true;
+    const refused = await entry('return');
+    assert.deepEqual([refused.status, refused.body.code], [422, 'meta_rejected']);
+    assert.equal((await row()).webhook_route, 'phone_override');
+    assert.equal((await history('entry')).at(-1)!.code, 'meta_rejected');
+    meta.rejectWrite = false;
+    // A foreign override is reported, never removed by «Devolver».
+    meta.override = 'https://other.example/hook';
+    assert.equal((await entry('return')).body.code, 'override_elsewhere');
+    meta.override = MAI_ENTRY;
+    assert.equal((await entry('return')).status, 200);
+    await setMode(null);
+  });
 });

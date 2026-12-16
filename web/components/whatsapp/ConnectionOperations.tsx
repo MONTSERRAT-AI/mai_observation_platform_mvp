@@ -9,6 +9,8 @@
  *    arrive by MAI. Gallery: its bot's workflow id.
  *  - «Activación» (C2-2): turn the connection off without deleting it, with a reason; «Reactivar»
  *    runs the five checks again with the stored token.
+ *  - «Entrada de mensajes» (C2-4): «Mover entrada a MAI», «Devolver entrada a n8n» and, when the
+ *    entry watcher saw the override change, «Restaurar entrada». The way back is one click.
  */
 import { useState } from "react";
 import { Button, Field, INPUT } from "@/components/ui/controls";
@@ -16,7 +18,7 @@ import { InlineError, RelTime } from "@/components/outbound/kit";
 import type { AssistantSwitchView } from "@worker/assistant/types.js";
 
 type AssistantMode = AssistantSwitchView["mode"];
-import { plural, type StaffConnectionDTO } from "@worker/connections/types.js";
+import { ENTRY_WATCH_WORDS, plural, type StaffConnectionDTO } from "@worker/connections/types.js";
 import { post } from "./connectionKit";
 
 function Section({ title, testId, children }: { title: string; testId: string; children: React.ReactNode }) {
@@ -165,6 +167,92 @@ export function ActivationSection({ clientId, c, assistantMode, timeZone, onChan
           {error ? <InlineError>{error}</InlineError> : null}
           <div>
             <Button disabled={blocker !== null} onClick={() => setConfirming(true)}>Desactivar conexión</Button>
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+// ── C2-4: the message entry ──────────────────────────────────────────────────────────────────────
+
+export function EntrySection({ clientId, c, assistantMode, timeZone, onChange }: {
+  clientId: string; c: StaffConnectionDTO; assistantMode: AssistantMode | null; timeZone: string; onChange: (c: StaffConnectionDTO) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState<"move" | "return" | "restore" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const moved = c.webhookRoute === "phone_override";
+  const ready = c.status === "ready_to_send" || c.status === "connected";
+  const watchChanged = moved && c.entryWatch?.status === "changed";
+  const moveBlocker = !ready ? "La conexión tiene que estar «Lista para enviar» o «Conectada»."
+    : assistantMode !== "mai" ? "Primero pasa el interruptor a «MAI responde»: si los mensajes llegaran a MAI con n8n respondiendo, nadie los contestaría."
+    : null;
+
+  async function act(action: "move" | "return" | "restore") {
+    setBusy(action); setError(null);
+    const r = await post(`/api/whatsapp-connection/${clientId}/entry`, { account_id: c.id, action });
+    if (r.ok) {
+      setConfirming(false);
+      onChange(r.data.connection as StaffConnectionDTO);
+    } else {
+      setError(String(r.data.error ?? "No se pudo cambiar la entrada."));
+      // A Meta failure is in the history: refresh the connection so it shows.
+      const v = await fetch(`/api/whatsapp-connection/${clientId}`).then((x) => (x.ok ? x.json() : null)).catch(() => null) as { connections?: StaffConnectionDTO[] } | null;
+      const fresh = v?.connections?.find((x) => x.id === c.id);
+      if (fresh) onChange(fresh);
+    }
+    setBusy(null);
+  }
+
+  if (c.webhookRoute === "waba_override") {
+    return (
+      <Section title="Entrada de mensajes" testId="wa-entry">
+        <p className="text-[0.8125rem] text-muted">La cuenta entera entra por MAI desde su alta con «Conectar WhatsApp». Su entrada no se cambia desde aquí.</p>
+      </Section>
+    );
+  }
+
+  return (
+    <Section title="Entrada de mensajes" testId="wa-entry">
+      <p className="text-[0.8125rem] text-foreground" data-testid="wa-entry-state" data-route={c.webhookRoute}>
+        {moved
+          ? <>Los mensajes de este número llegan directo a MAI (desvío por número{c.overrideSetAt ? <> desde <RelTime iso={c.overrideSetAt} timeZone={timeZone} /></> : null}).</>
+          : "Los mensajes de este número llegan por la app de MAI hacia n8n, sin desvío."}
+      </p>
+      {watchChanged ? (
+        <p className="rounded-sch-control bg-warn-soft px-3.5 py-2.5 text-[0.8125rem] text-warn" role="status" data-testid="wa-entry-watch">
+          {ENTRY_WATCH_WORDS[c.entryWatch?.reason ?? ""] ?? "El vigía vio que la entrada del número cambió en Meta."}
+        </p>
+      ) : null}
+      {confirming ? (
+        <div className="flex flex-col gap-3" data-testid="wa-entry-confirm">
+          <ul className="flex max-w-prose list-disc flex-col gap-1 pl-5 text-[0.8125rem] text-muted">
+            <li>Meta empieza a entregar los mensajes de este número a MAI en lugar de n8n. Puede tardar unos minutos; mientras tanto, los que lleguen por n8n los contesta MAI por el puente.</li>
+            <li>Solo se cambia este número: ni la cuenta ni la app de MAI.</li>
+            <li>Para volver, «Devolver entrada a n8n» y después el interruptor a «n8n responde».</li>
+          </ul>
+          {error ? <InlineError>{error}</InlineError> : null}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" loading={busy === "move"} loadingLabel="Moviendo…" disabled={busy !== null} onClick={() => void act("move")}>Mover entrada a MAI</Button>
+            <Button variant="tertiary" disabled={busy !== null} onClick={() => { setConfirming(false); setError(null); }}>Cancelar</Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {!moved && moveBlocker ? <p className="text-[0.8125rem] text-muted" data-testid="wa-entry-blocked">{moveBlocker}</p> : null}
+          {error ? <InlineError>{error}</InlineError> : null}
+          <div className="flex flex-wrap gap-2">
+            {moved ? (
+              <>
+                {watchChanged ? (
+                  <Button variant="primary" loading={busy === "restore"} loadingLabel="Restaurando…" disabled={busy !== null || assistantMode !== "mai"} onClick={() => void act("restore")}>Restaurar entrada</Button>
+                ) : null}
+                <Button variant={watchChanged ? "secondary" : "primary"} loading={busy === "return"} loadingLabel="Devolviendo…" disabled={busy !== null} onClick={() => void act("return")}>Devolver entrada a n8n</Button>
+              </>
+            ) : (
+              <Button disabled={moveBlocker !== null} onClick={() => setConfirming(true)}>Mover entrada a MAI</Button>
+            )}
           </div>
         </>
       )}
