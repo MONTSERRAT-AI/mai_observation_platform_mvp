@@ -8,7 +8,8 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 /**
  * `all/executions` is NOT a real view — executions are per-workflow. We resolve
  * the remembered workflow (?from if it belongs to this client, else the client's
- * first workflow, else /clients) and redirect there. This is how "All workflows"
+ * first workflow, else the client's workflows route, which lands a business without n8n on its
+ * Inbox) and redirect there. This is how "All workflows"
  * analytics returns the user to the SPECIFIC workflow they came from.
  */
 export default async function AllExecutionsRedirect({
@@ -26,6 +27,6 @@ export default async function AllExecutionsRedirect({
   redirect(
     workflowId
       ? `/clients/${clientId}/workflows/${encodeURIComponent(workflowId)}/executions`
-      : "/clients",
+      : `/clients/${clientId}/workflows`, // saas-C1: no workflow → the workflows route sends it to its Inbox
   );
 }

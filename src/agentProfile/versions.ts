@@ -95,41 +95,51 @@ async function audit(db: Runner, row: {
  * saved); the step order and what the core can render are checked and stored in the report — a draft
  * may be unfinished, only publishing requires it to be valid.
  */
-export async function saveDraft(params: {
+export interface SaveDraftParams {
   tenantId: string; clientId: string; payload: unknown; actor: ProfileActor; env?: Env;
   /** saas-3.6: build against these versions instead of the defaults (they must exist in the registry). */
   versions?: { core: string; pack: string };
-}): Promise<ProfileActionResult> {
+}
+
+export async function saveDraft(params: SaveDraftParams): Promise<ProfileActionResult> {
+  const parsed = parseProfilePayload(params.payload);
+  if (!parsed.ok) return { ok: false, code: 'invalid_payload', issues: parsed.issues };
+  return withTransaction((db) => saveDraftIn(db, params));
+}
+
+/**
+ * saas-C1 — saveDraft inside the CALLER's transaction (creating a business writes the client, its
+ * modules, its site and this draft atomically). Same checks, same audit; the caller owns BEGIN/COMMIT.
+ */
+export async function saveDraftIn(db: Runner, params: SaveDraftParams): Promise<ProfileActionResult> {
   const env = params.env ?? process.env;
   const parsed = parseProfilePayload(params.payload);
   if (!parsed.ok) return { ok: false, code: 'invalid_payload', issues: parsed.issues };
-  return withTransaction(async (db) => {
-    if (!(await lockClient(db, params.tenantId, params.clientId))) return { ok: false, code: 'client_not_found' };
-    const coreVersion = params.versions?.core ?? CURRENT_CORE;
-    const packVersion = params.versions?.pack ?? CURRENT_PACK[parsed.payload.vertical];
-    if (!(coreVersion in CORES) || !(packVersion in PACKS)) return { ok: false, code: 'version_not_found' };
-    const { report } = validateProfile(parsed.payload, { coreVersion, packVersion, activeSites: await activeSites(db, params.tenantId, params.clientId) });
-    const existing = await current(db, params.tenantId, params.clientId, 'draft');
-    let version: ProfileVersion;
-    if (existing) {
-      version = (await db.query<ProfileVersion>(
-        `UPDATE agent_profile_versions SET payload = $3, core_version = $4, pack_version = $5, validation_report = $6,
-                created_by = $7, created_by_name = $8, updated_at = now()
-          WHERE id = $1 AND tenant_id = $2 RETURNING ${COLUMNS}`,
-        [existing.id, params.tenantId, JSON.stringify(parsed.payload), coreVersion, packVersion, JSON.stringify(report),
-          params.actor.userId, params.actor.name?.slice(0, 200) ?? null])).rows[0];
-    } else {
-      version = (await db.query<ProfileVersion>(
-        `INSERT INTO agent_profile_versions (tenant_id, client_id, version_no, status, payload, core_version, pack_version,
-           validation_report, created_by, created_by_name)
-         VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9) RETURNING ${COLUMNS}`,
-        [params.tenantId, params.clientId, await nextVersionNo(db, params.clientId), JSON.stringify(parsed.payload), coreVersion,
-          packVersion, JSON.stringify(report), params.actor.userId, params.actor.name?.slice(0, 200) ?? null])).rows[0];
-    }
-    await audit(db, { tenantId: params.tenantId, clientId: params.clientId, action: 'draft_saved', versionNo: version.version_no,
-      previous: null, coreVersion, packVersion, actor: params.actor, detail: { valid: report.ok }, env });
-    return { ok: true, version };
-  });
+  if (!(await lockClient(db, params.tenantId, params.clientId))) return { ok: false, code: 'client_not_found' };
+  const coreVersion = params.versions?.core ?? CURRENT_CORE;
+  const packVersion = params.versions?.pack ?? CURRENT_PACK[parsed.payload.vertical];
+  if (!(coreVersion in CORES) || !(packVersion in PACKS)) return { ok: false, code: 'version_not_found' };
+  const { report } = validateProfile(parsed.payload, { coreVersion, packVersion, activeSites: await activeSites(db, params.tenantId, params.clientId) });
+  const existing = await current(db, params.tenantId, params.clientId, 'draft');
+  let version: ProfileVersion;
+  if (existing) {
+    version = (await db.query<ProfileVersion>(
+      `UPDATE agent_profile_versions SET payload = $3, core_version = $4, pack_version = $5, validation_report = $6,
+              created_by = $7, created_by_name = $8, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2 RETURNING ${COLUMNS}`,
+      [existing.id, params.tenantId, JSON.stringify(parsed.payload), coreVersion, packVersion, JSON.stringify(report),
+        params.actor.userId, params.actor.name?.slice(0, 200) ?? null])).rows[0];
+  } else {
+    version = (await db.query<ProfileVersion>(
+      `INSERT INTO agent_profile_versions (tenant_id, client_id, version_no, status, payload, core_version, pack_version,
+         validation_report, created_by, created_by_name)
+       VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9) RETURNING ${COLUMNS}`,
+      [params.tenantId, params.clientId, await nextVersionNo(db, params.clientId), JSON.stringify(parsed.payload), coreVersion,
+        packVersion, JSON.stringify(report), params.actor.userId, params.actor.name?.slice(0, 200) ?? null])).rows[0];
+  }
+  await audit(db, { tenantId: params.tenantId, clientId: params.clientId, action: 'draft_saved', versionNo: version.version_no,
+    previous: null, coreVersion, packVersion, actor: params.actor, detail: { valid: report.ok }, env });
+  return { ok: true, version };
 }
 
 export async function discardDraft(params: { tenantId: string; clientId: string; actor: ProfileActor; env?: Env }): Promise<ProfileActionResult> {

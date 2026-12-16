@@ -85,6 +85,9 @@ export interface NavContext {
   /** The base Meta variables are set on this server (readMetaBaseConfiguration). Until they are,
    *  a business's Dueño does not see «Conexión de WhatsApp» (MAI staff still do). */
   metaConfigured?: boolean;
+  /** saas-C1: false = this business has no n8n workflow, so «Actividad de automatizaciones» has
+   *  nothing to show and is hidden. Absent = it has (today's behavior). */
+  hasWorkflows?: boolean;
 }
 
 export interface NavPage {
@@ -274,7 +277,11 @@ export function buildSections(ctx: NavContext): NavSection[] {
 
   return (Object.keys(pages) as SectionId[])
     .map((id) => {
-      const visible = pages[id].filter((p): p is NavPage => Boolean(p));
+      // saas-C1: a business without n8n workflows has no «Actividad de automatizaciones» to show
+      // (the page itself redirects to the business's landing).
+      const visible = pages[id]
+        .filter((p): p is NavPage => Boolean(p))
+        .filter((p) => !(p.id === "workflows" && ctx.hasWorkflows === false));
       if (visible.length === 0) return null;
       const lone = visible.length === 1 ? visible[0] : null;
       const label = lone && lone.id !== HOME_PAGE[id] ? lone.label : SECTION_LABEL[id];

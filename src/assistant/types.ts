@@ -17,6 +17,21 @@ export const ASSISTANT_MODE_SUMMARY: Record<AssistantMode, string> = {
   mai: 'MAI contesta. n8n sigue recibiendo y registrando los mensajes, pero se queda callado.',
 };
 
+/**
+ * saas-C1 — a business WITHOUT n8n (no workflow) is on the same default mode, but there is no n8n
+ * bot behind it: nobody answers automatically and its team answers from the Inbox. The staff card
+ * says that instead of «n8n responde». The stored value and every rule stay the same.
+ */
+export const NO_N8N_MODE_LABEL = 'Sin bot: responde el equipo';
+export const NO_N8N_MODE_SUMMARY = 'Este negocio no usa n8n: nadie contesta automáticamente. Su equipo responde desde el Inbox.';
+export function noN8nModeConsequence(clientName: string): string[] {
+  return [
+    `Desde que confirmes, nadie contesta automáticamente los mensajes de ${clientName}: los responde su equipo desde el Inbox.`,
+    'MAI deja de contestar. Las conversaciones que atiende una persona siguen igual.',
+    'El cambio es inmediato y no toca Meta.',
+  ];
+}
+
 /** The confirmation step: exactly what will happen to the client's messages from the moment of the change. */
 export function assistantModeConsequence(to: AssistantMode, clientName: string): string[] {
   switch (to) {
@@ -93,4 +108,6 @@ export interface AssistantSwitchView {
   environment: 'production' | 'staging';
   options: AssistantModeOption[];
   audit: AssistantAuditEntry[];
+  /** saas-C1: the business has n8n workflows. False = the default mode means «no bot» (see NO_N8N_*). */
+  usesN8n?: boolean;
 }

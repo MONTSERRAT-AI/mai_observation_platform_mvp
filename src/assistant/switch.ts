@@ -6,9 +6,10 @@ import {
   ASSISTANT_MODES, assistantEnvironment, engineAvailability, getAssistantSettings, isAssistantMode, shadowAvailability, type AssistantMode,
 } from './mode.js';
 import {
-  ASSISTANT_MODE_LABEL, ASSISTANT_MODE_SUMMARY, assistantModeConsequence,
+  ASSISTANT_MODE_LABEL, ASSISTANT_MODE_SUMMARY, assistantModeConsequence, NO_N8N_MODE_LABEL, NO_N8N_MODE_SUMMARY, noN8nModeConsequence,
   type AssistantAuditEntry, type AssistantSwitchView, type PrerequisiteCheck,
 } from './types.js';
+import { countWorkflowsForClient } from '../db/repositories/clients.js';
 
 /**
  * saas-2.6 — THE way to change who answers a client's WhatsApp. Server-side guard rails (the UI only
@@ -137,24 +138,31 @@ export async function listAssistantModeAudit(tenantId: string, clientId: string,
 
 /** The staff card: current mode, last applied change, each option with its live prerequisites, history. */
 export async function buildAssistantSwitchView(tenantId: string, clientId: string, clientName: string, env: Env = process.env): Promise<AssistantSwitchView> {
-  const [settings, audit, lastApplied] = await Promise.all([
+  const [settings, audit, lastApplied, workflowCount] = await Promise.all([
     getAssistantSettings(tenantId, clientId),
     listAssistantModeAudit(tenantId, clientId),
     query<{ created_at: Date; actor_name: string | null }>(
       `SELECT created_at, actor_name FROM client_assistant_settings_audit
         WHERE tenant_id=$1 AND client_id=$2 AND outcome='applied' ORDER BY created_at DESC, id DESC LIMIT 1`, [tenantId, clientId]),
+    countWorkflowsForClient(tenantId, clientId),
   ]);
   const mode = settings?.mode ?? 'n8n';
+  // saas-C1: without workflows, the default mode has no n8n bot behind it — say so.
+  const usesN8n = workflowCount > 0;
+  const labelOf = (m: AssistantMode) => (m === 'n8n' && !usesN8n ? NO_N8N_MODE_LABEL : ASSISTANT_MODE_LABEL[m]);
+  const summaryOf = (m: AssistantMode) => (m === 'n8n' && !usesN8n ? NO_N8N_MODE_SUMMARY : ASSISTANT_MODE_SUMMARY[m]);
   const options = await Promise.all(ASSISTANT_MODES.map(async (m) => {
     const checks = await evaluatePrerequisites(tenantId, clientId, m, env);
     return {
-      mode: m, label: ASSISTANT_MODE_LABEL[m], summary: ASSISTANT_MODE_SUMMARY[m], checks,
-      allowed: checks.every((c) => c.ok), consequence: assistantModeConsequence(m, clientName),
+      mode: m, label: labelOf(m), summary: summaryOf(m), checks,
+      allowed: checks.every((c) => c.ok),
+      consequence: m === 'n8n' && !usesN8n ? noN8nModeConsequence(clientName) : assistantModeConsequence(m, clientName),
     };
   }));
   const last = lastApplied.rows[0];
   return {
-    mode, label: ASSISTANT_MODE_LABEL[mode], summary: ASSISTANT_MODE_SUMMARY[mode],
+    usesN8n,
+    mode, label: labelOf(mode), summary: summaryOf(mode),
     changedAt: settings ? new Date(last?.created_at ?? settings.updated_at).toISOString() : null,
     changedBy: settings ? last?.actor_name ?? null : null,
     environment: assistantEnvironment(env),

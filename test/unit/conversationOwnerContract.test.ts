@@ -142,7 +142,7 @@ test('helpers compose the resolver and refuse unsafe aliases', () => {
   assert.match(ownerJoin('cv', 'o2'), /^JOIN LATERAL \([\s\S]+\) o2 ON true$/);
   assert.match(ownerJoin('cv', 'o2'), /cv\.n8n_workflow_id/);
   assert.equal(ownedBy('own', '$2'), 'own.client_id = $2');
-  assert.equal(ownedUnambiguouslyBy('own', '$2'), "(own.via = 'workflow' AND NOT own.ambiguous AND own.client_id = $2)");
+  assert.equal(ownedUnambiguouslyBy('own', '$2'), "(((own.via = 'workflow' AND NOT own.ambiguous) OR own.via = 'native') AND own.client_id = $2)");
   assert.match(ownerClientIdOf('sc'), /^\(SELECT own_x\.client_id FROM \([\s\S]+\) own_x\)$/);
   assert.throws(() => conversationOwnerLateral('c; DROP TABLE x'), /invalid SQL alias/);
   assert.throws(() => conversationOwnerLateral('own_w'), /invalid SQL alias/);

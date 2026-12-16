@@ -355,7 +355,7 @@ export function ClientInboxWorkspace({
               scope !== "all" && workflowHandoffActive === false ? (
                 <WorkflowNotSetUp settingsHref={viewerIsFullAccess ? scopeHref(clientId, "settings", scope) : null} />
               ) : (
-                <EmptyNote title={channel === "all" ? "Todavía no hay conversaciones" : `Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un flujo publica mensajes o una persona toma una." : "Este flujo todavía no tiene conversaciones."} />
+                <EmptyNote title={channel === "all" ? "Todavía no hay conversaciones" : `Sin conversaciones de ${CHANNEL_LABEL[channel]}`} body={scope === "all" ? "Aparecen aquí cuando un cliente escribe al WhatsApp del negocio." : "Este flujo todavía no tiene conversaciones."} />
               )
             ) : search.trim() && searched.length === 0 ? (
               <div className="flex flex-col items-start gap-2 px-4 py-6">

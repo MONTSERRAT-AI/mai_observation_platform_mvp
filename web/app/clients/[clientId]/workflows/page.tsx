@@ -4,6 +4,7 @@ import { getAccessScope } from "@/lib/access";
 import { getClientForTenant, requireWorkflowInsights } from "@/lib/clientWorkflow";
 import { resolveWorkflowScope } from "@/lib/workflowScope";
 import { listWorkflowsWithClientForTenant } from "@worker/db/repositories/workflows.js";
+import { landingWithoutWorkflows } from "@worker/saas/newBusiness.js";
 import { ClientWorkflowsList, type ClientWorkflowRow } from "@/components/ClientWorkflowsList";
 import { ModuleHeader } from "@/components/ui/ModuleHeader";
 
@@ -48,6 +49,11 @@ export default async function ClientWorkflowsPage({
     .filter((w) => w.client_id === client.id)
     .map((w) => ({ n8nWorkflowId: w.n8n_workflow_id, name: w.name, active: w.active }))
     .sort((a, b) => (a.name ?? a.n8nWorkflowId).localeCompare(b.name ?? b.n8nWorkflowId));
+
+  // saas-C1: a business without n8n has no automation activity to list. This route is where the
+  // header's business switcher and «Abrir espacio del negocio» land, so send it to its Inbox (or,
+  // without that module, its dashboard) instead of an empty «Todavía no hay flujos».
+  if (workflows.length === 0) redirect(await landingWithoutWorkflows(scope.tenantId, client.id));
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 px-6 py-8">

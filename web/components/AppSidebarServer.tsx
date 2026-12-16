@@ -3,7 +3,7 @@ import { isChromelessPath } from "@/lib/shellChrome";
 import { getSessionScope, isSchedulingStaff } from "@/lib/access";
 import { getServerSession } from "@/lib/session";
 import { buildEnabledModulesMap } from "@/lib/enabledModulesMap";
-import { getClientById, getDefaultClientForTenant, listClientsForTenant } from "@worker/db/repositories/clients.js";
+import { countWorkflowsForClient, getClientById, getDefaultClientForTenant, listClientsForTenant } from "@worker/db/repositories/clients.js";
 import {
   listClientModules,
   listClientModulesForTenant,
@@ -55,14 +55,19 @@ export async function AppSidebarServer() {
   // The rail names the page's business while the top bar is hidden (AppSidebar). Same
   // scope as the header's client list: a member only ever receives their own.
   let clientNames: Record<string, string> = {};
+  // saas-C1: the businesses with no n8n workflow — the rail hides «Actividad de automatizaciones»
+  // for them (ids only; no workflow data is serialized).
+  let clientsWithoutWorkflows: string[] = [];
 
   if (scope.memberClientId) {
     // Member: their client's module rows only.
-    const [memberClient, moduleRows, unconfigured] = await Promise.all([
+    const [memberClient, moduleRows, unconfigured, workflowCount] = await Promise.all([
       getClientById({ tenantId: scope.tenantId, clientId: scope.memberClientId }),
       listClientModules(scope.tenantId, scope.memberClientId),
       countUnconfiguredAds(scope.tenantId, scope.memberClientId),
+      countWorkflowsForClient(scope.tenantId, scope.memberClientId),
     ]);
+    if (workflowCount === 0) clientsWithoutWorkflows = [scope.memberClientId];
     // A default client never exposes modules (defensive: a member shouldn't be
     // scoped to the default, but fail closed if data says otherwise).
     if (memberClient && !memberClient.is_default) {
@@ -80,6 +85,7 @@ export async function AppSidebarServer() {
       listClientsForTenant(scope.tenantId),
     ]);
     clientNames = Object.fromEntries(clients.filter((c) => !c.is_default).map((c) => [c.id, c.name]));
+    clientsWithoutWorkflows = clients.filter((c) => !c.is_default && c.workflow_count === 0).map((c) => c.id);
     defaultClientId = defaultClient?.id ?? null;
     // Default client's rows excluded — Unassigned never shows module links.
     enabledModules = buildEnabledModulesMap(moduleRows, defaultClientId);
@@ -100,6 +106,7 @@ export async function AppSidebarServer() {
       permissions={[...scope.permissions]}
       staffBound={isSchedulingStaff(scope)}
       clientNames={clientNames}
+      clientsWithoutWorkflows={clientsWithoutWorkflows}
       metaConfigured={readMetaBaseConfiguration() !== null}
     />
   );

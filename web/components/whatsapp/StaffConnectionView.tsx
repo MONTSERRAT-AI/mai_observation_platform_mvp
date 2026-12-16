@@ -480,7 +480,7 @@ export function StaffConnectionView({ clientId, initial, configured, missingVari
             </dl>
           </SidePanel>
         ) : null}
-        {assistant ? <AssistantSwitchHistory entries={assistant.audit} timeZone={timeZone} /> : null}
+        {assistant ? <AssistantSwitchHistory entries={assistant.audit} timeZone={timeZone} usesN8n={assistant.usesN8n !== false} /> : null}
         <SidePanel title="Historial" testId="wa-staff-history">
           <History entries={history} timeZone={timeZone} />
         </SidePanel>
