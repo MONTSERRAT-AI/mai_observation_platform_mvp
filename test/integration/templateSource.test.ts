@@ -80,7 +80,7 @@ const GALLERY = {
 const meta = {
   tokens: new Map<string, string>(),
   catalogs: new Map<string, Record<string, unknown>[]>(),
-  calls: [] as { waba: string; token: string; proof: string | null }[],
+  calls: [] as { waba: string; token: string; proof: string | null; door: string | null }[],
   failFor: new Set<string>(),
 };
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -90,7 +90,7 @@ setMetaTransportForTests({
     const u = new URL(url);
     const token = init.headers.Authorization.replace(/^Bearer /, '');
     const waba = u.pathname.split('/')[2];
-    meta.calls.push({ waba, token, proof: u.searchParams.get('appsecret_proof') });
+    meta.calls.push({ waba, token, proof: u.searchParams.get('appsecret_proof'), door: init.connectionPhoneId ?? null });
     if (meta.failFor.has(token)) return reply(401, { error: { code: 190, message: 'Error validating access token: Session has expired.' } });
     if (meta.tokens.get(token) !== waba) return reply(400, { error: { code: 100, error_subcode: 33, message: 'Unsupported get request.' } });
     if (u.pathname === `/v25.0/${waba}`) return reply(200, { id: waba, name: 'Cuenta de prueba' });
@@ -205,7 +205,7 @@ test('connection only: list, validation, «Necesita revisión» and the bubbles�
   const s = await client();
   const waba = newWaba();
   const token = newToken(waba);
-  await connectionAccount(s, waba, token, { label: 'Gallery prueba' });
+  const accountId = await connectionAccount(s, waba, token, { label: 'Gallery prueba' });
   asUser(s.owner);
 
   const conn = await call(R.connection.GET, 'GET', A(s));
@@ -225,6 +225,8 @@ test('connection only: list, validation, «Necesita revisión» and the bubbles�
   assert.ok(calls.length >= 1);
   const proof = createHmac('sha256', APP_SECRET).update(token).digest('hex');
   assert.ok(calls.every((c) => c.proof === proof), 'every Graph call carries appsecret_proof of the connection token');
+  const phoneId = (await query<{ external_account_id: string }>(`SELECT external_account_id FROM inbox_channel_accounts WHERE id = $1`, [accountId])).rows[0].external_account_id;
+  assert.ok(calls.every((c) => c.door === phoneId), 'every Graph call goes through the connection’s door, naming its phone id (saas-4A)');
   assert.equal((await query(`SELECT count(*) FROM whatsapp_meta_connections WHERE client_id = $1`, [s.clientId])).rows[0].count, '0');
   const st = await state(s);
   assert.equal(st?.status, 'ok');
@@ -292,6 +294,7 @@ test('a connection on ANOTHER WABA: the WA-1 token keeps being used, the page sa
   assert.equal(callsWith(connToken).length, 0);
   assert.ok(callsWith(wa1Token).length >= 1);
   assert.ok(callsWith(wa1Token).every((c) => c.proof === null), 'the WA-1 token never carries appsecret_proof');
+  assert.ok(callsWith(wa1Token).every((c) => c.door === null), 'the WA-1 token never uses the connection’s door (stays blocked in staging)');
   assert.equal(await state(s), null);
 });
 
