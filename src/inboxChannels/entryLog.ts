@@ -23,6 +23,7 @@ export const NATIVE_ENTRY_SIGNALS = [
   'update_original_not_found', // an edit/deletion of a message MAI never registered
   'identity_changed', // saas-B: a customer's BSUID changed; the new one joined the contact holding the old one
   'identity_change_unmatched', // saas-B: a BSUID change for an id no single contact holds (nothing to attach)
+  'meta_notice', // saas-ES: a message from Meta's own official account — kept as a notice on the connection, never a customer
   'unhandled_field', // a change field this entry does not handle (templates, …)
   'invalid_signature', // a POST whose signature did not verify (403)
   'processing_failed', // an internal failure; the payload is answered 503 so Meta retries

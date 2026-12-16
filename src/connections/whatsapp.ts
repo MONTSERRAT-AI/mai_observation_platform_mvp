@@ -13,6 +13,7 @@ import {
 } from './checks.js';
 import { createConnectionGraph } from './graph.js';
 import { signupOffer } from './signup.js';
+import { promoteToConnected } from './connectedRule.js';
 import {
   CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, ownerSendNotice, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
   type ConnectionStatus, type OwnerConnectionDTO, type StaffConnectionDTO,
@@ -452,6 +453,8 @@ export async function confirmConnectionTest(input: { tenantId: string; clientId:
         [log.id, `Llegó a ${String(log.detail?.recipient ?? 'el teléfono de prueba')}. La conexión puede enviar.`]);
       await db.query(`UPDATE inbox_channel_accounts SET send_verified_at=now(), updated_at=now()
         WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state IN ('verification_pending','connected')`, [input.tenantId, input.clientId, row.id]);
+      // saas-ES: a real person already wrote after the checks → the connection is «Conectada» now.
+      await promoteToConnected(db, row.id);
       return { ok: true as const, reason: OWNER_TEST_COPY.received };
     }
     await db.query(`UPDATE inbox_channel_connection_log SET ok=false, code='not_received', reason=$2, resolved_at=now() WHERE id=$1`,

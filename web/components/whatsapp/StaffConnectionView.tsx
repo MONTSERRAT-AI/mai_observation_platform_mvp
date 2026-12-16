@@ -47,6 +47,7 @@ const SOURCE_LABEL: Record<ConnectionLogDTO["source"], string> = {
   namespace: "Hilos de n8n",
   activation: "Activación de la conexión",
   entry: "Entrada de mensajes",
+  meta_notice: "Aviso de Meta",
 };
 
 type Check = { step: number; mark: Mark; reason: string; code: string; action?: "subscribe" };

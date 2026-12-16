@@ -7,7 +7,7 @@ import {
 } from './mode.js';
 import {
   ASSISTANT_MODE_LABEL, ASSISTANT_MODE_SUMMARY, assistantModeConsequence, NO_N8N_MODE_LABEL, NO_N8N_MODE_SUMMARY, noN8nModeConsequence,
-  type AssistantAuditEntry, type AssistantSwitchView, type PrerequisiteCheck,
+  type AnsweredBy, type AssistantAuditEntry, type AssistantSwitchView, type PrerequisiteCheck,
 } from './types.js';
 import { countWorkflowsForClient } from '../db/repositories/clients.js';
 
@@ -137,6 +137,18 @@ export async function listAssistantModeAudit(tenantId: string, clientId: string,
 }
 
 /** The staff card: current mode, last applied change, each option with its live prerequisites, history. */
+/**
+ * saas-ES — who answers this business's customers right now, for the Dueño's page. The same rules as
+ * the staff card and the bridge: «mai» answers only while the engine is available for the client
+ * (otherwise n8n answers again); n8n answers only when the business has an n8n workflow (saas-C1:
+ * without one, the default mode has no bot behind it). Anything else: the team, from the Inbox.
+ */
+export async function whoAnswers(tenantId: string, clientId: string, env: Env = process.env): Promise<AnsweredBy> {
+  const [settings, workflowCount] = await Promise.all([getAssistantSettings(tenantId, clientId), countWorkflowsForClient(tenantId, clientId)]);
+  if (settings?.mode === 'mai' && engineAvailability(clientId, env).available) return 'bot';
+  return workflowCount > 0 ? 'bot' : 'team';
+}
+
 export async function buildAssistantSwitchView(tenantId: string, clientId: string, clientName: string, env: Env = process.env): Promise<AssistantSwitchView> {
   const [settings, audit, lastApplied, workflowCount] = await Promise.all([
     getAssistantSettings(tenantId, clientId),

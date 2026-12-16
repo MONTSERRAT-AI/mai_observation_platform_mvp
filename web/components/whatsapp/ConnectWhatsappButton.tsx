@@ -40,7 +40,9 @@ export const BUTTON_COPY = {
   sdk: "No pudimos abrir la ventana de Meta. Revisa que tu navegador permita ventanas emergentes y vuelve a intentarlo.",
   preparing: "Estamos preparando la ventana de Meta. Vuelve a pulsar en unos segundos.",
   network: "No pudimos hablar con MAI. No se cambió nada; revisa tu conexión y vuelve a intentarlo.",
-  waiting: "Sigue los pasos en la ventana de Meta. Aquí te contamos cómo terminó.",
+  // saas-ES (staging, 2026-12-16): Meta's last screen («Conectando número de teléfono…») stays open;
+  // MAI finishes only when that window is closed, so the Dueño is told to close it.
+  waiting: "Cuando Meta diga que tu cuenta está conectada, cierra esa ventana para terminar.",
   finishing: "Terminando la conexión…",
 } as const;
 
