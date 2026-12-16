@@ -19,7 +19,7 @@ import { countWorkflowsForClient } from '../db/repositories/clients.js';
  *     shadowAvailability — production: MAI_ENGINE_SHADOW_CLIENT_IDS only). No connection needed:
  *     shadow never sends;
  *   - 'mai': needs a connection «lista para enviar» or «conectada» AND the engine available for the
- *     client (src/assistant/mode.ts: never in production until 3.4; in staging only MAI's test client).
+ *     client (src/assistant/mode.ts: production → MAI_ENGINE_LIVE_CLIENT_IDS; staging → MAI's test client).
  * Every attempt that would change the mode is audited — applied or refused, with each check's result.
  * Setting the mode it already has changes nothing and writes nothing.
  */

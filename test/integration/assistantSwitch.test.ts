@@ -40,7 +40,7 @@ async function call(h: unknown, method: string, clientId: string, body?: unknown
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
-const ENV_KEYS = ['MAI_ENV', 'RAILWAY_ENVIRONMENT_NAME', 'MAI_ENGINE_TEST_CLIENT_IDS', 'MAI_ENGINE_SHADOW_CLIENT_IDS', 'META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'META_GRAPH_VERSION'] as const;
+const ENV_KEYS = ['MAI_ENV', 'RAILWAY_ENVIRONMENT_NAME', 'MAI_ENGINE_TEST_CLIENT_IDS', 'MAI_ENGINE_SHADOW_CLIENT_IDS', 'MAI_ENGINE_LIVE_CLIENT_IDS', 'META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'META_GRAPH_VERSION'] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 const META_ENV = { META_APP_ID: '1308753707747423', META_APP_SECRET: 'fake-secret', META_WEBHOOK_VERIFY_TOKEN: 'fake-verify', META_GRAPH_VERSION: 'v25.0' };
 function production() { process.env.MAI_ENV = 'production'; process.env.RAILWAY_ENVIRONMENT_NAME = 'production'; }
@@ -67,6 +67,7 @@ beforeEach(async () => {
   production();
   delete process.env.MAI_ENGINE_TEST_CLIENT_IDS;
   delete process.env.MAI_ENGINE_SHADOW_CLIENT_IDS;
+  delete process.env.MAI_ENGINE_LIVE_CLIENT_IDS;
   for (const t of [s.tenantId, other.tenantId]) {
     await query(`DELETE FROM client_assistant_settings WHERE tenant_id=$1`, [t]);
     await query(`DELETE FROM inbox_channel_accounts WHERE tenant_id=$1`, [t]);
@@ -144,6 +145,30 @@ test('production: mai is refused even with a ready connection and the client lis
     const res = await changeAssistantMode({ tenantId: s.tenantId, clientId: s.clientId, actorUserId: who.agency, to: 'mai', reason: 'x' }, { ...env, MAI_ENGINE_TEST_CLIENT_IDS: s.clientId });
     assert.ok(!res.ok && res.code === 'refused' && res.refusal === 'engine', JSON.stringify(env));
   }
+});
+
+test('production (saas-C2-3): mai only for a client on MAI_ENGINE_LIVE_CLIENT_IDS, and still only with a ready connection', async () => {
+  production();
+  process.env.MAI_ENGINE_LIVE_CLIENT_IDS = s.clientId;
+  const noConnection = await change('mai');
+  assert.ok(!noConnection.ok && noConnection.code === 'refused' && noConnection.refusal === 'connection_ready');
+  // Another client with a ready connection, not on the list.
+  await connection(s.otherClientId, 'ready');
+  const notListed = await change('mai', 'x', s.otherClientId);
+  assert.ok(!notListed.ok && notListed.code === 'refused' && notListed.refusal === 'engine');
+  assert.match(notListed.error, /habilitó/);
+  // The listed client with a ready connection: applied, audited as production.
+  await connection(s.clientId, 'ready');
+  const ok = await change('mai', 'cambio de Gallery (C1)');
+  assert.ok(ok.ok && ok.changed);
+  assert.equal(await getAssistantMode(s.tenantId, s.clientId), 'mai');
+  const [row] = await audit();
+  assert.deepEqual([row.to_mode, row.outcome, row.environment], ['mai', 'applied', 'production']);
+  assert.deepEqual(row.checks.map((c) => [c.key, c.ok]), [['connection_ready', true], ['engine', true]]);
+  // Taking it off the list never blocks the way back.
+  delete process.env.MAI_ENGINE_LIVE_CLIENT_IDS;
+  const back = await change('n8n', null);
+  assert.ok(back.ok && back.changed);
 });
 
 test('staging: mai needs the test client AND a connection «lista para enviar» or «conectada»', async () => {

@@ -64,20 +64,32 @@ export function assistantEnvironment(env: Env = process.env): 'production' | 'st
 /** Comma-separated client ids allowed to use the engine in staging (MAI's test client). */
 export const ENGINE_TEST_CLIENTS_VAR = 'MAI_ENGINE_TEST_CLIENT_IDS';
 
+/**
+ * saas-C2-3 — comma-separated client ids allowed on «mai» in PRODUCTION (the Gallery switch,
+ * docs/saas/produccion/4-cambio-de-gallery.md). Set on Web service, Worker and Engine. Empty or
+ * absent = no client, exactly as before this piece. Read only in production: staging keeps its own
+ * list (MAI_ENGINE_TEST_CLIENT_IDS), so a sanitized copy of a real client can never go live there.
+ */
+export const ENGINE_LIVE_CLIENTS_VAR = 'MAI_ENGINE_LIVE_CLIENT_IDS';
+
 export type EngineAvailability =
-  | { available: true; code: 'staging_test_client'; detail: string }
-  | { available: false; code: 'engine_not_built' | 'not_test_client'; detail: string };
+  | { available: true; code: 'staging_test_client' | 'live_client'; detail: string }
+  | { available: false; code: 'not_live_client' | 'not_test_client'; detail: string };
 
 /**
- * Is there an engine that can answer this client's messages? Until piece 3.4 there is none:
- *  - production: never (no variable can change that — the answer is in the code);
- *  - staging: only for the client ids listed in MAI_ENGINE_TEST_CLIENT_IDS (MAI's test client). Its
- *    messages arrive by the native entry, not through n8n, so no real customer can go unanswered.
- * Piece 3.4 replaces the production branch with the engine's real health.
+ * Is there an engine that may answer this client's messages?
+ *  - production: only the client ids listed in MAI_ENGINE_LIVE_CLIENT_IDS (none by default);
+ *  - staging: only the client ids listed in MAI_ENGINE_TEST_CLIENT_IDS (MAI's test client).
+ * The switch (src/assistant/switch.ts), the bridge (src/assistant/bridge.ts), the queue
+ * (src/engine/queue.ts) and the Engine's claim list (engineClientIds) all read this one rule, so
+ * removing a client from the list makes n8n answer again even if the table still says «mai».
  */
 export function engineAvailability(clientId: string, env: Env = process.env): EngineAvailability {
   if (assistantEnvironment(env) === 'production') {
-    return { available: false, code: 'engine_not_built', detail: 'El motor de MAI todavía no existe en producción (llega en la pieza 3.4). Mientras tanto, solo n8n puede responder.' };
+    if (engineLiveClientIds(env).includes(clientId.toLowerCase())) {
+      return { available: true, code: 'live_client', detail: 'El equipo de MAI habilitó a este negocio para que MAI responda en producción.' };
+    }
+    return { available: false, code: 'not_live_client', detail: 'En producción, MAI solo responde por los negocios que el equipo de MAI habilitó en el servidor. Mientras tanto, solo n8n puede responder.' };
   }
   const allowed = (env[ENGINE_TEST_CLIENTS_VAR] ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (!allowed.includes(clientId.toLowerCase())) {
@@ -86,14 +98,19 @@ export function engineAvailability(clientId: string, env: Env = process.env): En
   return { available: true, code: 'staging_test_client', detail: 'Cliente de prueba de MAI en staging.' };
 }
 
+/** saas-C2-3 — production's live list (uuid-shaped, lower-cased). Never read in staging. */
+export function engineLiveClientIds(env: Env = process.env): string[] {
+  return assistantEnvironment(env) === 'production' ? uuidList(env[ENGINE_LIVE_CLIENTS_VAR]) : [];
+}
+
 /**
  * saas-3.4a — the ONLY clients whose turns an engine process may take (src/engine/runtime.ts passes
  * this list to every claim and sweep). The same rule as engineAvailability, as a list: production →
- * none (so the Engine service in production takes no turn at all, whatever the table says); staging
- * → MAI_ENGINE_TEST_CLIENT_IDS, lower-cased, uuid-shaped only.
+ * MAI_ENGINE_LIVE_CLIENT_IDS (none by default); staging → MAI_ENGINE_TEST_CLIENT_IDS, lower-cased,
+ * uuid-shaped only.
  */
 export function engineClientIds(env: Env = process.env): string[] {
-  if (assistantEnvironment(env) === 'production') return [];
+  if (assistantEnvironment(env) === 'production') return engineLiveClientIds(env);
   return uuidList(env[ENGINE_TEST_CLIENTS_VAR]);
 }
 
@@ -113,7 +130,7 @@ export const ENGINE_SHADOW_CLIENTS_VAR = 'MAI_ENGINE_SHADOW_CLIENT_IDS';
 /**
  * The clients whose SHADOW turns an engine process may take, on top of engineClientIds() (which may
  * take every kind). The claim restricts these to kind 'shadow' + output 'draft' (src/engine/queue.ts),
- * so a client listed here can never get a live turn — in production that is the only engine work.
+ * so a client listed here can never get a live turn from this list (only from MAI_ENGINE_LIVE_CLIENT_IDS).
  */
 export function engineShadowClientIds(env: Env = process.env): string[] {
   return uuidList(env[ENGINE_SHADOW_CLIENTS_VAR]);
