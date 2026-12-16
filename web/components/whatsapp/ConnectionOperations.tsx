@@ -9,8 +9,9 @@
  *    arrive by MAI. Gallery: its bot's workflow id.
  *  - «Activación» (C2-2): turn the connection off without deleting it, with a reason; «Reactivar»
  *    runs the five checks again with the stored token.
- *  - «Entrada de mensajes» (C2-4): «Mover entrada a MAI», «Devolver entrada a n8n» and, when the
- *    entry watcher saw the override change, «Restaurar entrada». The way back is one click.
+ *  - «Entrada de mensajes» (C2-4): «Mover entrada a MAI», «Devolver entrada a n8n» and, once moved,
+ *    «Restaurar entrada» (primary when the entry watcher saw the override change; it always writes
+ *    MAI's own address again and reads it back). The way back is one click.
  */
 import { useState } from "react";
 import { Button, Field, INPUT } from "@/components/ui/controls";
@@ -245,9 +246,7 @@ export function EntrySection({ clientId, c, assistantMode, timeZone, onChange }:
           <div className="flex flex-wrap gap-2">
             {moved ? (
               <>
-                {watchChanged ? (
-                  <Button variant="primary" loading={busy === "restore"} loadingLabel="Restaurando…" disabled={busy !== null || assistantMode !== "mai"} onClick={() => void act("restore")}>Restaurar entrada</Button>
-                ) : null}
+                <Button variant={watchChanged ? "primary" : "secondary"} loading={busy === "restore"} loadingLabel="Restaurando…" disabled={busy !== null || assistantMode !== "mai"} onClick={() => void act("restore")}>Restaurar entrada</Button>
                 <Button variant={watchChanged ? "secondary" : "primary"} loading={busy === "return"} loadingLabel="Devolviendo…" disabled={busy !== null} onClick={() => void act("return")}>Devolver entrada a n8n</Button>
               </>
             ) : (
