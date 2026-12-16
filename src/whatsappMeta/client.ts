@@ -1,3 +1,4 @@
+import { fetchForWhatsappConnection, isEgressBlockedError } from '../egress.js';
 import { appSecretProof } from '../inboxChannels/meta.js';
 import { logger } from '../logger.js';
 
@@ -33,10 +34,15 @@ export interface MetaCredentials {
   /** saas-4A-3: set only when the token belongs to MAI's own Meta app (the WhatsApp connection,
    *  saas-2.4) — every request then carries `appsecret_proof`. The WA-1 token never sets it. */
   appSecret?: string;
+  /** saas-4A: the connection's phone-number id, set together with `appSecret`. Every GET then goes
+   *  through the connection's own door (src/egress.ts fetchForWhatsappConnection): in staging only
+   *  the STAGING_META_PHONE_ALLOW connections (MAI's test client), elsewhere graph.facebook.com only.
+   *  The WA-1 token never sets it and keeps the general rule (blocked in staging). */
+  connectionPhoneId?: string;
 }
 
 /** The transport seam: same shape as fetch, but this module only ever passes GET. */
-export type MetaTransport = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
+export type MetaTransport = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal: AbortSignal; connectionPhoneId?: string }) => Promise<Response>;
 
 export interface MetaClientDeps {
   transport: MetaTransport;
@@ -92,7 +98,11 @@ export function assertGetOnly(init: { method?: unknown; body?: unknown }): void 
 
 const defaultTransport: MetaTransport = (url, init) => {
   assertGetOnly(init);
-  return fetch(url, { method: 'GET', headers: init.headers, signal: init.signal, cache: 'no-store', redirect: 'error' });
+  const request: RequestInit = { method: 'GET', headers: init.headers, signal: init.signal, cache: 'no-store', redirect: 'error' };
+  // The connection's door (no fetcher: the door uses the unguarded fetch, as the staging guard
+  // would refuse graph.facebook.com); the WA-1 token keeps the general guarded fetch.
+  if (init.connectionPhoneId !== undefined) return fetchForWhatsappConnection(new URL(url), request, init.connectionPhoneId);
+  return fetch(url, request);
 };
 
 /** Test seam (process-global, like setOutboundNetworkForTests: the web app reaches this module via
@@ -182,9 +192,16 @@ export async function metaGetUrl(creds: MetaCredentials, url: string, deps: Meta
   for (let attempt = 1; attempt <= META_MAX_ATTEMPTS; attempt += 1) {
     let res: Response;
     try {
-      res = await deps.transport(url, { method: 'GET', headers, signal: AbortSignal.timeout(META_TIMEOUT_MS) });
+      res = await deps.transport(url, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(META_TIMEOUT_MS),
+        ...(creds.connectionPhoneId !== undefined ? { connectionPhoneId: creds.connectionPhoneId } : {}),
+      });
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('whatsappMeta:')) throw err;
+      // Refused before any request (staging, a connection not allowed): final, no retry.
+      if (isEgressBlockedError(err)) throw new MetaApiError('unavailable', null, null, null, null);
       last = new MetaApiError('unavailable', null, null, null, null);
       logger.warn({ path: logPath(url), attempt, err: err instanceof Error ? err.name : 'error' }, 'meta templates: request failed');
       if (attempt < META_MAX_ATTEMPTS) await deps.sleep(backoff(attempt, deps.random));

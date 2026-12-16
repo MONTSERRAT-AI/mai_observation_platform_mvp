@@ -68,7 +68,7 @@ export async function sourceCredentials(tenantId: string, clientId: string, sour
     const c = await getChannelCatalogCredentials(tenantId, clientId, source.account.id);
     const config = readMetaConfiguration();
     if (!c || !config || c.wabaId !== source.account.waba_id) return null;
-    return { accessToken: c.accessToken, graphApiVersion: c.graphVersion, appSecret: config.appSecret, wabaId: c.wabaId };
+    return { accessToken: c.accessToken, graphApiVersion: c.graphVersion, appSecret: config.appSecret, connectionPhoneId: c.phoneNumberId, wabaId: c.wabaId };
   }
   return null;
 }
