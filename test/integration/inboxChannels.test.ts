@@ -51,7 +51,8 @@ test('official ingress is atomic/idempotent, preserves account identity and keep
   const account=await persistVerifiedMetaAuthorization({...p.input,onboardingId:p.onboardingId,phoneNumberId:phoneId,wabaId:waba,label:'Cuenta de prueba',address:'+573005550142',tokenEncrypted:'encrypted-fixture-not-a-token'});
   assert.equal(account!.state,'verification_pending');
   assert.ok(!JSON.stringify(account).includes('encrypted-fixture'));
-  await query(`UPDATE inbox_channel_accounts SET last_verified_at=now()-interval '1 minute' WHERE id=$1`,[account!.id]);
+  // saas-ES: «Conectada» needs the confirmed test send AND a real person's message (connectedRule.ts).
+  await query(`UPDATE inbox_channel_accounts SET last_verified_at=now()-interval '1 minute',send_verified_at=now() WHERE id=$1`,[account!.id]);
   const event={kind:'message' as const,phoneNumberId:phoneId,wabaId:waba,externalId:`wamid.${randomUUID()}`,sender:{conversationRef:'573005550142',identities:[{kind:'phone' as const,value:'573005550142'}],name:'Miguel de prueba',username:null},type:'text',text:'Necesito ayuda',occurredAt:new Date(),referral:null,details:{},contextMessageId:null};
   const results=await Promise.all([ingestMetaEvent(event),ingestMetaEvent(event)]);
   assert.deepEqual(results.sort(),['duplicate','processed']);

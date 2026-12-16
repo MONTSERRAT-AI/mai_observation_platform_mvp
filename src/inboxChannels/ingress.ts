@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../db/client.js';
 import type { ChannelAccountRow } from '../db/repositories/inboxChannels.js';
 import { resolveNamespaceOwner } from '../conversations/owner.js';
@@ -10,6 +11,9 @@ import { recordNativeEntry, recordUnknownAccount } from './entryLog.js';
 import { parseNativeReminderTap } from '../assistant/reminderTaps.js';
 import { recordTestSendDelivery } from '../connections/testDelivery.js';
 import { logger } from '../logger.js';
+import { promoteToConnected } from '../connections/connectedRule.js';
+import { insertConnectionLog } from '../db/repositories/whatsappConnections.js';
+import { isMetaOfficialSender } from './metaOfficialSender.js';
 import {
   parseMetaWebhookEvents,
   type MetaDeliveryStatus,
@@ -93,14 +97,32 @@ const ctx = (e: { phoneNumberId: string; wabaId: string }, account?: AccountRow 
   phoneNumberId: e.phoneNumberId, wabaId: e.wabaId, ...(account ? { accountId: account.id } : {}), ...(item ? { item } : {}),
 });
 
-/** The durable record of what this connection received (dedup-safe, no content). */
-async function recordEvent(account: AccountRow, key: string, kind: 'message' | 'status', occurredAt: Date): Promise<void> {
-  await query(
+/** The durable record of what this connection received (dedup-safe, no content). True when new. */
+async function recordEvent(account: AccountRow, key: string, kind: 'message' | 'status', occurredAt: Date): Promise<boolean> {
+  const r = await query(
     `INSERT INTO inbox_channel_events (tenant_id, client_id, account_id, provider_event_id, kind, occurred_at, processed_at)
      VALUES ($1, $2, $3, $4, $5, $6, now())
      ON CONFLICT (account_id, provider_event_id) DO NOTHING`,
     [account.tenant_id, account.client_id, account.id, key.slice(0, 300), kind, occurredAt],
   );
+  return (r.rowCount ?? 0) > 0;
+}
+
+/**
+ * saas-ES: a message from Meta's own official account (src/inboxChannels/metaOfficialSender.ts) is
+ * not a customer: nothing is registered (no contact, conversation, message, pipeline or metric) and
+ * it never proves the entry. It is kept once, as a notice in the connection's history.
+ */
+async function recordMetaNotice(account: AccountRow, e: MetaInboundMessage): Promise<IngestOutcome> {
+  if (!(await recordEvent(account, `message:${e.externalId}`, 'message', e.occurredAt))) return 'duplicate';
+  await insertConnectionLog({
+    tenantId: account.tenant_id, clientId: account.client_id, accountId: account.id, runId: randomUUID(),
+    source: 'meta_notice', step: null, ok: null, code: 'meta_notice',
+    reason: `Mensaje de la cuenta oficial de Meta «WhatsApp Business»: «${e.text.replace(/\s+/g, ' ').trim().slice(0, 400)}». No es un cliente: no se creó contacto ni conversación.`,
+    detail: { messageId: e.externalId, type: e.type, occurredAt: e.occurredAt.toISOString() }, actorUserId: null,
+  });
+  recordNativeEntry('meta_notice', ctx(e, account, 'message'));
+  return 'processed';
 }
 
 /** Account gate shared by messages and updates. Returns the thread, or the outcome to stop with. */
@@ -118,6 +140,7 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
   const gate = await messageGate(e, 'message');
   if (typeof gate === 'string') return gate;
   const { account, thread } = gate;
+  if (isMetaOfficialSender(e.sender)) return recordMetaNotice(account, e);
   const whatsapp: Record<string, unknown> = { type: e.type, ...e.details };
   if (e.contextMessageId) whatsapp.context_message_id = e.contextMessageId;
   // saas-B: a tap on a reminder button (payload confirm:/change:<appointment>) is registered the way
@@ -154,29 +177,27 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
 }
 
 /**
- * A genuine signed live message newer than the last successful check proves both directions of the
- * setup: a `verification_pending` connection becomes `connected` (design D-1 step C3). Atomic.
+ * A real person's signed live message newer than the last successful check proves the entry works
+ * (design D-1 step C3): recorded on a `verification_pending` connection as `webhook_verified_at`.
+ * saas-ES: it no longer makes the connection «Conectada» on its own — the test send must be confirmed
+ * too (src/connections/connectedRule.ts, either order). Atomic.
  */
 async function markWebhookVerified(account: AccountRow, occurredAt: Date): Promise<void> {
   if (account.state !== 'verification_pending') return;
   const r = await query(
-    `UPDATE inbox_channel_accounts
-        SET state = 'connected', connected_at = COALESCE(connected_at, now()), disconnected_at = NULL,
-            webhook_verified_at = now(), issue = NULL, updated_at = now()
+    `UPDATE inbox_channel_accounts SET webhook_verified_at = now(), updated_at = now()
       WHERE id = $1 AND state = 'verification_pending' AND last_verified_at IS NOT NULL
         AND $2::timestamptz >= date_trunc('second', last_verified_at)`,
     [account.id, occurredAt],
   );
-  if (r.rowCount) {
-    await query(`UPDATE inbox_channel_onboarding SET status = 'completed', step = 5, error = NULL, updated_at = now()
-                  WHERE account_id = $1 AND status = 'verification_pending'`, [account.id]);
-  }
+  if (r.rowCount) await promoteToConnected({ query }, account.id);
 }
 
 async function ingestUpdate(e: MetaMessageUpdate): Promise<IngestOutcome> {
   const gate = await messageGate(e, 'update');
   if (typeof gate === 'string') return gate;
   const { account, thread } = gate;
+  if (isMetaOfficialSender(e.sender)) return 'ignored'; // never registered, so nothing to edit
   const r = await registerMessageUpdate({
     tenantId: account.tenant_id, threadNamespace: thread.namespace, conversationRef: e.sender.conversationRef,
     originalMessageId: e.originalMessageId, updateId: e.externalId, action: e.action, text: e.text, contentType: e.type, occurredAt: e.occurredAt,

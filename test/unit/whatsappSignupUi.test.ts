@@ -16,7 +16,7 @@ import { dom } from './support/dom.js';
  */
 const d = await dom();
 const { ConnectWhatsappButton, BUTTON_COPY } = await import('../../web/components/whatsapp/ConnectWhatsappButton.js');
-const { OwnerConnectionView } = await import('../../web/components/whatsapp/OwnerConnectionView.js');
+const { OwnerConnectionView, OWNER_ANSWER_COPY } = await import('../../web/components/whatsapp/OwnerConnectionView.js');
 after(() => d.cleanup());
 
 const CLIENT = '22222222-2222-4222-8222-222222222222';
@@ -280,4 +280,30 @@ test('«¿Te llegó?» shows MAI\'s answer: Meta\'s reason when it already said 
   assert.match(d.textOf(msg), /no tiene un método de pago/);
   assert.equal(msg!.getAttribute('data-tone'), 'fail', 'not delivered, whatever the answer');
   assert.ok(host.querySelector('[data-testid="wa-owner-send-notice"]'), 'the notice appears with the answer');
+});
+
+// ── saas-ES «MAI Piloto» follow-up (2026-12-16) ─────────────────────────────────────────────────
+
+test('while Meta\'s window is open, the Dueño is told to close it when Meta says the account is connected', () => {
+  assert.equal(BUTTON_COPY.waiting, 'Cuando Meta diga que tu cuenta está conectada, cierra esa ventana para terminar.');
+});
+
+test('connected: the card says who really answers — the bot, or the team from the Inbox', async () => {
+  const connected = conn({ phase: 'connected', nextStep: null });
+  let host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [connected], answeredBy: 'team' }));
+  let card = host.querySelector('[data-testid="wa-owner-card"]')!;
+  assert.equal(d.textOf(host.querySelector('[data-testid="wa-owner-answers"]')), 'Tu equipo responde desde el Inbox');
+  assert.match(d.textOf(card), /tu equipo los contesta desde ahí/);
+  assert.ok(!/MAI responde|MAI está atendiendo|recordatorios/.test(d.textOf(card)), 'no bot promised when there is none');
+  host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [connected], answeredBy: 'bot' }));
+  card = host.querySelector('[data-testid="wa-owner-card"]')!;
+  assert.equal(d.textOf(host.querySelector('[data-testid="wa-owner-answers"]')), OWNER_ANSWER_COPY.bot.connectedTitle);
+  assert.match(d.textOf(card), /MAI responde a tus clientes/);
+});
+
+test('setting up without a bot: no «MAI empieza a atender»', async () => {
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn({ nextStep: null })], answeredBy: 'team' }));
+  const text = d.textOf(host.querySelector('[data-testid="wa-owner-card"]'));
+  assert.match(text, /llegan al Inbox de MAI/);
+  assert.ok(!/MAI empieza a atender/.test(text));
 });

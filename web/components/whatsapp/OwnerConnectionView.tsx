@@ -22,6 +22,7 @@ import Link from "next/link";
 import { Button, buttonClass, CARD, INPUT } from "@/components/ui/controls";
 import { MaiMascot } from "@/components/inbox/MaiMascot";
 import type { OwnerConnectionDTO, OwnerSendNotice, SignupLaunchDTO } from "@worker/connections/types.js";
+import type { AnsweredBy } from "@worker/assistant/types.js";
 import { BusinessProfile, post, QualityRow, SidePanel, StatusLine, supportHref } from "./connectionKit";
 import { ConnectWhatsappButton } from "./ConnectWhatsappButton";
 
@@ -203,6 +204,25 @@ function SendNotice({ clientId, c, notice, support, onChange }: {
   );
 }
 
+/**
+ * saas-ES — the Dueño reads what really happens with their customers' messages: a bot answers
+ * («bot»), or nobody does and their team answers from the Inbox («team», e.g. a business without n8n
+ * and without MAI's engine). Found in staging (2026-12-16): «MAI responde a tus clientes» was shown
+ * to a business with no bot at all.
+ */
+export const OWNER_ANSWER_COPY: Record<AnsweredBy, { connectedTitle: string; connectedText: string; settingUpText: string }> = {
+  bot: {
+    connectedTitle: "MAI está atendiendo por este número",
+    connectedText: "MAI responde a tus clientes y les envía los recordatorios de sus citas. Tú ves cada conversación y puedes contestar cuando quieras.",
+    settingUpText: "Ya tenemos acceso a tu cuenta de WhatsApp. Falta una prueba de nuestro lado; cuando termine, MAI empieza a atender a tus clientes por este número. No tienes que hacer nada.",
+  },
+  team: {
+    connectedTitle: "Tu equipo responde desde el Inbox",
+    connectedText: "Los mensajes de tus clientes llegan al Inbox de MAI y tu equipo los contesta desde ahí. Nadie contesta automáticamente.",
+    settingUpText: "Ya tenemos acceso a tu cuenta de WhatsApp. Falta una prueba de nuestro lado; cuando termine, los mensajes de tus clientes llegan al Inbox de MAI. No tienes que hacer nada.",
+  },
+};
+
 export const OWNER_TEST_UI = {
   title: "Último paso: envíate un mensaje de prueba",
   how: "Escribe el número de tu celular personal (con el indicativo del país). MAI le envía un mensaje desde el WhatsApp de tu negocio.",
@@ -279,8 +299,8 @@ function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerCo
   );
 }
 
-function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, resume }: {
-  clientId: string; c: OwnerConnectionDTO; support: string | null; inboxHref: string | null; timeZone: string;
+function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, resume, answeredBy }: {
+  clientId: string; c: OwnerConnectionDTO; support: string | null; inboxHref: string | null; timeZone: string; answeredBy: AnsweredBy;
   /** saas-ES: this business has an unfinished signup — offer to finish it from this card. */
   resume: SignupLaunchDTO | null;
 }) {
@@ -308,9 +328,7 @@ function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, re
         <div className="flex flex-col gap-3">
           <StatusLine tone="muted">En proceso</StatusLine>
           <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">Estamos terminando de conectar tu número</h2>
-          <p className="max-w-prose text-[0.875rem] text-muted">
-            Ya tenemos acceso a tu cuenta de WhatsApp. Falta una prueba de nuestro lado; cuando termine, MAI empieza a atender a tus clientes por este número. No tienes que hacer nada.
-          </p>
+          <p className="max-w-prose text-[0.875rem] text-muted">{OWNER_ANSWER_COPY[answeredBy].settingUpText}</p>
           {retry}
           <div className="mt-1">
             <ContactButton href={supportHref(support, MSG.question)} primary={false}>Escribir al equipo de MAI</ContactButton>
@@ -319,13 +337,13 @@ function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, re
       ) : c.phase === "connected" ? (
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-3">
-            <MaiMascot size={36} animated label="MAI" />
+            {answeredBy === "bot" ? <MaiMascot size={36} animated label="MAI" /> : null}
             <div className="min-w-0">
               <StatusLine tone="ok">Conectado</StatusLine>
-              <h2 className="mt-0.5 text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">MAI está atendiendo por este número</h2>
+              <h2 className="mt-0.5 text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground" data-testid="wa-owner-answers" data-answered-by={answeredBy}>{OWNER_ANSWER_COPY[answeredBy].connectedTitle}</h2>
             </div>
           </div>
-          <p className="max-w-prose text-[0.875rem] text-muted">MAI responde a tus clientes y les envía los recordatorios de sus citas. Tú ves cada conversación y puedes contestar cuando quieras.</p>
+          <p className="max-w-prose text-[0.875rem] text-muted">{OWNER_ANSWER_COPY[answeredBy].connectedText}</p>
           {inboxHref ? (
             <div className="mt-1">
               <Link href={inboxHref} className={buttonClass({ variant: "primary" })}>Ver conversaciones</Link>
@@ -372,7 +390,7 @@ const HELP = [
   },
 ] as const;
 
-export function OwnerConnectionView({ clientId, signup = null, signupResume = false, connections, support, inboxHref, timeZone }: {
+export function OwnerConnectionView({ clientId, signup = null, signupResume = false, connections, support, inboxHref, timeZone, answeredBy = "bot" }: {
   clientId: string;
   /** saas-ES: non-null only when Embedded Signup is on and this business has no WhatsApp connection
    *  (or, with `signupResume`, an unfinished signup). */
@@ -382,6 +400,8 @@ export function OwnerConnectionView({ clientId, signup = null, signupResume = fa
   support: string | null;
   inboxHref: string | null;
   timeZone: string;
+  /** saas-ES — who answers the customers (the page reads it on the server). */
+  answeredBy?: AnsweredBy;
 }) {
   return (
     <div className="grid items-start gap-[var(--content-pad)] lg:grid-cols-[minmax(0,1fr)_320px]" data-viewer="owner">
@@ -389,7 +409,7 @@ export function OwnerConnectionView({ clientId, signup = null, signupResume = fa
         {connections.length === 0 ? (
           signup ? <SignupCard clientId={clientId} signup={signup} support={support} /> : <NotConnected support={support} />
         ) : (
-          connections.map((c) => <ConnectionCard key={c.id} clientId={clientId} c={c} support={support} inboxHref={inboxHref} timeZone={timeZone} resume={signupResume ? signup : null} />)
+          connections.map((c) => <ConnectionCard key={c.id} clientId={clientId} c={c} support={support} inboxHref={inboxHref} timeZone={timeZone} resume={signupResume ? signup : null} answeredBy={answeredBy} />)
         )}
       </div>
       <SidePanel title="Preguntas frecuentes" testId="wa-owner-help">

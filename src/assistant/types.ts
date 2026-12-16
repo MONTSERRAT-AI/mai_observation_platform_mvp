@@ -23,6 +23,12 @@ export const ASSISTANT_MODE_SUMMARY: Record<AssistantMode, string> = {
  * says that instead of «n8n responde». The stored value and every rule stay the same.
  */
 export const NO_N8N_MODE_LABEL = 'Sin bot: responde el equipo';
+/**
+ * saas-ES — who actually answers the business's customers, for the Dueño's words (src/assistant/
+ * switch.ts whoAnswers): 'bot' when an assistant replies automatically, 'team' when nobody does and
+ * the team answers from the Inbox.
+ */
+export type AnsweredBy = 'bot' | 'team';
 export const NO_N8N_MODE_SUMMARY = 'Este negocio no usa n8n: nadie contesta automáticamente. Su equipo responde desde el Inbox.';
 export function noN8nModeConsequence(clientName: string): string[] {
   return [
