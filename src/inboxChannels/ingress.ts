@@ -8,6 +8,8 @@ import { recordNativeAssistantDeliveryUsage } from '../db/repositories/nativeAss
 import { identityForJob, type NativeAssistantJobRow } from '../nativeAssistant/types.js';
 import { recordNativeEntry, recordUnknownAccount } from './entryLog.js';
 import { parseNativeReminderTap } from '../assistant/reminderTaps.js';
+import { recordTestSendDelivery } from '../connections/testDelivery.js';
+import { logger } from '../logger.js';
 import {
   parseMetaWebhookEvents,
   type MetaDeliveryStatus,
@@ -240,6 +242,13 @@ async function ingestStatus(e: MetaDeliveryStatus): Promise<IngestOutcome> {
       }
     }
   });
+  // saas-ES follow-up: a receipt of a connection TEST SEND is written on its log row (and a payment
+  // failure marks the connection's sending capacity). Best effort: never blocks the receipt.
+  try {
+    await recordTestSendDelivery({ tenantId: account.tenant_id, accountId: account.id, messageId: e.externalId, status: e.status, occurredAt: e.occurredAt, errorCode: e.errorCode ?? null });
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.name : 'unknown', accountId: account.id }, 'test-send receipt not recorded');
+  }
   await recordEvent(account, `status:${e.externalId}:${e.status}`, 'status', e.occurredAt);
   return 'processed';
 }

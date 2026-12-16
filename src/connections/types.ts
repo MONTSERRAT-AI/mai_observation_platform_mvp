@@ -81,6 +81,58 @@ export function ownerAttention(code: string | null | undefined): OwnerAttention 
   return { title: 'Tu WhatsApp dejó de funcionar con MAI', what: 'Encontramos un problema en la conexión con Meta.', impact: IMPACT };
 }
 
+/**
+ * saas-ES follow-up — what blocks the messages the business STARTS (Meta's health_status), for the
+ * Dueño: what happened, what it means, and the steps to fix it themselves. Only the two blocking
+ * capacities get a notice; «limitada» (e.g. business not verified) still sends, so the Dueño sees nothing.
+ */
+export interface OwnerSendNotice {
+  kind: 'payment_method' | 'blocked';
+  title: string;
+  what: string;
+  steps: string[];
+  impact: string;
+  /** true: the Dueño can fix it and press «Ya lo agregué» to re-check now. */
+  selfService: boolean;
+}
+
+/** Staff words for a stored sending capacity (the Dueño's words: ownerSendNotice). */
+export const SEND_CAPACITY_STAFF: Record<'payment_method' | 'blocked' | 'limited', string> = {
+  payment_method: 'Meta bloquea los mensajes que inicia el negocio (plantillas: recordatorios, la prueba): la cuenta no tiene un método de pago válido. Las respuestas a quien escribe sí salen.',
+  blocked: 'Meta bloquea los mensajes que inicia el negocio desde esta cuenta. Revisa los avisos de la cuenta en el Administrador de WhatsApp.',
+  limited: 'Meta limita los envíos de esta cuenta (por ejemplo, el negocio no está verificado). Sí puede enviar.',
+};
+
+const SEND_IMPACT = 'Mientras tanto, MAI sí puede responder a los clientes que te escriban. Lo que no sale son los mensajes que inicia tu negocio, como los recordatorios de citas.';
+
+export function ownerSendNotice(code: string | null | undefined): OwnerSendNotice | null {
+  if (code === 'payment_method') {
+    return {
+      kind: 'payment_method',
+      title: 'Falta un método de pago en tu cuenta de WhatsApp',
+      what: 'Meta no deja que tu número inicie conversaciones hasta que tu cuenta de WhatsApp tenga un método de pago.',
+      steps: [
+        'Entra a business.facebook.com con la cuenta de Facebook con la que conectaste tu WhatsApp y abre el Administrador de WhatsApp.',
+        'Abre Configuración de pagos y pulsa Agregar método de pago. Agrega una tarjeta a nombre de tu negocio.',
+        'Vuelve aquí y pulsa «Ya lo agregué».',
+      ],
+      impact: SEND_IMPACT,
+      selfService: true,
+    };
+  }
+  if (code === 'blocked') {
+    return {
+      kind: 'blocked',
+      title: 'WhatsApp no deja que tu número inicie conversaciones',
+      what: 'Meta puso un aviso en tu cuenta de WhatsApp que frena los mensajes que inicia tu negocio.',
+      steps: ['Escríbele al equipo de MAI: revisamos el aviso contigo y te decimos qué hacer.'],
+      impact: SEND_IMPACT,
+      selfService: false,
+    };
+  }
+  return null;
+}
+
 export interface OwnerConnectionDTO {
   id: string;
   phase: OwnerPhase;
@@ -93,6 +145,8 @@ export interface OwnerConnectionDTO {
   /** saas-ES, phase «setting_up» only: what is left. 'test_send' = checks passed, the Dueño (or MAI)
    *  sends a test and answers «¿Te llegó?»; 'mai_activation' = it can send, MAI switches the bot on. */
   nextStep: 'test_send' | 'mai_activation' | null;
+  /** saas-ES follow-up: Meta blocks the messages the business starts (payment method, or another notice). */
+  sendNotice: OwnerSendNotice | null;
 }
 
 export interface ConnectionLogDTO {
@@ -127,6 +181,8 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   lastRun: ConnectionLogDTO[];
   recent: ConnectionLogDTO[];
   sendableTemplates: { name: string; language: string }[];
+  /** saas-ES follow-up: Meta's sending capacity as last read (null code = can send), with Meta's errors. */
+  sendCapacity: { code: 'payment_method' | 'blocked' | 'limited' | null; errors: { entity: string; code: number | null; description: string | null }[]; checkedAt: string | null } | null;
 }
 
 /** saas-ES — what the owner's «Conectar WhatsApp» needs to open Meta's window. Public values only. */
@@ -184,6 +240,10 @@ export const CHECK_FIX: Record<string, string> = {
   number_blocked: 'Revisa la calidad del número en el Administrador de WhatsApp.',
   account_locked: 'Revisa los avisos de la cuenta en el panel de Meta.',
   not_received: 'Si era texto, prueba con una plantilla.',
+  payment_method: 'El negocio agrega un método de pago en el Administrador de WhatsApp (Configuración de pagos). Mientras tanto, prueba con texto a un teléfono que le haya escrito al número.',
+  delivery_failed: 'Prueba con otro teléfono. Si se repite, revisa los avisos de la cuenta en el Administrador de WhatsApp.',
+  meta_held_back: 'Espera antes de volver a probar con ese teléfono, o prueba con otro.',
+  recipient_opted_out: 'Prueba con otro teléfono.',
   unknown_outcome: 'Mira el teléfono antes de volver a probar, para no enviar dos veces.',
 };
 
