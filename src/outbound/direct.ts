@@ -2,7 +2,7 @@ import { query } from '../db/client.js';
 import { listSendableWhatsappAccounts, type SendableAccount } from '../db/repositories/inboxChannels.js';
 import { getAssistantMode } from '../assistant/mode.js';
 import { getChannelCredentials } from '../inboxChannels/credentials.js';
-import { appSecretProof, readMetaConfiguration } from '../inboxChannels/meta.js';
+import { appSecretProof, readMetaBaseConfiguration } from '../inboxChannels/meta.js';
 import { engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedError, STAGING_BLOCKED_MESSAGE } from '../egress.js';
 import { utcToZonedParts } from '../scheduling/timezone.js';
 import { logger } from '../logger.js';
@@ -84,7 +84,9 @@ export type ReminderTransport =
 
 export async function resolveReminderTransport(tenantId: string, clientId: string): Promise<ReminderTransport> {
   if ((await getAssistantMode(tenantId, clientId)) !== 'mai') return { kind: 'webhook', reason: 'n8n_answers' };
-  if (!readMetaConfiguration()) {
+  // The base Meta configuration (app id/secret, verify token, Graph version), like the engine's sender:
+  // the Worker sends on an existing connection and needs nothing from Embedded Signup.
+  if (!readMetaBaseConfiguration()) {
     logger.warn({ clientId }, 'reminders: client on «mai» but this process has no Meta configuration; sent through the webhook');
     return { kind: 'webhook', reason: 'meta_not_configured' };
   }
@@ -162,7 +164,7 @@ export async function sendReminderToMeta(
 ): Promise<DirectOutcome> {
   const env = opts.env ?? process.env;
   const fail = (error: string): DirectOutcome => ({ kind: 'failed', statusCode: null, error, excerpt: null });
-  const [credentials, config] = [await getChannelCredentials(input.tenantId, input.clientId, input.account.id), readMetaConfiguration(env)];
+  const [credentials, config] = [await getChannelCredentials(input.tenantId, input.clientId, input.account.id, () => readMetaBaseConfiguration(env)), readMetaBaseConfiguration(env)];
   if (!credentials || !config) return fail('La conexión de WhatsApp ya no está lista para enviar. No se envió.');
   const recipient = messageRecipient(input.message);
   if (!recipient) return fail('El recordatorio no tiene destinatario. No se envió.');
