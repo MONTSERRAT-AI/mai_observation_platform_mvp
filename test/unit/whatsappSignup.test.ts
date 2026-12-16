@@ -206,6 +206,14 @@ describe('source contracts', () => {
       assert.ok(!/n8n/i.test(s), `${p} mentions n8n in code`);
     }
   });
+  test('the signup flow\'s only log line is the staging-block note: three ids, nothing else', () => {
+    const s = code('src/connections/signupStagingNote.ts');
+    assert.equal([...s.matchAll(/(logger|console)\.\w+\(/g)].length, 1);
+    assert.match(s, /logger\.warn\(\{ event: 'signup_staging_blocked', clientId, wabaId, phoneNumberId \},/);
+    assert.match(s, /export function noteStagingBlocked\(clientId: string, wabaId: string, phoneNumberId: string\): void/);
+    assert.ok(!/code|state|token|secret/i.test(s.replace(/STAGING_META_PHONE_ALLOW/g, '')), 'never the code, the state or a token');
+    assert.match(code('src/connections/signup.ts'), /if \(r\.outcome === 'staging_blocked'\) noteStagingBlocked\(input\.clientId, input\.wabaId, input\.phoneNumberId\);/);
+  });
   test('every signup route goes through the owner-only gate', () => {
     for (const p of ROUTES) assert.match(read(p), /withSignupAccess\(req, clientId,/, p);
     const gate = read('web/lib/whatsappConnectionAccess.ts');

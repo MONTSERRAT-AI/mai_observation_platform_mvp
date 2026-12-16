@@ -9,6 +9,7 @@ import { beginWhatsappSignup, completeWhatsappSignup, sealSignupState, SIGNUP_SE
 import { FINISH_COPY } from '../../src/connections/signupFinish.js';
 import { decrypt } from '../../src/crypto.js';
 import { runEntryWatcherOnce } from '../../src/watcher/entryWatcher.js';
+import { logger } from '../../src/logger.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from './fixtures.js';
 
 /**
@@ -608,9 +609,22 @@ test('an account MAI\'s app already routes somewhere else is refused; no known M
 test('staging: a number outside STAGING_META_PHONE_ALLOW is blocked before ANY call to Meta', async () => {
   setEnv({ MAI_ENV: 'staging', STAGING_META_PHONE_ALLOW: '1079483095237963' });
   const c = await newClient();
-  const r = await signup(c, newBusiness());
+  const b = newBusiness();
+  const warn = mock.method(logger, 'warn');
+  let r;
+  try {
+    r = await signup(c, b);
+  } finally {
+    warn.mock.restore();
+  }
   assert.equal(!r.ok && r.code, 'staging_blocked');
   assert.deepEqual(meta.calls, []);
+  // Nothing else records which number it was: Web's log says it, ids only, so MAI staff can add it
+  // to the allow list and the owner repeats the signup with the same account and number.
+  const notes = warn.mock.calls.map((x) => x.arguments[0] as Record<string, unknown>).filter((o) => o?.event === 'signup_staging_blocked');
+  assert.deepEqual(notes, [{ event: 'signup_staging_blocked', clientId: c, wabaId: b.waba, phoneNumberId: b.phone }]);
+  const logged = JSON.stringify(warn.mock.calls.map((x) => x.arguments));
+  assert.ok(!logged.includes('AQ-one-time-code') && !logged.includes('state'), 'never the code or the session state');
 });
 
 test('two finishes of the same business at once: one runs, the other is told to wait', async () => {
