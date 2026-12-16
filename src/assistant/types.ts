@@ -54,7 +54,7 @@ export function assistantModeConsequence(to: AssistantMode, clientName: string):
         'Contesta el motor de MAI, por la conexión de WhatsApp de este cliente.',
         'Las conversaciones que atiende una persona siguen igual: el modo de cada conversación no cambia.',
         'Para volver atrás, cambia a «n8n responde». Es inmediato.',
-        'Hoy el motor todavía no envía respuestas (llega en la pieza 3.4). Por eso solo se puede activar para el cliente de prueba de MAI en staging, que mientras tanto se queda sin respuesta del bot.',
+        'Solo se puede activar para los negocios que el equipo de MAI habilitó en el servidor (en staging, solo el cliente de prueba de MAI).',
       ];
   }
 }
