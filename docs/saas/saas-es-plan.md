@@ -205,3 +205,9 @@ Dos incógnitas de Meta que se comprueban en el punto B; las dos fallan del lado
    - cualquier `failed` 131042 de la conexión marca también la capacidad `payment_method`.
 
    «Entregado» se guarda, pero no confirma la prueba solo: la confirmación sigue siendo del Dueño o del equipo.
+
+**Seguimiento (2026-12-16), PR `saas/es-signup-payment-notice`:**
+- Antes de abrir la ventana de Meta, la tarjeta del alta dice: «Cuando Meta te pida un método de pago, agrégalo ahí mismo». Explica que sin él no salen los recordatorios de citas. Ya no dice «puedes agregarlo al terminar».
+- **Enlace directo a pagos: no se agregó.** Meta no documenta ningún enlace a la página de pagos con el id de la cuenta (`waba_id`/`asset_id`). Solo hay rutas de Billing Hub sin id, citadas por proveedores y no por Meta. Por eso se quedan los pasos escritos.
+- Desde el cambio de modelo de cuentas, la facturación de Meta vive en la «cuenta de mensajería» (el mismo id de la WABA). Conviene que Santiago confirme los nombres de los menús de los pasos.
+- La respuesta desde el Inbox en el sandbox falló con **131031** («cuenta bloqueada»), no con 131042 (pago). Meta mostraba la WABA ACTIVE y solo el bloqueo por pago en `health_status`. La prueba de envío pasa a «MAI Piloto», con método de pago.

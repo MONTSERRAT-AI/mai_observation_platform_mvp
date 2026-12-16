@@ -66,10 +66,17 @@ const SIGNUP_NEEDS = [
     why: "Si todavía no tienes un negocio en Meta, la misma ventana te deja crearlo.",
   },
   {
-    title: "Un método de pago en Meta",
-    why: "Meta cobra los recordatorios que MAI envía a tus clientes. Puedes agregarlo al terminar.",
+    title: "Una tarjeta para el método de pago",
+    why: "Meta cobra los recordatorios que MAI envía a tus clientes, y te pide la tarjeta en la misma ventana.",
   },
 ] as const;
+
+/** saas-ES follow-up: said right before Meta's window opens, because the window lets the Dueño skip
+ *  it — and without it Meta blocks the reminders (the staging sandbox, 2026-12-16). */
+export const SIGNUP_PAYMENT_NOTE = {
+  title: "Cuando Meta te pida un método de pago, agrégalo ahí mismo",
+  text: "No lo omitas: sin un método de pago, WhatsApp no deja enviar los recordatorios de citas a tus clientes.",
+} as const;
 
 function SignupCard({ clientId, signup, support }: { clientId: string; signup: SignupLaunchDTO; support: string | null }) {
   return (
@@ -95,6 +102,14 @@ function SignupCard({ clientId, signup, support }: { clientId: string; signup: S
             </li>
           ))}
         </ul>
+      </div>
+
+      <div className="flex gap-3 rounded-sch-control border border-line px-4 py-3" data-testid="wa-signup-payment-note">
+        <span aria-hidden className="mt-[0.4rem] size-2 shrink-0 rounded-full bg-warn" />
+        <div className="min-w-0">
+          <p className="text-[0.875rem] font-semibold text-foreground">{SIGNUP_PAYMENT_NOTE.title}</p>
+          <p className="mt-0.5 max-w-prose text-[0.8125rem] text-muted">{SIGNUP_PAYMENT_NOTE.text}</p>
+        </div>
       </div>
 
       <div data-slot="embedded-signup">

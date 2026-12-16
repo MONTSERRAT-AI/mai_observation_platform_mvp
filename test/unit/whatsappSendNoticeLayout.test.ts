@@ -70,3 +70,24 @@ for (const theme of ['light', 'dark'] as const) {
     assert.ok(r.help.left >= r.cardRight, 'help panel to the right of the card');
   });
 }
+
+// The signup card: the payment note sits right above «Conectar WhatsApp», inside the card, on a phone.
+const LAUNCH = { appId: '1308753707747423', configId: '1465903522188679', graphVersion: 'v25.0', extras: { version: 'v4', setup: {}, sessionInfoVersion: '3' } } as const;
+const SIGNUP_MEASURE = `
+  const root = document.getElementById('frame');
+  const card = document.querySelector('[data-testid="wa-owner-card"]');
+  const note = document.querySelector('[data-testid="wa-signup-payment-note"]');
+  const button = document.querySelector('[data-testid="wa-signup-button"]');
+  const c = card.getBoundingClientRect(), n = note.getBoundingClientRect(), b = button.getBoundingClientRect();
+  return { sideways: root.scrollWidth - root.clientWidth, inside: n.left >= c.left && n.right <= c.right, above: n.bottom <= b.top, gap: b.top - n.bottom };
+`;
+for (const theme of ['light', 'dark'] as const) {
+  test(`signup card on a 390 px phone (${theme}): the payment note right above the button`, { skip }, async () => {
+    const body = renderToStaticMarkup(h('div', { id: 'frame', className: 'overflow-auto px-4 py-4', style: { width: 390 } },
+      h(OwnerConnectionView, { clientId: '22222222-2222-4222-8222-222222222222', signup: LAUNCH, connections: [], support: '573001234567', inboxHref: null, timeZone: 'America/Bogota' })));
+    const r = await measureInChrome<{ sideways: number; inside: boolean; above: boolean; gap: number }>(chrome!, { body, measure: SIGNUP_MEASURE, width: 500, height: 1500, theme, screenshot: SHOTS ? join(SHOTS, `alta-aviso-pago-celular-${theme}.png`) : undefined });
+    assert.ok(r.sideways <= 0);
+    assert.ok(r.inside);
+    assert.ok(r.above && r.gap < 60, `note ${r.gap}px above the button`);
+  });
+}
