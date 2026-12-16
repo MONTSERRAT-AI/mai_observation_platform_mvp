@@ -14,6 +14,7 @@ import {
 import { createConnectionGraph } from './graph.js';
 import { signupOffer } from './signup.js';
 import { promoteToConnected } from './connectedRule.js';
+import { phoneWroteInLast24Hours } from '../db/repositories/inboxChannels.js';
 import {
   CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, ownerSendNotice, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
   type ConnectionStatus, type OwnerConnectionDTO, type StaffConnectionDTO,
@@ -328,12 +329,14 @@ export interface TestSendRequest {
   fetcher?: typeof fetch;
 }
 export type TestSendResult =
-  | { ok: true; outcome: 'accepted' | 'rejected' | 'unknown'; logId: string; reason: string; connection: StaffConnectionDTO | OwnerConnectionDTO }
+  | { ok: true; outcome: 'accepted' | 'rejected' | 'unknown' | 'needs_hello'; logId: string; reason: string; connection: StaffConnectionDTO | OwnerConnectionDTO }
   | ConnectionError;
 
 /** The Dueño's words for a test send (never a Meta code or a staff fix). */
 export const OWNER_TEST_COPY = {
   accepted: 'Enviamos el mensaje de prueba. Mira tu WhatsApp: ¿te llegó?',
+  /** Said BEFORE sending: no approved template and that phone has not written in 24 h, so text cannot reach it. */
+  needsHello: 'Primero escríbele "hola" a tu número desde este celular, y después pulsa Enviar prueba',
   windowClosed: 'Primero escríbele «hola» a tu número de WhatsApp del negocio desde ese celular y vuelve a probar.',
   unknown: 'No sabemos si el mensaje salió. Mira tu celular antes de volver a probar.',
   rejected: 'No se pudo enviar la prueba a ese teléfono. Prueba con otro celular o escríbele al equipo de MAI.',
@@ -396,6 +399,19 @@ export async function sendConnectionTest(input: TestSendRequest, env: NodeJS.Pro
     const t = blocked ? null : await graph.get(`${u.row.waba_id}/message_templates`, { fields: 'name,status,language,category,components', limit: '200' });
     const pick = (t?.ok && Array.isArray(t.body.data) ? (t.body.data as Record<string, unknown>[]) : []).find(isSendableTemplate);
     input = pick ? { ...input, kind: 'template', templateName: pick.name, templateLanguage: pick.language } : { ...input, kind: 'text' };
+    // saas-ES («MAI Piloto», 2026-12-16): a text only reaches a phone that wrote to the number in the
+    // last 24 hours (Meta 131047). Without an approved template and without that message, nothing is
+    // sent: the Dueño is told to write «hola» first, before a test that can only fail.
+    if (!pick && !(await phoneWroteInLast24Hours(u.row.tenant_id, u.row.client_id, u.row.id, to))) {
+      const logId = await insertConnectionLog({
+        tenantId: input.tenantId, clientId: input.clientId, accountId: u.row.id, runId: randomUUID(), source: 'test_send', step: 6,
+        ok: false, code: 'needs_hello',
+        reason: `No se envió: ${maskRecipient(to)} no le ha escrito al número en las últimas 24 horas y la cuenta no tiene plantillas aprobadas sin datos. Se le pidió al Dueño escribir «hola» primero.`,
+        detail: { recipient: maskRecipient(to), kind: 'text', by: 'owner' }, actorUserId: input.actorUserId,
+      });
+      const fresh = (await getClientConnection(input.tenantId, input.clientId, u.row.id))!;
+      return { ok: true, outcome: 'needs_hello', logId, reason: OWNER_TEST_COPY.needsHello, connection: await dtoFor(fresh, input.viewer) };
+    }
   }
 
   let template: { name: string; language: string } | null = null;

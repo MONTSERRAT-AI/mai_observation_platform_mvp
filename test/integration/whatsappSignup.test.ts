@@ -10,7 +10,7 @@ import { FINISH_COPY } from '../../src/connections/signupFinish.js';
 import { decrypt } from '../../src/crypto.js';
 import { runEntryWatcherOnce } from '../../src/watcher/entryWatcher.js';
 import { logger } from '../../src/logger.js';
-import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from './fixtures.js';
+import { cleanupTenant, closeDb, seedMember, seedRecentInbound, seedScenario, type Scenario } from './fixtures.js';
 
 /**
  * saas-ES — «Conectar WhatsApp» end to end, through the real route handlers and the DB, with Meta
@@ -378,6 +378,18 @@ test('happy path: routed to MAI before the number is registered, then checked; t
   assert.deepEqual((await watch()).map((f) => f.status), ['ok', 'ok']);
   await query(`DELETE FROM ops_alerts WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
   await query(`DELETE FROM entry_watch_state WHERE account_id=$1`, [row.id]);
+
+  // saas-ES: no approved template and that phone never wrote → nothing is sent; the Dueño is told to
+  // write «hola» first (a text would only fail with Meta's 131047).
+  const sendsBefore = meta.calls.filter((c) => c.endsWith('/messages')).length;
+  const early = await call(R.testSend.POST, 'POST', clientId, { account_id: row.id, to: '573001234567' });
+  assert.equal(early.status, 200, early.text);
+  assert.equal(early.body.outcome, 'needs_hello');
+  assert.equal(early.body.reason, 'Primero escríbele "hola" a tu número desde este celular, y después pulsa Enviar prueba');
+  assert.equal(meta.calls.filter((c) => c.endsWith('/messages')).length, sendsBefore, 'nothing reached Meta');
+  const note = (await query<{ code: string; ok: boolean }>(`SELECT code, ok FROM inbox_channel_connection_log WHERE id=$1`, [early.body.log_id])).rows[0];
+  assert.deepEqual(note, { code: 'needs_hello', ok: false }, 'MAI staff see it in the history');
+  await seedRecentInbound(s.tenantId, clientId, row.id, '573001234567'); // the Dueño writes «hola»
 
   // The Dueño's test send (MAI chooses the message) and «¿Te llegó?».
   const sent = await call(R.testSend.POST, 'POST', clientId, { account_id: row.id, to: '573001234567', kind: 'whatever' });

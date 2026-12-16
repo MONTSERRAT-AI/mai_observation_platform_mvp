@@ -307,3 +307,17 @@ test('setting up without a bot: no «MAI empieza a atender»', async () => {
   assert.match(text, /llegan al Inbox de MAI/);
   assert.ok(!/MAI empieza a atender/.test(text));
 });
+
+test('no template and that phone never wrote: the Dueño is told to write «hola» first; no «¿Te llegó?»', async () => {
+  const HELLO = 'Primero escríbele "hola" a tu número desde este celular, y después pulsa Enviar prueba';
+  d.stubFetch((c) => (c.url.endsWith('/test-send') ? { body: { outcome: 'needs_hello', log_id: '99999999-9999-4999-8999-999999999999', reason: HELLO, connection: conn() } } : undefined));
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn()] }));
+  await d.type(host.querySelector('[data-testid="wa-owner-test-to"]'), '573001234567');
+  await d.click(d.getButton('Enviar prueba', host));
+  await d.flush(3);
+  const msg = host.querySelector('[data-testid="wa-owner-test-notice"]');
+  assert.equal(d.textOf(msg), HELLO);
+  assert.equal(msg!.getAttribute('data-tone'), 'info', 'a next step, not a failure');
+  assert.equal(host.querySelector('[data-testid="wa-owner-confirm"]'), null, 'nothing was sent, so nothing to confirm');
+  assert.ok(host.querySelector('[data-testid="wa-owner-test-send"]'), '«Enviar prueba» stays for after the «hola»');
+});
