@@ -39,7 +39,7 @@ export function deliveryHeadline(d: DeliveryView, display: DeliveryDisplay): str
   const problem = () => testProblem({ last_status_code: d.last_status_code, last_error: d.last_error ?? "No pudimos hacerla llegar." });
   switch (display) {
     case "succeeded":
-      return "Llegó bien. Tu automatización respondió OK.";
+      return d.transport === "meta" ? "Llegó bien. MAI lo envió directo por WhatsApp y Meta lo confirmó." : "Llegó bien. Tu automatización respondió OK.";
     case "failed":
       return `No llegó. ${problem()}`;
     case "expired":
@@ -48,6 +48,9 @@ export function deliveryHeadline(d: DeliveryView, display: DeliveryDisplay): str
       return `Venció: dejamos de intentar después de 24 horas. ${d.attempt_count > 0 ? problem() : "Nunca se pudo enviar."}`;
     case "cancelled":
       return d.last_error ? `No se envió: ${d.last_error}` : "Se canceló antes de enviarse.";
+    case "unconfirmed":
+      // saas-4A-4: MAI sent it straight to Meta and never got a confirmation; it is never resent automatically.
+      return d.last_error ?? "Sin confirmar: Meta no confirmó el envío. No se reenvía solo; revisa el chat antes de reenviarlo.";
     case "queued":
       return "En cola: se enviará en un momento.";
     case "sending":

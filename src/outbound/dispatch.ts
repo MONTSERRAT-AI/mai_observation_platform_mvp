@@ -20,6 +20,10 @@ import { signatureHeader } from './signing.js';
 import { pinnedTransport, type Transport } from './transport.js';
 import { URL_POLICY_MESSAGE, resolveOutboundUrl, systemLookup, type Lookup } from './urlPolicy.js';
 import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
+import { raiseAlertSafely } from '../alerts/store.js';
+import { publicId } from './constants.js';
+import { UNCONFIRMED_INTERRUPTED, deliveryTimeZone, humanizeMessageTimes, resolveReminderTransport, sendReminderToMeta, type DirectOutcome } from './direct.js';
+import type { SendableAccount } from '../db/repositories/inboxChannels.js';
 
 /**
  * DISPATCH — send due deliveries. Safe with any number of worker instances:
@@ -40,6 +44,14 @@ import { STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
  *     and connect to the pinned IP; sign; POST; record the attempt + the outcome + the
  *     destination's failure streak (auto-pause) in one short transaction.
  *
+ * saas-4A-4 — DIRECT REMINDERS: a delivery carrying a WhatsApp message (`data.whatsapp.message`) of a
+ * client on «mai» with a WhatsApp connection goes straight to Meta (direct.ts) instead of the webhook;
+ * every other delivery is untouched. The attempt is marked `transport = 'meta'` BEFORE the call, so a
+ * direct attempt interrupted mid-send is never sent again: recovery makes it 'unconfirmed' («Sin
+ * confirmar», terminal) instead of 'pending'. Direct outcomes never touch the destination's failure
+ * streak (that streak is the webhook's health). A reminder that ends failed or unconfirmed — either
+ * route — raises `reminder_failed` (no customer text in the alert).
+ *
  * Payload: an EVENT delivery's exact body is the stored envelope (built at fan-out). A SCHEDULED
  * delivery (occurrence_key set, hooks-3) is rebuilt from live data right before EVERY attempt
  * (scheduled.ts): if the occurrence is no longer valid (cancelled, moved, gone) it is cancelled with
@@ -54,6 +66,8 @@ export interface DispatchDeps {
   random: () => number;
   /** hooks-3: extra `data` for a scheduled payload (the WhatsApp message). */
   decorate?: DataDecorator;
+  /** saas-4A-4, tests only: replaces the network for a direct Meta send (after the egress decision). */
+  metaFetch?: typeof fetch;
 }
 
 export const defaultDispatchDeps = (): DispatchDeps => ({
@@ -79,10 +93,12 @@ export interface ClaimedDelivery {
   entity_type: string | null;
   entity_id: string | null;
   fire_at: Date | null;
+  /** saas-4A-4: 'meta' while/after a direct attempt; NULL = the webhook. */
+  transport: 'meta' | null;
 }
 
 export const CLAIM_COLS = `id, tenant_id, client_id, destination_id, trigger_id, is_test, attempt_count, payload, sending_started_at,
-  occurrence_key, entity_type, entity_id, fire_at`;
+  occurrence_key, entity_type, entity_id, fire_at, transport`;
 const LOOKUP_TIMEOUT_MS = 5_000;
 
 export interface DispatchResult {
@@ -107,13 +123,18 @@ export async function waitForInFlight(): Promise<void> {
 async function recoverStuck(tenantScope: string | undefined): Promise<number> {
   const params: unknown[] = [STUCK_SENDING_MS];
   const scope = tenantScope ? (params.push(tenantScope), 'AND tenant_id = $2') : '';
-  const r = await query<{ id: string; tenant_id: string; client_id: string; attempt_count: number }>(
+  // saas-4A-4: a DIRECT attempt (transport 'meta') may already have reached the customer → never
+  // back to pending: 'unconfirmed', terminal, with an alert.
+  params.push(UNCONFIRMED_INTERRUPTED);
+  const unconfirmedParam = `$${params.length}`;
+  const r = await query<{ id: string; tenant_id: string; client_id: string; attempt_count: number; trigger_id: string | null; status: string }>(
     `UPDATE outbound_deliveries
-        SET status = CASE WHEN is_test THEN 'failed' ELSE 'pending' END,
+        SET status = CASE WHEN is_test THEN 'failed' WHEN transport = 'meta' THEN 'unconfirmed' ELSE 'pending' END,
             next_attempt_at = now(), sending_started_at = NULL,
-            last_error = 'El envío se interrumpió; se reintentará.', updated_at = now()
+            last_error = CASE WHEN transport = 'meta' AND NOT is_test THEN ${unconfirmedParam} ELSE 'El envío se interrumpió; se reintentará.' END,
+            updated_at = now()
       WHERE status = 'sending' AND sending_started_at < now() - ($1::bigint * interval '1 millisecond') ${scope}
-      RETURNING id, tenant_id, client_id, attempt_count`,
+      RETURNING id, tenant_id, client_id, attempt_count, trigger_id, status`,
     params,
   );
   for (const d of r.rows) {
@@ -122,6 +143,9 @@ async function recoverStuck(tenantScope: string | undefined): Promise<number> {
        VALUES ($1, $2, $3, $4, now(), 'interrupted') ON CONFLICT (delivery_id, attempt_number) DO NOTHING`,
       [d.tenant_id, d.client_id, d.id, Math.max(d.attempt_count, 1)],
     );
+    if (d.status === 'unconfirmed') {
+      await alertReminderFailed({ tenant_id: d.tenant_id, client_id: d.client_id, id: d.id, trigger_id: d.trigger_id }, { route: 'meta', status: 'unconfirmed', statusCode: null, error: UNCONFIRMED_INTERRUPTED });
+    }
   }
   return r.rowCount ?? 0;
 }
@@ -252,6 +276,18 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
     await query(`UPDATE outbound_deliveries SET payload = $2, updated_at = now() WHERE id = $1 AND status = 'sending'`, [d.id, JSON.stringify(built.payload)]);
   }
 
+  // saas-4A-4: a reminder (WhatsApp message) of a client on «mai» with a connection goes straight to Meta.
+  const waMessage = whatsappMessageOf(d.payload);
+  if (waMessage && !d.is_test) {
+    const route = await resolveReminderTransport(d.tenant_id, d.client_id);
+    if (route.kind === 'meta') return deliverDirect(deps, d, route.account, waMessage);
+    if (d.transport === 'meta') {
+      // An earlier attempt went direct; this one goes through the webhook (the client is back on n8n).
+      await query(`UPDATE outbound_deliveries SET transport = NULL, updated_at = now() WHERE id = $1 AND status = 'sending'`, [d.id]);
+      d = { ...d, transport: null };
+    }
+  }
+
   if (!d.payload) {
     outcome = { kind: 'fail', statusCode: null, error: 'La entrega no tiene contenido para enviar.', excerpt: null };
   } else if (!checkEgress(row.url, 'outbound_webhook', { method: 'POST' })) {
@@ -301,16 +337,92 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
   if (applied && outcome.kind === 'success' && !d.is_test && outcome.externalId) {
     await recordSentWhatsapp(d, outcome.externalId);
   }
+  // saas-4A-4: a reminder that ends failed through the webhook raises the alert too.
+  if (applied && outcome.kind === 'fail' && !d.is_test && waMessage) {
+    await alertReminderFailed(d, { route: 'webhook', status: 'failed', statusCode: outcome.statusCode, error: outcome.error });
+  }
   return { outcome, latencyMs };
 }
 
+/** The Cloud API message a delivery carries (`data.whatsapp.message`), or null. */
+function whatsappMessageOf(payload: Record<string, unknown> | null): Record<string, unknown> | null {
+  const data = payload?.data as Record<string, unknown> | undefined;
+  const wa = data?.whatsapp as Record<string, unknown> | undefined;
+  const m = wa?.message;
+  return m && typeof m === 'object' && !Array.isArray(m) ? (m as Record<string, unknown>) : null;
+}
+
+/**
+ * saas-4A-4 — ONE direct attempt: mark → readable times → store the exact message → one Graph POST →
+ * record. A `retry` follows MAI's schedule; `unconfirmed` and `failed` are terminal.
+ */
+async function deliverDirect(deps: DispatchDeps, d: ClaimedDelivery, account: SendableAccount, message: Record<string, unknown>): Promise<AttemptReport> {
+  const startedAt = deps.now();
+  // The mark is committed BEFORE the call: if this worker dies during it, recovery never resends.
+  const mark = await query(`UPDATE outbound_deliveries SET transport = 'meta', updated_at = now() WHERE id = $1 AND status = 'sending' RETURNING id`, [d.id]);
+  if (!mark.rowCount) return { outcome: { kind: 'fail', statusCode: null, error: 'La entrega ya no estaba en envío.', excerpt: null }, latencyMs: null };
+  const sent = humanizeMessageTimes(message, await deliveryTimeZone(d));
+  const data = { ...((d.payload!.data as Record<string, unknown>) ?? {}) };
+  data.whatsapp = { ...((data.whatsapp as Record<string, unknown>) ?? {}), message: sent };
+  d = { ...d, transport: 'meta', payload: { ...d.payload!, data } };
+  await query(`UPDATE outbound_deliveries SET payload = $2, updated_at = now() WHERE id = $1 AND status = 'sending'`, [d.id, JSON.stringify(d.payload)]);
+
+  const t0 = Date.now();
+  const r: DirectOutcome = await sendReminderToMeta({ tenantId: d.tenant_id, clientId: d.client_id, account, message: sent }, { fetcher: deps.metaFetch });
+  const latencyMs = Date.now() - t0;
+  const outcome: AttemptOutcome =
+    r.kind === 'sent'
+      ? { kind: 'success', statusCode: r.statusCode, externalId: r.externalId, excerpt: r.excerpt }
+      : r.kind === 'retry'
+        ? { kind: 'retry', statusCode: r.statusCode, error: r.error, excerpt: r.excerpt, retryAfterMs: null }
+        : { kind: 'fail', statusCode: r.statusCode, error: r.error, excerpt: r.excerpt };
+  const applied = await recordOutcome(deps, d, startedAt, outcome, latencyMs, { direct: true, unconfirmed: r.kind === 'unconfirmed' });
+  if (!applied) return { outcome, latencyMs };
+  if (r.kind === 'sent') {
+    await recordSentWhatsapp(d, r.externalId, { accountId: account.id, namespace: account.thread_namespace ?? `inbox-channel:${account.id}` });
+  } else if (r.kind === 'failed' || r.kind === 'unconfirmed') {
+    await alertReminderFailed(d, { route: 'meta', status: r.kind, statusCode: r.statusCode, error: r.error });
+  }
+  return { outcome, latencyMs };
+}
+
+/** `reminder_failed`, once per client per cooldown (src/alerts/catalog.ts). Ids and reasons only. */
+async function alertReminderFailed(
+  d: Pick<ClaimedDelivery, 'tenant_id' | 'client_id' | 'id' | 'trigger_id'>,
+  x: { route: 'meta' | 'webhook'; status: 'failed' | 'unconfirmed'; statusCode: number | null; error: string },
+): Promise<void> {
+  // Staging's kill switch is a deliberate «not sent», not an incident.
+  if (x.error === STAGING_BLOCKED_MESSAGE) return;
+  await raiseAlertSafely({
+    kind: 'reminder_failed',
+    tenantId: d.tenant_id,
+    clientId: d.client_id,
+    subjectRef: 'reminders',
+    detail: {
+      route: x.route,
+      status: x.status,
+      status_code: x.statusCode,
+      reason: x.error.slice(0, 300),
+      delivery_id: publicId('dlv', d.id),
+      trigger_id: d.trigger_id ? publicId('trg', d.trigger_id) : null,
+    },
+  });
+}
+
 /** Returns whether this attempt's outcome was applied (false: the delivery was no longer `sending`). */
-async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: Date, outcome: AttemptOutcome, latencyMs: number | null): Promise<boolean> {
+async function recordOutcome(
+  deps: DispatchDeps,
+  d: ClaimedDelivery,
+  startedAt: Date,
+  outcome: AttemptOutcome,
+  latencyMs: number | null,
+  direct: { direct: boolean; unconfirmed: boolean } = { direct: false, unconfirmed: false },
+): Promise<boolean> {
   const now = deps.now();
   const error = outcome.kind === 'success' ? null : outcome.error;
   // A test never retries; everything else retries per the schedule (Retry-After wins on 429).
   const retry = outcome.kind === 'retry' && !d.is_test;
-  const status = outcome.kind === 'success' ? 'succeeded' : retry ? 'pending' : 'failed';
+  const status = outcome.kind === 'success' ? 'succeeded' : retry ? 'pending' : direct.unconfirmed ? 'unconfirmed' : 'failed';
   const nextAt = retry
     ? new Date(now.getTime() + Math.max(outcome.kind === 'retry' && outcome.retryAfterMs != null ? outcome.retryAfterMs : backoffMs(d.attempt_count, deps.random), 1000))
     : now;
@@ -332,6 +444,8 @@ async function recordOutcome(deps: DispatchDeps, d: ClaimedDelivery, startedAt: 
     // Recovered as stuck meanwhile (cannot happen within the 10 s timeout, but never double-count).
     if (upd.rowCount === 0) return false;
     if (d.is_test) return true;
+    // saas-4A-4: a direct attempt says nothing about the webhook destination's health.
+    if (direct.direct) return true;
 
     if (outcome.kind === 'success') {
       await c.query(

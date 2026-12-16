@@ -212,6 +212,19 @@ export async function listClientsWithCatalogCandidatesWithoutState(limit:number)
     LIMIT $1`,[limit]);
   return r.rows;
 }
+/**
+ * saas-4A-4 — the client's WhatsApp connections that may SEND (the same rule as getChannelCredentials
+ * in src/inboxChannels/credentials.ts; keep them in step). No token here.
+ */
+export interface SendableAccount{id:string;phone_number_id:string;thread_namespace:string|null}
+export async function listSendableWhatsappAccounts(tenantId:string,clientId:string):Promise<SendableAccount[]>{
+  const r=await query<SendableAccount>(`SELECT a.id,a.external_account_id AS phone_number_id,a.thread_namespace FROM inbox_channel_accounts a
+    WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.kind='whatsapp' AND a.transport='meta' AND a.state='connected'
+      AND a.last_verified_at IS NOT NULL AND a.webhook_verified_at IS NOT NULL AND a.waba_id IS NOT NULL
+      AND a.external_account_id IS NOT NULL AND a.access_token_encrypted IS NOT NULL
+    ORDER BY a.id`,[tenantId,clientId]);
+  return r.rows;
+}
 export async function getConversationRecipient(tenantId:string,clientId:string,conversationId:string,accountId:string):Promise<string|null>{
   const r=await query<{recipient_address:string}>(`SELECT recipient_address FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND conversation_id=$3 AND account_id=$4`,[tenantId,clientId,conversationId,accountId]);
   return r.rows[0]?.recipient_address??null;

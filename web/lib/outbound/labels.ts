@@ -253,13 +253,15 @@ export const DESTINATION_STATUS: Record<DestinationStatus, { label: string; tone
 
 /** What the owner sees for a delivery. `pending` splits three ways: first try queued, waiting for a
  *  retry, or parked because its destination is paused (never sent until resumed, then expires). */
-export type DeliveryDisplay = "succeeded" | "failed" | "expired" | "cancelled" | "queued" | "retrying" | "sending" | "on_hold";
+export type DeliveryDisplay = "succeeded" | "failed" | "expired" | "cancelled" | "unconfirmed" | "queued" | "retrying" | "sending" | "on_hold";
 
 export const DELIVERY_DISPLAY: Record<DeliveryDisplay, { label: string; tone: ChipToneKey }> = {
   succeeded: { label: "Exitosa", tone: "success" },
   failed: { label: "Fallida", tone: "error" },
   expired: { label: "Vencida", tone: "error" },
   cancelled: { label: "Cancelada", tone: "muted" },
+  // saas-4A-4: a direct reminder whose outcome Meta never confirmed (never resent automatically).
+  unconfirmed: { label: "Sin confirmar", tone: "warn" },
   queued: { label: "En cola", tone: "neutral" },
   retrying: { label: "Reintentando", tone: "warn" },
   sending: { label: "Enviando", tone: "neutral" },
@@ -275,6 +277,7 @@ export function deliveryDisplay(
     case "failed":
     case "expired":
     case "cancelled":
+    case "unconfirmed":
       return d.status;
     case "sending":
       // The claim bumps attempt_count, so sending/1 is the first try; sending/2+ is a retry in flight
@@ -293,6 +296,7 @@ export const DELIVERY_FILTERS = [
   { value: "retrying", label: "Reintentando" },
   { value: "expired", label: "Vencida" },
   { value: "cancelled", label: "Cancelada" },
+  { value: "unconfirmed", label: "Sin confirmar" },
   { value: "test", label: "Prueba" },
 ] as const;
 export type DeliveryFilterValue = (typeof DELIVERY_FILTERS)[number]["value"];
@@ -306,6 +310,7 @@ export function lastStatusWord(s: DeliveryStatus | null): string | null {
   if (s === "failed") return "Falló";
   if (s === "expired") return "Venció";
   if (s === "cancelled") return "Cancelada";
+  if (s === "unconfirmed") return "Sin confirmar";
   return "En curso";
 }
 
