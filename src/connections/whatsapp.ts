@@ -273,9 +273,20 @@ export async function runConnectionChecks(input: RunChecksInput, env: NodeJS.Pro
   const runId = randomUUID();
 
   if (run.passed) {
+    const wasOff = existing?.state === 'disconnected';
     const saved = await withTransaction(async (db) => {
       const row = await saveWhatsappConnection({ tenantId: input.tenantId, clientId: input.clientId, actorUserId: input.actorUserId, origin: 'manual', appId: config.appId, wabaId, phoneNumberId, token, facts: run.facts }, db);
-      if (row && row !== 'number_taken') await logRun(db, row, runId, run.results, input.actorUserId);
+      if (row && row !== 'number_taken') {
+        await logRun(db, row, runId, run.results, input.actorUserId);
+        // saas-C2-2: a passing run is what reactivates a deactivated connection («Reactivar»).
+        if (wasOff) {
+          await db.query(`UPDATE inbox_channel_accounts SET disconnected_at=NULL, updated_at=now() WHERE tenant_id=$1 AND client_id=$2 AND id=$3`, [row.tenant_id, row.client_id, row.id]);
+          await insertConnectionLog({
+            tenantId: row.tenant_id, clientId: row.client_id, accountId: row.id, runId, source: 'activation', step: null, ok: true,
+            code: 'reactivated', reason: 'Reactivada: las cinco comprobaciones salieron bien con el token guardado.', detail: { to: row.state }, actorUserId: input.actorUserId,
+          }, db);
+        }
+      }
       return row;
     });
     if (saved === null) return err('not_found', 'Este negocio no está disponible.');

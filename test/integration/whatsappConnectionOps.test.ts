@@ -5,6 +5,8 @@ import { resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, beforeEach, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
+import { decrypt } from '../../src/crypto.js';
+import { evaluatePrerequisites } from '../../src/assistant/switch.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from './fixtures.js';
 
 /**
@@ -12,6 +14,8 @@ import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from 
  * and the DB, with Meta faked at globalThis.fetch (as in whatsappConnection.test.ts):
  *  - C2-1 «Hilos de n8n»: only one of this client's n8n workflows; one connection per namespace;
  *    locked while the entry is moved to MAI; every change in the connection's history; staff only.
+ *  - C2-2 «Desactivar»: a reason; refused on «mai» or with the entry moved; nothing deleted; the
+ *    Dueño reads plain words; the switch cannot go to «mai»; «Reactivar» = a passing check run.
  */
 
 let CURRENT: { id: string; email: string } | null = null;
@@ -31,6 +35,7 @@ const R = {
   view: await import('../../web/app/api/whatsapp-connection/[clientId]/route.ts'),
   check: await import('../../web/app/api/whatsapp-connection/[clientId]/check/route.ts'),
   namespace: await import('../../web/app/api/whatsapp-connection/[clientId]/thread-namespace/route.ts'),
+  deactivate: await import('../../web/app/api/whatsapp-connection/[clientId]/deactivate/route.ts'),
 };
 
 // ── fake Meta ─────────────────────────────────────────────────────────────────────────────────
@@ -216,4 +221,87 @@ test('C2-1 is locked while the entry is moved to MAI, then clears back to the co
   const h = await history('namespace');
   assert.deepEqual(h.map((x) => x.code), ['namespace_set', 'namespace_cleared']);
   assert.deepEqual(h[1].detail, { from: WF, to: null, conversations: 0 });
+});
+
+// ── C2-2: «Desactivar» without deleting ──────────────────────────────────────────────────────
+
+const setMode = async (mode: string | null) => {
+  if (mode === null) await query(`DELETE FROM client_assistant_settings WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, s.clientId]);
+  else await query(`INSERT INTO client_assistant_settings (tenant_id, client_id, mode, updated_at) VALUES ($1,$2,$3,now())
+    ON CONFLICT (client_id) DO UPDATE SET mode=EXCLUDED.mode`, [s.tenantId, s.clientId, mode]);
+};
+
+test('C2-2 only MAI staff, a reason is required, and nothing changes on a refusal', async () => {
+  asUser(who.owner);
+  assert.equal((await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: 'x' })).status, 404);
+  asUser(who.agency);
+  assert.equal((await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: 'x' }, { crossSite: true })).status, 403);
+  const noReason = await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: '  ' });
+  assert.deepEqual([noReason.status, noReason.body.code], [422, 'reason_required']);
+  assert.notEqual((await row()).state, 'disconnected');
+});
+
+test('C2-2 refused while the client is on «mai» and while the entry is moved to MAI', async () => {
+  await setMode('mai');
+  try {
+    const r = await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: 'prueba' });
+    assert.deepEqual([r.status, r.body.code], [422, 'assistant_on_mai']);
+  } finally {
+    await setMode(null);
+  }
+  await query(`UPDATE inbox_channel_accounts SET webhook_route='phone_override', webhook_override_set_at=now() WHERE id=$1`, [accountId]);
+  try {
+    const r = await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: 'prueba' });
+    assert.deepEqual([r.status, r.body.code], [422, 'entry_moved']);
+  } finally {
+    await query(`UPDATE inbox_channel_accounts SET webhook_route='app', webhook_override_set_at=NULL WHERE id=$1`, [accountId]);
+  }
+  assert.notEqual((await row()).state, 'disconnected');
+  assert.equal((await history('activation')).length, 0);
+});
+
+test('C2-2 deactivates without deleting: token, ids and namespace stay; history, Dueño words and the switch follow', async () => {
+  await call(R.namespace.POST, 'POST', s.clientId, { account_id: accountId, workflow_id: WF });
+  const r = await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: 'Volver atrás del procedimiento 3' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.changed, true);
+  assert.equal(r.body.connection.status, 'disconnected');
+  const after = await row();
+  assert.equal(after.state, 'disconnected');
+  assert.notEqual(after.disconnected_at, null);
+  assert.equal(decrypt(String(after.access_token_encrypted)), TOKEN, 'the token is kept');
+  assert.equal(after.external_account_id, PHONE);
+  assert.equal(after.thread_namespace, WF, 'the namespace is kept');
+  const h = await history('activation');
+  assert.equal(h.length, 1);
+  assert.deepEqual([h[0].code, h[0].ok, h[0].actor_user_id], ['deactivated', false, who.agency]);
+  assert.equal(h[0].detail.reason, 'Volver atrás del procedimiento 3');
+  assert.equal(meta.calls.length, 0, 'deactivating never talks to Meta');
+
+  // Again: nothing more.
+  assert.equal((await call(R.deactivate.POST, 'POST', s.clientId, { account_id: accountId, reason: 'otra vez' })).body.changed, false);
+  assert.equal((await history('activation')).length, 1);
+
+  // The switch cannot go to «mai» with it.
+  const checks = await evaluatePrerequisites(s.tenantId, s.clientId, 'mai');
+  assert.equal(checks.find((c) => c.key === 'connection_ready')?.ok, false);
+
+  // The Dueño reads plain words, never the reason.
+  asUser(who.owner);
+  const owner = await call(R.view.GET, 'GET', s.clientId);
+  assert.equal(owner.body.connections[0].phase, 'attention');
+  assert.equal(owner.body.connections[0].attention.title, 'El equipo de MAI pausó la conexión de tu WhatsApp');
+  assert.ok(!owner.text.includes('procedimiento 3'), 'the staff reason never reaches the Dueño');
+});
+
+test('C2-2 «Reactivar» is a passing check run with the stored token, recorded in the history', async () => {
+  const r = await call(R.check.POST, 'POST', s.clientId, { account_id: accountId });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.passed, true);
+  const after = await row();
+  assert.equal(after.state, 'verification_pending');
+  assert.equal(after.disconnected_at, null);
+  const h = await history('activation');
+  assert.deepEqual(h.map((x) => [x.code, x.ok]), [['deactivated', false], ['reactivated', true]]);
+  assert.equal(h[1].actor_user_id, who.agency);
 });
