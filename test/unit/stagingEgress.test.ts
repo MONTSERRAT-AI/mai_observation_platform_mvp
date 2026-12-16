@@ -189,6 +189,49 @@ test('Meta text + template sends: a definite "rejected" with the reason in stagi
   assert.equal(calls.length, 2);
 });
 
+test('saas-4A Inbox text reply via the WhatsApp connection: only allowed connections AND test recipients in staging', async () => {
+  const { f, calls } = spyFetch();
+  const credentials = { graphVersion: 'v21.0', phoneNumberId: '123', accessToken: 't' };
+  const text = { credentials, recipient: '573001234567', messageId: 'm1', text: 'hola', appSecret: 's', via: 'whatsapp_connection' as const };
+  const blocked = { kind: 'rejected', code: STAGING_BLOCKED_CODE, error: STAGING_BLOCKED_MESSAGE };
+  const staging = (extra: Record<string, string>) => ({ MAI_ENV: 'staging', ...extra });
+  // Nothing listed, only the phone, only the recipient: a definite «not sent», no request.
+  assert.deepEqual(await sendOfficialMetaText(text, f, staging({})), blocked);
+  assert.deepEqual(await sendOfficialMetaText(text, f, staging({ STAGING_META_PHONE_ALLOW: '123' })), blocked);
+  assert.deepEqual(await sendOfficialMetaText(text, f, staging({ STAGING_ENGINE_RECIPIENT_ALLOW: '573001234567' })), blocked);
+  // Another customer on an allowed connection: still blocked.
+  assert.deepEqual(await sendOfficialMetaText({ ...text, recipient: '573009999999' }, f, staging({ STAGING_META_PHONE_ALLOW: '123', STAGING_ENGINE_RECIPIENT_ALLOW: '573001234567' })), blocked);
+  assert.equal(calls.length, 0);
+  // Both lists match: sent (the «+» form of the listed phone counts too).
+  assert.equal((await sendOfficialMetaText(text, f, staging({ STAGING_META_PHONE_ALLOW: '123', STAGING_ENGINE_RECIPIENT_ALLOW: '+573001234567' }))).kind, 'sent');
+  assert.equal(calls.length, 1);
+  // Without `via` the general kill switch still blocks it even with both lists (native assistant).
+  const { via: _via, ...general } = text;
+  process.env.MAI_ENV = 'staging'; // the general switch reads the process environment
+  assert.deepEqual(await sendOfficialMetaText(general, f, staging({ STAGING_META_PHONE_ALLOW: '123', STAGING_ENGINE_RECIPIENT_ALLOW: '573001234567' })), blocked);
+  delete process.env.MAI_ENV;
+  // Outside staging: the same Graph call as before.
+  assert.equal((await sendOfficialMetaText(text, f, {})).kind, 'sent');
+  assert.equal(calls.length, 2);
+});
+
+test('saas-4A Inbox text reply in a guarded staging process (no test fetcher, as in production): the door gets through the guard', async () => {
+  const { f, calls } = spyFetch();
+  const real = globalThis.fetch;
+  globalThis.fetch = f;
+  try {
+    process.env.MAI_ENV = 'staging';
+    assert.equal(installFetchGuard(), true);
+    const env = { MAI_ENV: 'staging', STAGING_META_PHONE_ALLOW: '123', STAGING_ENGINE_RECIPIENT_ALLOW: '573001234567' };
+    const text = { credentials: { graphVersion: 'v21.0', phoneNumberId: '123', accessToken: 't' }, recipient: '573001234567', messageId: 'm1', text: 'hola', appSecret: 's', via: 'whatsapp_connection' as const };
+    assert.equal((await sendOfficialMetaText(text, undefined, env)).kind, 'sent');
+    assert.equal(calls.length, 1);
+  } finally {
+    uninstallFetchGuardForTests();
+    globalThis.fetch = real;
+  }
+});
+
 test('outbound transport backstop: no socket opened in staging', async () => {
   let opened = 0;
   const transport = pinnedTransport({ requestImpl: (() => { opened += 1; throw new Error('should not open'); }) as never });

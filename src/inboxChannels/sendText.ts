@@ -4,7 +4,7 @@ import { getConversationChannel,getConversationRecipient } from '../db/repositor
 import { getChannelCredentials } from './credentials.js';
 import { readMetaConfiguration } from './meta.js';
 import { channelSendPolicy } from './policy.js';
-import { STAGING_BLOCKED_CODE, STAGING_BLOCKED_MESSAGE, checkEgress } from '../egress.js';
+import { STAGING_BLOCKED_CODE, STAGING_BLOCKED_MESSAGE, checkEgress, engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedError } from '../egress.js';
 import { META_BSUID_UNSUPPORTED, metaRecipient, recipientFields } from './recipient.js';
 
 export type ChannelTextResult=
@@ -13,7 +13,9 @@ export type ChannelTextResult=
   |{kind:'unknown';error:string};
 /** ONE official send attempt. The caller claims/persists the message before calling.
  * Meta has no general idempotent POST guarantee: opaque callback data is correlation only. */
-export async function sendChannelText(input:{tenantId:string;clientId:string;conversationId:string;channelAccountId:string;messageId:string;text:string},fetcher:typeof fetch=fetch):Promise<ChannelTextResult>{
+/** `fetcher` is a test seam; leave it out in production so the connection door uses the unguarded fetch
+ * (the staging guard wraps globalThis.fetch and would refuse graph.facebook.com). */
+export async function sendChannelText(input:{tenantId:string;clientId:string;conversationId:string;channelAccountId:string;messageId:string;text:string},fetcher?:typeof fetch):Promise<ChannelTextResult>{
   const reject=(code:string,error:string):ChannelTextResult=>({kind:'rejected',code,error});
   if(!input.text.trim()||input.text.length>4096)return reject('invalid_text','El mensaje debe tener entre 1 y 4096 caracteres.');
   const [channel,recipient,credentials]=await Promise.all([
@@ -37,7 +39,10 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
   if(!policy.allowed)return reject(policy.code,policy.reason!);
   const config=readMetaConfiguration();
   if(!config)return reject('channel_unavailable','La conexión oficial con Meta no está habilitada.');
-  const result=await sendOfficialMetaText({credentials,recipient,messageId:input.messageId,text:input.text,appSecret:config.appSecret},fetcher);
+  // saas-4A: the person's reply leaves through the WhatsApp connection's own door, like the engine's reply.
+  // In staging that means only STAGING_META_PHONE_ALLOW connections and STAGING_ENGINE_RECIPIENT_ALLOW
+  // test phones; outside staging it is the same Graph call as before.
+  const result=await sendOfficialMetaText({credentials,recipient,messageId:input.messageId,text:input.text,appSecret:config.appSecret,via:'whatsapp_connection'},fetcher);
   if(result.kind==='rejected'&&result.code==='authorization_revoked'){
     await query(`UPDATE inbox_channel_accounts SET state='attention',issue='Meta revocó o venció la autorización. Vuelve a conectar la cuenta.',updated_at=now()
       WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state='connected'`,[input.tenantId,input.clientId,input.channelAccountId]);
@@ -72,16 +77,28 @@ export async function readMetaTextResponse(response:Response):Promise<ChannelTex
 }
 /** Transport only. Callers must persist their one-shot send claim and enforce their own actor policy.
  * No retry: an interrupted HTTP call may already have been accepted by Meta. */
-export async function sendOfficialMetaText(input:{credentials:{graphVersion:string;phoneNumberId:string;accessToken:string};recipient:string;messageId:string;text:string;appSecret:string},fetcher:typeof fetch=fetch):Promise<ChannelTextResult>{
+/** `via`: absent = the general staging kill switch (blocked in staging; the native assistant's send).
+ * 'whatsapp_connection' = the connection's door (src/egress.ts fetchForWhatsappConnection) plus the
+ * test-recipient list, the same rule as the engine's reply (saas-4A, the Inbox's human reply). */
+export async function sendOfficialMetaText(input:{credentials:{graphVersion:string;phoneNumberId:string;accessToken:string};recipient:string;messageId:string;text:string;appSecret:string;via?:'whatsapp_connection'},fetcher?:typeof fetch,env:NodeJS.ProcessEnv=process.env):Promise<ChannelTextResult>{
   const {credentials,recipient}=input;
   const reject=(code:string,error:string):ChannelTextResult=>({kind:'rejected',code,error});
+  const door=input.via==='whatsapp_connection';
   try{
     const url=new URL(`https://graph.facebook.com/${credentials.graphVersion}/${credentials.phoneNumberId}/messages`);
-    // Staging kill switch (src/egress.ts): a definite "not sent" — never reaches a real customer.
-    if(!checkEgress(url,'meta_send_text',{method:'POST'}))return reject(STAGING_BLOCKED_CODE,STAGING_BLOCKED_MESSAGE);
+    // Staging: a definite "not sent" before any call — never reaches a real customer.
+    if(door?!engineRecipientAllowed(recipient,env):!checkEgress(url,'meta_send_text',{method:'POST'}))return reject(STAGING_BLOCKED_CODE,STAGING_BLOCKED_MESSAGE);
     url.searchParams.set('appsecret_proof',createHmac('sha256',input.appSecret).update(credentials.accessToken).digest('hex'));
-    const response=await fetcher(url,{method:'POST',headers:{Authorization:`Bearer ${credentials.accessToken}`,'Content-Type':'application/json'},
-      body:metaTextBody(recipient,input.text,input.messageId),redirect:'error',signal:AbortSignal.timeout(15_000)});
+    const init:RequestInit={method:'POST',headers:{Authorization:`Bearer ${credentials.accessToken}`,'Content-Type':'application/json'},
+      body:metaTextBody(recipient,input.text,input.messageId),redirect:'error',signal:AbortSignal.timeout(15_000)};
+    let response:Response;
+    try{
+      response=door?await fetchForWhatsappConnection(url,init,credentials.phoneNumberId,fetcher,env):await (fetcher??fetch)(url,init);
+    }catch(err){
+      // The door refused before any request (a connection not allowed in staging): definitely not sent.
+      if(isEgressBlockedError(err))return reject(STAGING_BLOCKED_CODE,STAGING_BLOCKED_MESSAGE);
+      throw err;
+    }
     return await readMetaTextResponse(response);
   }catch{
     return {kind:'unknown',error:'Se perdió la conexión al enviar. El resultado es desconocido; revisa el hilo antes de enviar otra vez para evitar duplicados.'};

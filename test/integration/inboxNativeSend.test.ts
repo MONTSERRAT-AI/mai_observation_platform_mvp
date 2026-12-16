@@ -8,6 +8,7 @@ import { query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { getOrCreateConversation } from '../../src/db/repositories/handoff.js';
 import { getChannelAccount } from '../../src/db/repositories/inboxChannels.js';
+import { STAGING_BLOCKED_CODE } from '../../src/egress.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from './fixtures.js';
 
 let CURRENT: { id: string; email: string } | null = null;
@@ -185,4 +186,30 @@ test('saas-B: a thread address that is neither a phone nor a BSUID is refused be
   // Same contract as before saas-B: the row is claimed, the send refuses it, the draft text is kept.
   if (result.ok) { assert.equal(result.message.status, 'failed'); assert.equal(result.message.failureCode, 'channel_unavailable'); }
   assert.equal(posts.length, 0);
+});
+
+test('saas-4A staging: the reply leaves only through an allowed connection to a test phone; otherwise a definite «not sent»', async () => {
+  const saved = { MAI_ENV: process.env.MAI_ENV, P: process.env.STAGING_META_PHONE_ALLOW, R: process.env.STAGING_ENGINE_RECIPIENT_ALLOW };
+  try {
+    process.env.MAI_ENV = 'staging';
+    process.env.STAGING_META_PHONE_ALLOW = '6789';
+    let s = await fixture();
+    const blocked = await sendMessageAction(s.clientId, s.conversationId, 'Respuesta bloqueada');
+    assert.equal(posts.length, 0, 'no request without the test recipient');
+    assert.ok(blocked.ok); if (blocked.ok) { assert.equal(blocked.message.status, 'failed'); assert.equal(blocked.message.failureCode, STAGING_BLOCKED_CODE); }
+    process.env.STAGING_ENGINE_RECIPIENT_ALLOW = '573001234567';
+    s = await fixture();
+    const sent = await sendMessageAction(s.clientId, s.conversationId, 'Respuesta de prueba');
+    assert.ok(sent.ok); if (sent.ok) assert.equal(sent.message.status, 'sent');
+    assert.equal(posts.length, 1); assert.equal(posts[0].to, '573001234567');
+    process.env.STAGING_META_PHONE_ALLOW = '1111';
+    s = await fixture();
+    const other = await sendMessageAction(s.clientId, s.conversationId, 'Otra conexión');
+    assert.equal(posts.length, 0, 'a connection not listed never calls Meta');
+    assert.ok(other.ok); if (other.ok) assert.equal(other.message.failureCode, STAGING_BLOCKED_CODE);
+  } finally {
+    for (const [k, v] of [['MAI_ENV', saved.MAI_ENV], ['STAGING_META_PHONE_ALLOW', saved.P], ['STAGING_ENGINE_RECIPIENT_ALLOW', saved.R]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
 });
