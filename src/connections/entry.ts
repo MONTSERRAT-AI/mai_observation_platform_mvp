@@ -146,7 +146,9 @@ export async function changeEntry(input: ChangeEntryInput): Promise<ChangeEntryR
     }
 
     // Meta already shows the wanted state (e.g. a previous click that Meta confirmed late): record it.
-    if (before.phone === want) {
+    // «Restaurar» never takes this shortcut (operator, 2026-12-16): it always writes MAI's own
+    // address again and reads it back, so every press is a real, confirmed write in the history.
+    if (before.phone === want && action !== 'restore') {
       const route = want === 'own' ? 'phone_override' : 'app';
       if (row.webhook_route === route) return { ok: true as const, changed: false };
       await record(route);
@@ -175,7 +177,10 @@ export async function changeEntry(input: ChangeEntryInput): Promise<ChangeEntryR
       return { ok: false as const, code: 'not_confirmed', error: reason, logged: true };
     }
     await record(want === 'own' ? 'phone_override' : 'app');
-    await log(true, ACTION_CODE[action], ACTION_DONE[action], after);
+    const done = action === 'restore' && before.phone === 'own'
+      ? `${ACTION_DONE.restore} Ya apuntaba a MAI: se volvió a escribir y Meta lo confirmó.`
+      : ACTION_DONE[action];
+    await log(true, ACTION_CODE[action], done, after);
     return { ok: true as const, changed: true };
   });
 

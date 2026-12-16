@@ -437,6 +437,30 @@ test('C2-4 «Restaurar entrada» after the watcher saw the override removed; the
   });
 });
 
+test('C2-4 «Restaurar entrada» with the override intact: writes MAI\'s address again, reads it back, one history row', async () => {
+  await withEntryEnv(async () => {
+    await setMode('mai');
+    assert.equal((await entry('move')).status, 200);
+    meta.calls = [];
+    // The watcher says ok and Meta shows MAI's own override: «Restaurar» still writes and confirms.
+    const r = await entry('restore');
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.body.changed, true);
+    assert.deepEqual(writes().map((c) => [c.path, c.body]), [[PHONE, { webhook_configuration: { override_callback_uri: MAI_ENTRY, verify_token: META_ENV.META_WEBHOOK_VERIFY_TOKEN } }]]);
+    assert.ok(meta.calls.findIndex((c) => c.method === 'GET') < meta.calls.findIndex((c) => c.method === 'POST'), 'reads Meta before writing');
+    assert.ok(meta.calls.slice(meta.calls.findIndex((c) => c.method === 'POST') + 1).some((c) => c.method === 'GET' && c.path === PHONE), 'reads it back after writing');
+    assert.equal(meta.override, MAI_ENTRY);
+    assert.equal((await row()).webhook_route, 'phone_override');
+    const last = (await history('entry')).at(-1)!;
+    assert.deepEqual([last.code, last.ok, last.actor_user_id], ['restored', true, who.agency]);
+    assert.deepEqual(last.detail, { action: 'restore', before: 'own', after: 'own', account: 'none', recorded: 'phone_override' });
+    assert.match(last.reason, /Ya apuntaba a MAI/);
+    assert.ok(!JSON.stringify(last).includes('mai-ops.example'), 'never a URL in the history');
+    // Back to the app route for the next test (fake Meta only).
+    assert.equal((await entry('return')).status, 200);
+  });
+});
+
 test('C2-4 a slow Meta: nothing recorded until it shows the override; the next click records it without writing again', async () => {
   await withEntryEnv(async () => {
     await setMode('mai');
