@@ -13,7 +13,7 @@ import { useState, type ReactNode } from "react";
 import { Button, CARD, Field, INPUT, Segmented } from "@/components/ui/controls";
 import { InlineError, RelTime, StatusChip } from "@/components/outbound/kit";
 import {
-  CHECK_FIX, plural, type CheckResultDTO, type ConnectionLogDTO, type ConnectionStatus, type StaffConnectionDTO,
+  CHECK_FIX, plural, SEND_CAPACITY_STAFF, type CheckResultDTO, type ConnectionLogDTO, type ConnectionStatus, type StaffConnectionDTO,
 } from "@worker/connections/types.js";
 import { BusinessProfile, post, QualityRow, SidePanel, StepMark, type Mark } from "./connectionKit";
 import type { AssistantSwitchView } from "@worker/assistant/types.js";
@@ -242,6 +242,28 @@ function TestSend({ clientId, c, onChange }: { clientId: string; c: StaffConnect
   );
 }
 
+// ── sending capacity (Meta health_status) ─────────────────────────────────────────────────────────
+
+function SendCapacityNotice({ capacity }: { capacity: NonNullable<StaffConnectionDTO["sendCapacity"]> }) {
+  if (!capacity.code) return null;
+  const blocked = capacity.code !== "limited";
+  return (
+    <div className="flex gap-3 rounded-sch-control border border-line px-3.5 py-3" role="status" data-testid="wa-staff-send-capacity" data-code={capacity.code}>
+      <StepMark mark={blocked ? "fail" : "warn"} />
+      <div className="min-w-0">
+        <p className="text-[0.8125rem] font-medium text-foreground">{blocked ? "No puede iniciar conversaciones" : "Envíos limitados"}</p>
+        <p className="mt-0.5 text-[0.8125rem] text-muted">{SEND_CAPACITY_STAFF[capacity.code]}</p>
+        {capacity.errors.length ? (
+          <ul className="mt-1.5 flex flex-col gap-1 text-xs text-muted">
+            {capacity.errors.map((e, i) => <li key={i}>{e.entity}{e.code !== null ? ` · ${e.code}` : ""}{e.description ? `: ${e.description}` : ""}</li>)}
+          </ul>
+        ) : null}
+        {blocked ? <p className="mt-1 text-[0.8125rem] text-foreground">El Dueño ve el aviso con los pasos. La prueba de texto a un teléfono que escribió sí sale.</p> : null}
+      </div>
+    </div>
+  );
+}
+
 // ── technical details ─────────────────────────────────────────────────────────────────────────────
 
 function TechDetails({ c }: { c: StaffConnectionDTO }) {
@@ -342,6 +364,8 @@ function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }
       ) : c?.healthIssue ? (
         <p className="rounded-sch-control bg-warn-soft px-3.5 py-2.5 text-[0.8125rem] text-warn">{c.healthIssue}</p>
       ) : null}
+
+      {c?.sendCapacity?.code ? <SendCapacityNotice capacity={c.sendCapacity} /> : null}
 
       <ol className="flex flex-col" data-testid="wa-stepper" data-current={current}>
         <Step i={0} current={current} summary={dataSummary}>

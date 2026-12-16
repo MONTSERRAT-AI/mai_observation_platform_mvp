@@ -13,12 +13,15 @@
  * An unfinished signup (`signupResume`) shows its card with «Volver a conectar»: choosing the same
  * account and number completes it on the same connection. Once the checks pass, the Dueño sends the
  * test message here and answers «¿Te llegó?» (operator decision 4; MAI staff can do it too).
+ * saas-ES follow-up: when Meta blocks the messages the business starts (no payment method, or
+ * another notice on the account), the card leads with SendNotice — what happened, what it means for
+ * their customers and the steps to fix it — and «Ya lo agregué» re-reads Meta right away.
  */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button, buttonClass, CARD, INPUT } from "@/components/ui/controls";
 import { MaiMascot } from "@/components/inbox/MaiMascot";
-import type { OwnerConnectionDTO, SignupLaunchDTO } from "@worker/connections/types.js";
+import type { OwnerConnectionDTO, OwnerSendNotice, SignupLaunchDTO } from "@worker/connections/types.js";
 import { BusinessProfile, post, QualityRow, SidePanel, StatusLine, supportHref } from "./connectionKit";
 import { ConnectWhatsappButton } from "./ConnectWhatsappButton";
 
@@ -26,6 +29,7 @@ const MSG = {
   ready: "Hola, ya compartí mi cuenta de WhatsApp con MAI y agregué un método de pago en Meta. ¿Me ayudan a conectar el número?",
   question: "Hola, tengo una pregunta sobre la conexión de mi WhatsApp con MAI.",
   attention: "Hola, MAI dice que mi WhatsApp requiere atención. ¿Me ayudan a revisarlo?",
+  sendBlocked: "Hola, MAI dice que mi WhatsApp no puede iniciar conversaciones. ¿Me ayudan a revisarlo?",
 };
 
 function ContactButton({ href, primary, children }: { href: string | null; primary: boolean; children: ReactNode }) {
@@ -146,6 +150,44 @@ function NotConnected({ support }: { support: string | null }) {
   );
 }
 
+/** Meta blocks what the business starts: what happened, what it means, and the steps. */
+function SendNotice({ clientId, c, notice, support, onChange }: {
+  clientId: string; c: OwnerConnectionDTO; notice: OwnerSendNotice; support: string | null; onChange: (c: OwnerConnectionDTO) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  async function recheck() {
+    setBusy(true); setMessage(null);
+    const r = await post(`/api/whatsapp-connection/${clientId}/send-capacity`, { account_id: c.id });
+    setBusy(false);
+    setMessage(String(r.data.reason ?? r.data.error ?? "No se pudo revisar."));
+    if (r.ok && r.data.connection) onChange(r.data.connection as OwnerConnectionDTO);
+  }
+  return (
+    <div className="flex flex-col gap-3 rounded-sch-control border border-line px-4 py-4 sm:px-5" role="status" data-testid="wa-owner-send-notice" data-kind={notice.kind}>
+      <StatusLine tone="warn">Aviso de Meta</StatusLine>
+      <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">{notice.title}</h2>
+      <p className="max-w-prose text-[0.875rem] text-foreground/80">{notice.what}</p>
+      <ol className="flex flex-col gap-2.5" data-testid="wa-owner-send-steps">
+        {notice.steps.map((step, i) => (
+          <li key={step} className="flex gap-3">
+            <span aria-hidden className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong text-[0.75rem] font-semibold text-foreground">{i + 1}</span>
+            <p className="max-w-prose pt-0.5 text-[0.8125rem] text-foreground/80">{step}</p>
+          </li>
+        ))}
+      </ol>
+      <p className="max-w-prose text-[0.8125rem] text-muted">{notice.impact}</p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+        {notice.selfService ? (
+          <Button variant="primary" onClick={() => void recheck()} loading={busy} disabled={busy} data-testid="wa-owner-send-recheck">Ya lo agregué</Button>
+        ) : null}
+        <ContactButton href={supportHref(support, MSG.sendBlocked)} primary={!notice.selfService}>Escribir al equipo de MAI</ContactButton>
+      </div>
+      {message ? <p role="status" data-testid="wa-owner-send-message" className="max-w-prose text-[0.8125rem] font-medium text-foreground">{message}</p> : null}
+    </div>
+  );
+}
+
 export const OWNER_TEST_UI = {
   title: "Último paso: envíate un mensaje de prueba",
   how: "Escribe el número de tu celular personal (con el indicativo del país). MAI le envía un mensaje desde el WhatsApp de tu negocio.",
@@ -168,6 +210,7 @@ function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerCo
     setBusy("send"); setMessage(null);
     const r = await post(`/api/whatsapp-connection/${clientId}/test-send`, { account_id: c.id, to: digits });
     setBusy(null);
+    if (r.ok && r.data.connection) onChange(r.data.connection as OwnerConnectionDTO);
     if (r.ok && r.data.outcome === "accepted" && typeof r.data.log_id === "string") {
       // The question itself is the next step; no notice repeating it.
       setPending(r.data.log_id);
@@ -183,8 +226,10 @@ function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerCo
     setBusy(null);
     setPending(null);
     if (r.ok && r.data.connection) onChange(r.data.connection as OwnerConnectionDTO);
+    // The server words the outcome (Meta's own reason when it already said the test was not delivered).
+    const arrived = r.ok && (r.data.connection as OwnerConnectionDTO | undefined)?.nextStep !== "test_send";
     setMessage(r.ok
-      ? { tone: received ? "info" : "fail", text: received ? "Listo: tu WhatsApp ya puede enviar mensajes desde MAI." : OWNER_TEST_UI.tip }
+      ? { tone: arrived ? "info" : "fail", text: String(r.data.reason ?? (received ? "Listo: tu WhatsApp ya puede enviar mensajes desde MAI." : OWNER_TEST_UI.tip)) }
       : { tone: "fail", text: String(r.data.error ?? "No se pudo guardar.") });
   }
 
@@ -233,6 +278,8 @@ function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, re
   return (
     <section className={`${CARD} flex flex-col gap-6 p-5 sm:p-7`} data-testid="wa-owner-card" data-phase={c.phase}>
       <BusinessProfile name={c.verifiedName} phone={c.displayPhone} />
+
+      {c.sendNotice ? <SendNotice clientId={clientId} c={c} notice={c.sendNotice} support={support} onChange={setC} /> : null}
 
       {c.phase === "setting_up" && c.nextStep === "test_send" ? (
         <OwnerTestSend clientId={clientId} c={c} onChange={setC} />

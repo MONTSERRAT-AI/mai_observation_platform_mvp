@@ -3,8 +3,8 @@ import { query } from '../db/client.js';
 import { decrypt } from '../crypto.js';
 import { logger } from '../logger.js';
 import { readMetaBaseConfiguration } from '../inboxChannels/meta.js';
-import { insertConnectionLog, type ConnectionRow } from '../db/repositories/whatsappConnections.js';
-import { evaluateScopes, evaluateTokenDebug, graphFailureReason, QUALITY_LABEL } from './checks.js';
+import { insertConnectionLog, storeSendCapacity, type ConnectionRow } from '../db/repositories/whatsappConnections.js';
+import { evaluateScopes, evaluateTokenDebug, graphFailureReason, QUALITY_LABEL, readSendCapacity, SEND_CAPACITY_STAFF } from './checks.js';
 import { createConnectionGraph } from './graph.js';
 import { raiseAlertSafely, resolveAlertSafely } from '../alerts/store.js';
 
@@ -13,7 +13,9 @@ import { raiseAlertSafely, resolveAlertSafely } from '../alerts/store.js';
  *  - TOKEN, daily: debug_token. Invalid, revoked, expired, another app or a lost permission →
  *    «requiere atención». Expiring within 7 days → a notice (health_issue), state unchanged.
  *  - NUMBER, every 6 hours: the number's status and quality. Not CONNECTED → «requiere atención»;
- *    quality RED → a notice. Display name/phone/quality are refreshed.
+ *    quality RED → a notice. Display name/phone/quality are refreshed. saas-ES follow-up: also the
+ *    SENDING CAPACITY (Meta's health_status: e.g. no payment method), stored on the connection and
+ *    shown to the Dueño; it never demotes (replies still go out) and is logged only when it changes.
  * Every result is recorded in inbox_channel_connection_log and shown on the page. saas-2.7: a
  * demotion raises the `connection_attention` alert and an expiring token `token_expiring`; each
  * resolves itself when its condition clears (see resolveClearedConnectionAlerts). Health only ever demotes: a connection leaves «requiere atención» when MAI
@@ -148,6 +150,13 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     const reason = red ? 'La calidad del número está en riesgo: Meta puede limitar los envíos.' : `Número activo. Calidad: ${QUALITY_LABEL[quality ?? 'UNKNOWN'] ?? 'sin calificar'}.`;
     await record(row, 'health_number', true, red ? 'quality_red' : 'number_ok', reason, detail);
     await notice(row, red ? 'La calidad del número está en riesgo: Meta puede limitar los envíos.' : null, 'number');
+    const capacity = await readSendCapacity(graph, row.external_account_id!);
+    if (capacity && (capacity.code !== row.send_capacity || !row.send_capacity_checked_at)) {
+      const blocked = capacity.code === 'payment_method' || capacity.code === 'blocked';
+      await record(row, 'health_number', !blocked, capacity.code ? `send_${capacity.code}` : 'send_available',
+        capacity.code ? SEND_CAPACITY_STAFF[capacity.code] : 'Meta deja que el negocio inicie conversaciones.', { sendCapacity: capacity.code ?? 'available', errors: capacity.errors });
+    }
+    await storeSendCapacity(row, capacity);
   }
   await resolveClearedConnectionAlerts();
   return { token: tokens.length, number: numbers.length };

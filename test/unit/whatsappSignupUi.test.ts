@@ -218,3 +218,60 @@ test('an unfinished signup: the card offers «Volver a conectar»; a finished or
   host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [paused] }));
   assert.equal(host.querySelector('[data-testid="wa-signup-resume"]'), null, 'nothing to resume');
 });
+
+// ── saas-ES follow-up: Meta blocks what the business starts (no payment method) ────────────────────
+
+const PAYMENT_NOTICE = {
+  kind: 'payment_method', title: 'Falta un método de pago en tu cuenta de WhatsApp', what: 'Meta no deja que tu número inicie conversaciones.',
+  steps: ['Entra a business.facebook.com.', 'Abre Configuración de pagos y pulsa Agregar método de pago.', 'Vuelve aquí y pulsa «Ya lo agregué».'],
+  impact: 'Mientras tanto, MAI sí puede responder a los clientes que te escriban.', selfService: true,
+};
+
+test('payment missing: the card leads with the steps; «Ya lo agregué» re-reads Meta and the notice goes when fixed', async () => {
+  d.stubFetch(
+    (c) => (c.url.endsWith('/send-capacity') && d.calls.length === 1 ? { body: { cleared: false, reason: 'Meta todavía no ve el método de pago. A veces tarda unos minutos en reflejarse: vuelve a revisar más tarde.', connection: conn({ sendNotice: PAYMENT_NOTICE }) } } : undefined),
+    (c) => (c.url.endsWith('/send-capacity') ? { body: { cleared: true, reason: 'Listo: Meta ya deja que tu número inicie conversaciones.', connection: conn({ sendNotice: null }) } } : undefined),
+  );
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn({ sendNotice: PAYMENT_NOTICE })] }));
+  const notice = host.querySelector('[data-testid="wa-owner-send-notice"]');
+  assert.ok(notice);
+  assert.match(d.textOf(notice), /Falta un método de pago en tu cuenta de WhatsApp/);
+  assert.equal(host.querySelectorAll('[data-testid="wa-owner-send-steps"] li').length, 3);
+  assert.ok(host.querySelector('[data-testid="wa-owner-test"]'), 'the test send stays below (it goes as text)');
+  await d.click(d.getButton('Ya lo agregué', host));
+  await d.flush(3);
+  assert.deepEqual(d.calls[0].body, { account_id: conn().id });
+  assert.match(d.textOf(host.querySelector('[data-testid="wa-owner-send-message"]')), /todavía no ve el método de pago/);
+  assert.ok(host.querySelector('[data-testid="wa-owner-send-notice"]'), 'still blocked: the notice stays');
+  await d.click(d.getButton('Ya lo agregué', host));
+  await d.flush(3);
+  assert.equal(host.querySelector('[data-testid="wa-owner-send-notice"]'), null, 'fixed: the notice disappears');
+});
+
+test('another block: no «Ya lo agregué», the contact button leads; «limitada» shows nothing', async () => {
+  const blocked = { ...PAYMENT_NOTICE, kind: 'blocked', title: 'WhatsApp no deja que tu número inicie conversaciones', steps: ['Escríbele al equipo de MAI.'], selfService: false };
+  let host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn({ sendNotice: blocked })] }));
+  assert.ok(host.querySelector('[data-testid="wa-owner-send-notice"][data-kind="blocked"]'));
+  assert.equal(d.findButton('Ya lo agregué', host), null);
+  assert.ok(host.querySelector('[data-testid="wa-owner-send-notice"] [data-testid="wa-contact"]'));
+  await d.cleanup();
+  host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn({ sendNotice: null })] }));
+  assert.equal(host.querySelector('[data-testid="wa-owner-send-notice"]'), null);
+});
+
+test('«¿Te llegó?» shows MAI\'s answer: Meta\'s reason when it already said the test was not delivered', async () => {
+  d.stubFetch(
+    (c) => (c.url.endsWith('/test-send') ? { body: { outcome: 'accepted', log_id: '88888888-8888-4888-8888-888888888888', reason: 'x', connection: conn() } } : undefined),
+    (c) => (c.url.endsWith('/test-send/confirm') ? { body: { connection: conn({ sendNotice: PAYMENT_NOTICE }), reason: 'Meta no entregó la prueba porque tu cuenta de WhatsApp no tiene un método de pago. Arriba te explicamos cómo agregarlo.' } } : undefined),
+  );
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn()] }));
+  await d.type(host.querySelector('[data-testid="wa-owner-test-to"]'), '573001234567');
+  await d.click(d.getButton('Enviar prueba', host));
+  await d.flush(3);
+  await d.click(d.getButton('Sí, me llegó', host));
+  await d.flush(3);
+  const msg = host.querySelector('[data-testid="wa-owner-test-notice"]');
+  assert.match(d.textOf(msg), /no tiene un método de pago/);
+  assert.equal(msg!.getAttribute('data-tone'), 'fail', 'not delivered, whatever the answer');
+  assert.ok(host.querySelector('[data-testid="wa-owner-send-notice"]'), 'the notice appears with the answer');
+});

@@ -175,3 +175,33 @@ Dos incógnitas de Meta que se comprueban en el punto B; las dos fallan del lado
 1. El `type` que devuelve `debug_token` para el token de integración del alta. La comprobación 1 exige `SYSTEM_USER`. Si Meta dice otra cosa, el alta se detiene antes de escribir.
 2. Si `webhook_configuration` de un número sin registrar muestra la cuenta. Si no la muestra, decide `subscribed_apps` (desvío exacto). Si muestra algo ajeno, se deshace.
 
+
+## 9. Prueba con el sandbox en staging y arreglo de capacidad de envío (2026-12-16)
+
+**Lo que salió en la prueba** (staging, «Sandbox ES», solo lectura):
+- Las dos incógnitas del punto B quedaron resueltas:
+  - el token del alta es `SYSTEM_USER` y no caduca;
+  - el desvío propio en la cuenta quedó confirmado y Meta verificó la entrada de MAI.
+- El número quedó registrado y las comprobaciones 1 a 5 pasaron.
+- La prueba de envío falló:
+  - dos intentos sin destinatario de prueba: 131030, rechazado en el acto;
+  - dos intentos aceptados por Meta, que luego mandó el estado `failed` en ~1 s, por la entrada de MAI.
+- La causa la dio `health_status` del número: la cuenta (WABA) está BLOCKED por 141006, falta el método de pago (el alta lo dejó omitir). Meta bloquea los mensajes que inicia el negocio (plantillas: recordatorios, la prueba); las respuestas a quien escribe sí salen.
+- Otros datos de Meta: `account_review_status` = PENDING (el «pendiente»), negocio sin verificar (141010, solo LIMITED), `account_mode` = SANDBOX.
+
+**Dos huecos y su arreglo** (PR `saas/es-health-and-delivery`, migración aditiva 1852600000000):
+1. **Las comprobaciones no veían el bloqueo.** Ahora se lee la *capacidad de envío* (`health_status` del número, que cubre cuenta, negocio y app):
+   - **cuándo se lee:**
+     - con la comprobación 3: nunca la hace fallar, pero la avisa;
+     - en la revisión de salud cada 6 h: se registra solo cuando cambia;
+     - antes de cada prueba de envío;
+     - con «Ya lo agregué»;
+   - **dónde se guarda:** en `inbox_channel_accounts.send_capacity` (`payment_method` / `blocked` / `limited` / NULL), con los errores de Meta para el equipo;
+   - **qué ve el Dueño:** si es `payment_method` o `blocked`, un aviso en palabras simples con los pasos: agregar el método de pago en el Administrador de WhatsApp y pulsar «Ya lo agregué», que vuelve a leer a Meta en el momento. «Limitada» no se le muestra;
+   - **la prueba del Dueño:** si la cuenta está bloqueada, sale como texto (una plantilla la aceptaría Meta y luego fallaría).
+2. **El motivo del fallo se perdía.** Ahora, el estado (`sent`/`delivered`/`read`/`failed`) de un envío de prueba se guarda en su fila del historial, junto con el código de Meta:
+   - un `failed` pasa a ser el resultado de la prueba, con el motivo;
+   - «¿Te llegó?» responde con ese motivo, en palabras del Dueño;
+   - cualquier `failed` 131042 de la conexión marca también la capacidad `payment_method`.
+
+   «Entregado» se guarda, pero no confirma la prueba solo: la confirmación sigue siendo del Dueño o del equipo.

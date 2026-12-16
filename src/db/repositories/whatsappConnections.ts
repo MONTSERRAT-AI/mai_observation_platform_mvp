@@ -20,6 +20,10 @@ export interface ConnectionRow {
   registration_pin_encrypted: string | null; signup_registered_at: Date | null;
   display_phone: string | null; verified_name: string | null; quality_rating: string | null; platform_type: string | null;
   health_checked_at: Date | null; health_token_checked_at: Date | null; health_number_checked_at: Date | null; health_issue: string | null;
+  /** saas-ES follow-up: Meta's sending capacity (health_status). NULL = can send, or never read. */
+  send_capacity: 'payment_method' | 'blocked' | 'limited' | null;
+  send_capacity_detail: { entity: string; code: number | null; description: string | null }[] | null;
+  send_capacity_checked_at: Date | null;
   created_at: Date; updated_at: Date;
 }
 
@@ -61,6 +65,19 @@ export async function phoneNumberHolder(tenantId: string, clientId: string, phon
   const row = r.rows[0];
   if (!row) return { holder: 'none' };
   return row.tenant_id === tenantId && row.client_id === clientId ? { holder: 'this', row } : { holder: 'other' };
+}
+
+/** Stores a freshly read sending capacity. A null read (unknown) changes nothing. */
+export async function storeSendCapacity(
+  row: Pick<ConnectionRow, 'tenant_id' | 'client_id' | 'id'>,
+  capacity: { code: ConnectionRow['send_capacity']; errors: NonNullable<ConnectionRow['send_capacity_detail']> } | null,
+  db?: Db,
+): Promise<void> {
+  if (!capacity) return;
+  await dbOrPool(db).query(
+    `UPDATE inbox_channel_accounts SET send_capacity=$4, send_capacity_detail=$5::jsonb, send_capacity_checked_at=now(), updated_at=now()
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3`,
+    [row.tenant_id, row.client_id, row.id, capacity.code, JSON.stringify(capacity.errors)]);
 }
 
 export async function insertConnectionLog(input: LogInput, db?: Db): Promise<string> {

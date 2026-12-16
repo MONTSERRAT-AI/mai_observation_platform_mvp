@@ -1,6 +1,7 @@
 import { STAGING_BLOCKED_MESSAGE } from '../egress.js';
 import type { ConnectionGraph, GraphFailure, GraphResult } from './graph.js';
-import { plural } from './types.js';
+import { plural, SEND_CAPACITY_STAFF } from './types.js';
+export { SEND_CAPACITY_STAFF };
 
 /**
  * saas-2.4 — the six checks of design saas-1 §4.3, in order, each green or red with a plain reason.
@@ -13,6 +14,12 @@ import { plural } from './types.js';
  *   4. MAI's app is subscribed to the WABA (if not: «Suscribir», which never touches callbacks);
  *   5. read test: the template list;
  *   6. send test (sendTestMessage): to a phone the agency types; never in the client's Inbox.
+ *
+ * Beside them, the SENDING CAPACITY (saas-ES follow-up): Meta's `health_status` of the number, which
+ * also covers its WABA, business and app. It never fails a check — a missing payment method blocks
+ * only the messages the business STARTS (templates: reminders, the test), not replies — but it is
+ * read with checks 3, by the health worker and before a test send, stored on the connection and
+ * shown to the Dueño in plain words with what to do (readSendCapacity / evaluateHealthStatus).
  */
 
 export type CheckStep = 1 | 2 | 3 | 4 | 5 | 6;
@@ -157,7 +164,50 @@ export interface ConnectionFacts {
   numberStatus: string | null;
   subscribedNow: boolean;
   sendableTemplates: { name: string; language: string }[];
+  /** null = Meta's health_status could not be read (the stored value is then left as it was). */
+  sendCapacity: SendCapacity | null;
 }
+
+// ── sending capacity (Meta health_status) ─────────────────────────────────────────────────────────
+
+/** What blocks or limits the messages the business starts. null = nothing (Meta says AVAILABLE). */
+export type SendCapacityCode = 'payment_method' | 'blocked' | 'limited';
+export interface SendCapacityError { entity: string; code: number | null; description: string | null }
+export interface SendCapacity { code: SendCapacityCode | null; errors: SendCapacityError[] }
+
+/** Meta's health codes that mean «the WABA has no valid payment method». */
+const PAYMENT_HEALTH_CODES = new Set([141006]);
+
+/**
+ * Meta's `health_status` (phone-number node) → the capacity MAI stores. Only entities whose
+ * `can_send_message` is not AVAILABLE count (a calling/SIP error on an entity that can send is not a
+ * sending problem). Overall BLOCKED with a payment error → 'payment_method'; other BLOCKED →
+ * 'blocked'; LIMITED → 'limited'. Anything unreadable → null (unknown, never a guess).
+ */
+export function evaluateHealthStatus(body: Record<string, unknown>): SendCapacity | null {
+  const h = asObject(body.health_status);
+  const overall = h.can_send_message;
+  if (overall !== 'AVAILABLE' && overall !== 'LIMITED' && overall !== 'BLOCKED') return null;
+  const errors: SendCapacityError[] = [];
+  let payment = false;
+  for (const e of (Array.isArray(h.entities) ? h.entities : []).map(asObject)) {
+    if (e.can_send_message !== 'LIMITED' && e.can_send_message !== 'BLOCKED') continue;
+    for (const x of (Array.isArray(e.errors) ? e.errors : []).map(asObject).slice(0, 5)) {
+      const code = typeof x.error_code === 'number' ? x.error_code : null;
+      if (code !== null && PAYMENT_HEALTH_CODES.has(code) && e.can_send_message === 'BLOCKED') payment = true;
+      errors.push({ entity: str(e.entity_type)?.slice(0, 30) ?? 'UNKNOWN', code, description: str(x.error_description)?.slice(0, 300) ?? null });
+    }
+  }
+  const code: SendCapacityCode | null = overall === 'AVAILABLE' ? null : overall === 'LIMITED' ? 'limited' : payment ? 'payment_method' : 'blocked';
+  return { code, errors: errors.slice(0, 10) };
+}
+
+/** One tolerant read: a Meta that does not know the field, or fails, gives null (unknown). */
+export async function readSendCapacity(graph: ConnectionGraph, phoneNumberId: string): Promise<SendCapacity | null> {
+  const r = await graph.get(phoneNumberId, { fields: 'health_status' });
+  return r.ok ? evaluateHealthStatus(r.body) : null;
+}
+
 
 /** Staff words for Meta's quality_rating: the same three words the Dueño sees. */
 export const QUALITY_LABEL: Record<string, string> = { GREEN: 'buena', YELLOW: 'media', RED: 'en riesgo', UNKNOWN: 'sin calificar' };
@@ -186,7 +236,7 @@ export async function runChecksOneToFive(input: {
   const now = input.now ?? new Date();
   const facts: ConnectionFacts = {
     token: null, wabaName: null, displayPhone: null, address: null, verifiedName: null, qualityRating: null,
-    platformType: null, numberStatus: null, subscribedNow: false, sendableTemplates: [],
+    platformType: null, numberStatus: null, subscribedNow: false, sendableTemplates: [], sendCapacity: null,
   };
   const results: CheckResult[] = [];
   const finish = () => {
@@ -266,9 +316,12 @@ export async function runChecksOneToFive(input: {
     return finish();
   }
   const q = QUALITY_LABEL[facts.qualityRating ?? 'UNKNOWN'] ?? 'sin calificar';
+  // Sending capacity: never fails the check (replies still go out), but it is said and stored.
+  facts.sendCapacity = await readSendCapacity(graph, phoneNumberId);
+  const blocked = facts.sendCapacity?.code === 'payment_method' || facts.sendCapacity?.code === 'blocked' ? facts.sendCapacity.code : null;
   results.push(ok(3, facts.qualityRating === 'RED' ? 'number_quality_red' : 'number_ok',
-    `${facts.verifiedName ? `«${facts.verifiedName}» ` : ''}${facts.displayPhone} está activo. Calidad: ${q}.${facts.qualityRating === 'RED' ? ' Ojo: en riesgo, Meta puede limitar los envíos.' : ''}`,
-    { ...numberDetail, ...(facts.qualityRating === 'RED' ? { warning: true } : {}) }));
+    `${facts.verifiedName ? `«${facts.verifiedName}» ` : ''}${facts.displayPhone} está activo. Calidad: ${q}.${facts.qualityRating === 'RED' ? ' Ojo: en riesgo, Meta puede limitar los envíos.' : ''}${blocked ? ` Ojo: ${SEND_CAPACITY_STAFF[blocked]}` : ''}`,
+    { ...numberDetail, ...(facts.sendCapacity ? { sendCapacity: facts.sendCapacity.code ?? 'available' } : {}), ...(facts.qualityRating === 'RED' || blocked ? { warning: true } : {}) }));
 
   // 4. subscription of MAI's app to the WABA
   const subscribed = async (): Promise<{ r: GraphResult; yes: boolean; override: boolean }> => {
@@ -337,17 +390,30 @@ export async function sendTestMessage(graph: ConnectionGraph, phoneNumberId: str
   }
   if (r.kind === 'network') return { outcome: 'unknown', code: 'unknown_outcome', reason: 'Meta no respondió, así que no sabemos si envió el mensaje.' };
   if (r.kind === 'blocked') return { outcome: 'rejected', ...graphFailureReason(r, 'enviar el mensaje') };
-  const known: Record<number, [string, string]> = {
-    131047: ['window_closed', 'Ese teléfono no le ha escrito al número en las últimas 24 horas, así que no se le puede enviar texto.'],
-    131030: ['recipient_not_allowed', 'Meta solo deja enviar a los destinatarios de prueba de la app.'],
-    131026: ['undeliverable', 'Meta no puede entregar a ese teléfono: no tiene WhatsApp o no aceptó las condiciones.'],
-    132001: ['template_missing', 'Esa plantilla no existe en ese idioma.'],
-    131056: ['pair_rate_limited', 'Se enviaron demasiados mensajes seguidos a ese teléfono.'],
-    368: ['number_blocked', 'Meta frenó por un tiempo los envíos de este número por sus reglas de mensajes.'],
-    131031: ['account_locked', 'Meta bloqueó la cuenta de WhatsApp Business.'],
-  };
-  if (r.code !== null && known[r.code]) return { outcome: 'rejected', code: known[r.code][0], reason: known[r.code][1] };
+  const known = r.code !== null ? SEND_ERRORS[r.code] : undefined;
+  if (known) return { outcome: 'rejected', code: known[0], reason: known[1] };
   return { outcome: 'rejected', ...graphFailureReason(r, 'enviar el mensaje') };
+}
+
+/** Meta's message error codes, the same at send time and in a `failed` status → [MAI code, staff words]. */
+const SEND_ERRORS: Record<number, [string, string]> = {
+  131047: ['window_closed', 'Ese teléfono no le ha escrito al número en las últimas 24 horas, así que no se le puede enviar texto.'],
+  131030: ['recipient_not_allowed', 'Meta solo deja enviar a los destinatarios de prueba de la app.'],
+  131026: ['undeliverable', 'Meta no puede entregar a ese teléfono: no tiene WhatsApp o no aceptó las condiciones.'],
+  132001: ['template_missing', 'Esa plantilla no existe en ese idioma.'],
+  131056: ['pair_rate_limited', 'Se enviaron demasiados mensajes seguidos a ese teléfono.'],
+  368: ['number_blocked', 'Meta frenó por un tiempo los envíos de este número por sus reglas de mensajes.'],
+  131031: ['account_locked', 'Meta bloqueó la cuenta de WhatsApp Business.'],
+  131042: ['payment_method', 'La cuenta no tiene un método de pago válido, así que Meta no deja que el negocio inicie conversaciones (plantillas).'],
+  131049: ['meta_held_back', 'Meta decidió no entregarlo para cuidar la experiencia de ese cliente (límite de mensajes de marketing).'],
+  131050: ['recipient_opted_out', 'Ese teléfono dejó de aceptar mensajes de marketing de este negocio.'],
+};
+
+/** A `failed` delivery status of a message Meta had accepted → MAI code + staff words (with Meta's code). */
+export function deliveryFailure(errorCode: number | null): { code: string; reason: string } {
+  const known = errorCode !== null ? SEND_ERRORS[errorCode] : undefined;
+  if (known) return { code: known[0], reason: `Meta lo aceptó, pero no lo entregó (código ${errorCode}): ${known[1]}` };
+  return { code: 'delivery_failed', reason: `Meta lo aceptó, pero informó que no lo entregó${errorCode !== null ? ` (código ${errorCode})` : ''}.` };
 }
 
 /** Digits only, E.164 without "+": what the test send accepts from the agency. */
