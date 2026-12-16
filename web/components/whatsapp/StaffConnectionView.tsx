@@ -18,7 +18,7 @@ import {
 import { BusinessProfile, post, QualityRow, SidePanel, StepMark, type Mark } from "./connectionKit";
 import type { AssistantSwitchView } from "@worker/assistant/types.js";
 import { AssistantSwitchCard, AssistantSwitchHistory } from "./AssistantSwitchCard";
-import { ActivationSection, ThreadNamespaceSection } from "./ConnectionOperations";
+import { ActivationSection, EntrySection, ThreadNamespaceSection } from "./ConnectionOperations";
 
 const CHECK_TITLE: Record<number, string> = {
   1: "Token del usuario de sistema de MAI",
@@ -278,7 +278,7 @@ function TechDetails({ c }: { c: StaffConnectionDTO }) {
     ["Token", c.tokenHint ? `Termina en ${c.tokenHint.replace("…", "")}` : "Sin token"],
     ["Vence", c.tokenExpiresAt ? new Date(c.tokenExpiresAt).toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" }) : "No vence"],
     ["Origen", c.origin === "embedded_signup" ? "Conexión directa del negocio" : "Manual, por el equipo de MAI"],
-    ["Entrada de mensajes", c.webhookRoute === "app" ? "Por la app de MAI, sin desvío por número" : "Desvío por número"],
+    ["Entrada de mensajes", c.webhookRoute === "app" ? "Por la app de MAI, sin desvío por número" : c.webhookRoute === "waba_override" ? "Desvío de la cuenta (alta con «Conectar WhatsApp»)" : "Desvío por número"],
   ];
   return (
     <details className="group border-t border-line pt-4" data-testid="wa-tech-details">
@@ -424,6 +424,7 @@ function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel, 
         </Step>
       </ol>
 
+      {c && !editing && status !== "configuring" && status !== "disconnected" ? <EntrySection clientId={clientId} c={c} assistantMode={assistantMode} timeZone={timeZone} onChange={onSaved} /> : null}
       {c && !editing && status !== "configuring" ? <ThreadNamespaceSection clientId={clientId} c={c} onChange={onSaved} /> : null}
       {c && !editing && status !== "configuring" ? <ActivationSection clientId={clientId} c={c} assistantMode={assistantMode} timeZone={timeZone} onChange={onSaved} /> : null}
       {c ? <TechDetails c={c} /> : null}

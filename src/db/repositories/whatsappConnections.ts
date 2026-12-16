@@ -147,3 +147,10 @@ export async function describeThreadNamespace(tenantId: string, clientId: string
   const row = r.rows[0];
   return { workflowName: row?.name ?? null, isClientWorkflow: row?.found === true, conversations: row?.conversations ?? 0 };
 }
+
+/** saas-C2-4 — the entry watcher's latest view of this connection's number (src/watcher/entryWatcher.ts). */
+export async function getNumberEntryWatch(accountId: string, phoneNumberId: string): Promise<{ status: 'ok' | 'changed' | 'unreadable'; reason: string | null; checked_at: Date } | null> {
+  return (await query<{ status: 'ok' | 'changed' | 'unreadable'; reason: string | null; checked_at: Date }>(
+    `SELECT status, reason, checked_at FROM entry_watch_state WHERE scope='phone_override' AND subject_ref=$2 AND account_id=$1 ORDER BY checked_at DESC LIMIT 1`,
+    [accountId, phoneNumberId])).rows[0] ?? null;
+}

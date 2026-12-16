@@ -181,6 +181,10 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   webhookRoute: 'app' | 'phone_override' | 'waba_override';
   /** saas-C2-1: the n8n workflow whose threads this connection continues; null = its own threads. */
   threadNamespace: ThreadNamespaceDTO | null;
+  /** saas-C2-4: when the number override was recorded (route 'phone_override'), and what the entry
+   *  watcher last saw on the number (null = never watched). */
+  overrideSetAt: string | null;
+  entryWatch: { status: 'ok' | 'changed' | 'unreadable'; reason: string | null; checkedAt: string } | null;
   /** «…» + the last 4 characters. Never more. */
   tokenHint: string | null;
   tokenExpiresAt: string | null;
@@ -193,6 +197,15 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   /** saas-ES follow-up: Meta's sending capacity as last read (null code = can send), with Meta's errors. */
   sendCapacity: { code: 'payment_method' | 'blocked' | 'limited' | null; errors: { entity: string; code: number | null; description: string | null }[]; checkedAt: string | null } | null;
 }
+
+/** saas-C2-4 — the entry watcher's reasons for a number, in staff words. */
+export const ENTRY_WATCH_WORDS: Record<string, string> = {
+  override_removed: 'Alguien quitó el desvío del número en Meta: sus mensajes volvieron a la app de MAI (hacia n8n).',
+  override_elsewhere: 'El desvío del número apunta a otra dirección, no a MAI.',
+  override_unexpected: 'El número tiene un desvío que MAI no registró.',
+  waba_override_present: 'La cuenta del número tiene un desvío que MAI no esperaba.',
+  app_unsubscribed: 'La app de MAI dejó de estar suscrita a la cuenta del número.',
+};
 
 /** saas-C2-1 — the connection's n8n thread namespace as the staff page shows it. */
 export interface ThreadNamespaceDTO {
