@@ -2,7 +2,7 @@
 
 **Qué es:** poner en producción la **configuración base de Meta**, es decir, los datos de la app «MontserratAI Demos» (`1308753707747423`). Sin ella, todo lo que habla con Meta sigue inerte. **No** se enciende el registro integrado (Embedded Signup).
 
-**Cuándo:** después del procedimiento 1. Lo mejor es justo antes del procedimiento 3: así la página que empieza a ver el dueño de Gallery (ver «Qué cambia») muestra su conexión poco después.
+**Cuándo:** después del procedimiento 1, y **el mismo día que el procedimiento 3, uno detrás del otro** (decisión de Juan Pablo, 2026-12-16). Así la página que empieza a ver el dueño de Gallery (ver «Qué cambia») muestra su conexión enseguida.
 
 **Quién:** **Juan Pablo** o **Santiago** escriben las variables en Railway; Claude nunca escribe variables de Railway. **Santiago** saca los valores de la app de Meta. **Claude** prepara y hace las comprobaciones de solo lectura.
 
@@ -18,7 +18,9 @@
 | `META_GRAPH_VERSION` | sí | sí | sí | La misma que usa staging (forma `v23.0`) |
 | `ENCRYPTION_KEY` | ya está | ya está | **falta** | En Engine, la **misma** de Web y Worker (variable de referencia de Railway, no una copia a mano) |
 
-**Que no se pongan:** `META_CHANNELS_ENABLED` y `META_SIGNUP_CONFIG_ID` (el registro integrado sigue apagado en producción), ni las de solo staging: `STAGING_META_PHONE_ALLOW`, `STAGING_ENGINE_RECIPIENT_ALLOW` y `MAI_ENGINE_TEST_CLIENT_IDS`.
+**Que no se pongan:** `META_CHANNELS_ENABLED` y `META_SIGNUP_CONFIG_ID`, ni las de solo staging: `STAGING_META_PHONE_ALLOW`, `STAGING_ENGINE_RECIPIENT_ALLOW` y `MAI_ENGINE_TEST_CLIENT_IDS`.
+
+> **Regla (Juan Pablo, 2026-12-16):** en producción **no se enciende `META_CHANNELS_ENABLED` hasta lanzar el registro integrado (ES)**, y `META_SIGNUP_CONFIG_ID` tampoco se pone. Con eso, el dueño de Gallery nunca ve el botón «Conectar WhatsApp» que funciona: Gallery la conecta el equipo de MAI (procedimiento 3), no su dueño. Lo único que puede ver, en los minutos entre este procedimiento y el 3, es la página sin conexión con el botón **deshabilitado** y el texto «Muy pronto podrás conectarlo tú mismo…». Por eso los dos procedimientos van seguidos.
 
 El código toma la configuración solo si **las cuatro** variables `META_*` y una `ENCRYPTION_KEY` válida (64 hexadecimales) están bien formadas. Si falta una, sigue inerte, sin error.
 
@@ -35,12 +37,7 @@ La variable de Engine no cambia nada mientras ningún cliente esté en «mai»: 
 | **Recordatorios directos** (Worker) y **envío del motor** (Engine) | Sin configuración | Solo actúan para clientes en «mai»: ninguno |
 | **Catálogo de plantillas y registro integrado** | Leen la configuración con registro integrado | Sin cambio (siguen sin ella) |
 
-**Decisión para Juan Pablo antes del paso 3:** el dueño de Gallery empieza a ver «Conexión de WhatsApp» con una invitación a conectar. Hay dos opciones:
-
-- avisarle antes («vas a ver esta página; la conectamos nosotros»);
-- hacer este procedimiento el mismo día que el 3, para que la página muestre su conexión enseguida.
-
-Lo recomendado es la segunda, más el aviso.
+**Decidido (Juan Pablo, 2026-12-16):** este procedimiento y el 3 se hacen el mismo día, uno detrás del otro. Desde el paso 4 de aquí (variables en Web) hasta que el 3 crea la conexión, el dueño de Gallery puede ver la página sin conexión, con el botón deshabilitado. Ese rato tiene que ser corto. Avisarle antes («vas a ver esta página; la conectamos nosotros») sigue siendo opcional.
 
 ## Pasos
 
