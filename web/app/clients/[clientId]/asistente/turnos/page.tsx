@@ -65,7 +65,7 @@ export default async function AssistantTurnsPage({ params, searchParams }: { par
       summary={summary}
       rows={page.rows}
       nextCursor={page.nextCursor}
-      paged={Boolean(first(sp.despues))}
+      cursor={first(sp.despues) ?? null}
       hasWorkflows={workflows > 0}
     />
   );
