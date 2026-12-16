@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { PageShell } from "@/components/ui/PageShell";
-import { turnsHref } from "@/lib/assistantTurnsAccess";
+import { backToListHref, turnsHref, type ListQuery } from "@/lib/assistantTurnsLinks";
 import { formatDuration, formatUsd } from "@worker/agentTurns/words.js";
 import { buildTimeline, senderWords, type Mark, type TimelineItem } from "@worker/agentTurns/timeline.js";
 import type { TurnDetail } from "@worker/agentTurns/view.js";
@@ -126,7 +126,11 @@ const STRETCH: Array<[string, string]> = [
   ["send_ms", "Envío"],
 ];
 
-export function TurnDetailView({ clientId, clientName, turn, timeZone }: { clientId: string; clientName: string; turn: TurnDetail; timeZone: string }) {
+export function TurnDetailView({ clientId, clientName, turn, timeZone, list }: {
+  clientId: string; clientName: string; turn: TurnDetail; timeZone: string;
+  /** The list this turn was opened from (its filters and page), for «volver». */
+  list?: ListQuery;
+}) {
   const items = buildTimeline(turn);
   const who = contactWords(turn.contact);
   const at = new Date(turn.createdAt);
@@ -140,10 +144,10 @@ export function TurnDetailView({ clientId, clientName, turn, timeZone }: { clien
   const config = configWords(turn);
 
   return (
-    <main className="flex min-h-0 w-full flex-1 flex-col gap-[var(--content-pad)]" data-testid="turn-detail" data-status={turn.status} data-kind={turn.kind}>
+    <main className="flex w-full shrink-0 flex-col gap-[var(--content-pad)]" data-testid="turn-detail" data-status={turn.status} data-kind={turn.kind}>
       <PageShell grow={false}>
         <div className="flex flex-col gap-3 px-3 py-3 sm:px-4">
-          <Link href={turnsHref(clientId, { desde: dayIso, hasta: dayIso })} className="u-focus inline-flex w-fit items-center gap-1 rounded text-[0.8125rem] font-medium text-muted no-underline hover:text-foreground">
+          <Link href={backToListHref(clientId, turn.id, list ?? {}, dayIso)} data-testid="turn-back" className="u-focus inline-flex w-fit items-center gap-1 rounded text-[0.8125rem] font-medium text-muted no-underline hover:text-foreground">
             <svg viewBox="0 0 16 16" aria-hidden className="size-3.5"><path d="M10 4L6 8l4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
             Turnos de {clientName}
           </Link>

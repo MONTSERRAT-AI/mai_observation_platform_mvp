@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PageShell } from "@/components/ui/PageShell";
 import { EmptyState, FacetPills } from "@/components/ui/primitives";
-import { turnHref, turnsHref } from "@/lib/assistantTurnsAccess";
+import { rowAnchor, turnHref, turnsHref, type ListQuery } from "@/lib/assistantTurnsLinks";
 import { formatDuration, formatUsd } from "@worker/agentTurns/words.js";
 import type { KindFilter, OutcomeFilter, TurnContact, TurnListRow, TurnSummary } from "@worker/agentTurns/view.js";
 import type { AssistantMode } from "@worker/assistant/mode.js";
@@ -24,8 +24,8 @@ export interface TurnsListProps {
   summary: TurnSummary;
   rows: TurnListRow[];
   nextCursor: string | null;
-  /** This view starts after a cursor (an older page). */
-  paged?: boolean;
+  /** The cursor this view starts after (an older page), or null for the newest. */
+  cursor?: string | null;
   hasWorkflows: boolean;
 }
 
@@ -49,6 +49,8 @@ export function TurnsList(p: TurnsListProps) {
   const base = { desde: range.desde === range.today && range.hasta === range.today ? null : range.desde, hasta: range.desde === range.today && range.hasta === range.today ? null : range.hasta,
     resultado: outcome, tipo: kind, conversacion: conversation?.id ?? null };
   const href = (over: Record<string, string | null>) => turnsHref(client.id, { ...base, ...over });
+  // The list's whole state, carried by every row so the turn's «volver» lands back here (and on the row).
+  const listQuery: ListQuery = Object.fromEntries(Object.entries({ ...base, despues: p.cursor ?? null }).filter(([, v]) => v)) as ListQuery;
   const time = timeFormatter(timeZone);
   const day = dayFormatter(timeZone);
   const multiDay = range.desde !== range.hasta;
@@ -56,7 +58,7 @@ export function TurnsList(p: TurnsListProps) {
   const shadowHref = `/sombra?cliente=${client.id}${range.desde === range.hasta ? `&dia=${range.desde}` : ""}`;
 
   return (
-    <main className="flex min-h-0 w-full flex-1 flex-col gap-[var(--content-pad)]" data-testid="turns-page">
+    <main className="flex w-full shrink-0 flex-col gap-[var(--content-pad)]" data-testid="turns-page">
       <PageShell grow={false}>
         <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-start sm:justify-between sm:px-4">
           <div className="flex min-w-0 flex-col gap-1">
@@ -148,7 +150,8 @@ export function TurnsList(p: TurnsListProps) {
         </div>
       </PageShell>
 
-      <PageShell>
+      {/* Sized to its rows (never flex-1 + clip): the shell's scroll container scrolls the whole page. */}
+      <PageShell grow={false}>
         {rows.length === 0 ? (
           <div className="p-4">
             <EmptyState
@@ -162,9 +165,9 @@ export function TurnsList(p: TurnsListProps) {
               const who = contactWords(t.contact);
               const at = new Date(t.createdAt);
               return (
-                <li key={t.id} data-turn={t.id} data-outcome-tone={t.outcome.tone}>
+                <li key={t.id} id={rowAnchor(t.id)} data-turn={t.id} data-outcome-tone={t.outcome.tone} className="scroll-mt-[var(--content-pad)]">
                   <Link
-                    href={turnHref(client.id, t.id)}
+                    href={turnHref(client.id, t.id, listQuery)}
                     className="u-focus group grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 px-3 py-3 no-underline transition-colors hover:bg-subtle sm:px-4 lg:grid-cols-[5.5rem_minmax(0,1.1fr)_minmax(0,1.3fr)_10rem] lg:items-start"
                   >
                     <span className="col-span-2 flex items-baseline gap-2 text-xs text-muted lg:col-span-1 lg:flex-col lg:gap-0.5">
@@ -197,9 +200,9 @@ export function TurnsList(p: TurnsListProps) {
             })}
           </ol>
         )}
-        {nextCursor || p.paged ? (
+        {nextCursor || p.cursor ? (
           <div className="flex flex-wrap gap-2 border-t border-line px-3 py-3 sm:px-4">
-            {p.paged ? <Link href={href({})} className={LINK_BTN}>Volver a los más recientes</Link> : null}
+            {p.cursor ? <Link href={href({})} className={LINK_BTN}>Volver a los más recientes</Link> : null}
             {nextCursor ? <Link href={href({ despues: nextCursor })} className={LINK_BTN} data-testid="turns-more">Ver turnos más antiguos</Link> : null}
           </div>
         ) : null}

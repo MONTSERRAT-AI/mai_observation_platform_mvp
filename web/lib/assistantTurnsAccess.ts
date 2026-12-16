@@ -23,12 +23,5 @@ export async function resolveTurnsAccess(clientId: string): Promise<TurnsAccess>
 }
 
 /** The list's URL with these filters (empty values dropped). */
-export function turnsHref(clientId: string, q: Record<string, string | null | undefined>): string {
-  const params = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
-  const s = params.toString();
-  return `/clients/${clientId}/asistente/turnos${s ? `?${s}` : ""}`;
-}
 
-export function turnHref(clientId: string, turnId: string): string {
-  return `/clients/${clientId}/asistente/turnos/${turnId}`;
-}
+// The links (turnsHref, turnHref, «volver») live in ./assistantTurnsLinks.ts — pure, shared with the tests.
