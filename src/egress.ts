@@ -173,13 +173,17 @@ export function uninstallFetchGuardForTests(): void {
 // ── saas-2.4: the WhatsApp connection's own Graph API allowance ─────────────────────────────────
 //
 // Design saas-1 §13.6: in staging, Meta's Graph API is allowed ONLY for the test barbershop's
-// connection — not for every caller that happens to talk to graph.facebook.com (Inbox sends, the
-// template sync, the native assistant stay blocked exactly as before). So this is NOT an entry in
+// connection — not for every caller that happens to talk to graph.facebook.com (the template sync,
+// Inbox template sends and the native assistant stay blocked exactly as before; since saas-4A the
+// Inbox's human text reply and MAI's direct reminders use this door plus the engine's test-recipient
+// list, STAGING_ENGINE_RECIPIENT_ALLOW). So this is NOT an entry in
 // STAGING_EGRESS_ALLOW (which would open the host to everyone). Instead:
 //   - `STAGING_META_PHONE_ALLOW` lists the WhatsApp phone-number ids whose connection may call Meta
 //     from staging (exact ids, comma/space separated, empty by default = nothing allowed);
-//   - only `src/connections/graph.ts` (and, for Embedded Signup's writes, `src/connections/signupGraph.ts`)
-//     call `fetchForWhatsappConnection`, naming the connection's phone-number id; the request must go
+//   - `src/connections/graph.ts`, `src/connections/signupGraph.ts` (Embedded Signup's writes), the
+//     engine's sender, the direct reminders (src/outbound/direct.ts) and the Inbox text reply
+//     (src/inboxChannels/sendText.ts) call `fetchForWhatsappConnection`, naming the connection's
+//     phone-number id; the last three also check the recipient. The request must go
 //     to https://graph.facebook.com and nowhere else.
 // Outside staging the host rule still applies (this path only ever talks to the Graph API).
 
