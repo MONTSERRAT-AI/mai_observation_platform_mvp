@@ -174,6 +174,12 @@ test('the owner card: off → the inactive 2.4 button; on → the active «Conec
   assert.equal(button.disabled, false);
   assert.equal(host.querySelectorAll('[data-testid="wa-signup-needs"] li').length, 3);
   assert.ok(d.findButton('Escribir al equipo de MAI', host), 'the team can still do it');
+  // saas-ES follow-up: the payment method is said BEFORE Meta's window opens, right above the button.
+  const note = host.querySelector('[data-testid="wa-signup-payment-note"]')!;
+  assert.match(d.textOf(note), /Cuando Meta te pida un método de pago, agrégalo ahí mismo/);
+  assert.match(d.textOf(note), /recordatorios de citas/);
+  assert.ok(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING, 'the note comes before the button');
+  assert.ok(!/al terminar/.test(d.textOf(card)), 'no «puedes agregarlo al terminar» any more');
 });
 
 // ── saas-ES PR 2: after the signup ──────────────────────────────────────────────────────────────
