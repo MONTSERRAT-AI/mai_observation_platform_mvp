@@ -4,7 +4,7 @@ import { query, withTransaction } from '../db/client.js';
 import { ciphertextKeyVersion, currentKeyVersion, decrypt, encryptVersioned } from '../crypto.js';
 import { META_BASE_VARIABLES, readMetaBaseConfiguration, type MetaBaseConfiguration } from '../inboxChannels/meta.js';
 import {
-  getClientConnection, getTestSendLog, insertConnectionLog, latestFailureCodes, listClientConnections, listConnectionLog, phoneNumberHolder,
+  describeThreadNamespace, getClientConnection, getTestSendLog, insertConnectionLog, latestFailureCodes, listClientConnections, listConnectionLog, phoneNumberHolder,
   storeSendCapacity, type ConnectionLogRow, type ConnectionRow,
 } from '../db/repositories/whatsappConnections.js';
 import {
@@ -98,6 +98,8 @@ export async function toStaffDTO(row: ConnectionRow): Promise<StaffConnectionDTO
   const sendable = Array.isArray(step5?.detail?.sendable) ? (step5!.detail.sendable as { name: string; language: string }[]) : [];
   const status = connectionStatus(row);
   const lastFailure = [...log.recent, ...log.lastRun].filter((r) => r.ok === false).sort((x, y) => +new Date(y.created_at) - +new Date(x.created_at))[0];
+  const ns = row.thread_namespace ? await describeThreadNamespace(row.tenant_id, row.client_id, row.thread_namespace) : null;
+  const namespace = row.thread_namespace && ns ? { workflowId: row.thread_namespace, workflowName: ns.workflowName, conversations: ns.conversations } : null;
   return {
     ...toOwnerDTO(row, lastFailure?.code ?? null),
     status,
@@ -109,6 +111,7 @@ export async function toStaffDTO(row: ConnectionRow): Promise<StaffConnectionDTO
     origin: row.origin,
     connectionType: row.connection_type,
     webhookRoute: row.webhook_route,
+    threadNamespace: namespace,
     tokenHint: row.token_hint ? `…${row.token_hint}` : null,
     tokenExpiresAt: iso(row.token_expires_at),
     tokenKeyVersion: row.token_key_version,

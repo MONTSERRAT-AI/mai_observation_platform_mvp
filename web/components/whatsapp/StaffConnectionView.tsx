@@ -18,6 +18,7 @@ import {
 import { BusinessProfile, post, QualityRow, SidePanel, StepMark, type Mark } from "./connectionKit";
 import type { AssistantSwitchView } from "@worker/assistant/types.js";
 import { AssistantSwitchCard, AssistantSwitchHistory } from "./AssistantSwitchCard";
+import { ThreadNamespaceSection } from "./ConnectionOperations";
 
 const CHECK_TITLE: Record<number, string> = {
   1: "Token del usuario de sistema de MAI",
@@ -43,6 +44,9 @@ const SOURCE_LABEL: Record<ConnectionLogDTO["source"], string> = {
   health_number: "Revisión del número",
   test_send: "Envío de prueba",
   signup: "Alta con «Conectar WhatsApp»",
+  namespace: "Hilos de n8n",
+  activation: "Activación de la conexión",
+  entry: "Entrada de mensajes",
 };
 
 type Check = { step: number; mark: Mark; reason: string; code: string; action?: "subscribe" };
@@ -418,6 +422,7 @@ function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }
         </Step>
       </ol>
 
+      {c && !editing && status !== "configuring" ? <ThreadNamespaceSection clientId={clientId} c={c} onChange={onSaved} /> : null}
       {c ? <TechDetails c={c} /> : null}
     </section>
   );
