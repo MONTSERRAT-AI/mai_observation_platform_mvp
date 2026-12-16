@@ -7,6 +7,7 @@ import { isStagingEnv, type AlertEmailAudience } from '../egress.js';
 import { alertEmailConfigured, sendAlertEmail, type AlertEmail, type MailResult } from './mailer.js';
 import { hasRecipientSql, recipientsForAlert } from './recipients.js';
 import { alertEnvironment, resolveQuietAlerts } from './store.js';
+import { alertTurnLink, type AlertLink } from './links.js';
 
 /**
  * saas-2.7 — emails open alerts to their recipients (ops_alert_recipients, src/alerts/recipients.ts),
@@ -48,6 +49,7 @@ interface Candidate {
   count: number;
   environment: string;
   previous_notified_at: Date | null;
+  detail: Record<string, unknown> | null;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -59,8 +61,11 @@ export function formatBogota(d: Date): string {
   return `${Number(p.day)} de ${MONTHS_ES[Number(p.month) - 1]} de ${p.year}, ${p.hour}:${p.minute}`;
 }
 
-/** The email for one alert. Exported for the test that proves it carries no customer data. */
-export function buildAlertEmail(a: { id: string; kind: string; severity: AlertSeverity; client_name: string | null; first_at: Date; count: number; environment: string }, baseUrl: string | null): AlertEmail {
+/**
+ * The email for one alert. Exported for the test that proves it carries no customer data.
+ * saas-5a: `turnLink` (MAI-team audience only — the page is a 404 for anyone else) adds «Ver el turno».
+ */
+export function buildAlertEmail(a: { id: string; kind: string; severity: AlertSeverity; client_name: string | null; first_at: Date; count: number; environment: string }, baseUrl: string | null, turnLink: AlertLink | null = null): AlertEmail {
   const spec = isAlertKind(a.kind) ? ALERT_KINDS[a.kind] : null;
   const label = spec?.label ?? a.kind;
   const env = a.environment === 'staging' ? '[MAI staging] ' : '[MAI] ';
@@ -68,8 +73,9 @@ export function buildAlertEmail(a: { id: string; kind: string; severity: AlertSe
   const subject = `${env}${ALERT_SEVERITY_LABEL[a.severity]} · ${label} · ${who}`.slice(0, 200);
   const when = `${formatBogota(a.first_at)} (hora de Bogotá)`;
   const link = baseUrl ? `${baseUrl}/alertas#alerta-${a.id}` : null;
+  const turn = baseUrl && turnLink ? { href: `${baseUrl}${turnLink.path}`, label: turnLink.label } : null;
   const repeats = a.count > 1 ? `Se ha repetido ${a.count} veces.` : null;
-  const text = [label, `Cliente: ${who}`, `Desde: ${when}`, repeats, spec?.hint ?? null, link ? `Ver en MAI: ${link}` : null].filter(Boolean).join('\n');
+  const text = [label, `Cliente: ${who}`, `Desde: ${when}`, repeats, spec?.hint ?? null, turn ? `${turn.label}: ${turn.href}` : null, link ? `Ver en MAI: ${link}` : null].filter(Boolean).join('\n');
   const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;line-height:1.5;color:#111">
 <p style="margin:0 0 4px;color:#666">${esc(env.trim())} · ${esc(ALERT_SEVERITY_LABEL[a.severity])}</p>
 <h2 style="margin:0 0 12px;font-size:18px">${esc(label)}</h2>
@@ -77,7 +83,8 @@ export function buildAlertEmail(a: { id: string; kind: string; severity: AlertSe
 <p style="margin:0">Desde: ${esc(when)}</p>
 ${repeats ? `<p style="margin:0">${esc(repeats)}</p>` : ''}
 ${spec ? `<p style="margin:12px 0 0;color:#444">${esc(spec.hint)}</p>` : ''}
-${link ? `<p style="margin:16px 0 0"><a href="${esc(link)}">Ver la alerta en MAI</a></p>` : ''}
+${turn ? `<p style="margin:16px 0 0"><a href="${esc(turn.href)}">${esc(turn.label)}</a></p>` : ''}
+${link ? `<p style="margin:${turn ? '8px' : '16px'} 0 0"><a href="${esc(link)}">Ver la alerta en MAI</a></p>` : ''}
 </div>`;
   return { subject, html, text };
 }
@@ -86,7 +93,7 @@ ${link ? `<p style="margin:16px 0 0"><a href="${esc(link)}">Ver la alerta en MAI
 async function claimDue(now: Date, includeClientScope: boolean): Promise<Candidate[]> {
   return withTransaction(async (db) => {
     const rows = (await db.query<Candidate>(
-      `SELECT a.id, a.tenant_id, a.client_id, a.kind, a.severity, a.dedupe_key, c.name AS client_name, a.first_at, a.last_at, a.count, a.environment,
+      `SELECT a.id, a.tenant_id, a.client_id, a.kind, a.severity, a.dedupe_key, c.name AS client_name, a.first_at, a.last_at, a.count, a.environment, a.detail,
               (SELECT max(b.last_notified_at) FROM ops_alerts b WHERE b.dedupe_key = a.dedupe_key) AS previous_notified_at
          FROM ops_alerts a
          LEFT JOIN clients c ON c.id = a.client_id AND c.tenant_id = a.tenant_id
@@ -132,11 +139,13 @@ export async function runAlertNotifierOnce(opts: { env?: NodeJS.ProcessEnv; fetc
   let sent = 0, failed = 0;
   for (const a of due) {
     const audiences = await recipientsForAlert(a, { includeClientScope });
-    const email = buildAlertEmail(a, maiPublicUrl(env));
+    const base = maiPublicUrl(env);
+    // saas-5a: the MAI team's email links straight to the turn; a client's never does (404 for them).
+    const emails = { mai_team: buildAlertEmail(a, base, alertTurnLink(a)), client: buildAlertEmail(a, base) };
     let anyOk = false, retry = false;
     for (const audience of ['mai_team', 'client'] as const) {
       if (audiences[audience].length === 0) continue;
-      const r = await sendAlertEmail(email, { audience, to: audiences[audience] }, { env, fetcher: opts.fetcher });
+      const r = await sendAlertEmail(emails[audience], { audience, to: audiences[audience] }, { env, fetcher: opts.fetcher });
       await record(a.id, audience, r);
       if (r.ok) { sent += 1; anyOk = true; }
       else {

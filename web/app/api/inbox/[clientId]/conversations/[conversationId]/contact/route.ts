@@ -4,7 +4,8 @@ import { getConversationForClient } from "@worker/db/repositories/handoff.js";
 import { isUuid } from "@/lib/clientModuleValidation";
 import { loadPersonFicha, unlinkedIdentity } from "@/lib/ficha/load";
 import { fichaViewerFor } from "@/lib/ficha/viewer";
-import type { InboxFichaResponse } from "@/lib/ficha/model";
+import type { InboxFichaResponse, TechItem } from "@/lib/ficha/model";
+import { countConversationTurns } from "@worker/agentTurns/view.js";
 
 /**
  * GET /api/inbox/[clientId]/conversations/[conversationId]/contact
@@ -47,6 +48,13 @@ export async function GET(
     ? await loadPersonFicha(access.scope.tenantId, clientId, conversation.contact_id, viewer, "inbox", { conversationId: conversation.id })
     : null;
 
+  // saas-5a: MAI staff get a link to this conversation's «Turnos del asistente» when the engine has turns for it.
+  const turns = viewer.isAgency ? await countConversationTurns(access.scope.tenantId, clientId, conversation.id).catch(() => 0) : 0;
+  const turnsItem: TechItem[] = turns > 0
+    ? [{ label: "Turnos del asistente", value: turns === 1 ? "1 turno" : `${turns} turnos`, href: `/clients/${clientId}/asistente/turnos?conversacion=${conversation.id}` }]
+    : [];
+  if (view && view.technical && turnsItem.length) view.technical = [...turnsItem, ...view.technical];
+
   const body: InboxFichaResponse = view
     ? { kind: "person", view }
     : {
@@ -54,7 +62,7 @@ export async function GET(
         clientId,
         identity: unlinkedIdentity({ conversationId: conversation.id, conversationRef: conversation.conversation_ref }),
         canLink: can(access.scope, "inbox.reply", clientId),
-        technical: viewer.isAgency ? [{ label: "ID del canal", value: conversation.conversation_ref }] : null,
+        technical: viewer.isAgency ? [...turnsItem, { label: "ID del canal", value: conversation.conversation_ref }] : null,
       };
   return Response.json(body);
 }

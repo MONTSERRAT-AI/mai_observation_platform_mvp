@@ -199,10 +199,20 @@ export function FichaNotice({ children, tone = "neutral" }: { children: ReactNod
 }
 
 /** Collapsed agency-only technical ids. */
-export function FichaTechnical({ items }: { items: Array<{ label: string; value: string }> }) {
+export function FichaTechnical({ items: all }: { items: Array<{ label: string; value: string; href?: string }> }) {
   const [open, setOpen] = useState(false);
+  // saas-5a: link items (agency only, e.g. «Turnos del asistente») stay visible above the collapsed ids.
+  const links = all.filter((i) => i.href);
+  const items = all.filter((i) => !i.href);
   return (
     <div className="px-5 py-2.5" data-ficha-section="technical">
+      {links.map((i) => (
+        <a key={i.label} href={i.href} className="u-focus -ml-1 mb-1 flex min-h-7 items-center justify-between gap-3 rounded-md px-1 text-[0.8125rem] font-medium text-foreground no-underline hover:bg-subtle" data-ficha-link={i.label}>
+          <span>{i.label}</span>
+          <span className="text-xs font-normal text-muted">{i.value}</span>
+        </a>
+      ))}
+      {items.length === 0 ? null : <>
       <button
         type="button"
         aria-expanded={open}
@@ -222,6 +232,7 @@ export function FichaTechnical({ items }: { items: Array<{ label: string; value:
           ))}
         </dl>
       ) : null}
+      </>}
     </div>
   );
 }

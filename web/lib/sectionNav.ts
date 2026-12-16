@@ -1,3 +1,4 @@
+import type { AssistantMode } from "@worker/assistant/mode.js";
 /**
  * THE client navigation model behind the sidebar (proposal "Mismo sidebar, tres bloques",
  * approved 2026-10-20). PURE — no next/*, no DB — so the rail and its tests share ONE
@@ -58,6 +59,7 @@ export type PageId =
   | "fields"
   | "users"
   | "workflows"
+  | "assistant-turns"
   | "ai-costs"
   | "meetings"
   | "webhooks"
@@ -88,6 +90,10 @@ export interface NavContext {
   /** saas-C1: false = this business has no n8n workflow, so «Actividad de automatizaciones» has
    *  nothing to show and is hidden. Absent = it has (today's behavior). */
   hasWorkflows?: boolean;
+  /** saas-5a: who answers this business's WhatsApp (the assistant switch). Absent = n8n. */
+  assistantMode?: AssistantMode;
+  /** saas-5a: the engine has turns for this business (its history stays reachable after going back to n8n). */
+  hasAssistantTurns?: boolean;
 }
 
 export interface NavPage {
@@ -250,6 +256,12 @@ export function buildSections(ctx: NavContext): NavSection[] {
       p("meetings.view") && has("meetings") && { id: "meetings", label: "Reuniones", href: c("/reuniones") },
       // Workflows = the scope's executions (the production rail item, list + per-workflow
       // pages); there is no separate all-workflows execution screen to duplicate it with.
+      // saas-5a: the engine's own turn log, MAI staff only (mirrors resolveTurnsAccess), for a business
+      // the engine serves («sombra» / «mai») or has served (its turns stay readable).
+      isAgency && !isDefault && (ctx.assistantMode === "shadow" || ctx.assistantMode === "mai" || ctx.hasAssistantTurns === true)
+        && { id: "assistant-turns", label: "Turnos del asistente", href: c("/asistente/turnos"), aliases: ["Turnos", "Asistente", "Ejecuciones del asistente"] },
+      // With MAI answering, n8n's executions stay as history under their one name (UI audit: one name
+      // for the workflows module in rail, H1, breadcrumb and tab).
       p("automations.view") && { id: "workflows", label: "Actividad de automatizaciones", href: wf.executions, aliases: ["Flujos", "Automatizaciones", "Ejecuciones"] },
       // Outbound webhooks (hooks-2): mirrors resolveOutboundAccess (web/lib/outboundApi.ts) exactly —
       // the owner-only key, never the default client, no module. The label is PAGE_LABEL
@@ -332,6 +344,7 @@ const ROUTES: Array<{ re: RegExp; section: SectionId; page: PageId }> = [
   { re: /^\/integraciones(?:\/|$)/, section: "settings", page: "integrations" },
   { re: /^\/whatsapp(?:\/|$)/, section: "settings", page: "whatsapp" },
   { re: /^\/workflows(?:\/|$)/, section: "tools", page: "workflows" },
+  { re: /^\/asistente\/turnos(?:\/|$)/, section: "tools", page: "assistant-turns" },
   { re: /^\/reuniones(?:\/|$)/, section: "tools", page: "meetings" },
   { re: /^\/costos-ia(?:\/|$)/, section: "results", page: "ai-costs" },
   { re: /^\/webhooks(?:\/|$)/, section: "tools", page: "webhooks" },

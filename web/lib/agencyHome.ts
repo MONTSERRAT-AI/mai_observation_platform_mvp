@@ -8,6 +8,7 @@ import { planCycle, planUsageOf, type PlanUsage } from "@worker/analytics/execut
 import { CHART_COLORS } from "@worker/analytics/chartColors.js";
 import { tenantChartSlots } from "./chartSlots";
 import { buildEnabledModulesMap } from "./enabledModulesMap";
+import { engineClientStates, hasTurnsPage, type EngineClientState } from "@worker/agentTurns/view.js";
 import { AI_COSTS_TZ } from "./aiCosts";
 import { isR2Configured } from "./r2";
 import { listWorkflowsWithClientForTenant } from "@worker/db/repositories/workflows.js";
@@ -85,7 +86,12 @@ export async function buildAgencyHome(tenantId: string, now = new Date()): Promi
     listConnectionPlans(tenantId),
     tenantChartSlots(tenantId),
   ]);
-  const [workflows, whatsapp] = await Promise.all([listWorkflowsWithClientForTenant(tenantId), listClientWhatsappStates(tenantId)]);
+  const [workflows, whatsapp, engineStates] = await Promise.all([
+    listWorkflowsWithClientForTenant(tenantId),
+    listClientWhatsappStates(tenantId),
+    // saas-5a: which businesses have «Turnos del asistente» (a failed read only hides that menu entry).
+    engineClientStates(tenantId).catch(() => ({} as Record<string, EngineClientState>)),
+  ]);
   const named = clients.filter((c) => !c.is_default).sort((x, y) => x.name.localeCompare(y.name, "es"));
   const defaultId = clients.find((c) => c.is_default)?.id ?? null;
   const modules = buildEnabledModulesMap(moduleRows, defaultId);
@@ -171,6 +177,7 @@ export async function buildAgencyHome(tenantId: string, now = new Date()): Promi
       chartColor: c.chart_color,
       workflowCount: c.workflow_count,
       workflows: (byClient.get(c.id) ?? []).sort(byName),
+      turnsPage: hasTurnsPage(engineStates[c.id]),
     })),
     looseWorkflows: (byClient.get(defaultId ?? "") ?? []).sort(byName),
     clientOptions: [

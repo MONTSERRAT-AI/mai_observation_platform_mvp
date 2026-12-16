@@ -35,6 +35,8 @@ export interface ClientFolderView {
   chartColor: string | null;
   workflowCount: number;
   workflows: WorkflowItem[];
+  /** saas-5a: the engine serves (or served) this business — its ⋯ menu offers «Turnos del asistente». */
+  turnsPage?: boolean;
 }
 
 export interface ClientOption {
@@ -467,6 +469,11 @@ export function ClientsWorkflowsView({
                           <Link href={`/clients/${folder.id}/team`} onClick={() => setOpenMenu(null)} className={menuItem}>
                             Miembros
                           </Link>
+                          {folder.turnsPage ? (
+                            <Link href={`/clients/${folder.id}/asistente/turnos`} onClick={() => setOpenMenu(null)} className={menuItem}>
+                              Turnos del asistente
+                            </Link>
+                          ) : null}
                           {folder.workflowCount > 0 ? (
                             <>
                               <Link href={`/clients/${folder.id}/workflows`} onClick={() => setOpenMenu(null)} className={menuItem}>

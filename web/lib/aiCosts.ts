@@ -181,7 +181,7 @@ async function loadClientBilling(tenantId: string, clientId: string, period: Per
   if (!status) return null;
   const projectOf = await projectMap(tenantId);
   const wide = (startUtc: string, endUtc: string, days: string[]) =>
-    loadDashboard({ tenantId, clientId: null, from: new Date(startUtc), to: new Date(endUtc), timeZone: AI_COSTS_TZ }, days);
+    loadDashboard({ tenantId, clientId: null, includeShadow: true, from: new Date(startUtc), to: new Date(endUtc), timeZone: AI_COSTS_TZ }, days);
   const [curUsage, prevUsage] = await Promise.all([
     wide(period.startUtc, period.endUtc, periodDays(period)),
     wide(baseline.startUtc, baseline.endUtc, periodDays({ fromDay: baseline.fromDay, days: baseline.days })),
@@ -251,13 +251,15 @@ export async function buildAiCosts(
   const baseline = b.baseline;
   const tenantId = access.scope.tenantId;
   const clientId = access.client?.id ?? null;
+  // saas-5a: the engine's shadow drafts count only in the agency's views; the owner sees live turns only.
+  const includeShadow = hasFullAccess(access.scope);
   const [current, previous, fx] = await Promise.all([
     loadDashboard(
-      { tenantId, clientId, from: new Date(period.startUtc), to: new Date(period.endUtc), timeZone: AI_COSTS_TZ },
+      { tenantId, clientId, includeShadow, from: new Date(period.startUtc), to: new Date(period.endUtc), timeZone: AI_COSTS_TZ },
       periodDays(period),
     ),
     loadDashboard(
-      { tenantId, clientId, from: new Date(baseline.startUtc), to: new Date(baseline.endUtc), timeZone: AI_COSTS_TZ },
+      { tenantId, clientId, includeShadow, from: new Date(baseline.startUtc), to: new Date(baseline.endUtc), timeZone: AI_COSTS_TZ },
       periodDays({ fromDay: baseline.fromDay, days: baseline.days }),
     ),
     getUsdCop(),
