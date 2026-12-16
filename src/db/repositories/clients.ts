@@ -24,7 +24,7 @@ export interface ClientWithCount extends ClientRow {
   workflow_count: number;
 }
 
-const CLIENT_COLUMNS = 'id, tenant_id, name, is_default, logo_url, chart_color, created_at, updated_at';
+export const CLIENT_COLUMNS = 'id, tenant_id, name, is_default, logo_url, chart_color, created_at, updated_at';
 
 /** The tenant's default client (home for ungrouped workflows), or null. */
 export async function getDefaultClientForTenant(tenantId: string): Promise<ClientRow | null> {
@@ -73,6 +73,15 @@ export async function createClient(tenantId: string, name: string): Promise<Clie
     [tenantId, name],
   );
   return r.rows[0];
+}
+
+/** saas-C1: how many n8n workflows are assigned to this client (0 = a business without n8n). */
+export async function countWorkflowsForClient(tenantId: string, clientId: string): Promise<number> {
+  const r = await query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM workflows WHERE tenant_id = $1 AND client_id = $2`,
+    [tenantId, clientId],
+  );
+  return r.rows[0]?.n ?? 0;
 }
 
 /** Rename a client (tenant-scoped). Returns true if a row was updated. */

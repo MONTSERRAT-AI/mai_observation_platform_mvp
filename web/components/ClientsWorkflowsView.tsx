@@ -12,6 +12,8 @@ import {
   setClientChartColorAction,
   uploadClientLogoAction,
 } from "@/lib/clientActions";
+import { createInvitationAction } from "@/lib/inviteActions";
+import { Backdrop, inputClass, LogoPicker, MAX_LOGO_MB, NewBusinessDialog } from "./NewBusinessDialog";
 import { CHART_COLORS } from "@worker/analytics/chartColors.js";
 import cc from "./chartColor.module.css";
 
@@ -40,9 +42,6 @@ export interface ClientOption {
   name: string;
   isDefault: boolean;
 }
-
-const inputClass =
-  "w-full rounded-lg border border-black/10 bg-white/60 px-3 py-2 text-sm outline-none focus:border-black/30 dark:border-line-strong dark:bg-subtle dark:text-foreground dark:focus:border-line-strong";
 
 function workflowHref(w: WorkflowItem): string {
   return `/clients/${w.clientId}/workflows/${encodeURIComponent(w.n8nWorkflowId)}/executions`;
@@ -235,6 +234,7 @@ export function ClientsWorkflowsView({
   renderDoors,
   renderMeta,
   colorOf,
+  usesN8n = true,
 }: {
   looseWorkflows: WorkflowItem[];
   folders: ClientFolderView[];
@@ -249,6 +249,12 @@ export function ClientsWorkflowsView({
   renderMeta?: (folder: ClientFolderView) => React.ReactNode;
   /** The business's chart color (light/dark hex) for its initial when it has no logo. */
   colorOf?: (clientId: string) => { light: string; dark: string } | null;
+  /**
+   * saas-C1: the tenant has n8n (an active connection or any synced workflow). Without it, nothing
+   * here talks about flows: no flow search, no «Flujos sin negocio», no workflow menu items, and a
+   * business with no workflows does not expand.
+   */
+  usesN8n?: boolean;
 }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -372,8 +378,8 @@ export function ClientsWorkflowsView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar negocio o flujo"
-            aria-label="Buscar negocio o flujo"
+            placeholder={usesN8n ? "Buscar negocio o flujo" : "Buscar negocio"}
+            aria-label={usesN8n ? "Buscar negocio o flujo" : "Buscar negocio"}
             className="h-9 w-64 max-w-full rounded-[10px] border border-line-strong bg-surface px-3 text-sm outline-none focus:border-foreground/40"
           />
           <button
@@ -388,7 +394,7 @@ export function ClientsWorkflowsView({
 
       {noResults ? (
         <p className="rounded-[14px] border border-dashed border-line px-4 py-10 text-center text-sm text-faint">
-          Ningún negocio ni workflow coincide con &laquo;{query.trim()}&raquo;.
+          {usesN8n ? "Ningún negocio ni workflow coincide con" : "Ningún negocio coincide con"} &laquo;{query.trim()}&raquo;.
         </p>
       ) : null}
 
@@ -396,7 +402,8 @@ export function ClientsWorkflowsView({
       {!noResults ? (
         folders.length === 0 ? (
           <p className="rounded-[14px] border border-dashed border-line px-4 py-6 text-center text-sm text-faint">
-            Aún no hay negocios. Crea uno con <span className="text-muted">＋ Nuevo negocio</span> y mueve allí sus flujos.
+            Aún no hay negocios. Crea uno con <span className="text-muted">＋ Nuevo negocio</span>
+            {usesN8n ? " y mueve allí sus flujos." : "."}
           </p>
         ) : (
           <div className="flex flex-col gap-2.5">
@@ -405,30 +412,42 @@ export function ClientsWorkflowsView({
               const menuKey = `client:${folder.id}`;
               const moduleKeys = enabledModules[folder.id] ?? [];
               const shownWorkflows = q && !folder.name.toLowerCase().includes(q) ? folder.workflows.filter(matchWf) : folder.workflows;
+              const expandable = usesN8n || folder.workflowCount > 0;
+              const identity = (
+                <>
+                  {expandable ? <Chevron open={isOpen} /> : null}
+                  <ClientLogo name={folder.name} logoUrl={folder.logoUrl} color={colorOf?.(folder.id) ?? null} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-semibold">{folder.name}</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-muted">
+                        {renderMeta ? renderMeta(folder) : `${folder.workflowCount} flujo${folder.workflowCount === 1 ? "" : "s"}`}
+                      </span>
+                      {moduleKeys.includes("crm") ? <ModuleChip label="CRM" /> : null}
+                      {moduleKeys.includes("scheduling") ? <ModuleChip label="Agenda" /> : null}
+                      {moduleKeys.includes("inbox") ? <ModuleChip label="Inbox" /> : null}
+                    </span>
+                  </span>
+                </>
+              );
               return (
                 <article key={folder.id} className="overflow-hidden rounded-[14px] border border-line bg-surface">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
-                    <button
-                      type="button"
-                      onClick={() => toggle(folder.id)}
-                      aria-expanded={isOpen}
-                      aria-label={`${isOpen ? "Ocultar" : "Ver"} flujos de ${folder.name}`}
-                      className="flex min-w-0 flex-1 basis-64 items-center gap-3 text-left"
-                    >
-                      <Chevron open={isOpen} />
-                      <ClientLogo name={folder.name} logoUrl={folder.logoUrl} color={colorOf?.(folder.id) ?? null} />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[15px] font-semibold">{folder.name}</span>
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs text-muted">
-                            {renderMeta ? renderMeta(folder) : `${folder.workflowCount} flujo${folder.workflowCount === 1 ? "" : "s"}`}
-                          </span>
-                          {moduleKeys.includes("crm") ? <ModuleChip label="CRM" /> : null}
-                          {moduleKeys.includes("scheduling") ? <ModuleChip label="Agenda" /> : null}
-                          {moduleKeys.includes("inbox") ? <ModuleChip label="Inbox" /> : null}
-                        </span>
-                      </span>
-                    </button>
+                    {expandable ? (
+                      <button
+                        type="button"
+                        onClick={() => toggle(folder.id)}
+                        aria-expanded={isOpen}
+                        aria-label={`${isOpen ? "Ocultar" : "Ver"} flujos de ${folder.name}`}
+                        className="flex min-w-0 flex-1 basis-64 items-center gap-3 text-left"
+                      >
+                        {identity}
+                      </button>
+                    ) : (
+                      <div className="flex min-w-0 flex-1 basis-64 items-center gap-3 text-left" data-testid="business-identity">
+                        {identity}
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-1.5">
                       {renderDoors ? renderDoors(folder) : null}
@@ -448,12 +467,20 @@ export function ClientsWorkflowsView({
                           <Link href={`/clients/${folder.id}/team`} onClick={() => setOpenMenu(null)} className={menuItem}>
                             Miembros
                           </Link>
-                          <Link href={`/clients/${folder.id}/workflows`} onClick={() => setOpenMenu(null)} className={menuItem}>
-                            Workflows
-                          </Link>
-                          <Link href={`/clients/${folder.id}/costos-ia?vista=ejecuciones`} onClick={() => setOpenMenu(null)} className={menuItem}>
-                            Ejecuciones y costos
-                          </Link>
+                          {folder.workflowCount > 0 ? (
+                            <>
+                              <Link href={`/clients/${folder.id}/workflows`} onClick={() => setOpenMenu(null)} className={menuItem}>
+                                Workflows
+                              </Link>
+                              <Link href={`/clients/${folder.id}/costos-ia?vista=ejecuciones`} onClick={() => setOpenMenu(null)} className={menuItem}>
+                                Ejecuciones y costos
+                              </Link>
+                            </>
+                          ) : (
+                            <Link href={`/clients/${folder.id}/costos-ia`} onClick={() => setOpenMenu(null)} className={menuItem}>
+                              Costos
+                            </Link>
+                          )}
                           <div className="my-1 border-t border-line" />
                           <button type="button" onClick={() => { setOpenMenu(null); setRenameTarget(folder); }} className={menuItem}>
                             Renombrar
@@ -478,7 +505,7 @@ export function ClientsWorkflowsView({
                     </div>
                   </div>
 
-                  {isOpen ? (
+                  {isOpen && expandable ? (
                     shownWorkflows.length === 0 ? (
                       <p className="border-t border-line px-4 py-5 text-center text-sm text-faint">
                         Sin workflows: asígnale uno desde el menú ⋯ de un workflow.
@@ -501,7 +528,7 @@ export function ClientsWorkflowsView({
       ) : null}
 
       {/* Workflows with no business (the default client's), shown as loose files */}
-      {!noResults && (visibleLoose.length > 0 || !q) ? (
+      {usesN8n && !noResults && (visibleLoose.length > 0 || !q) ? (
         <div className="mt-2 flex flex-col gap-2">
           <h3 className="m-0 text-[12.5px] font-medium text-muted">Flujos sin negocio · {visibleLoose.length}</h3>
           {visibleLoose.length === 0 ? (
@@ -517,7 +544,7 @@ export function ClientsWorkflowsView({
       ) : null}
 
       {createOpen ? (
-        <CreateClientModal
+        <NewBusinessDialog
           r2Enabled={r2Enabled}
           busy={busy}
           onCancel={() => setCreateOpen(false)}
@@ -529,6 +556,19 @@ export function ClientsWorkflowsView({
             setBusy(true);
             try {
               return await createClientAction(name);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onInviteOwner={async (clientId, email) => {
+            setBusy(true);
+            try {
+              // saas-C1: the Dueño of the new business — the same invitation flow as «Equipo»
+              // (conflicts, audit, the copyable link; staging sends no email).
+              const r = await createInvitationAction({ email, role: "member", memberClientId: clientId, clientRole: "owner" });
+              return r.ok ? { ok: true, acceptUrl: r.acceptUrl, line: r.delivery.line } : { ok: false, error: r.error };
+            } catch {
+              return { ok: false, error: "No se pudo crear la invitación." };
             } finally {
               setBusy(false);
             }
@@ -621,7 +661,9 @@ export function ClientsWorkflowsView({
           body={
             deleteTarget.workflowCount > 0
               ? `Sus ${deleteTarget.workflowCount} flujo${deleteTarget.workflowCount === 1 ? "" : "s"} quedarán sin negocio. No se puede deshacer.`
-              : "Este negocio no tiene flujos. No se puede deshacer."
+              : usesN8n
+                ? "Este negocio no tiene flujos. No se puede deshacer."
+                : "No se puede deshacer."
           }
           confirmLabel="Eliminar negocio"
           busy={busy}
@@ -797,198 +839,6 @@ function NameModal({
   );
 }
 
-/** MIME types accepted client-side (UX gate). The server re-validates by magic
- * bytes — this is only to give fast feedback and set the file picker's filter. */
-const ALLOWED_LOGO_MIME = ["image/png", "image/jpeg", "image/webp"];
-const MAX_LOGO_MB = 2;
-
-/**
- * File picker for a logo: a square preview (object URL) + a "Choose image"
- * button. Pre-checks the picked file's type/size for fast feedback (the server
- * is the authoritative validator). Calls onPick(file, error).
- */
-function LogoPicker({
-  file,
-  onPick,
-}: {
-  file: File | null;
-  onPick: (file: File | null, error: string | null) => void;
-}) {
-  const [preview, setPreview] = useState<string | null>(null);
-
-  useEffect(() => {
-    // Sync a preview object-URL to the picked file (an external resource that must be
-    // created + revoked here); the setPreview calls are intentional for that sync.
-    /* eslint-disable react-hooks/set-state-in-effect */
-    if (!file) {
-      setPreview(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    /* eslint-enable react-hooks/set-state-in-effect */
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-
-  const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] ?? null;
-    e.target.value = ""; // allow re-picking the same file later
-    if (!f) {
-      onPick(null, null);
-      return;
-    }
-    if (!ALLOWED_LOGO_MIME.includes(f.type)) {
-      onPick(null, "Usa una imagen PNG, JPEG o WebP.");
-      return;
-    }
-    if (f.size > MAX_LOGO_MB * 1024 * 1024) {
-      onPick(null, `Imagen demasiado grande (máximo ${MAX_LOGO_MB} MB).`);
-      return;
-    }
-    onPick(f, null);
-  };
-
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-subtle">
-        {preview ? (
-          // eslint-disable-next-line @next/next/no-img-element -- local object-URL preview
-          <img src={preview} alt="" className="size-full object-cover" />
-        ) : (
-          <span aria-hidden className="text-lg text-faint">
-            🖼
-          </span>
-        )}
-      </span>
-      <label className="cursor-pointer rounded-lg border border-black/10 px-3 py-1.5 text-sm transition-colors hover:bg-black/[0.04] dark:border-line-strong dark:hover:bg-subtle">
-        {file ? "Elegir otra imagen" : "Elegir imagen"}
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          className="hidden"
-          onChange={onChange}
-        />
-      </label>
-      {file ? (
-        <button
-          type="button"
-          onClick={() => onPick(null, null)}
-          className="text-xs text-neutral-500 transition-colors hover:text-foreground"
-        >
-          Quitar
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * Create-client modal: name (required) + optional logo. Creates the client, then
- * (if a logo was picked and R2 is configured) uploads it in a second step. If the
- * client is created but the logo upload fails, the client still exists — the modal
- * shows that and offers a logo retry (no duplicate client is ever created).
- */
-function CreateClientModal({
-  r2Enabled,
-  busy,
-  onCancel,
-  onDone,
-  onCreate,
-  onUploadLogo,
-}: {
-  r2Enabled: boolean;
-  busy: boolean;
-  onCancel: () => void;
-  onDone: () => void;
-  onCreate: (name: string) => Promise<{ ok: boolean; error?: string; clientId?: string }>;
-  onUploadLogo: (clientId: string, file: File) => Promise<{ ok: boolean; error?: string }>;
-}) {
-  const [name, setName] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [createdId, setCreatedId] = useState<string | null>(null);
-
-  const submit = async () => {
-    setError(null);
-    // Retry path: client already created, only the logo upload failed.
-    if (createdId) {
-      if (!file) return onDone();
-      const up = await onUploadLogo(createdId, file);
-      if (!up.ok) return setError(`No se pudo subir el logo: ${up.error}`);
-      return onDone();
-    }
-    if (!name.trim()) return setError("Escribe el nombre del negocio.");
-    const res = await onCreate(name);
-    if (!res.ok || !res.clientId) return setError(res.error ?? "No se pudo crear el negocio.");
-    if (!file) return onDone();
-    setCreatedId(res.clientId);
-    const up = await onUploadLogo(res.clientId, file);
-    if (!up.ok) {
-      return setError(
-        `Negocio creado, pero no se pudo subir el logo: ${up.error}. Agrégalo luego desde el menú ⋯.`,
-      );
-    }
-    onDone();
-  };
-
-  return (
-    <Backdrop onClose={createdId ? onDone : onCancel}>
-      <h3 className="mb-3 text-sm font-medium">Nuevo negocio</h3>
-      <input
-        type="text"
-        autoFocus
-        value={name}
-        placeholder="Nombre del negocio"
-        disabled={!!createdId}
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && name.trim() && !busy) submit();
-        }}
-        className={inputClass}
-      />
-      <div className="mt-3">
-        <p className="mb-1.5 text-xs font-medium text-muted">Logo (opcional)</p>
-        {r2Enabled ? (
-          <>
-            <LogoPicker
-              file={file}
-              onPick={(f, err) => {
-                setFile(f);
-                setFileError(err);
-              }}
-            />
-            <p className="mt-1.5 text-[11px] text-faint">PNG, JPEG, or WebP · max {MAX_LOGO_MB} MB.</p>
-            {fileError ? <p className="mt-1 text-xs text-danger">{fileError}</p> : null}
-          </>
-        ) : (
-          <p className="text-xs text-faint">
-            Subir logos no está disponible (falta configurar el almacenamiento).
-          </p>
-        )}
-      </div>
-      {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={createdId ? onDone : onCancel}
-          className="rounded-lg px-3 py-1.5 text-sm text-neutral-500 hover:text-foreground"
-        >
-          {createdId ? "Listo" : "Cancelar"}
-        </button>
-        <button
-          type="button"
-          onClick={submit}
-          disabled={busy || (!createdId && name.trim() === "") || !!fileError}
-          className="rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
-        >
-          {busy ? "Guardando…" : createdId ? "Reintentar logo" : "Crear negocio"}
-        </button>
-      </div>
-    </Backdrop>
-  );
-}
-
 /** Add/replace a client's logo. */
 function LogoModal({
   client,
@@ -1091,21 +941,5 @@ function ConfirmModal({
         </button>
       </div>
     </Backdrop>
-  );
-}
-
-function Backdrop({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-4 shadow-xl dark:border-line-strong dark:bg-neutral-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {children}
-      </div>
-    </div>
   );
 }

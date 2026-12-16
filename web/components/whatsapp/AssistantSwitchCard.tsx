@@ -18,9 +18,9 @@ import { post, SidePanel, StepMark } from "./connectionKit";
 
 const MODE_TONE: Record<AssistantMode, "muted" | "warn" | "success"> = { n8n: "muted", shadow: "warn", mai: "success" };
 
-function Checks({ option }: { option: AssistantModeOption }) {
+function Checks({ option, usesN8n }: { option: AssistantModeOption; usesN8n: boolean }) {
   if (!option.checks.length) {
-    return <p className="text-[0.8125rem] text-muted">Sin requisitos: volver a n8n siempre se puede.</p>;
+    return <p className="text-[0.8125rem] text-muted">{usesN8n ? "Sin requisitos: volver a n8n siempre se puede." : "Sin requisitos: siempre se puede."}</p>;
   }
   return (
     <ul className="flex flex-col gap-1.5" data-testid="assistant-checks">
@@ -59,6 +59,8 @@ export function AssistantSwitchCard({ clientId, view, timeZone, onChange }: {
     setError(typeof r.data.error === "string" ? `No se cambió: ${r.data.error}` : "No se pudo cambiar. Vuelve a intentar.");
   };
   const needsReason = target !== null && target.mode !== "n8n";
+  // saas-C1: a business without n8n — the default mode is «no bot», not «n8n».
+  const usesN8n = view.usesN8n !== false;
 
   return (
     <section className={`${CARD} p-5 sm:p-6`} data-testid="assistant-switch" data-mode={view.mode}>
@@ -75,7 +77,7 @@ export function AssistantSwitchCard({ clientId, view, timeZone, onChange }: {
         <p className="mt-0.5 text-xs text-faint">
           {view.changedAt ? (
             <>Cambiado {view.changedBy ? <>por {view.changedBy} </> : null}<RelTime iso={view.changedAt} timeZone={timeZone} /></>
-          ) : "Nunca se ha cambiado: n8n es el valor de siempre."}
+          ) : usesN8n ? "Nunca se ha cambiado: n8n es el valor de siempre." : "Nunca se ha cambiado."}
         </p>
       </div>
 
@@ -92,12 +94,12 @@ export function AssistantSwitchCard({ clientId, view, timeZone, onChange }: {
                   {current ? <span className="text-xs font-medium text-muted">· activo</span> : null}
                 </p>
                 <p className="mt-0.5 text-[0.8125rem] text-muted">{o.summary}</p>
-                {!current ? <div className="mt-2.5"><Checks option={o} /></div> : null}
+                {!current ? <div className="mt-2.5"><Checks option={o} usesN8n={usesN8n} /></div> : null}
               </div>
               {!current ? (
                 <div className="shrink-0">
                   <Button size="sm" variant={o.mode === "n8n" ? "primary" : "secondary"} disabled={!o.allowed || busy} onClick={() => { setError(null); setTarget(o); }}>
-                    {o.mode === "n8n" ? "Volver a n8n" : `Cambiar a «${o.label}»`}
+                    {o.mode === "n8n" && usesN8n ? "Volver a n8n" : `Cambiar a «${o.label}»`}
                   </Button>
                 </div>
               ) : null}
@@ -113,7 +115,7 @@ export function AssistantSwitchCard({ clientId, view, timeZone, onChange }: {
             id="assistant-confirm"
             title={`¿Cambiar a «${target.label}»?`}
             tone="primary"
-            confirmLabel={target.mode === "n8n" ? "Sí, volver a n8n" : "Sí, cambiar"}
+            confirmLabel={target.mode === "n8n" && usesN8n ? "Sí, volver a n8n" : "Sí, cambiar"}
             pending={busy}
             onCancel={close}
             onConfirm={() => { if (!needsReason || reason.trim()) void confirm(); }}
@@ -137,11 +139,11 @@ export function AssistantSwitchCard({ clientId, view, timeZone, onChange }: {
 
 const OUTCOME_LABEL: Record<AssistantAuditEntry["outcome"], string> = { applied: "Aplicado", refused: "Rechazado" };
 
-export function AssistantSwitchHistory({ entries, timeZone }: { entries: AssistantAuditEntry[]; timeZone: string }) {
+export function AssistantSwitchHistory({ entries, timeZone, usesN8n = true }: { entries: AssistantAuditEntry[]; timeZone: string; usesN8n?: boolean }) {
   return (
     <SidePanel title="Historial de quién responde" testId="assistant-history">
       {!entries.length ? (
-        <p className="text-[0.8125rem] text-muted">Nadie ha cambiado el interruptor. Este cliente siempre ha estado en n8n.</p>
+        <p className="text-[0.8125rem] text-muted">{usesN8n ? "Nadie ha cambiado el interruptor. Este cliente siempre ha estado en n8n." : "Nadie ha cambiado el interruptor."}</p>
       ) : (
         <ol className="flex flex-col gap-3.5">
           {entries.map((e) => {

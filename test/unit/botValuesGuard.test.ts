@@ -32,6 +32,8 @@ const SYSTEM_N8N_FILES = new Set([
   'web/app/api/handoff/v1/mode/route.ts',
   'web/app/api/handoff/v1/messages/route.ts',
   'scripts/saas/assistant-mode-check.sql',
+  // generated from the live dashboard SQL (src/scripts/c1DashboardParitySql.ts): its 'n8n' is botValueSql()'s own output
+  'scripts/saas/c1-dashboard-parity-check.sql',
   'src/watcher/entryWatcher.ts',
   'src/saas/testNumberOverride.ts',
   'src/db/repositories/nativeAssistantUsage.ts',

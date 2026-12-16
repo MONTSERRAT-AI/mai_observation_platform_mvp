@@ -142,11 +142,13 @@ export function ownedBy(as: string, clientExpr: string): string {
   return `${as}.client_id = ${clientExpr}`;
 }
 
-/** The predicate «owned by this client through an UNAMBIGUOUS workflow row» — the value
- *  dashboard's rule (a workflow id synced under 2+ clients is excluded, never guessed). */
+/** The predicate «owned by this client WITHOUT AMBIGUITY» — the value dashboard's rule (and its
+ *  independent recount's): through a workflow row that is synced under ONE client only (a workflow
+ *  id under 2+ clients is excluded, never guessed), or — saas-C1, operator 2026-12-15 — through the
+ *  client's OWN native channel account, which can only ever belong to that one client. */
 export function ownedUnambiguouslyBy(as: string, clientExpr: string): string {
   assertIdentifier(as);
-  return `(${as}.via = 'workflow' AND NOT ${as}.ambiguous AND ${as}.client_id = ${clientExpr})`;
+  return `(((${as}.via = 'workflow' AND NOT ${as}.ambiguous) OR ${as}.via = 'native') AND ${as}.client_id = ${clientExpr})`;
 }
 
 type Runner = Pick<PoolClient, 'query'>;

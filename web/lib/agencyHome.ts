@@ -11,6 +11,7 @@ import { buildEnabledModulesMap } from "./enabledModulesMap";
 import { AI_COSTS_TZ } from "./aiCosts";
 import { isR2Configured } from "./r2";
 import { listWorkflowsWithClientForTenant } from "@worker/db/repositories/workflows.js";
+import { listClientWhatsappStates, type ClientWhatsappState } from "@worker/db/repositories/clientWhatsappState.js";
 import type { ClientFolderView, ClientOption, WorkflowItem } from "@/components/ClientsWorkflowsView";
 
 /**
@@ -33,6 +34,8 @@ export interface HomeBusiness {
   pending: number;
   hasInbox: boolean;
   hasAgenda: boolean;
+  /** saas-C1: its WhatsApp on MAI's own connection — the line shown for a business without flows. */
+  whatsapp: ClientWhatsappState;
 }
 
 export interface HomeReview {
@@ -60,6 +63,9 @@ export interface AgencyHome {
     billedMonthUsd: number | null;
     /** The n8n connection closest to its limit (or the only one); null = none active. */
     plan: PlanUsage | null;
+    /** saas-C1: the tenant has n8n at all (an active connection or any synced workflow). n8n is
+     *  optional: only legacy clients (Gallery) use it. */
+    usesN8n: boolean;
   };
 }
 
@@ -79,7 +85,7 @@ export async function buildAgencyHome(tenantId: string, now = new Date()): Promi
     listConnectionPlans(tenantId),
     tenantChartSlots(tenantId),
   ]);
-  const workflows = await listWorkflowsWithClientForTenant(tenantId);
+  const [workflows, whatsapp] = await Promise.all([listWorkflowsWithClientForTenant(tenantId), listClientWhatsappStates(tenantId)]);
   const named = clients.filter((c) => !c.is_default).sort((x, y) => x.name.localeCompare(y.name, "es"));
   const defaultId = clients.find((c) => c.is_default)?.id ?? null;
   const modules = buildEnabledModulesMap(moduleRows, defaultId);
@@ -117,6 +123,7 @@ export async function buildAgencyHome(tenantId: string, now = new Date()): Promi
       pending: pendings[i],
       hasInbox: mods.includes("inbox"),
       hasAgenda: mods.includes("scheduling"),
+      whatsapp: whatsapp.get(c.id) ?? "not_connected",
     };
   });
 
@@ -174,15 +181,17 @@ export async function buildAgencyHome(tenantId: string, now = new Date()): Promi
     r2Enabled: isR2Configured,
   };
 
+  const workflowTotal = clients.reduce((n, c) => n + c.workflow_count, 0);
   return {
     businesses,
     review,
     manage,
     agency: {
       businesses: named.length,
-      workflows: clients.reduce((n, c) => n + c.workflow_count, 0),
+      workflows: workflowTotal,
       billedMonthUsd: openai && billed.length > 0 ? billed.reduce((n, d) => n + d.amount_usd, 0) : null,
       plan,
+      usesN8n: connections.length > 0 || workflowTotal > 0,
     },
   };
 }
