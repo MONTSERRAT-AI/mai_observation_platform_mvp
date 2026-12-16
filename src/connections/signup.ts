@@ -7,6 +7,7 @@ import { getClientConnection } from '../db/repositories/whatsappConnections.js';
 import { finishWhatsappSignup } from './signupFinish.js';
 import type { OwnerConnectionDTO } from './types.js';
 import { toOwnerDTO, type ConnectionError } from './whatsapp.js';
+import { noteStagingBlocked } from './signupStagingNote.js';
 
 /**
  * saas-ES — «Conectar WhatsApp» with Embedded Signup v4: the server half of the owner's button.
@@ -125,7 +126,10 @@ export async function completeWhatsappSignup(input: CompleteSignupInput, env: No
     tenantId: input.tenantId, clientId: input.clientId, actorUserId: input.actorUserId, sessionId: s.sessionId,
     code: input.code, wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, fetcher: input.fetcher, sleep: input.sleep, now: input.now,
   }, env);
-  if (!r.ok) return { ok: false, code: r.outcome, error: r.error, accountId: r.accountId };
+  if (!r.ok) {
+    if (r.outcome === 'staging_blocked') noteStagingBlocked(input.clientId, input.wabaId, input.phoneNumberId);
+    return { ok: false, code: r.outcome, error: r.error, accountId: r.accountId };
+  }
   const row = await getClientConnection(input.tenantId, input.clientId, r.accountId);
   return row ? { ok: true, connection: toOwnerDTO(row) } : err('failed', SIGNUP_COPY.invalid);
 }
