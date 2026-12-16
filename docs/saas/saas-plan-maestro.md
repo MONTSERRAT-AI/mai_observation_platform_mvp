@@ -328,6 +328,9 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - El género o la palabra del rol del asistente («el recepcionista», «la recepcionista», «asistente») sale de la configuración del cliente. Hoy núcleo@1 y núcleo@2 dicen fijo «el recepcionista virtual» en la identidad.
 - Lista para el dueño de «preguntas que el bot no supo responder»: cada vez que el bot dijo que el equipo lo confirma porque el dato no estaba en las herramientas, en los datos del negocio ni en «Sobre el negocio». Cada pregunta enlaza a su conversación y tiene la opción de agregar la respuesta a «Sobre el negocio», que pasa por el borrador y la versión publicada de la configuración, como cualquier otro cambio (decidido el 2026-12-14).
 
+**Fase 5 (decisión del operador en la 4A-4, 2026-12-15):**
+- Con el cliente en «mai», un recordatorio no debería necesitar un destino con URL: el envío directo no lo usa. Hoy los envíos se reparten por destino (`outbound_deliveries.destination_id`), así que el cliente de prueba de la parada C necesitó un destino activo con cualquier URL. Al quitarlo hay que decidir quién reparte y vigila los envíos directos (hoy el reparto por destino) y qué pasa con el destino al volver a n8n.
+
 **Para la sombra (fase S), dejada por la 3.6:**
 - Con la confirmación apagada, el bot a veces pregunta «¿Quieres que la reserve?» aunque ya tiene todos los datos (E14:P2, E01:P5, E21:P9 en la última corrida). El prompt solo no lo elimina. Se revisa en la sombra; si sigue, la salida es una regla del motor como la de cancelar.
 
