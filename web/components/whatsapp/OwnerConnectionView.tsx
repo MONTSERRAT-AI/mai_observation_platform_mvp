@@ -252,6 +252,8 @@ function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerCo
       setMessage(null);
       return;
     }
+    // Nothing was sent: the next step is the Dueño's «hola» (said before a test that could only fail).
+    if (r.ok && r.data.outcome === "needs_hello") { setMessage({ tone: "info", text: String(r.data.reason) }); return; }
     setMessage({ tone: "fail", text: String(r.data.reason ?? r.data.error ?? "No se pudo enviar la prueba.") });
   }
   async function confirm(received: boolean) {

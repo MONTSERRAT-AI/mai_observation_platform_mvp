@@ -6,7 +6,7 @@ import { after, before, beforeEach, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { runConnectionHealthOnce } from '../../src/connections/health.js';
 import { ingestMetaEvent } from '../../src/inboxChannels/ingress.js';
-import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from './fixtures.js';
+import { cleanupTenant, closeDb, seedMember, seedRecentInbound, seedScenario, type Scenario } from './fixtures.js';
 
 /**
  * saas-ES follow-up — the sending capacity and the test-send receipts, end to end through the real
@@ -182,6 +182,7 @@ test('checks pass while Meta blocks for the payment method: the capacity is stor
 test('the Dueño\'s test from a blocked account goes as text (never a template that Meta would fail)', async () => {
   const row = await accountRow();
   asUser(who.owner);
+  await seedRecentInbound(s.tenantId, s.clientId, row.id, '573001119999'); // that phone wrote «hola» first
   const sent = await call(R.send.POST, 'POST', s.clientId, { account_id: row.id, to: '573001119999' });
   assert.equal(sent.status, 200);
   assert.equal(sent.body.outcome, 'accepted');
@@ -231,6 +232,7 @@ test('a «failed» receipt with 131042 becomes the test\'s result; «¿Te llegó
 test('the Dueño\'s own test: a failed receipt → «¿Te llegó?» says why in plain words', async () => {
   const row = await accountRow();
   asUser(who.owner);
+  await seedRecentInbound(s.tenantId, s.clientId, row.id, '573001117777');
   const sent = await call(R.send.POST, 'POST', s.clientId, { account_id: row.id, to: '573001117777' });
   const messageId = String((await testLog(sent.body.log_id)).detail.messageId);
   assert.equal(await receipt(messageId, 'failed', 131042), 'processed');

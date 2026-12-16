@@ -247,3 +247,21 @@ export async function associateChannelConversation(db:PoolClient,input:{tenantId
   const same=await db.query(`SELECT 1 FROM inbox_channel_conversations WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND conversation_id=$4 AND recipient_address=$5`,[input.tenantId,input.clientId,input.accountId,input.conversationId,input.recipientAddress]);
   return !!same.rowCount;
 }
+
+/**
+ * saas-ES — did the phone `digits` write to this connection's number in the last 24 hours (Meta's
+ * customer-service window)? The Dueño's text test send only reaches such a phone. Matched by the
+ * thread's recipient on THIS connection, or by the thread contact's phone identity. Not ownership:
+ * a yes/no for one account the caller already holds.
+ */
+export async function phoneWroteInLast24Hours(tenantId:string,clientId:string,accountId:string,digits:string):Promise<boolean>{
+  const r=await query(`SELECT 1 FROM inbox_channel_conversations cc
+       JOIN conversations c ON c.id=cc.conversation_id AND c.tenant_id=cc.tenant_id
+      WHERE cc.tenant_id=$1 AND cc.client_id=$2 AND cc.account_id=$3
+        AND c.last_user_message_at > now() - interval '24 hours'
+        AND (cc.recipient_address=$4 OR EXISTS (SELECT 1 FROM contact_identities ci
+              WHERE ci.contact_id=c.contact_id AND ci.tenant_id=cc.tenant_id AND ci.client_id=cc.client_id
+                AND ci.kind='phone' AND ci.value='+'||$4))
+      LIMIT 1`,[tenantId,clientId,accountId,digits]);
+  return (r.rowCount??0)>0;
+}
