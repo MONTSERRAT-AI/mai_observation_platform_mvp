@@ -113,6 +113,7 @@ test('the fichas reach production only through the rolled-out surfaces (ux-3), n
     'components/scheduling/agenda/AgendaAppointmentFicha.tsx', // ux-4 B: the Agenda hosts the shared AppointmentFicha
     'components/scheduling/agenda/ChargePanel.tsx', // ux-4 B: the charge step fills the dock
     'components/scheduling/agenda/SidePanel.tsx', // ux-4 B: a side panel inside a dock fills it
+    'components/turns/turnsKit.tsx', // saas-5a: the turn's customer is titled by the shared rule (personTitle)
   ]);
   // A surface hosts the shared ficha; it never re-draws a section of its own.
   for (const f of ['web/components/contacts/ContactFicha.tsx', 'web/components/inbox/InboxFicha.tsx', 'web/components/pipeline/PipelineFicha.tsx', 'web/components/contacts/ContactRecordPage.tsx']) {

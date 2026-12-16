@@ -3,6 +3,7 @@ import { isChromelessPath } from "@/lib/shellChrome";
 import { getSessionScope, isSchedulingStaff } from "@/lib/access";
 import { getServerSession } from "@/lib/session";
 import { buildEnabledModulesMap } from "@/lib/enabledModulesMap";
+import { engineClientStates, type EngineClientState } from "@worker/agentTurns/view.js";
 import { countWorkflowsForClient, getClientById, getDefaultClientForTenant, listClientsForTenant } from "@worker/db/repositories/clients.js";
 import {
   listClientModules,
@@ -58,6 +59,7 @@ export async function AppSidebarServer() {
   // saas-C1: the businesses with no n8n workflow — the rail hides «Actividad de automatizaciones»
   // for them (ids only; no workflow data is serialized).
   let clientsWithoutWorkflows: string[] = [];
+  let assistantStates: Record<string, EngineClientState> = {};
 
   if (scope.memberClientId) {
     // Member: their client's module rows only.
@@ -78,12 +80,16 @@ export async function AppSidebarServer() {
     clientLabel = memberClient ? (memberClient.is_default ? "Unassigned" : memberClient.name) : null;
     if (memberClient && !memberClient.is_default) clientNames = { [memberClient.id]: memberClient.name };
   } else {
-    const [defaultClient, moduleRows, counts, clients] = await Promise.all([
+    const [defaultClient, moduleRows, counts, clients, engineStates] = await Promise.all([
       getDefaultClientForTenant(scope.tenantId),
       listClientModulesForTenant(scope.tenantId), // one query, no N+1
       unconfiguredAdCountsByClient(scope.tenantId), // one grouped query, no N+1
       listClientsForTenant(scope.tenantId),
+      // saas-5a: the switch + «has engine turns» per business, for «Turnos del asistente» (agency only).
+      // A failed read only hides that item; it never breaks the rail.
+      engineClientStates(scope.tenantId).catch(() => ({} as Record<string, EngineClientState>)),
     ]);
+    assistantStates = engineStates;
     clientNames = Object.fromEntries(clients.filter((c) => !c.is_default).map((c) => [c.id, c.name]));
     clientsWithoutWorkflows = clients.filter((c) => !c.is_default && c.workflow_count === 0).map((c) => c.id);
     defaultClientId = defaultClient?.id ?? null;
@@ -107,6 +113,7 @@ export async function AppSidebarServer() {
       staffBound={isSchedulingStaff(scope)}
       clientNames={clientNames}
       clientsWithoutWorkflows={clientsWithoutWorkflows}
+      assistantStates={assistantStates}
       metaConfigured={readMetaBaseConfiguration() !== null}
     />
   );

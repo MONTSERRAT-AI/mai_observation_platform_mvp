@@ -2,6 +2,7 @@ import { query, withTransaction } from '../client.js';
 import { ownerJoin } from '../../conversations/owner.js';
 import { botValueSql } from '../../scheduling/botValues.js';
 import type { LlmUsageExtraction } from '../../analytics/llmUsage.js';
+import { listEngineAiCoverage, listEngineAiUsageRows } from './engineUsage.js';
 import { NATIVE_EXECUTION_ALREADY_ATTRIBUTED, listNativeAssistantAiUsageRows, listNativeAssistantAiCoverage } from './nativeAssistantUsage.js';
 
 /**
@@ -98,6 +99,8 @@ export interface AiCostPeriod {
   timeZone: string;
   /** Only this business (the business owner's view). Absent = every business of the tenant. */
   clientId?: string | null;
+  /** saas-5a: count the engine's SHADOW drafts (real OpenAI spend) — the agency's views only. */
+  includeShadow?: boolean;
 }
 
 export interface AiUsageRow {
@@ -145,7 +148,7 @@ export async function listAiUsageRows(p: AiCostPeriod): Promise<AiUsageRow[]> {
       GROUP BY w.client_id, c.name, c.chart_color, u.n8n_workflow_id, w.name, u.model, u.usage_source, 8`,
     [p.tenantId, p.from, p.to, p.timeZone, p.clientId ?? null],
   );
-  return [...r.rows, ...await listNativeAssistantAiUsageRows(p)];
+  return [...r.rows, ...await listNativeAssistantAiUsageRows(p), ...await listEngineAiUsageRows(p)];
 }
 
 export interface AiCoverageRow {
@@ -178,7 +181,7 @@ export async function listAiCoverage(p: AiCostPeriod): Promise<AiCoverageRow[]> 
       GROUP BY e.n8n_workflow_id`,
     [p.tenantId, p.from, p.to, p.clientId ?? null],
   );
-  return [...r.rows, ...await listNativeAssistantAiCoverage(p)];
+  return [...r.rows, ...await listNativeAssistantAiCoverage(p), ...await listEngineAiCoverage(p)];
 }
 
 export interface AiClientActivityRow {

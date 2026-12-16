@@ -208,6 +208,8 @@ export interface ConsentView {
 export interface TechItem {
   label: string;
   value: string;
+  /** saas-5a: a link (agency only) — shown outside the collapsed block, e.g. «Turnos del asistente». */
+  href?: string;
 }
 
 export interface PersonFichaView {
