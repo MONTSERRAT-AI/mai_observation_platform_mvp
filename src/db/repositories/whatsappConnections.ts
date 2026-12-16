@@ -16,6 +16,12 @@ export interface ConnectionRow {
   origin: 'manual' | 'embedded_signup' | null; connection_type: 'api_only' | 'coexistence'; app_id: string | null;
   token_hint: string | null; token_key_version: number | null; token_expires_at: Date | null; token_scopes: string[] | null;
   send_verified_at: Date | null; webhook_route: 'app' | 'phone_override' | 'waba_override';
+  /** saas-C2: the route MAI recorded, and when the number override was set (null on 'app'). */
+  webhook_override_set_at: Date | null;
+  /** The n8n workflow whose threads this connection continues (Gallery's bot), or null = its own
+   *  `inbox-channel:<id>` threads. Set by MAI staff on the connection page (src/connections/operations.ts). */
+  thread_namespace: string | null;
+  disconnected_at: Date | null;
   /** saas-ES: the PIN MAI generated to register the number (encrypted), and when MAI registered it. */
   registration_pin_encrypted: string | null; signup_registered_at: Date | null;
   display_phone: string | null; verified_name: string | null; quality_rating: string | null; platform_type: string | null;
@@ -27,8 +33,11 @@ export interface ConnectionRow {
   created_at: Date; updated_at: Date;
 }
 
+/** Where a history entry comes from (the CHECK of inbox_channel_connection_log.source). */
+export type ConnectionLogSource = 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry';
+
 export interface ConnectionLogRow {
-  id: string; account_id: string; run_id: string; source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup';
+  id: string; account_id: string; run_id: string; source: ConnectionLogSource;
   step: number | null; ok: boolean | null; code: string; reason: string; detail: Record<string, unknown>;
   created_at: Date; resolved_at: Date | null; actor_user_id?: string | null;
 }
@@ -123,4 +132,18 @@ export async function getTestSendLog(tenantId: string, clientId: string, account
     `SELECT * FROM inbox_channel_connection_log
       WHERE tenant_id=$1 AND client_id=$2 AND account_id=$3 AND id=$4 AND source='test_send' FOR UPDATE`,
     [tenantId, clientId, accountId, logId])).rows[0] ?? null;
+}
+
+/**
+ * saas-C2-1 — an n8n workflow id as a thread namespace of this client: its name when it is one of
+ * this client's workflows (null otherwise), and how many conversations already live in it.
+ */
+export async function describeThreadNamespace(tenantId: string, clientId: string, workflowId: string, db?: Db): Promise<{ workflowName: string | null; isClientWorkflow: boolean; conversations: number }> {
+  const r = await dbOrPool(db).query<{ name: string | null; found: boolean; conversations: number }>(
+    `SELECT (SELECT w.name FROM workflows w WHERE w.tenant_id=$1 AND w.client_id=$2 AND w.n8n_workflow_id=$3 ORDER BY w.created_at LIMIT 1) AS name,
+            EXISTS (SELECT 1 FROM workflows w WHERE w.tenant_id=$1 AND w.client_id=$2 AND w.n8n_workflow_id=$3) AS found,
+            (SELECT count(*)::int FROM conversations c WHERE c.tenant_id=$1 AND c.n8n_workflow_id=$3) AS conversations`,
+    [tenantId, clientId, workflowId]);
+  const row = r.rows[0];
+  return { workflowName: row?.name ?? null, isClientWorkflow: row?.found === true, conversations: row?.conversations ?? 0 };
 }

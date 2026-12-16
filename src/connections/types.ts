@@ -151,7 +151,9 @@ export interface OwnerConnectionDTO {
 
 export interface ConnectionLogDTO {
   id: string;
-  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup';
+  /** saas-C2 adds the staff operations: 'namespace' (n8n threads), 'activation' (deactivate /
+   *  reactivate), 'entry' (message entry moved / returned / restored). */
+  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry';
   step: number | null;
   /** null = a test send waiting for «¿Te llegó?», or a check that did not run. */
   ok: boolean | null;
@@ -172,6 +174,8 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   origin: 'manual' | 'embedded_signup' | null;
   connectionType: 'api_only' | 'coexistence';
   webhookRoute: 'app' | 'phone_override' | 'waba_override';
+  /** saas-C2-1: the n8n workflow whose threads this connection continues; null = its own threads. */
+  threadNamespace: ThreadNamespaceDTO | null;
   /** «…» + the last 4 characters. Never more. */
   tokenHint: string | null;
   tokenExpiresAt: string | null;
@@ -183,6 +187,16 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   sendableTemplates: { name: string; language: string }[];
   /** saas-ES follow-up: Meta's sending capacity as last read (null code = can send), with Meta's errors. */
   sendCapacity: { code: 'payment_method' | 'blocked' | 'limited' | null; errors: { entity: string; code: number | null; description: string | null }[]; checkedAt: string | null } | null;
+}
+
+/** saas-C2-1 — the connection's n8n thread namespace as the staff page shows it. */
+export interface ThreadNamespaceDTO {
+  /** The n8n workflow id (Gallery: its bot's id). */
+  workflowId: string;
+  /** The workflow's name in MAI, when it is still one of this client's workflows. */
+  workflowName: string | null;
+  /** How many conversations already live in that namespace. */
+  conversations: number;
 }
 
 /** saas-ES — what the owner's «Conectar WhatsApp» needs to open Meta's window. Public values only. */
