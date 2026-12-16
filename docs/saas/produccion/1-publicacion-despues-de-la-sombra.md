@@ -4,7 +4,7 @@
 
 **Qué cambia para Gallery: nada.** Todo lo que sale queda detrás de una de estas tres puertas, y las tres siguen cerradas en producción:
 
-- el interruptor del cliente en «mai», que en producción es imposible (`engineAvailability` responde `engine_not_built`);
+- el interruptor del cliente en «mai». En producción solo se puede para los clientes listados en `MAI_ENGINE_LIVE_CLIENT_IDS` (pieza 3, PR #242), y esa variable no existe hasta el procedimiento 4: `engineAvailability` responde `not_live_client` para todos. Si esta publicación sale antes de la #242, responde `engine_not_built`: el efecto es el mismo;
 - la entrada directa de Meta, por la que hoy no llega ningún número;
 - la configuración base de Meta en producción, que no existe hasta el procedimiento 2.
 

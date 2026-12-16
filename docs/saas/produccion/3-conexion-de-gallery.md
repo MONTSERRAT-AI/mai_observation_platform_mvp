@@ -2,7 +2,7 @@
 
 **Qué es:** crear en producción la conexión de WhatsApp del número de Gallery, con el token del usuario del sistema «MAI Motor», y enlazarla a los hilos que ya escribe n8n. **No mueve la entrada**: Meta sigue entregando a n8n y n8n sigue respondiendo.
 
-**Cuándo:** **solo con la 4A-2 (#225) en producción** (procedimiento 1) y con Meta encendido (procedimiento 2). Antes de la 4A-2, el Inbox enviaba directo a toda conversación enlazada a una conexión aunque el cliente estuviera en n8n. Con la conexión creada, las respuestas humanas de Gallery habrían dejado de pasar por n8n sin que nadie lo decidiera.
+**Cuándo:** **solo con la 4A-2 (#225) en producción** (procedimiento 1) y con Meta encendido (procedimiento 2), **el mismo día que el 2, justo después** (decisión de Juan Pablo, 2026-12-16). Antes de la 4A-2, el Inbox enviaba directo a toda conversación enlazada a una conexión aunque el cliente estuviera en n8n. Con la conexión creada, las respuestas humanas de Gallery habrían dejado de pasar por n8n sin que nadie lo decidiera.
 
 **Quién:**
 - **Santiago:** pasos en Meta.
@@ -21,10 +21,21 @@
 | Espacio de nombres de los hilos | `QgFYQ30VWaup56zH`, el id del workflow del bot de Gallery en n8n |
 | Permisos del token | `whatsapp_business_management` y `whatsapp_business_messaging` |
 
-## Lo que falta construir antes (cada pieza con el OK de Juan Pablo)
+## Piezas que necesita (aprobadas por Juan Pablo el 2026-12-16; cada PR se une con su OK)
 
-1. **Una forma de poner el espacio de nombres.** Hoy `thread_namespace` no tiene quien lo escriba en la aplicación; en staging se puso con SQL. Producción no recibe SQL de escritura. Propuesta: un campo «Hilos de n8n (id del workflow)» en la vista del equipo de la página de conexión. Solo lo ve el equipo de MAI, valida el formato de un id de n8n, queda en el historial de la conexión y se puede vaciar.
-2. **Una forma de desactivar la conexión sin borrarla**, para revertir. Hoy no hay botón. Mientras no exista, la vuelta atrás es quitarle a «MAI Motor» la cuenta de Gallery en Meta (ver «Cómo se revierte»).
+1. **«Hilos de n8n»: el espacio de nombres desde la página** (PR #239, migración `1852700000000`). Una sección de la vista del equipo de la página de conexión, que solo ve el equipo de MAI:
+   - muestra el workflow, su nombre y cuántas conversaciones tiene;
+   - solo acepta un workflow de **este** cliente, que no use otra conexión suya;
+   - solo se cambia con la entrada en n8n (ruta `app`);
+   - cada cambio queda en el historial de la conexión. Se puede vaciar.
+2. **«Desactivar conexión» sin borrarla** (PR #240), para revertir:
+   - pide un motivo y deja la conexión en «desconectada», que todo MAI trata como apagada;
+   - el token, los ids, el espacio de nombres y el historial se quedan;
+   - **«Reactivar»** vuelve a pasar las seis comprobaciones;
+   - no deja desactivar con el interruptor en «mai» ni con la entrada movida a MAI;
+   - el dueño ve «El equipo de MAI pausó la conexión de tu WhatsApp».
+
+Mientras no estén en producción, la vuelta atrás es quitarle a «MAI Motor» la cuenta de Gallery en Meta (ver «Cómo se revierte»).
 
 ## Qué cambia al crearla (y qué no)
 
@@ -45,7 +56,7 @@
 | 0 | Línea base, solo lectura, sobre la base de producción | Claude | Procedimientos 1 y 2 hechos | (a) Gallery **no** tiene fila de conexión para ese número; si hay una (por ejemplo, una de antes), se muestra su tipo y estado y **se para** hasta decidir. (b) Las conversaciones de Gallery del último mes están en el espacio `QgFYQ30VWaup56zH`. (c) 0 alertas `entry_changed` abiertas | 15 min |
 | 1 | En el Business Manager de MontserratAI: Usuarios del sistema › «MAI Motor» › Asignar activos › Cuentas de WhatsApp › la de Gallery, con control total | Santiago | La cuenta de Gallery aparece compartida con MontserratAI | «MAI Motor» la tiene asignada | 5 min |
 | 2 | Si el token actual de «MAI Motor» no la cubre (lo dirá la comprobación 2 del paso 4), generar uno nuevo con los dos permisos y sin vencimiento. Los tokens anteriores siguen válidos | Santiago | — | El token pasa a Juan Pablo por un canal seguro, **nunca por el chat** | 5 min |
-| 3 | Construir y publicar las piezas de «Lo que falta construir» | Claude, con el OK de Juan Pablo | — | En producción | Una PR |
+| 3 | Confirmar que las piezas 1 y 2 (#239, #240) ya están en producción. Lo mejor es que salgan en la publicación del procedimiento 1, porque el 2 y el 3 van seguidos el mismo día | Claude | — | En producción: la sección «Hilos de n8n» y el botón «Desactivar conexión» aparecen en la vista del equipo | 2 min |
 | 4 | En `/clients/<Gallery>/whatsapp`, en la vista del equipo: id del número, id de la cuenta y token, y «Comprobar» | Juan Pablo | — | Comprobaciones 1 a 5 en verde. La 3 rechaza un número de coexistencia (WhatsApp Business app): si sale eso, **se para**. La 4 debería encontrar la app ya suscrita, porque n8n usa la misma; si ofrece «Suscribir», se puede: no toca URL de entrega | 10 min |
 | 5 | Comprobación 6, prueba de envío: **con plantilla** (la del recordatorio de Gallery) al teléfono de Juan Pablo, y responder «¿Te llegó?». No con texto: exigiría escribirle antes a Gallery, y el bot de n8n contestaría y crearía un contacto | Juan Pablo | Plantilla aprobada | «Lista para enviar». El mensaje no aparece en el Inbox de Gallery | 5 min |
 | 6 | Poner el espacio de nombres `QgFYQ30VWaup56zH` con la pieza 1 | Juan Pablo | — | Claude lo lee de vuelta (solo lectura): coincide carácter por carácter | 2 min |

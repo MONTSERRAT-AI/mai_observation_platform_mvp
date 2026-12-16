@@ -5,10 +5,10 @@ Los pasos para llevar a Gallery de n8n a MAI en producción, **en este orden**. 
 | # | Procedimiento | Cuándo | Cambia algo para Gallery |
 |---|---|---|---|
 | 1 | [Publicación después de la sombra](1-publicacion-despues-de-la-sombra.md) | Después del viernes 18 de diciembre de 2026, 11:59 p. m. (Colombia), con la sombra cerrada | No |
-| 2 | [Encender Meta en producción](2-encender-meta.md) | Después del 1; mejor el mismo día que el 3 | No (su dueño ve la página «Conexión de WhatsApp») |
-| 3 | [Crear la conexión de Gallery](3-conexion-de-gallery.md) | Solo con la 4A-2 en producción (el 1) y Meta encendido (el 2) | No |
+| 2 | [Encender Meta en producción](2-encender-meta.md) | Después del 1; **el mismo día que el 3, uno detrás del otro** | No (su dueño ve la página «Conexión de WhatsApp», nunca el botón «Conectar WhatsApp» que funciona: `META_CHANNELS_ENABLED` sigue apagado hasta lanzar la ES) |
+| 3 | [Crear la conexión de Gallery](3-conexion-de-gallery.md) | Justo después del 2, con la 4A-2 en producción (el 1) | No |
 | 4 | [El cambio de Gallery](4-cambio-de-gallery.md) | Con el 3 «lista para enviar» y las piezas que faltan construidas | **Sí**: contesta MAI. Se vuelve a n8n en minutos |
-| 5 | [El apagado de n8n](5-apagado-de-n8n.md) | Una semana estable después del 4 | No, si se sigue el orden |
+| 5 | [El apagado de n8n](5-apagado-de-n8n.md) | Una semana estable después del 4. Orden aprobado por Juan Pablo (2026-12-16) | No, si se sigue el orden |
 
 ## Quién es quién
 
@@ -30,10 +30,14 @@ Los pasos para llevar a Gallery de n8n a MAI en producción, **en este orden**. 
 
 ## Piezas que faltan antes del cambio
 
-| Pieza | Para | Procedimiento |
-|---|---|---|
-| Poner el espacio de nombres (`thread_namespace`) de una conexión desde la página, solo el equipo de MAI | Que la entrada directa escriba en los hilos de n8n | 3 |
-| Desactivar una conexión sin borrarla | Volver atrás del 3 | 3 |
-| Permitir «mai» en producción para los clientes listados en una variable | El interruptor de Gallery | 4 |
-| «Mover entrada a MAI», «Devolver entrada a n8n» y «Restaurar entrada», que registran `webhook_route` | Los movimientos C2 y V1, y la reparación | 4 |
-| Que la entrada responda 200 a avisos de plantillas y de cuenta (comprobar; arreglar si hace falta) | Pasar la URL general a MAI | 5 |
+Las cuatro primeras las aprobó Juan Pablo el 2026-12-16: una PR por pieza, construida en staging y unida solo con su OK.
+
+| Pieza | Para | Procedimiento | PR |
+|---|---|---|---|
+| «Hilos de n8n»: poner el espacio de nombres (`thread_namespace`) desde la página, solo el equipo de MAI | Que la entrada directa escriba en los hilos de n8n | 3 | #239 (migración `1852700000000`) |
+| «Desactivar conexión» sin borrarla, y «Reactivar» | Volver atrás del 3 | 3 | #240 (sobre #239) |
+| «mai» en producción solo para los clientes de `MAI_ENGINE_LIVE_CLIENT_IDS` (Web, Worker y Engine) | El interruptor de Gallery | 4 | #242 |
+| «Mover entrada a MAI», «Devolver entrada a n8n» y «Restaurar entrada», que registran `webhook_route` y cada cambio en el historial | Los movimientos C2 y V1, y la reparación | 4 | #241 (sobre #240) |
+| Que la entrada responda 200 a avisos de plantillas y de cuenta (comprobar; arreglar si hace falta) | Pasar la URL general a MAI | 5 | — |
+
+`META_CHANNELS_ENABLED` y `META_SIGNUP_CONFIG_ID` **no se encienden en producción hasta lanzar la ES** (Juan Pablo, 2026-12-16): el dueño de Gallery nunca ve el botón «Conectar WhatsApp» que funciona.

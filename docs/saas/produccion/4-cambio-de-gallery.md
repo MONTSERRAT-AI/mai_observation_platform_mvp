@@ -20,22 +20,25 @@
 
 **Volver a n8n tarda minutos:** ver «Cómo se revierte».
 
-## Lo que falta construir antes (cada pieza con el OK de Juan Pablo)
+## Piezas que necesita (aprobadas por Juan Pablo el 2026-12-16; cada PR se une con su OK)
 
-Hoy el cambio **no se puede hacer en producción**, a propósito:
+Sin estas piezas en producción, el cambio **no se puede hacer**, a propósito:
 
-1. **Permitir «mai» en producción solo para los clientes listados.** Hoy `engineAvailability` responde `engine_not_built` en producción, para todo cliente. Hace falta una variable con la lista de clientes (nombre por definir en la pieza) en Web service, Worker y Engine, con la misma forma que `MAI_ENGINE_SHADOW_CLIENT_IDS`. Sin la variable, todo sigue como hoy.
-2. **Botones «Mover entrada a MAI» y «Devolver entrada a n8n»** en la vista del equipo de la conexión, como `scripts/saas/test-number-override.sh` pero desde la página:
-   - leen la configuración del número antes de cambiar nada;
-   - ponen o quitan el desvío del número (nunca el de la cuenta ni el de la app);
-   - leen de vuelta hasta confirmarlo;
-   - solo entonces guardan `webhook_route` y `webhook_override_set_at`.
+1. **«mai» en producción solo para los clientes listados** (PR #242). La variable es **`MAI_ENGINE_LIVE_CLIENT_IDS`**: ids de cliente separados por comas, en **Web service, Worker y Engine**, y solo se lee en producción.
+   - Sin la variable, `engineAvailability` responde `not_live_client` para todos y nada cambia.
+   - Staging la ignora y sigue con `MAI_ENGINE_TEST_CLIENT_IDS`.
+   - Ponerla con el id de Gallery es un paso de «Antes». La escriben Juan Pablo o Santiago; Claude nunca escribe variables de Railway.
+2. **«Mover entrada a MAI», «Devolver entrada a n8n» y «Restaurar entrada»** (PR #241), en la sección «Entrada de mensajes» de la vista del equipo de la conexión:
+   - leen la configuración del número en Meta antes de cambiar nada;
+   - ponen o quitan solo el desvío **del número**, y solo hacia la entrada propia de MAI (nunca el de la cuenta ni el de la app);
+   - leen de vuelta hasta confirmarlo. Solo entonces guardan `webhook_route` y `webhook_override_set_at`, y cada intento, también los fallidos, queda en el historial de la conexión.
 
    Sin ese registro, el vigía ve un desvío que MAI no registró y abre «cambió la entrada».
-3. **«Restaurar entrada»** (diseño §5.4): vuelve a poner el desvío si alguien lo quitó. Puede ser el mismo botón de mover.
-4. **Comprobado en staging antes de producción:** el ciclo entero con el cliente de prueba (interruptor, mover, mensaje, devolver, interruptor) y un toque de «Confirmar» de un recordatorio que llega por la entrada directa (#220).
 
-Mientras no estén las piezas 2 y 3, la alternativa es generalizar el script de staging para producción. **Esa alternativa no se recomienda.** Claude no puede correr scripts contra producción sin un pedido explícito de Juan Pablo en la misma sesión.
+   «Mover» se niega si el interruptor no está en «mai», si faltan los «Hilos de n8n» o si el número tiene un desvío ajeno. «Devolver» es un clic (es la vuelta atrás). «Restaurar» aparece cuando el vigía avisa que el desvío cambió.
+3. **Comprobado en staging antes de producción:** el ciclo entero con el cliente de prueba (interruptor, mover, mensaje, devolver, interruptor) y un toque de «Confirmar» de un recordatorio que llega por la entrada directa (#220).
+
+No se usa un script contra producción para mover la entrada.
 
 ## Antes (todo debe estar en verde)
 
@@ -45,6 +48,8 @@ Mientras no estén las piezas 2 y 3, la alternativa es generalizar el script de 
 | Vigía: número `ok` sin desvío, cuenta `ok`, suscripción de la app `ok`; 0 alertas `entry_changed` | Claude | 2 min |
 | Turnos de la sombra de las últimas 48 h: sin fallos nuevos ni lentos fuera de lo normal; costo del día por debajo del tope (2 USD por día) | Claude | 10 min |
 | Cola del motor vacía; Engine en SUCCESS, health 200 y con la configuración de Meta (procedimiento 2) | Claude | 2 min |
+| Piezas 3 y 4 (#242, #241) en producción; la sección «Entrada de mensajes» dice «Los mensajes llegan a n8n» | Claude | 2 min |
+| `MAI_ENGINE_LIVE_CLIENT_IDS` con el id de Gallery (`6790e355-9048-47d0-99c2-7822419aa526`) en Web service, Worker y Engine, desplegados. Con eso, el interruptor de Gallery ofrece «MAI responde»; el de los demás clientes, no | Juan Pablo o Santiago escriben; Claude comprueba el interruptor | 10 min |
 | Destinatarios de las alertas de la plataforma en producción: Juan Pablo y Santiago | Juan Pablo | 2 min |
 | Hora tranquila: mensajes de Gallery de los últimos 15 minutos y citas en la hora siguiente | Claude | 2 min |
 
