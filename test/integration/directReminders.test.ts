@@ -42,7 +42,8 @@ const setEnv = (vars: Record<string, string | undefined>) => {
 const metaOn = () =>
   setEnv({
     META_APP_ID: '123456', META_APP_SECRET: APP_SECRET, META_WEBHOOK_VERIFY_TOKEN: 'fake-verify', META_GRAPH_VERSION: 'v25.0',
-    META_CHANNELS_ENABLED: 'true', META_SIGNUP_CONFIG_ID: '654321', BETTER_AUTH_URL: 'https://mai.example',
+    // Only the BASE configuration, as on the staging/prod Worker: no Embedded Signup variables.
+    META_CHANNELS_ENABLED: undefined, META_SIGNUP_CONFIG_ID: undefined, BETTER_AUTH_URL: undefined,
     MAI_ENV: undefined, RAILWAY_ENVIRONMENT_NAME: undefined, STAGING_META_PHONE_ALLOW: undefined, STAGING_ENGINE_RECIPIENT_ALLOW: undefined,
   });
 metaOn();
@@ -221,7 +222,7 @@ test('«mai» + connection: ONE direct Graph POST with n8n\'s message and readab
 test('the switch decides: n8n, sombra, no switch row, «mai» without a connection, or a Worker without the Meta configuration → the webhook as today', async () => {
   for (const o of [{ mode: 'n8n' as const }, { mode: 'shadow' as const }, { mode: null }, { mode: 'mai' as const, connection: false }, { mode: 'mai' as const, noMetaConfig: true }]) {
     const c = await fixture(o);
-    if ('noMetaConfig' in o) setEnv({ META_CHANNELS_ENABLED: undefined });
+    if ('noMetaConfig' in o) setEnv({ META_APP_SECRET: undefined });
     await customer(c, { phone: '+573001234568', channelUserId: '573001234568' }, mins(46));
     await runSchedulerOnce({ tenantId: c.s.tenantId });
     const f = fakes(() => SENT('wamid.NO'));
