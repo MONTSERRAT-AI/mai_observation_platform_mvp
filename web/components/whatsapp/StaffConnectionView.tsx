@@ -18,7 +18,7 @@ import {
 import { BusinessProfile, post, QualityRow, SidePanel, StepMark, type Mark } from "./connectionKit";
 import type { AssistantSwitchView } from "@worker/assistant/types.js";
 import { AssistantSwitchCard, AssistantSwitchHistory } from "./AssistantSwitchCard";
-import { ThreadNamespaceSection } from "./ConnectionOperations";
+import { ActivationSection, ThreadNamespaceSection } from "./ConnectionOperations";
 
 const CHECK_TITLE: Record<number, string> = {
   1: "Token del usuario de sistema de MAI",
@@ -302,8 +302,10 @@ function TechDetails({ c }: { c: StaffConnectionDTO }) {
 
 const EMPTY: Draft = { wabaId: "", phoneId: "", token: "" };
 
-function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }: {
+function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel, assistantMode = null }: {
   clientId: string; c: StaffConnectionDTO | null; configured: boolean; timeZone: string; onSaved: (c: StaffConnectionDTO) => void; onCancel?: () => void;
+  /** saas-C2-2: who answers now (deactivation is refused on «mai»). */
+  assistantMode?: AssistantSwitchView["mode"] | null;
 }) {
   const [draft, setDraft] = useState<Draft>(c ? { wabaId: c.wabaId ?? "", phoneId: c.phoneNumberId ?? "", token: "" } : EMPTY);
   const [editing, setEditing] = useState(false); // step 1 reopened («Cambiar datos» / «Reemplazar token»)
@@ -423,6 +425,7 @@ function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }
       </ol>
 
       {c && !editing && status !== "configuring" ? <ThreadNamespaceSection clientId={clientId} c={c} onChange={onSaved} /> : null}
+      {c && !editing && status !== "configuring" ? <ActivationSection clientId={clientId} c={c} assistantMode={assistantMode} timeZone={timeZone} onChange={onSaved} /> : null}
       {c ? <TechDetails c={c} /> : null}
     </section>
   );
@@ -485,7 +488,7 @@ export function StaffConnectionView({ clientId, initial, configured, missingVari
         ) : null}
         {assistant ? <AssistantSwitchCard clientId={clientId} view={assistant} timeZone={timeZone} onChange={setAssistant} /> : null}
         {connections.map((c) => (
-          <ConnectionFlow key={c.id} clientId={clientId} c={c} configured={configured} timeZone={timeZone} onSaved={replace} />
+          <ConnectionFlow key={c.id} clientId={clientId} c={c} configured={configured} timeZone={timeZone} onSaved={replace} assistantMode={assistant?.mode ?? null} />
         ))}
         {adding ? (
           <ConnectionFlow key="new" clientId={clientId} c={null} configured={configured} timeZone={timeZone} onSaved={replace}

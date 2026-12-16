@@ -60,9 +60,14 @@ const BLOCKED = new Set(['number_blocked', 'account_locked']);
 const SIGNUP_REGISTERED = new Set(['signup_number_registered']);
 const SIGNUP_PAUSED = new Set(['signup_route_undone', 'signup_route_undo_unconfirmed', 'signup_register_failed']);
 const SIGNUP_IMPACT = 'Tus clientes no notan nada: tu WhatsApp sigue como estaba. El equipo de MAI ya recibió un aviso.';
+/** saas-C2-2: MAI staff deactivated the connection on purpose (it is kept, and can be reactivated). */
+const DEACTIVATED = new Set(['deactivated']);
 
 /** The latest failure's code → plain words. Unknown codes get the general message, never the code. */
 export function ownerAttention(code: string | null | undefined): OwnerAttention {
+  if (code && DEACTIVATED.has(code)) {
+    return { title: 'El equipo de MAI pausó la conexión de tu WhatsApp', what: 'MAI dejó de usar tu número por ahora. El equipo de MAI te avisa antes de volver a activarla.', impact: 'Mientras tanto, MAI no envía mensajes desde tu número.' };
+  }
   if (code && ACCESS.has(code)) {
     return { title: 'MAI perdió el acceso a tu WhatsApp', what: 'Meta dejó de darle permiso a MAI para usar tu número. Suele pasar cuando alguien quita a MAI como socio de tu cuenta o cambia sus permisos.', impact: IMPACT };
   }
@@ -259,6 +264,7 @@ export const CHECK_FIX: Record<string, string> = {
   meta_held_back: 'Espera antes de volver a probar con ese teléfono, o prueba con otro.',
   recipient_opted_out: 'Prueba con otro teléfono.',
   unknown_outcome: 'Mira el teléfono antes de volver a probar, para no enviar dos veces.',
+  deactivated: 'Pulsa «Reactivar»: se vuelven a correr las cinco comprobaciones con el token guardado antes de usarla otra vez.',
 };
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

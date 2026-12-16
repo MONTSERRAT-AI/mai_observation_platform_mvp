@@ -7,10 +7,15 @@
  *
  *  - «Hilos de n8n» (C2-1): which n8n workflow's threads this number continues once its messages
  *    arrive by MAI. Gallery: its bot's workflow id.
+ *  - «Activación» (C2-2): turn the connection off without deleting it, with a reason; «Reactivar»
+ *    runs the five checks again with the stored token.
  */
 import { useState } from "react";
 import { Button, Field, INPUT } from "@/components/ui/controls";
-import { InlineError } from "@/components/outbound/kit";
+import { InlineError, RelTime } from "@/components/outbound/kit";
+import type { AssistantSwitchView } from "@worker/assistant/types.js";
+
+type AssistantMode = AssistantSwitchView["mode"];
 import { plural, type StaffConnectionDTO } from "@worker/connections/types.js";
 import { post } from "./connectionKit";
 
@@ -76,6 +81,90 @@ export function ThreadNamespaceSection({ clientId, c, onChange }: { clientId: st
           <div className="flex flex-wrap gap-2">
             <Button disabled={locked || busy} onClick={() => setEditing(true)}>{current ? "Cambiar" : "Poner hilos de n8n"}</Button>
             {current ? <Button variant="tertiary" disabled={locked} loading={busy} loadingLabel="Quitando…" onClick={() => void save(null)}>Quitar</Button> : null}
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+// ── C2-2: deactivate without deleting ────────────────────────────────────────────────────────────
+
+export function ActivationSection({ clientId, c, assistantMode, timeZone, onChange }: {
+  clientId: string; c: StaffConnectionDTO; assistantMode: AssistantMode | null; timeZone: string; onChange: (c: StaffConnectionDTO) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const off = c.status === "disconnected";
+  const last = c.recent.find((e) => e.source === "activation") ?? null;
+  const blocker = assistantMode === "mai"
+    ? "MAI está respondiendo por este negocio. Pasa el interruptor a n8n antes de desactivar."
+    : c.webhookRoute !== "app" ? "La entrada del número está en MAI. Devuélvela a n8n antes de desactivar." : null;
+
+  async function deactivate() {
+    setBusy(true); setError(null);
+    const r = await post(`/api/whatsapp-connection/${clientId}/deactivate`, { account_id: c.id, reason: reason.trim() });
+    setBusy(false);
+    if (!r.ok) { setError(String(r.data.error ?? "No se pudo desactivar.")); return; }
+    setConfirming(false); setReason("");
+    onChange(r.data.connection as StaffConnectionDTO);
+  }
+  async function reactivate() {
+    setBusy(true); setError(null);
+    const r = await post(`/api/whatsapp-connection/${clientId}/check`, { account_id: c.id });
+    setBusy(false);
+    if (r.data.connection) onChange(r.data.connection as StaffConnectionDTO);
+    if (!r.ok) { setError(String(r.data.error ?? "No se pudo comprobar.")); return; }
+    if (!r.data.passed) setError("Alguna comprobación falló: la conexión sigue desactivada. Mira cuál arriba, arréglala y vuelve a intentar.");
+  }
+
+  if (off) {
+    return (
+      <Section title="Activación" testId="wa-activation">
+        <p className="text-[0.8125rem] text-foreground" data-testid="wa-activation-state">
+          Desactivada{last?.code === "deactivated" ? <> <RelTime iso={last.createdAt} timeZone={timeZone} /></> : null}. MAI no recibe ni envía mensajes por este número; el token y el historial siguen guardados.
+        </p>
+        {last?.code === "deactivated" && typeof last.detail.reason === "string" ? (
+          <p className="text-[0.8125rem] text-muted">Motivo: {last.detail.reason}</p>
+        ) : null}
+        {error ? <InlineError>{error}</InlineError> : null}
+        <div>
+          <Button variant="primary" loading={busy} loadingLabel="Comprobando…" onClick={() => void reactivate()}>Reactivar</Button>
+        </div>
+        <p className="text-xs text-muted">Reactivar vuelve a correr las cinco comprobaciones con el token guardado. Solo si pasan, la conexión vuelve a funcionar.</p>
+      </Section>
+    );
+  }
+
+  return (
+    <Section title="Activación" testId="wa-activation">
+      {confirming ? (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void deactivate(); }} data-testid="wa-deactivate-confirm">
+          <ul className="flex max-w-prose list-disc flex-col gap-1 pl-5 text-[0.8125rem] text-muted">
+            <li>MAI deja de recibir y enviar mensajes por este número.</li>
+            <li>No se borra nada: el token, los ids, los hilos y el historial se quedan.</li>
+            <li>No toca Meta ni n8n.</li>
+          </ul>
+          <div className="max-w-md">
+            <Field label="Motivo" hint="Queda en el historial.">
+              <input className={INPUT} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+            </Field>
+          </div>
+          {error ? <InlineError>{error}</InlineError> : null}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" loading={busy} loadingLabel="Desactivando…" disabled={!reason.trim()}>Desactivar</Button>
+            <Button variant="tertiary" disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>Cancelar</Button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <p className="text-[0.8125rem] text-muted">Desactivar apaga la conexión sin borrarla. Se puede reactivar después.</p>
+          {blocker ? <p className="text-[0.8125rem] text-muted" data-testid="wa-deactivate-blocked">{blocker}</p> : null}
+          {error ? <InlineError>{error}</InlineError> : null}
+          <div>
+            <Button disabled={blocker !== null} onClick={() => setConfirming(true)}>Desactivar conexión</Button>
           </div>
         </>
       )}

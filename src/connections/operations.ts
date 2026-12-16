@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withTransaction } from '../db/client.js';
+import { getAssistantMode } from '../assistant/mode.js';
 import { describeThreadNamespace, getClientConnection, insertConnectionLog } from '../db/repositories/whatsappConnections.js';
 import type { StaffConnectionDTO } from './types.js';
 import { toStaffDTO, type ConnectionError } from './whatsapp.js';
@@ -12,7 +13,20 @@ import { toStaffDTO, type ConnectionError } from './whatsapp.js';
  *  - writes ONE entry in the connection's history (inbox_channel_connection_log) with who, before
  *    and after — the same history the checks and test sends write. Never a token.
  *
- * C2-1 (this file's first piece): the n8n THREAD NAMESPACE. A connection whose number already has
+ * C2-2: DEACTIVATE a connection without deleting it (the way back of procedure 3). State
+ * 'disconnected' + disconnected_at; the token, the ids, the namespace and the history stay. Every
+ * reader already treats 'disconnected' as off: the native entry stops taking its messages, the
+ * engine and the Inbox stop sending through it, the template catalog, the entry watcher and the
+ * health checks skip it, and the switch cannot go to «mai» with it. Rules:
+ *  - a reason is required (it goes to the history);
+ *  - refused while the client is on «mai» (the engine answers through it — switch to n8n first) and
+ *    while the number's entry is moved to MAI (messages would reach a connection that is off and
+ *    nobody would see them — return the entry first). Both under the switch's own lock, so a
+ *    concurrent «mai» switch cannot slip in between;
+ *  - REACTIVATING is running the checks again with the stored token («Reactivar» = the check
+ *    route): only a passing run brings it back (src/connections/whatsapp.ts records 'reactivated').
+ *
+ * C2-1: the n8n THREAD NAMESPACE. A connection whose number already has
  * conversations in an n8n workflow (Gallery's bot, `QgFYQ30VWaup56zH`) must keep writing into those
  * threads once its messages arrive by the native entry (src/inboxChannels/ingress.ts reads
  * `thread_namespace`), or every customer would get a new thread. Rules:
@@ -73,6 +87,51 @@ export async function setThreadNamespace(input: SetThreadNamespaceInput): Promis
       tenantId: input.tenantId, clientId: input.clientId, accountId: row.id, runId: randomUUID(), source: 'namespace', step: null, ok: true,
       code: next === null ? 'namespace_cleared' : 'namespace_set', reason,
       detail: { from: before, to: next, conversations }, actorUserId: input.actorUserId,
+    }, db);
+    return { ok: true as const, changed: true };
+  });
+  if (!done.ok) return done;
+  const fresh = await getClientConnection(input.tenantId, input.clientId, input.accountId);
+  if (!fresh) return ns('not_found', 'No se encontró esta conexión.');
+  return { ok: true, changed: done.changed, connection: await toStaffDTO(fresh) };
+}
+
+// ── C2-2: deactivate without deleting ────────────────────────────────────────────────────────────
+
+const MAX_REASON = 300;
+
+export interface DeactivateConnectionInput {
+  tenantId: string;
+  clientId: string;
+  actorUserId: string;
+  accountId: string;
+  reason: unknown;
+}
+export type DeactivateConnectionResult = { ok: true; changed: boolean; connection: StaffConnectionDTO } | ConnectionError;
+
+export async function deactivateConnection(input: DeactivateConnectionInput): Promise<DeactivateConnectionResult> {
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (!reason) return ns('reason_required', 'Escribe por qué se desactiva. Queda en el historial.');
+  if (reason.length > MAX_REASON) return ns('reason_too_long', `El motivo tiene más de ${MAX_REASON} caracteres.`);
+
+  const done = await withTransaction(async (db) => {
+    // The assistant switch's lock (src/assistant/switch.ts): no «mai» switch can run in between.
+    await db.query(`SELECT pg_advisory_xact_lock(hashtextextended('client_assistant_settings:' || $1, 0))`, [input.clientId]);
+    const row = await getClientConnection(input.tenantId, input.clientId, input.accountId, db, true);
+    if (!row) return ns('not_found', 'No se encontró esta conexión.');
+    if (row.state === 'disconnected') return { ok: true as const, changed: false };
+    if ((await getAssistantMode(input.tenantId, input.clientId, db)) === 'mai') {
+      return ns('assistant_on_mai', 'MAI está respondiendo por este negocio. Pasa el interruptor a n8n antes de desactivar la conexión.');
+    }
+    if (row.webhook_route !== 'app') {
+      return ns('entry_moved', 'La entrada de este número está en MAI. Devuélvela a n8n antes de desactivar: si no, los mensajes llegarían a una conexión apagada y nadie los vería.');
+    }
+    await db.query(`UPDATE inbox_channel_accounts SET state='disconnected', disconnected_at=now(), updated_at=now()
+      WHERE tenant_id=$1 AND client_id=$2 AND id=$3`, [input.tenantId, input.clientId, row.id]);
+    await insertConnectionLog({
+      tenantId: input.tenantId, clientId: input.clientId, accountId: row.id, runId: randomUUID(), source: 'activation', step: null,
+      ok: false, code: 'deactivated', reason: `Desactivada por el equipo de MAI. Motivo: ${reason}`,
+      detail: { from: row.state, reason }, actorUserId: input.actorUserId,
     }, db);
     return { ok: true as const, changed: true };
   });
