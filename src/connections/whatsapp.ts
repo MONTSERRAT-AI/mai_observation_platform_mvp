@@ -14,6 +14,7 @@ import {
 import { createConnectionGraph } from './graph.js';
 import { signupOffer } from './signup.js';
 import { promoteToConnected } from './connectedRule.js';
+import { paceWhatsappSend } from './sendPace.js';
 import { phoneWroteInLast24Hours } from '../db/repositories/inboxChannels.js';
 import {
   CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, ownerSendNotice, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
@@ -425,6 +426,7 @@ export async function sendConnectionTest(input: TestSendRequest, env: NodeJS.Pro
     template = { name: input.templateName, language: input.templateLanguage };
   }
 
+  await paceWhatsappSend(u.row.external_account_id!); // saas-ES 3d: under 20 messages per second per number
   const sent = await sendTestMessage(graph, u.row.external_account_id!, template ? { kind: 'template', to, ...template } : { kind: 'text', to });
   const detail = { recipient: maskRecipient(to), kind: input.kind, ...(template ? { template: template.name, language: template.language } : {}), ...(sent.outcome === 'accepted' ? { messageId: sent.messageId } : {}) };
   const staffReason = sent.outcome === 'accepted'

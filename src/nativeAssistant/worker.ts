@@ -10,6 +10,7 @@ import {recordNativeAssistantDeliveryUsage,recordNativeAssistantExecutionUsage} 
 import {readNativeAssistantConfiguration} from './config.js';
 import {issueNativeAssistantToken} from './security.js';
 import {identityForJob,type NativeAssistantJobRow} from './types.js';
+import {paceWhatsappSend} from '../connections/sendPace.js';
 
 /** Transport retries reuse the same nonce/attempt. n8n must claim before generation. */
 export async function dispatchNativeAssistantOnce(fetcher:typeof fetch=fetch):Promise<boolean>{
@@ -66,6 +67,7 @@ export async function sendNativeAssistantReplyOnce(fetcher:typeof fetch=fetch):P
       await db.query(`UPDATE handoff_messages SET status='failed',failure_code='window_or_channel_unavailable',failure_detail='La cuenta o la ventana de respuesta ya no permiten este envío.' WHERE id=$1`,[prepared.id]);
       await markNativeConversationPending(db,j.tenant_id,j.conversation_id,'window_or_channel_unavailable');return true;
     }
+    await paceWhatsappSend(a.external_account_id); // saas-ES 3d: under 20 messages per second per number
     const result=await sendOfficialMetaText({credentials:{phoneNumberId:a.external_account_id,accessToken:decrypt(a.access_token_encrypted),graphVersion:meta.graphVersion},recipient:a.recipient_address,messageId:prepared.id,text:j.response_text!,appSecret:meta.appSecret},fetcher);
     const state=result.kind==='sent'?'sent':result.kind==='unknown'?'send_unknown':'failed';
     await db.query(`UPDATE handoff_messages SET status=$2,external_message_id=$3,failure_code=$4,failure_detail=$5 WHERE id=$1`,[prepared.id,result.kind==='sent'?'sent':'failed',result.kind==='sent'?result.externalId:null,result.kind==='unknown'?'send_outcome_unknown':result.kind==='rejected'?result.code:null,result.kind==='sent'?null:result.error]);

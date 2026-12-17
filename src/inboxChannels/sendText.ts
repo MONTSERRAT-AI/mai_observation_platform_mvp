@@ -5,6 +5,7 @@ import { getChannelCredentials } from './credentials.js';
 import { readMetaConfiguration } from './meta.js';
 import { channelSendPolicy } from './policy.js';
 import { STAGING_BLOCKED_CODE, STAGING_BLOCKED_MESSAGE, checkEgress, engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedError } from '../egress.js';
+import { paceWhatsappSend } from '../connections/sendPace.js';
 import { META_BSUID_UNSUPPORTED, metaRecipient, recipientFields } from './recipient.js';
 
 export type ChannelTextResult=
@@ -42,6 +43,7 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
   // saas-4A: the person's reply leaves through the WhatsApp connection's own door, like the engine's reply.
   // In staging that means only STAGING_META_PHONE_ALLOW connections and STAGING_ENGINE_RECIPIENT_ALLOW
   // test phones; outside staging it is the same Graph call as before.
+  await paceWhatsappSend(credentials.phoneNumberId); // saas-ES 3d: under 20 messages per second per number
   const result=await sendOfficialMetaText({credentials,recipient,messageId:input.messageId,text:input.text,appSecret:config.appSecret,via:'whatsapp_connection'},fetcher);
   if(result.kind==='rejected'&&result.code==='authorization_revoked'){
     await query(`UPDATE inbox_channel_accounts SET state='attention',issue='Meta revocó o venció la autorización. Vuelve a conectar la cuenta.',updated_at=now()
