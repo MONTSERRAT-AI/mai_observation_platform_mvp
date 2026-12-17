@@ -1,0 +1,4 @@
+{"object":"whatsapp_business_account","entry":[{"id":"{{WABA}}","time":{{TS}},"changes":[{"field":"messages","value":{
+ "messaging_product":"whatsapp","metadata":{"display_phone_number":"{{BUSINESS}}","phone_number_id":"{{PHONE_ID}}"},
+ "contacts":[{"profile":{"name":"Cliente Prueba"},"wa_id":"{{CUSTOMER}}"}],
+ "messages":[{"from":"{{CUSTOMER}}","id":"wamid.live.{{ID}}","timestamp":"{{TS}}","type":"text","text":{"body":"hola (prueba en vivo)"}}]}}]}]}

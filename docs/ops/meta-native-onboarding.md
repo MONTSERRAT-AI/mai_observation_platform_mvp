@@ -2,6 +2,8 @@
 
 > **Aviso (saas-ES, 2026-12-11).** Este documento describe el asistente archivado de **Canales → WhatsApp** (69acdd6^), que ya no está en la plataforma. El alta vigente es **«Conectar WhatsApp»** en *Ajustes › Conexión de WhatsApp* (docs/saas/saas-es-plan.md). En ella **nunca se cambia el receptor general de la app**: el webhook general sigue apuntando al n8n de Gallery. Cada cuenta nueva se desvía a la entrada de MAI con `override_callback_uri` en su propia suscripción, se confirma leyendo a Meta y solo entonces se registra el número. Solo se usa el campo `messages`, sin `account_update`. La coexistencia sigue apagada. El paso 3 de abajo quedó corregido.
 
+> **Coexistencia (saas-ES PR 3, 2026-12-16).** El receptor de coexistencia se rehízo según docs/saas/saas-es-coexistencia.md. Los campos `history`, `smb_app_state_sync` y `smb_message_echoes` siguen el desvío de cada cuenta, así que llegan a la entrada de MAI **sin** tocar el receptor general. Santiago los agrega a nivel de app solo cuando el operador avisa. `account_update` **no** se suscribe: ignora los desvíos y llegaría al n8n de Gallery, así que la desconexión se detecta con las revisiones de salud. `META_COEXISTENCE_ENABLED` y la comprobación de que el receptor general fuera MAI ya no existen. Las secciones de abajo sobre coexistencia describen el piloto archivado.
+
 Estado: **implementado; validación real con Meta pendiente**. Los mocks o la recepción con un número nuevo no acreditan conectar WhatsApp Business del celular.
 
 ## Cuenta piloto propuesta

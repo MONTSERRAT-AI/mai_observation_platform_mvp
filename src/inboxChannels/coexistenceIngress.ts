@@ -5,9 +5,38 @@ import { associateChannelConversation, type ChannelAccountRow } from '../db/repo
 import { resolveContactByIdentity } from '../db/repositories/contactIdentities.js';
 import { stampConversationOwner } from '../conversations/owner.js';
 import { isInboxEnabledForUpdate } from '../db/repositories/clientModules.js';
+import { transitionModeIn } from '../db/repositories/handoff.js';
+import { registerMessageUpdateIn } from '../messaging/register.js';
 import { isBsuid } from '../scheduling/phone.js';
 import { metaObject as obj, metaList as list, type MetaCoexistenceEvent } from './coexistenceWebhook.js';
 import {takeCoexistenceBatch} from './coexistenceBatch.js';
+
+/**
+ * saas-ES PR 3a: the coexistence receiver. It handles what a WhatsApp Business app number sends
+ * besides live customer messages (those go through the single native entry,
+ * src/inboxChannels/ingress.ts). Docs: docs/saas/saas-es-coexistencia.md §2 and §6.
+ *
+ *   history             the chats the business already had on the phone, IMPORTED;
+ *   smb_message_echoes  messages a person sends from the WhatsApp Business app (live team replies);
+ *   smb_app_state_sync  the phone's contact list.
+ *
+ * Fixed rules (operator, 2026-12-16):
+ *  - Nothing here starts a bot turn, a reminder, an automation, a notification or a «Lead».
+ *    Nothing here calls registerInboundMessage, the pipeline hook or the engine bridge (guard test).
+ *  - Imported history:
+ *      · is idempotent by message id;
+ *      · takes its direction from the sender;
+ *      · is marked `imported: true`;
+ *      · never moves a conversation that has a live message;
+ *      · never opens the 24-hour window (`last_user_message_at`);
+ *      · never puts a conversation in «Necesita una persona» (a new conversation gets the default mode).
+ *  - An echo:
+ *      · is stored as a team message (`human_agent`), never as customer activity;
+ *      · switches the conversation to human the moment it arrives, through the mode chokepoint
+ *        (`platform_rule` / 'phone_reply', unassigned), exactly like a person taking it from the Inbox;
+ *      · its edits and deletions apply to the original message.
+ *  - Contacts are upserted; a removal on the phone never deletes anything in MAI.
+ */
 
 const identity=(v:unknown):string|null=>typeof v==='string'&&(/^\+?[1-9]\d{6,14}$/.test(v)||isBsuid(v))?v.replace(/^\+/,''):null;
 const eventDate=(v:unknown,fallback:Date):Date=>{
@@ -15,25 +44,42 @@ const eventDate=(v:unknown,fallback:Date):Date=>{
   return Number.isFinite(d.getTime())&&d.getTime()<=Date.now()+60_000?d:fallback;
 };
 const recipient=(m:Record<string,unknown>)=>identity(m.to)??identity(m.to_user_id);
-async function conversation(db:PoolClient,account:ChannelAccountRow,address:string,human:boolean,name?:string):Promise<string>{
+const businessDigits=(account:ChannelAccountRow)=>account.address?.replace(/^\+/,'')??null;
+/** Echo types that change an earlier message instead of adding one. */
+const UPDATE_TYPES=new Set(['edit','revoke']);
+/** An edit/revoke whose original has not arrived is retried this many times, then left alone. */
+const UPDATE_ORIGINAL_TRIES=3;
+
+/** Only the connection's own native thread namespace carries coexistence data. */
+const nativeNamespace=(account:ChannelAccountRow&{thread_namespace?:string|null})=>{
+  const native=`inbox-channel:${account.id}`;
+  return !account.thread_namespace||account.thread_namespace===native?native:null;
+};
+
+async function conversation(db:PoolClient,account:ChannelAccountRow,address:string,name?:string):Promise<{id:string;created:boolean}>{
   const contact=await resolveContactByIdentity({tenantId:account.tenant_id,clientId:account.client_id,channel:'whatsapp',channelUserId:address,
     phone:/^\d+$/.test(address)?`+${address}`:null,name},db);
-  const c=(await db.query<{id:string;mode:string;client_id:string|null}>(`INSERT INTO conversations(tenant_id,n8n_workflow_id,conversation_ref,mode,contact_id)
-    VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,n8n_workflow_id,conversation_ref)
-    DO UPDATE SET contact_id=COALESCE(conversations.contact_id,EXCLUDED.contact_id) RETURNING id,mode,client_id`,
-    [account.tenant_id,`inbox-channel:${account.id}`,address,human?'human':'pending',contact.contact.id])).rows[0];
+  // The default mode ('bot'): an import is never an escalation, and only a live customer message
+  // (through the native entry) can start a bot turn.
+  const c=(await db.query<{id:string;client_id:string|null;inserted:boolean}>(`INSERT INTO conversations(tenant_id,n8n_workflow_id,conversation_ref,contact_id)
+    VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,n8n_workflow_id,conversation_ref)
+    DO UPDATE SET contact_id=COALESCE(conversations.contact_id,EXCLUDED.contact_id) RETURNING id,client_id,(xmax=0) AS inserted`,
+    [account.tenant_id,`inbox-channel:${account.id}`,address,contact.contact.id])).rows[0];
   if(!await associateChannelConversation(db,{tenantId:account.tenant_id,clientId:account.client_id,accountId:account.id,conversationId:c.id,recipientAddress:address}))throw new Error('Sync scope mismatch');
   // saas-2.2: the creator stamps the owner columns once the native link exists (fail-safe, SAVEPOINT).
   if(c.client_id===null)await stampConversationOwner(account.tenant_id,c.id,db);
-  if(human&&c.mode!=='human'){
-    await db.query(`UPDATE conversations SET mode='human',assigned_agent_user_id=NULL,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[account.tenant_id,c.id]);
-    await db.query(`INSERT INTO conversation_mode_transitions(tenant_id,conversation_id,from_mode,to_mode,source,reason_code,detail)
-      VALUES($1,$2,$3,'human','platform_rule','whatsapp_app_echo','La atención continuó desde WhatsApp Business del celular.')`,[account.tenant_id,c.id,c.mode]);
-  }
-  return c.id;
+  return {id:c.id,created:c.inserted};
 }
+
+/** An echo means a person answered from the phone: the conversation becomes human, unassigned. */
+async function takeOverFromPhone(db:PoolClient,account:ChannelAccountRow,conversationId:string){
+  await transitionModeIn(db,account.tenant_id,conversationId,'human',{
+    source:'platform_rule',reasonCode:'phone_reply',detail:'Alguien respondió desde WhatsApp Business en el celular del negocio.',
+  });
+}
+
 async function pauseForManual(db:PoolClient,account:ChannelAccountRow,address:string){
-  const id=await conversation(db,account,address,false);
+  const {id}=await conversation(db,account,address);
   const c=(await db.query<{mode:string}>(`SELECT mode FROM conversations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,[account.tenant_id,id])).rows[0];
   if(c.mode==='bot'){
     await db.query(`UPDATE conversations SET mode='pending',assigned_agent_user_id=NULL,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[account.tenant_id,id]);
@@ -41,11 +87,12 @@ async function pauseForManual(db:PoolClient,account:ChannelAccountRow,address:st
       VALUES($1,$2,'bot','pending','platform_rule','meta_manual_review','La identidad o una actualización del mensaje necesita revisión manual.')`,[account.tenant_id,id]);
   }
 }
-/** Authenticated receiver only. Durable encrypted capture precedes ACK; lifecycle and human takeover
- * are immediate so a delayed import cannot leave an automated send authorized. */
+
+/** Authenticated receiver only. Durable encrypted capture precedes ACK; lifecycle and the human
+ * takeover of an echo are immediate, so a delayed import cannot leave an automated send authorized. */
 export async function ingestMetaCoexistenceEvent(event:MetaCoexistenceEvent):Promise<'processed'|'duplicate'|'ignored'>{
   return withTransaction(async db=>{
-    const accounts=(await db.query<ChannelAccountRow>(`SELECT * FROM inbox_channel_accounts WHERE kind='whatsapp' AND transport='meta'
+    const accounts=(await db.query<ChannelAccountRow&{thread_namespace:string|null}>(`SELECT * FROM inbox_channel_accounts WHERE kind='whatsapp' AND transport='meta'
       AND waba_id=$1 AND ($2::text IS NULL OR external_account_id=$2) AND last_verified_at IS NOT NULL
       AND state IN ('connected','verification_pending','attention') FOR UPDATE`,[event.wabaId,event.phoneNumberId])).rows;
     if(!accounts.length)return 'ignored';
@@ -56,8 +103,12 @@ export async function ingestMetaCoexistenceEvent(event:MetaCoexistenceEvent):Pro
         const phone=event.value.phone_number.replace(/[+\s()-]/g,'');
         if(!/^[1-9]\d{6,14}$/.test(phone)||phone!==account.address?.replace(/^\+/,''))continue;
       }
-      // Sync data is accepted only for a verified coexistence authorization, never arbitrary accounts.
-      if(['history','smb_app_state_sync','smb_message_echoes'].includes(event.field)&&!(await db.query('SELECT account_id FROM inbox_channel_coexistence WHERE account_id=$1',[account.id])).rowCount)continue;
+      // Sync data is accepted only for a verified coexistence authorization, in the connection's own
+      // native threads (a connection that continues n8n threads is never a coexistence number).
+      if(['history','smb_app_state_sync','smb_message_echoes'].includes(event.field)){
+        if(!nativeNamespace(account))continue;
+        if(!(await db.query('SELECT account_id FROM inbox_channel_coexistence WHERE account_id=$1',[account.id])).rowCount)continue;
+      }
       const claim=await db.query(`INSERT INTO inbox_channel_sync_events(account_id,tenant_id,client_id,event_key,field,payload_encrypted,occurred_at)
         VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(account_id,event_key) DO NOTHING RETURNING id`,
         [account.id,account.tenant_id,account.client_id,event.key,event.field,encrypt(JSON.stringify({version:1,payload:event.value,processed:0})),event.occurredAt]);
@@ -77,7 +128,9 @@ export async function ingestMetaCoexistenceEvent(event:MetaCoexistenceEvent):Pro
       if(event.field==='smb_message_echoes'){
         for(const raw of list(event.value.message_echoes)){
           const address=recipient(obj(raw));
-          if(address)await conversation(db,account,address,true);
+          if(!address)continue;
+          const c=await conversation(db,account,address);
+          await takeOverFromPhone(db,account,c.id);
         }
       }
       if(event.field==='unsupported_message'||event.field==='message_update'){
@@ -91,20 +144,57 @@ export async function ingestMetaCoexistenceEvent(event:MetaCoexistenceEvent):Pro
     return inserted?'processed':'duplicate';
   });
 }
-async function importMessage(db:PoolClient,account:ChannelAccountRow,message:Record<string,unknown>,address:string,fallback:Date,source:'history'|'app_echo'|'unsupported_message',name?:string){
-  if(typeof message.id!=='string'||!message.id||message.id.length>240)return;
-  const outgoing=source==='app_echo'||recipient(message)===address||identity(message.from)===account.address?.replace(/^\+/, '');
-  const c=await conversation(db,account,address,source==='app_echo',name),type=typeof message.type==='string'?message.type.slice(0,30):'unsupported';
+
+/** Text shown for one WhatsApp message (no file is downloaded: only Meta's facts are kept). */
+function messageText(message:Record<string,unknown>,type:string,imported:boolean):string{
   const body=obj(message[type]);
-  const text=type==='text'&&typeof body.body==='string'?body.body.slice(0,16_000):typeof body.caption==='string'?body.caption.slice(0,16_000):'[Mensaje no textual importado de WhatsApp Business]';
-  const at=eventDate(message.timestamp,fallback);
-  await db.query(`INSERT INTO handoff_messages(tenant_id,conversation_id,sender,text,content_type,external_message_id,status,occurred_at,metadata)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) ON CONFLICT(conversation_id,external_message_id) WHERE external_message_id IS NOT NULL DO NOTHING`,
-    [account.tenant_id,c,outgoing?'human_agent':'user',text,type,message.id,outgoing?'sent':'received',at,
-      JSON.stringify({provider:'meta',channel_account_id:account.id,source,imported:true,history_status:obj(message.history_context).status??null,identity_supported:/^\d+$/.test(address)})]);
-  // Deliberately no last_user_message_at, webhook_verified_at, bot jobs or contact message counters.
-  await db.query(`UPDATE conversations SET last_message_at=GREATEST(last_message_at,$3),updated_at=now() WHERE tenant_id=$1 AND id=$2`,[account.tenant_id,c,at]);
+  if(type==='text'&&typeof body.body==='string')return body.body.slice(0,16_000);
+  if(typeof body.caption==='string'&&body.caption.trim())return body.caption.slice(0,16_000);
+  if(type==='media_placeholder')return '[Archivo de WhatsApp Business; llega aparte si tiene menos de 14 días]';
+  return imported?'[Mensaje no textual importado de WhatsApp Business]':'[Archivo enviado desde WhatsApp Business]';
 }
+
+async function importMessage(db:PoolClient,account:ChannelAccountRow,message:Record<string,unknown>,address:string,fallback:Date,source:'history'|'app_echo'|'unsupported_message',extra:Record<string,unknown>={},name?:string){
+  if(typeof message.id!=='string'||!message.id||message.id.length>240)return;
+  const imported=source!=='app_echo';
+  // Direction from the sender: the business's own number (or an echo) is the team; anyone else is the customer.
+  const outgoing=source==='app_echo'||recipient(message)===address||identity(message.from)===businessDigits(account);
+  const c=await conversation(db,account,address,name),type=typeof message.type==='string'?message.type.slice(0,30):'unsupported';
+  const at=eventDate(message.timestamp,fallback);
+  const metadata={provider:'meta',channel_account_id:account.id,source,imported,...extra,
+    ...(source==='app_echo'?{via:'whatsapp_business_app'}:{}),identity_supported:/^\d+$/.test(address)};
+  const ins=await db.query(`INSERT INTO handoff_messages(tenant_id,conversation_id,sender,text,content_type,external_message_id,status,occurred_at,metadata)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) ON CONFLICT(conversation_id,external_message_id) WHERE external_message_id IS NOT NULL DO NOTHING RETURNING id`,
+    [account.tenant_id,c.id,outgoing?'human_agent':'user',messageText(message,type,imported),type,message.id,outgoing?'sent':'received',at,JSON.stringify(metadata)]);
+  if(!ins.rowCount)return;
+  // Never last_user_message_at (the 24-hour window), webhook_verified_at, bot jobs or contact counters.
+  if(source==='app_echo'){
+    // A live team reply is activity, like an Inbox reply.
+    await db.query(`UPDATE conversations SET last_message_at=GREATEST(last_message_at,$3),updated_at=now() WHERE tenant_id=$1 AND id=$2`,[account.tenant_id,c.id,at]);
+  }else{
+    // An import only dates a conversation that has nothing live in it (all its messages imported),
+    // so a chat with a live message never moves; a history-only chat sits at its last old message.
+    await db.query(`UPDATE conversations SET last_message_at=GREATEST(last_message_at,$3)
+      WHERE tenant_id=$1 AND id=$2 AND NOT EXISTS (SELECT 1 FROM handoff_messages m WHERE m.conversation_id=$2
+        AND COALESCE(m.metadata->>'imported','false')<>'true')`,[account.tenant_id,c.id,at]);
+  }
+}
+
+/** An echo edit/revoke → onto the original team message. False when the original is not there (yet). */
+async function applyEchoUpdate(db:PoolClient,account:ChannelAccountRow,message:Record<string,unknown>,address:string,fallback:Date):Promise<boolean>{
+  const type=String(message.type),update=obj(message[type]);
+  if(typeof message.id!=='string'||!message.id||typeof update.original_message_id!=='string'||!update.original_message_id||update.original_message_id.length>240)return true;
+  const replacement=obj(update.message),rtype=typeof replacement.type==='string'?replacement.type.slice(0,30):null;
+  const body=rtype?obj(replacement[rtype]):{};
+  const text=type==='revoke'?null:typeof body.body==='string'?body.body.slice(0,16_000):typeof body.caption==='string'?body.caption.slice(0,16_000):null;
+  const r=await registerMessageUpdateIn(db,{tenantId:account.tenant_id,threadNamespace:`inbox-channel:${account.id}`,conversationRef:address,
+    originalMessageId:update.original_message_id,updateId:message.id,action:type==='revoke'?'revoke':'edit',text,contentType:rtype,
+    occurredAt:eventDate(message.timestamp,fallback),originalSender:'human_agent'});
+  return r.status!=='original_not_found';
+}
+
+class OriginalNotYetError extends Error {}
+
 interface SyncRow {id:string;account_id:string;tenant_id:string;client_id:string;field:MetaCoexistenceEvent['field'];payload_encrypted:string;occurred_at:Date;attempts:number}
 async function applySync(db:PoolClient,row:SyncRow,value:Record<string,unknown>,hasRemaining=false){
   const account=(await db.query<ChannelAccountRow>(`SELECT * FROM inbox_channel_accounts WHERE id=$1 AND tenant_id=$2 AND client_id=$3 FOR UPDATE`,[row.account_id,row.tenant_id,row.client_id])).rows[0];
@@ -118,11 +208,12 @@ async function applySync(db:PoolClient,row:SyncRow,value:Record<string,unknown>,
       const accepted=await db.query(`INSERT INTO inbox_channel_app_contacts(account_id,tenant_id,client_id,identity,active,occurred_at)
         VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(account_id,identity) DO UPDATE SET active=EXCLUDED.active,occurred_at=EXCLUDED.occurred_at
         WHERE inbox_channel_app_contacts.occurred_at<=EXCLUDED.occurred_at RETURNING identity`,[account.id,account.tenant_id,account.client_id,address,item.action==='add',at]);
+      // A removal on the phone only marks the app contact inactive: MAI's contact and its history stay.
       if(item.action==='add'&&accepted.rowCount)await resolveContactByIdentity({tenantId:account.tenant_id,clientId:account.client_id,channel:'whatsapp',channelUserId:address,
         phone:/^\d+$/.test(address)?`+${address}`:null,name:typeof contact.full_name==='string'?contact.full_name.slice(0,160):typeof contact.first_name==='string'?contact.first_name.slice(0,160):null},db);
     }
     // Meta does not publish a contacts completion marker. A received chunk is not universal completion.
-    await db.query(`UPDATE inbox_channel_coexistence SET contacts_state='receiving',updated_at=now() WHERE account_id=$1`,[account.id]);
+    await db.query(`UPDATE inbox_channel_coexistence SET contacts_state=CASE WHEN contacts_state IN ('expired','error') THEN contacts_state ELSE 'receiving' END,updated_at=now() WHERE account_id=$1`,[account.id]);
   }else if(row.field==='history'){
     const state=(await db.query<{history_state:string}>(`SELECT history_state FROM inbox_channel_coexistence WHERE account_id=$1`,[account.id])).rows[0];
     if(state?.history_state==='not_authorized')return;
@@ -133,24 +224,33 @@ async function applySync(db:PoolClient,row:SyncRow,value:Record<string,unknown>,
       const chunkDenied=list(chunk.errors).some(e=>obj(e).code===2593109);
       if(chunkDenied||globalDenied){denied=true;continue;}
       if(typeof metadata.progress==='number'&&Number.isInteger(metadata.progress))progress=Math.max(progress,Math.min(100,Math.max(0,metadata.progress)));
+      const phase=typeof metadata.phase==='number'?metadata.phase:null;
       for(const rawThread of list(chunk.threads)){
         const thread=obj(rawThread),context=obj(thread.context),address=identity(context.wa_id)??identity(thread.id)??identity(context.user_id);
         if(!address){unsupported+=list(thread.messages).length||1;continue;}
-        for(const rawMessage of list(thread.messages))await importMessage(db,account,obj(rawMessage),address,row.occurred_at,'history');
+        for(const rawMessage of list(thread.messages)){
+          const message=obj(rawMessage);
+          await importMessage(db,account,message,address,row.occurred_at,'history',{history_status:obj(message.history_context).status??null,history_phase:phase});
+        }
       }
     }
     // Supplementary media asset callbacks are retained as diagnostics; no media fetching or synthetic AI question.
     unsupported+=list(value.messages).length;
-    if(list(value.errors).some(e=>obj(e).code===2593109))denied=true;
+    if(globalDenied)denied=true;
     await db.query(`UPDATE inbox_channel_coexistence SET history_progress=GREATEST(history_progress,$2),
       history_state=CASE WHEN $3 THEN 'not_authorized' WHEN history_state='not_authorized' THEN history_state
         WHEN GREATEST(history_progress,$2)=100 AND NOT $5 AND NOT EXISTS(SELECT 1 FROM inbox_channel_sync_events pending
           WHERE pending.account_id=$1 AND pending.field='history' AND pending.id<>$4 AND pending.state<>'done') THEN 'complete' ELSE 'receiving' END,
-      issue=CASE WHEN $3 THEN 'No se autorizó compartir el historial desde WhatsApp Business. Los mensajes nuevos siguen separados del historial importado.' ELSE issue END,updated_at=now() WHERE account_id=$1`,[account.id,progress,denied,row.id,hasRemaining]);
+      issue=CASE WHEN $3 THEN 'El negocio no compartió el historial desde WhatsApp Business (Meta 2593109). Los mensajes nuevos siguen llegando.' ELSE issue END,updated_at=now() WHERE account_id=$1`,[account.id,progress,denied,row.id,hasRemaining]);
   }else if(row.field==='smb_message_echoes'){
     for(const raw of list(value.message_echoes)){
       const message=obj(raw),address=recipient(message);
       if(!address){unsupported++;continue;}
+      if(UPDATE_TYPES.has(String(message.type))){
+        // The original may still be queued: retry a few times, then leave it (it was sent before MAI).
+        if(!await applyEchoUpdate(db,account,message,address,row.occurred_at)&&row.attempts<UPDATE_ORIGINAL_TRIES)throw new OriginalNotYetError();
+        continue;
+      }
       await importMessage(db,account,message,address,row.occurred_at,'app_echo');
     }
   }else if(row.field==='unsupported_message'){
@@ -163,7 +263,7 @@ async function applySync(db:PoolClient,row:SyncRow,value:Record<string,unknown>,
     for(const raw of list(value.messages)){
       const message=obj(raw),address=identity(message.from)??identity(message.from_user_id),update=obj(message[String(message.type)]);
       if(!address||typeof update.original_message_id!=='string'||!update.original_message_id||update.original_message_id.length>240){unsupported++;continue;}
-      const c=await conversation(db,account,address,false),revoke=message.type==='revoke',replacement=obj(update.message),body=obj(replacement[String(replacement.type)]);
+      const {id:c}=await conversation(db,account,address),revoke=message.type==='revoke',replacement=obj(update.message),body=obj(replacement[String(replacement.type)]);
       const text=revoke?'[Mensaje eliminado en WhatsApp]':typeof body.body==='string'?body.body.slice(0,16_000):typeof body.caption==='string'?body.caption.slice(0,16_000):'[Mensaje editado en WhatsApp]';
       // A placeholder also handles an update delivered before its original message. No stale body is restored.
       await db.query(`INSERT INTO handoff_messages(tenant_id,conversation_id,sender,text,content_type,external_message_id,status,occurred_at,metadata)
@@ -208,7 +308,12 @@ export async function processPendingCoexistenceEvents(limit=20):Promise<number>{
         else await db.query(`UPDATE inbox_channel_sync_events SET state='done',payload_encrypted=NULL,processed_at=now(),lease_until=NULL,issue=NULL WHERE id=$1`,[row.id]);
       });
       processed++;
-    }catch{
+    }catch(err){
+      if(err instanceof OriginalNotYetError){
+        // Not a failure: an echo edit/revoke waits for its original (short backoff, no issue raised).
+        await query(`UPDATE inbox_channel_sync_events SET state='pending',available_at=now()+interval '30 seconds',lease_until=NULL WHERE id=$1 AND attempts=$2`,[row.id,row.attempts]);
+        continue;
+      }
       await query(`UPDATE inbox_channel_sync_events SET state=CASE WHEN attempts>=5 THEN 'error' ELSE 'pending' END,
         available_at=now()+make_interval(secs=>LEAST(3600,30*power(2,attempts)::int)),lease_until=NULL,
         issue='No se pudo procesar este bloque de sincronización. Se conservó cifrado para revisión.' WHERE id=$1 AND attempts=$2`,[row.id,row.attempts]);

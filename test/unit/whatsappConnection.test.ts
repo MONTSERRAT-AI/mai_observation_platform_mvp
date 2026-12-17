@@ -222,7 +222,7 @@ describe('Graph client', () => {
     }
     assert.equal(r.calls.find((c) => c.path === 'debug_token')!.params.get('input_token'), TOKEN);
   });
-  test('only the two allowed POSTs; subscribing takes no body; no callback/override field can be sent', () => {
+  test('only the three allowed POSTs; subscribing takes no body; no callback/override field can be sent', () => {
     const g = createConnectionGraph({ config: CONFIG, token: TOKEN, phoneNumberId: PHONE, fetcher: (async () => new Response('{}')) as typeof fetch });
     assert.throws(() => g.post(PHONE, { webhook_configuration: { override_callback_uri: 'https://x' } }), GraphUsageError);
     assert.throws(() => g.post(`${APP}/subscriptions`), GraphUsageError);
