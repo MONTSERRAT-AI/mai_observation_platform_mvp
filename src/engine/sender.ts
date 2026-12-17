@@ -5,6 +5,7 @@ import { engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedErro
 import { appSecretProof, readMetaBaseConfiguration, type MetaBaseConfiguration } from '../inboxChannels/meta.js';
 import { metaRecipient } from '../inboxChannels/recipient.js';
 import { metaTextBody, readMetaTextResponse, type ChannelTextResult } from '../inboxChannels/sendText.js';
+import { noteCoexistenceSendFailure } from '../connections/coexistenceHealth.js';
 import type { PresenceResult, ReplySender, SendResult } from './agent.js';
 import type { ClaimedTurn } from './queue.js';
 import { paceWhatsappSend } from '../connections/sendPace.js';
@@ -132,6 +133,10 @@ export class WhatsappReplySender implements ReplySender {
       await query(`UPDATE handoff_messages SET status = 'sent', external_message_id = $3 WHERE id = $1 AND tenant_id = $2`,
         [message.id, turn.tenantId, result.externalId]);
       return { ok: true, replyMessageId: message.id };
+    }
+    // saas-ES 3b: a coexistence number whose send failed because it is disconnected counts at once.
+    if (result.kind === 'rejected') {
+      await noteCoexistenceSendFailure({ tenantId: turn.tenantId, clientId: turn.clientId, accountId: p.channel.accountId, metaCode: result.metaCode ?? null });
     }
     const code = result.kind === 'unknown' ? 'send_outcome_unknown' : result.code;
     await query(`UPDATE handoff_messages SET status = 'failed', failure_code = $3, failure_detail = $4 WHERE id = $1 AND tenant_id = $2`,

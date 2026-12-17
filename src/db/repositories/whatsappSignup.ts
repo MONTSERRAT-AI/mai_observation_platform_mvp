@@ -16,11 +16,33 @@ export const RUNNING_STALE_MINUTES = 10;
 
 // ── sessions ──────────────────────────────────────────────────────────────────────────────────
 
-export async function insertSignupSession(input: { tenantId: string; clientId: string; actorUserId: string; nonceHash: string; expiresAt: Date }): Promise<string> {
+export type SignupPath = 'new_number' | 'coexistence';
+
+export async function insertSignupSession(input: { tenantId: string; clientId: string; actorUserId: string; nonceHash: string; expiresAt: Date; path?: SignupPath }): Promise<string> {
   const r = await query<{ id: string }>(
-    `INSERT INTO whatsapp_signup_sessions(tenant_id,client_id,actor_user_id,nonce_hash,expires_at) VALUES($1,$2,$3,$4,$5) RETURNING id`,
-    [input.tenantId, input.clientId, input.actorUserId, input.nonceHash, input.expiresAt]);
+    `INSERT INTO whatsapp_signup_sessions(tenant_id,client_id,actor_user_id,nonce_hash,expires_at,path) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [input.tenantId, input.clientId, input.actorUserId, input.nonceHash, input.expiresAt, input.path ?? 'new_number']);
   return r.rows[0].id;
+}
+
+export interface SignupSessionLog { event?: string | null; step?: string | null; errorCode?: string | null; metaSessionId?: string | null; finishToCompleteMs?: number | null }
+const LOG_RE = { event: /^[A-Z_]{1,60}$/, step: /^[A-Za-z0-9_.-]{1,80}$/, errorCode: /^[A-Za-z0-9_.-]{1,40}$/, metaSessionId: /^[A-Za-z0-9_.:-]{1,120}$/ };
+/** Pure: only well-formed values survive (anything else becomes null, never an error). */
+export function cleanSignupLog(log: SignupSessionLog | undefined): Required<SignupSessionLog> {
+  const pick = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v) ? v : null);
+  const ms = log?.finishToCompleteMs;
+  return {
+    event: pick(log?.event, LOG_RE.event), step: pick(log?.step, LOG_RE.step), errorCode: pick(log?.errorCode, LOG_RE.errorCode),
+    metaSessionId: pick(log?.metaSessionId, LOG_RE.metaSessionId),
+    finishToCompleteMs: typeof ms === 'number' && Number.isInteger(ms) && ms >= 0 && ms <= 3_600_000 ? ms : null,
+  };
+}
+export async function recordSignupSessionLog(sessionId: string, log: SignupSessionLog | undefined): Promise<void> {
+  const c = cleanSignupLog(log);
+  await query(
+    `UPDATE whatsapp_signup_sessions SET meta_event=COALESCE($2,meta_event), meta_step=COALESCE($3,meta_step), meta_error_code=COALESCE($4,meta_error_code),
+       meta_session_id=COALESCE($5,meta_session_id), finish_to_complete_ms=COALESCE($6,finish_to_complete_ms) WHERE id=$1`,
+    [sessionId, c.event, c.step, c.errorCode, c.metaSessionId, c.finishToCompleteMs]);
 }
 
 export type ConsumeResult = 'ok' | 'expired' | 'used' | 'in_progress' | 'not_found';
@@ -59,11 +81,13 @@ export async function finishSignupSession(sessionId: string, status: 'done' | 'f
       WHERE id=$1 AND status='running'`, [sessionId, status, outcome.slice(0, 60), accountId]);
 }
 
-export async function cancelSignupSession(input: { sessionId: string; tenantId: string; clientId: string; actorUserId: string; nonceHash: string }): Promise<boolean> {
+export async function cancelSignupSession(input: { sessionId: string; tenantId: string; clientId: string; actorUserId: string; nonceHash: string; log?: SignupSessionLog }): Promise<boolean> {
+  const c = cleanSignupLog(input.log);
   const r = await query(
-    `UPDATE whatsapp_signup_sessions SET status='cancelled', outcome='cancelled', finished_at=now()
+    `UPDATE whatsapp_signup_sessions SET status='cancelled', outcome='cancelled', finished_at=now(),
+       meta_event=COALESCE($6,meta_event), meta_step=COALESCE($7,meta_step), meta_error_code=COALESCE($8,meta_error_code), meta_session_id=COALESCE($9,meta_session_id)
       WHERE id=$1 AND tenant_id=$2 AND client_id=$3 AND actor_user_id=$4 AND nonce_hash=$5 AND status='open'`,
-    [input.sessionId, input.tenantId, input.clientId, input.actorUserId, input.nonceHash]);
+    [input.sessionId, input.tenantId, input.clientId, input.actorUserId, input.nonceHash, c.event, c.step, c.errorCode, c.metaSessionId]);
   return (r.rowCount ?? 0) > 0;
 }
 
@@ -99,27 +123,40 @@ export async function signupEligibility(tenantId: string, clientId: string, db?:
 export async function reserveSignupAccount(db: Db, input: {
   tenantId: string; clientId: string; actorUserId: string; existingId: string | null;
   wabaId: string; phoneNumberId: string; appId: string; tokenSealed: string; tokenHint: string; tokenKeyVersion: number;
-  pinSealed: string; label: string;
+  /** A coexistence number is never registered by MAI (it is live on the phone): no PIN. */
+  pinSealed: string | null; label: string;
+  connectionType?: 'api_only' | 'coexistence';
 }): Promise<ConnectionRow | null> {
+  const connectionType = input.connectionType ?? 'api_only';
+  let row: ConnectionRow | null;
   if (input.existingId) {
     const r = await db.query<ConnectionRow>(
       `UPDATE inbox_channel_accounts SET
-         access_token_encrypted=$4, token_hint=$5, token_key_version=$6, registration_pin_encrypted=COALESCE(registration_pin_encrypted,$7),
-         app_id=$8, state='configuring', issue=NULL, health_issue=NULL, updated_at=now()
+         access_token_encrypted=$4, token_hint=$5, token_key_version=$6,
+         registration_pin_encrypted=CASE WHEN $11='coexistence' THEN NULL ELSE COALESCE(registration_pin_encrypted,$7) END,
+         app_id=$8, connection_type=$11, state='configuring', issue=NULL, health_issue=NULL, updated_at=now()
        WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND origin='embedded_signup' AND state IN ('configuring','attention')
          AND waba_id=$9 AND external_account_id=$10
        RETURNING *`,
-      [input.tenantId, input.clientId, input.existingId, input.tokenSealed, input.tokenHint, input.tokenKeyVersion, input.pinSealed, input.appId, input.wabaId, input.phoneNumberId]);
-    return r.rows[0] ?? null;
+      [input.tenantId, input.clientId, input.existingId, input.tokenSealed, input.tokenHint, input.tokenKeyVersion, input.pinSealed, input.appId, input.wabaId, input.phoneNumberId, connectionType]);
+    row = r.rows[0] ?? null;
+  } else {
+    const r = await db.query<ConnectionRow>(
+      `INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,transport,label,state,external_account_id,waba_id,access_token_encrypted,
+         token_hint,token_key_version,registration_pin_encrypted,app_id,origin,connection_type,webhook_route,created_by)
+       VALUES($1,$2,'whatsapp','meta',$3,'configuring',$4,$5,$6,$7,$8,$9,$10,'embedded_signup',$12,'app',$11)
+       RETURNING *`,
+      [input.tenantId, input.clientId, input.label.slice(0, 160), input.phoneNumberId, input.wabaId, input.tokenSealed, input.tokenHint,
+        input.tokenKeyVersion, input.pinSealed, input.appId, input.actorUserId, connectionType]);
+    row = r.rows[0] ?? null;
   }
-  const r = await db.query<ConnectionRow>(
-    `INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,transport,label,state,external_account_id,waba_id,access_token_encrypted,
-       token_hint,token_key_version,registration_pin_encrypted,app_id,origin,connection_type,webhook_route,created_by)
-     VALUES($1,$2,'whatsapp','meta',$3,'configuring',$4,$5,$6,$7,$8,$9,$10,'embedded_signup','api_only','app',$11)
-     RETURNING *`,
-    [input.tenantId, input.clientId, input.label.slice(0, 160), input.phoneNumberId, input.wabaId, input.tokenSealed, input.tokenHint,
-      input.tokenKeyVersion, input.pinSealed, input.appId, input.actorUserId]);
-  return r.rows[0] ?? null;
+  // The coexistence row: its 24-hour sync window starts here (Meta's onboarding ended seconds ago).
+  // A resumed signup keeps the first start (Meta's window never restarts on a retry).
+  if (row && connectionType === 'coexistence') {
+    await db.query(`INSERT INTO inbox_channel_coexistence(account_id,tenant_id,client_id) VALUES($1,$2,$3) ON CONFLICT(account_id) DO NOTHING`,
+      [row.id, row.tenant_id, row.client_id]);
+  }
+  return row;
 }
 
 /** A refused signup leaves a visible row in «requiere atención» WITHOUT a token, so nothing watches or

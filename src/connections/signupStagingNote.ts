@@ -14,7 +14,13 @@ const ID_RE = /^\d{1,80}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function noteStagingBlocked(clientId: string, wabaId: string, phoneNumberId: string): void {
-  if (!ID_RE.test(wabaId) || !ID_RE.test(phoneNumberId) || !UUID_RE.test(clientId)) return;
+  if (!ID_RE.test(wabaId) || !UUID_RE.test(clientId)) return;
+  if (!ID_RE.test(phoneNumberId)) {
+    // saas-ES 3b: Meta's Business-app (coexistence) event may carry only the account.
+    logger.warn({ event: 'signup_staging_blocked', clientId, wabaId, phoneNumberId: null },
+      'signup blocked in staging and Meta did not name the number: read its id for this account in WhatsApp Manager, add it to STAGING_META_PHONE_ALLOW (Web, Worker, Engine) and repeat the signup');
+    return;
+  }
   logger.warn({ event: 'signup_staging_blocked', clientId, wabaId, phoneNumberId },
     'signup blocked in staging: add this phone number id to STAGING_META_PHONE_ALLOW (Web, Worker, Engine) and repeat the signup');
 }

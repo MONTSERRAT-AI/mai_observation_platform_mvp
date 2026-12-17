@@ -208,7 +208,7 @@ test('not configured: without the base Meta variables the page says so and nothi
   // would tell it otherwise). MAI staff above still see «no configurado».
   asUser(who.owner);
   assert.equal((await call(R.view.GET, 'GET', s.clientId)).status, 404, 'no page for the Dueño without Meta');
-  assert.deepEqual(await runConnectionHealthOnce(), { token: 0, number: 0 });
+  assert.deepEqual(await runConnectionHealthOnce(), { token: 0, number: 0, coexistence: 0 });
   assert.equal(meta.calls.length, 0);
 });
 

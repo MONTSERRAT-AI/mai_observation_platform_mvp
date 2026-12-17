@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { parseSignupEvent, SIGNUP_EXTRAS_V4, SIGNUP_MESSAGE_ORIGINS } from '../../src/connections/signupMessage.js';
+import { extrasFor, parseSignupEvent, SIGNUP_EXTRAS_V4, SIGNUP_EXTRAS_V4_COEXISTENCE, SIGNUP_MESSAGE_ORIGINS } from '../../src/connections/signupMessage.js';
 import {
   cancelWhatsappSignup, completeWhatsappSignup, openSignupState, sealSignupState, signupLaunch, SIGNUP_COPY, SIGNUP_SESSION_MS,
 } from '../../src/connections/signup.js';
@@ -40,9 +40,9 @@ describe('popup messages (Embedded Signup v4, session info v3)', () => {
 
   test('FINISH gives the chosen account and number, from either facebook.com host, object or JSON string', () => {
     for (const origin of SIGNUP_MESSAGE_ORIGINS) {
-      assert.deepEqual(parseSignupEvent(origin, finish({ waba_id: WABA, phone_number_id: PHONE })), { kind: 'finish', wabaId: WABA, phoneNumberId: PHONE });
+      assert.deepEqual(parseSignupEvent(origin, finish({ waba_id: WABA, phone_number_id: PHONE })), { kind: 'finish', wabaId: WABA, phoneNumberId: PHONE, businessApp: false, event: 'FINISH' });
     }
-    assert.deepEqual(parseSignupEvent(FB, JSON.stringify(finish({ waba_id: WABA, phone_number_id: PHONE }))), { kind: 'finish', wabaId: WABA, phoneNumberId: PHONE });
+    assert.deepEqual(parseSignupEvent(FB, JSON.stringify(finish({ waba_id: WABA, phone_number_id: PHONE }))), { kind: 'finish', wabaId: WABA, phoneNumberId: PHONE, businessApp: false, event: 'FINISH' });
   });
 
   test('any other origin is ignored, even a perfect FINISH', () => {
@@ -51,9 +51,17 @@ describe('popup messages (Embedded Signup v4, session info v3)', () => {
     }
   });
 
-  test('coexistence (the phone\'s WhatsApp Business app) is refused, never a finish (off in this piece)', () => {
-    assert.deepEqual(parseSignupEvent(FB, finish({ waba_id: WABA, phone_number_id: PHONE, is_on_biz_app: true })), { kind: 'coexistence' });
-    assert.deepEqual(parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', data: { waba_id: WABA, phone_number_id: PHONE } }), { kind: 'coexistence' });
+  test('the phone\'s WhatsApp Business app (coexistence, saas-ES 3b) finishes with businessApp; the number may be missing', () => {
+    const app = (data: Record<string, unknown>) => ({ type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', data });
+    assert.deepEqual(parseSignupEvent(FB, finish({ waba_id: WABA, phone_number_id: PHONE, is_on_biz_app: true })), { kind: 'finish', wabaId: WABA, phoneNumberId: PHONE, businessApp: true, event: 'FINISH' });
+    assert.deepEqual(parseSignupEvent(FB, app({ waba_id: WABA, phone_number_id: PHONE })), { kind: 'finish', wabaId: WABA, phoneNumberId: PHONE, businessApp: true, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' });
+    // Meta's own example carries only the account: the server reads the number.
+    assert.deepEqual(parseSignupEvent(FB, app({ waba_id: WABA })), { kind: 'finish', wabaId: WABA, phoneNumberId: null, businessApp: true, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' });
+    // A bad number is dropped (never trusted), a bad or missing account is an error.
+    assert.deepEqual(parseSignupEvent(FB, app({ waba_id: WABA, phone_number_id: 'x1' })), { kind: 'finish', wabaId: WABA, phoneNumberId: null, businessApp: true, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' });
+    for (const data of [{}, { phone_number_id: PHONE }, { waba_id: '12a' }, { waba_id: PHONE, phone_number_id: PHONE }]) {
+      assert.deepEqual(parseSignupEvent(FB, app(data)), { kind: 'error', message: null, code: null, sessionId: null }, JSON.stringify(data));
+    }
   });
 
   test('a FINISH without a usable account + number is an error (v5 ids, only an account, letters, same id)', () => {
@@ -66,8 +74,9 @@ describe('popup messages (Embedded Signup v4, session info v3)', () => {
       { waba_id: PHONE, phone_number_id: PHONE },
       { waba_id: '1'.repeat(81), phone_number_id: PHONE },
     ];
-    for (const data of bad) assert.deepEqual(parseSignupEvent(FB, finish(data)), { kind: 'error', message: null }, JSON.stringify(data));
-    assert.deepEqual(parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH_ONLY_WABA', data: { waba_id: WABA } }), { kind: 'error', message: null });
+    const none = { kind: 'error', message: null, code: null, sessionId: null };
+    for (const data of bad) assert.deepEqual(parseSignupEvent(FB, finish(data)), none, JSON.stringify(data));
+    assert.deepEqual(parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH_ONLY_WABA', data: { waba_id: WABA } }), none);
   });
 
   test('CANCEL carries the step where the person left; ERROR carries Meta\'s message (trimmed and capped)', () => {
@@ -76,6 +85,14 @@ describe('popup messages (Embedded Signup v4, session info v3)', () => {
     const e = parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'ERROR', data: { error_message: `  ${'x'.repeat(500)} ` } });
     assert.equal(e?.kind, 'error');
     assert.equal(e?.kind === 'error' ? e.message?.length : 0, 200);
+  });
+
+  test('session logging (saas-ES 3b): ERROR keeps Meta\'s error code and session id, as short codes only', () => {
+    const e = parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'ERROR', data: { error_message: 'x', error_code: 524126, session_id: 'f34b51dab5e0498', timestamp: 1 } });
+    assert.deepEqual(e, { kind: 'error', message: 'x', code: '524126', sessionId: 'f34b51dab5e0498' });
+    const bad = parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'ERROR', data: { error_code: 'a b <script>', session_id: 'x'.repeat(200) } });
+    assert.deepEqual(bad, { kind: 'error', message: null, code: null, sessionId: null });
+    assert.deepEqual(parseSignupEvent(FB, { type: 'WA_EMBEDDED_SIGNUP', event: 'CANCEL', data: { current_step: 'bad step!' } }), { kind: 'cancel', step: null });
   });
 
   test('anything else is not a signup message', () => {
@@ -88,6 +105,13 @@ describe('popup messages (Embedded Signup v4, session info v3)', () => {
     assert.deepEqual({ ...SIGNUP_EXTRAS_V4 }, { version: 'v4', setup: {}, sessionInfoVersion: '3' });
     assert.ok(!('featureType' in SIGNUP_EXTRAS_V4) && !('features' in SIGNUP_EXTRAS_V4));
     assert.ok(Object.isFrozen(SIGNUP_EXTRAS_V4));
+    assert.equal(extrasFor('new_number'), SIGNUP_EXTRAS_V4);
+  });
+
+  test('the coexistence path adds only Meta\'s Business-app switch (still v4: v5 would offer the app on every path)', () => {
+    assert.deepEqual({ ...SIGNUP_EXTRAS_V4_COEXISTENCE }, { version: 'v4', setup: {}, sessionInfoVersion: '3', featureType: 'whatsapp_business_app_onboarding' });
+    assert.equal(extrasFor('coexistence'), SIGNUP_EXTRAS_V4_COEXISTENCE);
+    assert.ok(Object.isFrozen(SIGNUP_EXTRAS_V4_COEXISTENCE));
   });
 });
 
@@ -206,13 +230,15 @@ describe('source contracts', () => {
       assert.ok(!/n8n/i.test(s), `${p} mentions n8n in code`);
     }
   });
-  test('the signup flow\'s only log line is the staging-block note: three ids, nothing else', () => {
+  test('the signup flow\'s only log lines are the staging-block note: ids only, nothing else', () => {
     const s = code('src/connections/signupStagingNote.ts');
-    assert.equal([...s.matchAll(/(logger|console)\.\w+\(/g)].length, 1);
+    // Two lines: with the number, and without it (a coexistence popup may name only the account).
+    assert.equal([...s.matchAll(/(logger|console)\.\w+\(/g)].length, 2);
     assert.match(s, /logger\.warn\(\{ event: 'signup_staging_blocked', clientId, wabaId, phoneNumberId \},/);
+    assert.match(s, /logger\.warn\(\{ event: 'signup_staging_blocked', clientId, wabaId, phoneNumberId: null \},/);
     assert.match(s, /export function noteStagingBlocked\(clientId: string, wabaId: string, phoneNumberId: string\): void/);
     assert.ok(!/code|state|token|secret/i.test(s.replace(/STAGING_META_PHONE_ALLOW/g, '')), 'never the code, the state or a token');
-    assert.match(code('src/connections/signup.ts'), /if \(r\.outcome === 'staging_blocked'\) noteStagingBlocked\(input\.clientId, input\.wabaId, input\.phoneNumberId\);/);
+    assert.match(code('src/connections/signup.ts'), /if \(r\.outcome === 'staging_blocked'\) noteStagingBlocked\(input\.clientId, input\.wabaId, r\.phoneNumberId \?\? phoneNumberId \?\? ''\);/);
   });
   test('every signup route goes through the owner-only gate', () => {
     for (const p of ROUTES) assert.match(read(p), /withSignupAccess\(req, clientId,/, p);
@@ -222,7 +248,7 @@ describe('source contracts', () => {
   test('the button reads Meta\'s messages only through the shared parser, and posts the code only to MAI', () => {
     const s = code('web/components/whatsapp/ConnectWhatsappButton.tsx');
     assert.match(s, /parseSignupEvent\(e\.origin, e\.data\)/);
-    assert.match(s, /config_id: launch\.configId, response_type: "code", override_default_response_type: true, extras: launch\.extras/);
+    assert.match(s, /config_id: launch\.configId, response_type: "code", override_default_response_type: true, extras: \{ \.\.\.launch\.extras, \.\.\.extrasFor\(path\) \}/);
     assert.ok(!/accessToken|access_token|localStorage|sessionStorage|document\.cookie/.test(s), 'the browser never handles a token or stores anything');
     assert.ok(!/logger\.|console\./.test(s));
     const fetches = [...s.matchAll(/fetch\(([^,)]+)/g)].map((m) => m[1].trim());

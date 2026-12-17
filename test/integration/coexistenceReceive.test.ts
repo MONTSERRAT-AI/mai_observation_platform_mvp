@@ -307,3 +307,29 @@ test('NOTHING imported or echoed starts a bot turn, a reminder, an automation, a
   const windows = (await query(`SELECT conversation_ref, last_user_message_at FROM conversations WHERE tenant_id=$1 AND n8n_workflow_id=$2`, [c.tenantId, ns(c)])).rows;
   assert.deepEqual(windows.filter((w) => w.last_user_message_at).map((w) => w.conversation_ref), [c.customer]);
 });
+
+test('saas-ES 3b: while a coexistence signup is still saving (routed, not yet checked), Meta is told to deliver again; nothing is dropped', async () => {
+  const c = await setup();
+  // The same number, seconds after Meta routed it to MAI: the row exists, routed, not yet verified.
+  await query(`UPDATE inbox_channel_accounts SET state='configuring', last_verified_at=NULL, webhook_route='waba_override' WHERE id=$1`, [c.accountId]);
+  const live = fixture('live-text', c);
+  for (const event of parseMetaCoexistenceEvents(live)) assert.notEqual(await ingestMetaCoexistenceEvent(event), 'processed');
+  assert.equal((await ingestMetaPayload(live)).retry, true, 'a live message → 503, Meta delivers it again');
+  const echo = fixture('echo-text', c);
+  const outcomes: string[] = [];
+  for (const event of parseMetaCoexistenceEvents(echo)) outcomes.push(await ingestMetaCoexistenceEvent(event));
+  assert.deepEqual(outcomes, ['retry'], 'an echo → 503 as well');
+  assert.equal(await count(`SELECT count(*) n FROM handoff_messages WHERE tenant_id=$1`, [c.tenantId]), 0, 'nothing stored yet');
+
+  // A new-number signup in the same state is NOT live (unregistered): unchanged, ignored.
+  await query(`UPDATE inbox_channel_accounts SET connection_type='api_only' WHERE id=$1`, [c.accountId]);
+  assert.equal((await ingestMetaPayload(fixture('live-text', c))).retry, false);
+  // Not routed yet (route not confirmed): nothing of MAI's on Meta's side, so nothing can arrive; ignored.
+  await query(`UPDATE inbox_channel_accounts SET connection_type='coexistence', webhook_route='app' WHERE id=$1`, [c.accountId]);
+  assert.equal((await ingestMetaPayload(fixture('live-text', c))).retry, false);
+
+  // Once the signup saved the connection, the redelivery is processed normally.
+  await query(`UPDATE inbox_channel_accounts SET state='verification_pending', last_verified_at=now(), webhook_route='waba_override' WHERE id=$1`, [c.accountId]);
+  await deliver(live);
+  assert.equal(await count(`SELECT count(*) n FROM handoff_messages WHERE tenant_id=$1 AND sender='user'`, [c.tenantId]), 1);
+});

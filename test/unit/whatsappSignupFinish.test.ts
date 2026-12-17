@@ -147,9 +147,9 @@ describe('reading the route back (pure)', () => {
       { whatsapp_business_api_data: { id: '999' }, override_callback_uri: 'https://other.example/hook' },
       { whatsapp_business_api_data: { id: APP }, override_callback_uri: OWN },
     ] };
-    assert.deepEqual(readSubscription(body, APP), { subscribed: true, override: OWN });
-    assert.deepEqual(readSubscription({ data: [{ whatsapp_business_api_data: { id: APP } }] }, APP), { subscribed: true, override: null });
-    assert.deepEqual(readSubscription({ data: [] }, APP), { subscribed: false, override: null });
+    assert.deepEqual(readSubscription(body, APP), { subscribed: true, override: OWN, others: 1 });
+    assert.deepEqual(readSubscription({ data: [{ whatsapp_business_api_data: { id: APP } }] }, APP), { subscribed: true, override: null, others: 0 });
+    assert.deepEqual(readSubscription({ data: [] }, APP), { subscribed: false, override: null, others: 0 });
   });
   test('numberRouteOk: no foreign number override and the account level, when shown, is MAI', () => {
     assert.equal(numberRouteOk({ webhook_configuration: { application: 'https://n8n.example/webhook', whatsapp_business_account: OWN } }, ENV), true);

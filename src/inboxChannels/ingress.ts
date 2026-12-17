@@ -49,6 +49,7 @@ export type IngestOutcome = 'processed' | 'duplicate' | 'ignored' | 'retry';
 
 interface AccountRow extends ChannelAccountRow {
   thread_namespace: string | null;
+  connection_type?: string | null; origin?: string | null; webhook_route?: string | null;
 }
 
 async function findAccount(phoneNumberId: string, wabaId: string): Promise<AccountRow | null> {
@@ -63,6 +64,10 @@ async function findAccount(phoneNumberId: string, wabaId: string): Promise<Accou
 /** Messages need a connection that was set up (token + a verified check run) and is not cut off. */
 const canReceiveMessages = (a: AccountRow): boolean =>
   (a.state === 'connected' || a.state === 'verification_pending') && !!a.access_token_encrypted && !!a.last_verified_at;
+/** A coexistence number is live (on the phone) BEFORE its signup saves the connection; once Meta
+ *  routes it to MAI, what arrives in those seconds is answered «retry» so nothing is dropped. */
+const signupStillSaving = (a: AccountRow): boolean =>
+  a.connection_type === 'coexistence' && a.origin === 'embedded_signup' && a.state === 'configuring' && a.webhook_route === 'waba_override';
 /** Receipts still reconcile what was sent before a connection needed attention or was disconnected. */
 const canReceiveStatuses = (a: AccountRow): boolean =>
   ['connected', 'verification_pending', 'attention', 'disconnected'].includes(a.state);
@@ -129,7 +134,11 @@ async function recordMetaNotice(account: AccountRow, e: MetaInboundMessage): Pro
 async function messageGate(e: MetaInboundMessage | MetaMessageUpdate, item: string): Promise<{ account: AccountRow; thread: Thread } | IngestOutcome> {
   const account = await findAccount(e.phoneNumberId, e.wabaId);
   if (!account) { await recordUnknownAccount(ctx(e, null, item)); return 'ignored'; }
-  if (!canReceiveMessages(account)) { recordNativeEntry('account_not_ready', { ...ctx(e, account, item), reason: account.state }); return 'ignored'; }
+  if (!canReceiveMessages(account)) {
+    recordNativeEntry('account_not_ready', { ...ctx(e, account, item), reason: account.state });
+    // saas-ES 3b: a coexistence number already routed to MAI, its signup still saving: Meta delivers again.
+    return signupStillSaving(account) ? 'retry' : 'ignored';
+  }
   if (!(await inboxEnabled(account.tenant_id, account.client_id))) { recordNativeEntry('inbox_disabled', ctx(e, account, item)); return 'ignored'; }
   const thread = await threadFor(account);
   if (!thread) { recordNativeEntry('namespace_not_owned', ctx(e, account, item)); return 'retry'; }

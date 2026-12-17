@@ -249,3 +249,13 @@ Migración: una sola, aditiva, con número ≥ 1852900000000. Se vuelve a compro
 
 - **PR 3a** (`saas/es-coex-1-receive`, migración 1852900000000): el receptor según el §6.
   - Los fixtures de `test/fixtures/meta-coexistence/` siguen la forma documentada por Meta con datos sintéticos. Después de la prueba de staging se agregan los eventos reales, sin datos de clientes.
+- **PR 3d** (`saas/es-coex-4-pacing`, migración 1853000000000, #249): ritmo de 15 envíos por segundo por número, compartido entre Web, Worker y Engine; se fusiona después de #248.
+- **PR 3b** (`saas/es-coex-2-signup`, migración 1853100000000, apilada sobre 3a): el alta en coexistencia.
+  - El camino elegido viaja **sellado** en el estado de la sesión (y queda en la fila para el registro). El navegador no lo puede cambiar.
+  - Las cuatro condiciones del §3, con las palabras del operador para «otra plataforma». Si falta el número en el evento de Meta, se lee de la cuenta: el único número, o el único que está en la app; nunca se adivina entre varios.
+  - La llamada combinada va justo después del canje y de las lecturas de rechazo (en paralelo), **sin** suscripción simple de respaldo. Si Meta la rechaza: se deshace, «requiere atención» y alerta (`route_rejected`).
+  - Sin PIN y sin `/register`. El hueco queda medido en el registro de conexión (`signup_route_confirmed` → `gap`: popup→servidor, servidor→canje, canje→ruta).
+  - **Nada se pierde en el hueco:** mientras la fila en coexistencia está ruteada pero sin guardar, la entrada responde 503 a mensajes y ecos, y Meta los vuelve a enviar.
+  - Contactos e historial se piden justo después de guardar; la revisión de salud (cada 15 min) barre lo que falte dentro de las 24 h y, pasado el plazo, marca «vencido» sin llamar a Meta.
+  - **Salud** (`src/connections/coexistenceHealth.ts`): cada hora, token con acceso a la cuenta, número `CONNECTED` en `CLOUD_API` e `is_on_biz_app`. Dos fallas seguidas = desconectado: «requiere atención», el dueño lee «Abre WhatsApp Business en tu celular para volver a conectar» y se abre la alerta `coexistence_disconnected`. Un envío del Inbox o del motor que falla con un código de desconexión cuenta de inmediato. Si vuelve a pasar, la conexión se restablece sola y la alerta se cierra. Los códigos se calibran en el paso 9 de la prueba.
+  - Los recordatorios (plantillas) no cuentan todavía como envío fallido; los cubre la revisión horaria.
