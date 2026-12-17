@@ -162,6 +162,8 @@ export interface ConnectionFacts {
   qualityRating: string | null;
   platformType: string | null;
   numberStatus: string | null;
+  /** saas-ES 3b: Meta's is_on_biz_app (null = not readable). */
+  onBizApp?: boolean | null;
   subscribedNow: boolean;
   sendableTemplates: { name: string; language: string }[];
   /** null = Meta's health_status could not be read (the stored value is then left as it was). */
@@ -231,6 +233,8 @@ export async function runChecksOneToFive(input: {
   /** The agency pressed «Suscribir»: check 4 may subscribe the app (never touching callbacks). */
   subscribe: boolean;
   now?: Date;
+  /** saas-ES 3b: a coexistence number MUST be on the WhatsApp Business app; any other must not. */
+  connectionType?: 'api_only' | 'coexistence';
 }): Promise<{ results: CheckResult[]; facts: ConnectionFacts; passed: boolean }> {
   const { graph, appId, wabaId, phoneNumberId } = input;
   const now = input.now ?? new Date();
@@ -299,8 +303,17 @@ export async function runChecksOneToFive(input: {
     displayPhone: facts.displayPhone, verifiedName: facts.verifiedName, qualityRating: facts.qualityRating,
     platformType: facts.platformType, status: facts.numberStatus, messagingLimitTier: str(p.messaging_limit_tier),
   };
-  if (onBizApp) {
-    results.push(fail(3, 'coexistence', 'Este número también se usa en la app WhatsApp Business del celular (coexistencia), y MAI todavía no conecta números así.', numberDetail));
+  facts.onBizApp = biz.ok ? onBizApp : null;
+  if (input.connectionType === 'coexistence') {
+    // Coexistence (saas-ES 3b): the number stays in the app on the phone AND is on Meta's cloud.
+    if (!onBizApp) {
+      results.push(fail(3, 'coexistence_off', biz.ok
+        ? 'Meta ya no muestra este número en la app WhatsApp Business del celular: la coexistencia se desconectó (el dueño debe abrir la app o repetir la conexión).'
+        : 'Meta no dejó leer si el número sigue en la app WhatsApp Business del celular.', numberDetail));
+      return finish();
+    }
+  } else if (onBizApp) {
+    results.push(fail(3, 'coexistence', 'Este número también se usa en la app WhatsApp Business del celular (coexistencia). Se conecta con «Conectar el WhatsApp Business que ya uso», no como número nuevo.', numberDetail));
     return finish();
   }
   if (facts.platformType !== 'CLOUD_API') {

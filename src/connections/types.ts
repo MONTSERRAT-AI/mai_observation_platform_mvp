@@ -60,6 +60,10 @@ const BLOCKED = new Set(['number_blocked', 'account_locked']);
 const SIGNUP_REGISTERED = new Set(['signup_number_registered']);
 const SIGNUP_PAUSED = new Set(['signup_route_undone', 'signup_route_undo_unconfirmed', 'signup_register_failed']);
 const SIGNUP_IMPACT = 'Tus clientes no notan nada: tu WhatsApp sigue como estaba. El equipo de MAI ya recibió un aviso.';
+/** saas-ES 3b: a coexistence number left the WhatsApp Business app (or its link with MAI dropped). */
+const COEXISTENCE_DISCONNECTED = new Set(['coexistence_disconnected']);
+/** The owner's words for it (also the connection's health notice). */
+export const COEXISTENCE_DISCONNECTED_TITLE = 'Abre WhatsApp Business en tu celular para volver a conectar';
 /** saas-C2-2: MAI staff deactivated the connection on purpose (it is kept, and can be reactivated). */
 const DEACTIVATED = new Set(['deactivated']);
 
@@ -67,6 +71,9 @@ const DEACTIVATED = new Set(['deactivated']);
 export function ownerAttention(code: string | null | undefined): OwnerAttention {
   if (code && DEACTIVATED.has(code)) {
     return { title: 'El equipo de MAI pausó la conexión de tu WhatsApp', what: 'MAI dejó de usar tu número por ahora. El equipo de MAI te avisa antes de volver a activarla.', impact: 'Mientras tanto, MAI no envía mensajes desde tu número.' };
+  }
+  if (code && COEXISTENCE_DISCONNECTED.has(code)) {
+    return { title: COEXISTENCE_DISCONNECTED_TITLE, what: 'Meta desconectó tu WhatsApp Business de MAI. Suele pasar cuando la app no se abre en el celular por unos días. Al abrirla, MAI vuelve a conectarse solo; si no, el equipo de MAI te ayuda.', impact: IMPACT };
   }
   if (code && ACCESS.has(code)) {
     return { title: 'MAI perdió el acceso a tu WhatsApp', what: 'Meta dejó de darle permiso a MAI para usar tu número. Suele pasar cuando alguien quita a MAI como socio de tu cuenta o cambia sus permisos.', impact: IMPACT };
@@ -222,7 +229,7 @@ export interface SignupLaunchDTO {
   appId: string;
   configId: string;
   graphVersion: string;
-  extras: { readonly version: string; readonly setup: Record<string, never>; readonly sessionInfoVersion: string };
+  extras: { readonly version: string; readonly setup: Record<string, never>; readonly sessionInfoVersion: string; readonly featureType?: string };
 }
 
 export type ConnectionPageView =
@@ -252,7 +259,8 @@ export const CHECK_FIX: Record<string, string> = {
   waba_not_covered: 'Asigna esa cuenta al usuario de sistema de MAI y genera el token otra vez.',
   waba_unreadable: 'Revisa que el id esté bien copiado y que el negocio haya compartido la cuenta con MAI como socio; luego asígnala al usuario de sistema.',
   number_other_waba: 'Copia los dos ids de la misma fila en el Administrador de WhatsApp de Meta.',
-  coexistence: 'Por ahora conecta un número que no esté en la app WhatsApp Business del celular.',
+  coexistence: 'Este número está en la app WhatsApp Business del celular: el dueño lo conecta con «Conectar el WhatsApp Business que ya uso», no con un token pegado.',
+  coexistence_off: 'Pide al dueño que abra WhatsApp Business en su celular. Si sigue igual, debe volver a conectar con «Conectar el WhatsApp Business que ya uso».',
   number_not_cloud_api: 'Termina el registro del número en el Administrador de WhatsApp y vuelve a comprobar.',
   number_not_connected: 'Abre el número en el Administrador de WhatsApp, termina su verificación y vuelve a comprobar.',
   number_unreadable: 'Revisa que pegaste el id del número (no el teléfono).',

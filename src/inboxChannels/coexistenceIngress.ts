@@ -88,14 +88,25 @@ async function pauseForManual(db:PoolClient,account:ChannelAccountRow,address:st
   }
 }
 
+/** saas-ES 3b: a coexistence number is live the moment Meta routes it to MAI, seconds BEFORE the
+ * signup saves the connection. Anything for it in that window is answered «try again» (503), so Meta
+ * delivers it again once the connection is saved, instead of being dropped. Only for a coexistence
+ * row still in its signup, already routed to MAI (the route is MAI's own: nothing else can match). */
+export async function coexistenceSignupRunning(db:Pick<PoolClient,'query'>,wabaId:string,phoneNumberId:string|null):Promise<boolean>{
+  const r=await db.query(`SELECT 1 FROM inbox_channel_accounts WHERE kind='whatsapp' AND transport='meta' AND waba_id=$1
+    AND ($2::text IS NULL OR external_account_id=$2) AND connection_type='coexistence' AND origin='embedded_signup'
+    AND state='configuring' AND webhook_route='waba_override' LIMIT 1`,[wabaId,phoneNumberId]);
+  return (r.rowCount??0)>0;
+}
+
 /** Authenticated receiver only. Durable encrypted capture precedes ACK; lifecycle and the human
  * takeover of an echo are immediate, so a delayed import cannot leave an automated send authorized. */
-export async function ingestMetaCoexistenceEvent(event:MetaCoexistenceEvent):Promise<'processed'|'duplicate'|'ignored'>{
+export async function ingestMetaCoexistenceEvent(event:MetaCoexistenceEvent):Promise<'processed'|'duplicate'|'ignored'|'retry'>{
   return withTransaction(async db=>{
     const accounts=(await db.query<ChannelAccountRow&{thread_namespace:string|null}>(`SELECT * FROM inbox_channel_accounts WHERE kind='whatsapp' AND transport='meta'
       AND waba_id=$1 AND ($2::text IS NULL OR external_account_id=$2) AND last_verified_at IS NOT NULL
       AND state IN ('connected','verification_pending','attention') FOR UPDATE`,[event.wabaId,event.phoneNumberId])).rows;
-    if(!accounts.length)return 'ignored';
+    if(!accounts.length)return await coexistenceSignupRunning(db,event.wabaId,event.phoneNumberId)?'retry':'ignored';
     let inserted=false;
     for(const account of accounts){
       if(!await isInboxEnabledForUpdate(db,account.tenant_id,account.client_id))continue;

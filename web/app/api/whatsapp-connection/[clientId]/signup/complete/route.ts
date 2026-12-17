@@ -1,4 +1,4 @@
-import { completeWhatsappSignup } from "@worker/connections/signup.js";
+import { completeWhatsappSignup, parseSignupLog } from "@worker/connections/signup.js";
 import { fromConnectionError, jsonNoStore, withSignupAccess } from "@/lib/whatsappConnectionAccess";
 
 /**
@@ -15,7 +15,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ clientI
   return withSignupAccess(req, clientId, async (ctx, b) => {
     const r = await completeWhatsappSignup({
       tenantId: ctx.tenantId, clientId: ctx.clientId, actorUserId: ctx.actorUserId,
-      state: b.state, code: b.code, wabaId: b.waba_id, phoneNumberId: b.phone_number_id,
+      state: b.state, code: b.code, wabaId: b.waba_id, phoneNumberId: b.phone_number_id, log: parseSignupLog(b.log),
     });
     return r.ok ? jsonNoStore({ connection: r.connection }) : fromConnectionError(r);
   });

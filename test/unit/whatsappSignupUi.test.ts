@@ -9,8 +9,10 @@ import { dom } from './support/dom.js';
  *  - FINISH (from facebook.com) + the window's code → /signup/complete with the session state, the
  *    code, the account and the number; whatever MAI answers is shown in the owner's words;
  *  - the code arriving BEFORE the account/number message still completes;
- *  - closing the window, Meta's CANCEL, Meta's ERROR and the phone's WhatsApp Business app end the
- *    attempt with plain words and /signup/cancel, never /signup/complete;
+ *  - closing the window, Meta's CANCEL and Meta's ERROR end the attempt with plain words and
+ *    /signup/cancel (with Meta's session logging), never /signup/complete;
+ *  - saas-ES 3b: the coexistence path opens Meta with the Business-app switch, stores the path at
+ *    /signup/begin, and completes even when Meta's finish names only the account;
  *  - a message from another origin is ignored;
  *  - the owner card: switched off → the 2.4 inactive button; switched on → the active button.
  */
@@ -56,8 +58,15 @@ function routes(complete: { status: number; body: unknown } = { status: 422, bod
   );
 }
 
-async function mount(onConnected?: () => void) {
-  const host = await d.render(d.h(ConnectWhatsappButton, { clientId: CLIENT, launch: LAUNCH, onConnected }));
+/** The complete body without the browser-measured gap (a timing), which is checked on its own. */
+const completeBody = (i: number) => {
+  const { log, ...rest } = d.calls[i].body as Record<string, unknown> & { log?: { event?: string; finishToCompleteMs?: unknown } };
+  assert.equal(typeof log?.finishToCompleteMs, 'number');
+  return { ...rest, event: log?.event };
+};
+
+async function mount(onConnected?: () => void, path?: 'new_number' | 'coexistence') {
+  const host = await d.render(d.h(ConnectWhatsappButton, { clientId: CLIENT, launch: LAUNCH, onConnected, ...(path ? { path } : {}) }));
   await d.flush(3);
   return host;
 }
@@ -79,7 +88,8 @@ test('finish: one click opens Meta with the signup configuration; FINISH + code 
   await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
   await closeWindow('AQ-code-1');
   assert.deepEqual(paths(), ['begin', 'complete']);
-  assert.deepEqual(d.calls[1].body, { state: 'STATE-1', code: 'AQ-code-1', waba_id: WABA, phone_number_id: PHONE });
+  assert.deepEqual(d.calls[0].body, { path: 'new_number' });
+  assert.deepEqual(completeBody(1), { state: 'STATE-1', code: 'AQ-code-1', waba_id: WABA, phone_number_id: PHONE, event: 'FINISH' });
   assert.equal(notice(host), 'Respuesta de MAI.', 'MAI\'s answer, as written by the server');
   assert.equal(d.getButton('Conectar WhatsApp', host).disabled, false, 'can try again');
 });
@@ -107,16 +117,15 @@ test('a finished signup hands over to the page', async () => {
   assert.equal(host.querySelector('[data-testid="wa-signup-notice"]'), null);
 });
 
-test('closing the window, CANCEL, ERROR and the phone\'s WhatsApp Business app never complete', async () => {
-  const cases: Array<[string, () => Promise<void>, string]> = [
-    ['closed', async () => closeWindow(), BUTTON_COPY.closed],
-    ['cancel', async () => { await popup('CANCEL', { current_step: 'PHONE_NUMBER_SETUP' }); await closeWindow(); }, BUTTON_COPY.closed],
-    ['cancel+code', async () => { await popup('CANCEL', {}); await closeWindow('AQ-x'); }, BUTTON_COPY.closed],
-    ['error', async () => { await popup('ERROR', { error_message: 'boom' }); await closeWindow(); }, BUTTON_COPY.metaError],
-    ['coexistence', async () => { await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE, is_on_biz_app: true }); await closeWindow('AQ-y'); }, BUTTON_COPY.coexistence],
-    ['coexistence event', async () => { await popup('FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', { waba_id: WABA, phone_number_id: PHONE }); await closeWindow('AQ-z'); }, BUTTON_COPY.coexistence],
+test('closing the window, CANCEL and ERROR never complete; the cancel carries Meta\'s session logging', async () => {
+  const cases: Array<[string, () => Promise<void>, string, unknown]> = [
+    ['closed', async () => closeWindow(), BUTTON_COPY.closed, undefined],
+    ['cancel', async () => { await popup('CANCEL', { current_step: 'PHONE_NUMBER_SETUP' }); await closeWindow(); }, BUTTON_COPY.closed, { event: 'CANCEL', step: 'PHONE_NUMBER_SETUP' }],
+    ['cancel+code', async () => { await popup('CANCEL', {}); await closeWindow('AQ-x'); }, BUTTON_COPY.closed, { event: 'CANCEL', step: null }],
+    ['error', async () => { await popup('ERROR', { error_message: 'boom', error_code: '524126', session_id: 'abc123' }); await closeWindow(); }, BUTTON_COPY.metaError,
+      { event: 'ERROR', errorCode: '524126', metaSessionId: 'abc123' }],
   ];
-  for (const [name, act, text] of cases) {
+  for (const [name, act, text, log] of cases) {
     routes();
     const host = await mount();
     await d.click(d.getButton('Conectar WhatsApp', host));
@@ -125,7 +134,7 @@ test('closing the window, CANCEL, ERROR and the phone\'s WhatsApp Business app n
     assert.equal(notice(host), text, name);
     assert.ok(!paths().includes('complete'), `${name}: never completes`);
     assert.deepEqual(paths(), ['begin', 'cancel'], name);
-    assert.deepEqual(d.calls[1].body, { state: 'STATE-1' }, name);
+    assert.deepEqual(d.calls[1].body, log === undefined ? { state: 'STATE-1' } : { state: 'STATE-1', log }, name);
     assert.equal(host.querySelector('[data-testid="wa-signup-notice"]')?.getAttribute('role'), 'alert');
     await d.cleanup();
   }
@@ -141,8 +150,24 @@ test('a message from another origin is ignored', async () => {
   await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE });
   await d.flush(5);
   assert.deepEqual(paths(), ['begin', 'complete']);
-  assert.deepEqual(d.calls[1].body, { state: 'STATE-1', code: 'AQ-code-5', waba_id: WABA, phone_number_id: PHONE });
+  assert.deepEqual(completeBody(1), { state: 'STATE-1', code: 'AQ-code-5', waba_id: WABA, phone_number_id: PHONE, event: 'FINISH' });
   void host;
+});
+
+test('coexistence path: Meta opens with the Business-app switch; a finish naming only the account still completes', async () => {
+  routes();
+  const host = await mount(undefined, 'coexistence');
+  await d.click(d.getButton('Conectar WhatsApp', host));
+  assert.deepEqual(fb.logins[0], {
+    config_id: LAUNCH.configId, response_type: 'code', override_default_response_type: true,
+    extras: { version: 'v4', setup: {}, sessionInfoVersion: '3', featureType: 'whatsapp_business_app_onboarding' },
+  });
+  await popup('FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', { waba_id: WABA });
+  await closeWindow('AQ-coex-1');
+  assert.deepEqual(paths(), ['begin', 'complete']);
+  assert.deepEqual(d.calls[0].body, { path: 'coexistence' });
+  assert.deepEqual(completeBody(1), { state: 'STATE-1', code: 'AQ-coex-1', waba_id: WABA, phone_number_id: null, event: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' });
+  assert.equal(notice(host), 'Respuesta de MAI.');
 });
 
 test('MAI refusing to open a session is shown in its words; nothing completes', async () => {

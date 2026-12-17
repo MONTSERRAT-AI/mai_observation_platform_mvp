@@ -62,9 +62,11 @@ export async function POST(req: Request) {
   try { payload = JSON.parse(body.toString('utf8')); } catch { return new Response('Bad JSON', { status: 400, headers }); }
   try {
     // Lifecycle (disconnection) and coexistence imports first, so a revocation lands before messages.
-    for (const event of parseMetaCoexistenceEvents(payload)) await ingestMetaCoexistenceEvent(event);
+    // A coexistence number is live seconds before its signup saves the connection: «retry» = Meta delivers again.
+    let coexistenceRetry = false;
+    for (const event of parseMetaCoexistenceEvents(payload)) if ((await ingestMetaCoexistenceEvent(event)) === 'retry') coexistenceRetry = true;
     const result = await ingestMetaPayload(payload);
-    if (result.retry) return new Response('Try again', { status: 503, headers });
+    if (result.retry || coexistenceRetry) return new Response('Try again', { status: 503, headers });
     return Response.json({ received: true }, { headers });
   } catch {
     recordNativeEntry('processing_failed', { item: 'payload' });

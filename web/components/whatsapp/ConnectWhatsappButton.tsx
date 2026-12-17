@@ -11,16 +11,20 @@
  *  - Meta's popup reports the chosen account + number in a `WA_EMBEDDED_SIGNUP` message (read only from
  *    facebook.com origins, parsed by src/connections/signupMessage.ts); the one-time code arrives in the
  *    FB.login callback. Both go to /signup/complete; the browser never sees or keeps a token.
- *  - Closing the window, a Meta error, or the phone's WhatsApp Business app (coexistence, off in this
- *    piece) end the attempt with plain words and /signup/cancel. Nothing changes in the business's
- *    WhatsApp in any of those cases.
+ *  - Closing the window or a Meta error end the attempt with plain words and /signup/cancel (with
+ *    Meta's session logging: event, step, error code, Meta session id). Nothing changes in the
+ *    business's WhatsApp in any of those cases.
+ *  - saas-ES 3b: `path` = 'coexistence' («Conectar el WhatsApp Business que ya uso») opens Meta's window
+ *    with the Business-app switch and stores the path on the session (/signup/begin). Meta's finish
+ *    event may then carry only the account; the server reads the number. The browser measures the ms
+ *    between that event and the call to the server (part of the gap of a live number with no route).
  * No timer runs while Meta's window is open (the person may take minutes there); after the window
  * returns a code, the account/number message gets FINISH_GRACE_MS to arrive.
  */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import type { SignupLaunchDTO } from "@worker/connections/types.js";
-import { parseSignupEvent, type SignupEvent } from "@worker/connections/signupMessage.js";
+import { extrasFor, parseSignupEvent, type SignupEvent, type SignupPathChoice } from "@worker/connections/signupMessage.js";
 
 type FbLoginResponse = { authResponse?: { code?: string } | null };
 type MetaSDK = {
@@ -35,7 +39,6 @@ export const FINISH_GRACE_MS = 10_000;
 export const BUTTON_COPY = {
   closed: "Cerraste la ventana de Meta antes de terminar. No se conectó nada; puedes intentarlo otra vez.",
   metaError: "Meta no pudo terminar la conexión. No se cambió nada; vuelve a intentarlo en unos minutos.",
-  coexistence: "Ese número está en la app WhatsApp Business de tu celular. Por ahora MAI conecta números que no estén en esa app. No se cambió nada.",
   noNumber: "Meta no nos dijo qué número elegiste. No se cambió nada; vuelve a intentarlo.",
   sdk: "No pudimos abrir la ventana de Meta. Revisa que tu navegador permita ventanas emergentes y vuelve a intentarlo.",
   preparing: "Estamos preparando la ventana de Meta. Vuelve a pulsar en unos segundos.",
@@ -80,9 +83,11 @@ async function post(clientId: string, step: "begin" | "complete" | "cancel", bod
 
 type Notice = { tone: "info" | "fail"; text: string } | null;
 
-export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "Conectar WhatsApp" }: {
+export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "Conectar WhatsApp", path = "new_number" }: {
   clientId: string;
   launch: SignupLaunchDTO;
+  /** The owner's choice: a new number, or the WhatsApp Business app already on the phone. */
+  path?: SignupPathChoice;
   /** «Volver a conectar» when an earlier signup of this business did not finish. */
   label?: string;
   /** After a finished signup. Default: reload the page so the server-built view shows the connection. */
@@ -115,16 +120,17 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "
     setNotice({ tone: "info", text: BUTTON_COPY.waiting });
 
     let event: SignupEvent | null = null;
+    let eventAt = 0;
     let done = false;
     let graceTimer: number | undefined;
     let onEvent: (() => void) | null = null;
-    const session = post(clientId, "begin", {}).catch(() => null);
+    const session = post(clientId, "begin", { path }).catch(() => null);
 
     const receive = (e: MessageEvent) => {
       const parsed = parseSignupEvent(e.origin, e.data);
       if (!parsed) return;
       // The first meaningful event wins; a later message cannot change a finish into something else.
-      if (!event) event = parsed;
+      if (!event) { event = parsed; eventAt = performance.now(); }
       onEvent?.();
     };
     const stop = () => { window.removeEventListener("message", receive); window.clearTimeout(graceTimer); cleanup.current = null; };
@@ -140,7 +146,10 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "
       if (cancel) {
         const s = await session;
         const state = s?.ok ? s.data.state : undefined;
-        if (typeof state === "string") void post(clientId, "cancel", { state }).catch(() => undefined);
+        const e = event as SignupEvent | null;
+        const log = e?.kind === "cancel" ? { event: "CANCEL", step: e.step }
+          : e?.kind === "error" ? { event: "ERROR", errorCode: e.code, metaSessionId: e.sessionId } : undefined;
+        if (typeof state === "string") void post(clientId, "cancel", { state, log }).catch(() => undefined);
       }
     };
 
@@ -150,7 +159,6 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "
       if (!e) return void end(BUTTON_COPY.noNumber, true);
       if (e.kind === "cancel") return void end(BUTTON_COPY.closed, true);
       if (e.kind === "error") return void end(BUTTON_COPY.metaError, true);
-      if (e.kind === "coexistence") return void end(BUTTON_COPY.coexistence, true);
       done = true;
       stop();
       setNotice({ tone: "info", text: BUTTON_COPY.finishing });
@@ -158,7 +166,8 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "
         const s = await session;
         if (!s) { setNotice({ tone: "fail", text: BUTTON_COPY.network }); return; }
         if (!s.ok || typeof s.data.state !== "string") { setNotice({ tone: "fail", text: typeof s.data.error === "string" ? s.data.error : BUTTON_COPY.network }); return; }
-        const r = await post(clientId, "complete", { state: s.data.state, code, waba_id: e.wabaId, phone_number_id: e.phoneNumberId });
+        const log = { event: e.event, finishToCompleteMs: Math.round(performance.now() - eventAt) };
+        const r = await post(clientId, "complete", { state: s.data.state, code, waba_id: e.wabaId, phone_number_id: e.phoneNumberId, log });
         if (r.ok) { setNotice(null); (onConnected ?? (() => window.location.reload()))(); return; }
         setNotice({ tone: "fail", text: typeof r.data.error === "string" ? r.data.error : BUTTON_COPY.network });
       } catch {
@@ -174,14 +183,14 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "
         if (!code) {
           // Closed without finishing. A CANCEL/ERROR message, if Meta sent one, says which.
           const e = event as SignupEvent | null;
-          void end(e?.kind === "error" ? BUTTON_COPY.metaError : e?.kind === "coexistence" ? BUTTON_COPY.coexistence : BUTTON_COPY.closed, true);
+          void end(e?.kind === "error" ? BUTTON_COPY.metaError : BUTTON_COPY.closed, true);
           return;
         }
         if (event) { void finish(code); return; }
         // The account/number message normally arrives before the window closes; give it a moment.
         onEvent = () => { onEvent = null; void finish(code); };
         graceTimer = window.setTimeout(() => { onEvent = null; void finish(code); }, FINISH_GRACE_MS);
-      }, { config_id: launch.configId, response_type: "code", override_default_response_type: true, extras: launch.extras });
+      }, { config_id: launch.configId, response_type: "code", override_default_response_type: true, extras: { ...launch.extras, ...extrasFor(path) } });
     } catch {
       void end(BUTTON_COPY.sdk, true);
     }

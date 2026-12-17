@@ -74,6 +74,13 @@ export const ALERT_KINDS = {
     wiredBy: 'ES',
     hint: 'Un dueño intentó conectar su WhatsApp con «Conectar WhatsApp» y el alta no terminó (número ya registrado, ruta no confirmada, registro o revisión final fallidos). Abre la conexión del cliente: el historial dice en qué paso quedó.',
   },
+  coexistence_disconnected: {
+    label: 'WhatsApp Business del celular desconectado de MAI',
+    severity: 'critical',
+    cooldownMinutes: 6 * 60,
+    wiredBy: 'ES',
+    hint: 'Un número en coexistencia (la app WhatsApp Business del celular) falló dos revisiones seguidas, o un envío falló por desconexión. El dueño ya ve «Abre WhatsApp Business en tu celular para volver a conectar». Si no vuelve solo en unas horas, llámalo: puede necesitar repetir la conexión.',
+  },
   // ── Wired in saas-3.6 ───────────────────────────────────────────────────────────────────────
   handoff_promise_unfulfilled: {
     label: 'El bot prometió una persona y no se pudo escalar',

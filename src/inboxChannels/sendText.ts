@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import {noteCoexistenceSendFailure} from '../connections/coexistenceHealth.js';
 import { query } from '../db/client.js';
 import { getConversationChannel,getConversationRecipient } from '../db/repositories/inboxChannels.js';
 import { getChannelCredentials } from './credentials.js';
@@ -9,7 +10,7 @@ import { META_BSUID_UNSUPPORTED, metaRecipient, recipientFields } from './recipi
 
 export type ChannelTextResult=
   |{kind:'sent';externalId:string}
-  |{kind:'rejected';code:string;error:string}
+  |{kind:'rejected';code:string;error:string;metaCode?:number|null}
   |{kind:'unknown';error:string};
 /** ONE official send attempt. The caller claims/persists the message before calling.
  * Meta has no general idempotent POST guarantee: opaque callback data is correlation only. */
@@ -43,6 +44,8 @@ export async function sendChannelText(input:{tenantId:string;clientId:string;con
   // In staging that means only STAGING_META_PHONE_ALLOW connections and STAGING_ENGINE_RECIPIENT_ALLOW
   // test phones; outside staging it is the same Graph call as before.
   const result=await sendOfficialMetaText({credentials,recipient,messageId:input.messageId,text:input.text,appSecret:config.appSecret,via:'whatsapp_connection'},fetcher);
+  // saas-ES 3b: a coexistence number whose send failed because it is disconnected counts at once.
+  if(result.kind==='rejected')await noteCoexistenceSendFailure({tenantId:input.tenantId,clientId:input.clientId,accountId:input.channelAccountId,metaCode:result.metaCode??null});
   if(result.kind==='rejected'&&result.code==='authorization_revoked'){
     await query(`UPDATE inbox_channel_accounts SET state='attention',issue='Meta revocó o venció la autorización. Vuelve a conectar la cuenta.',updated_at=now()
       WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND state='connected'`,[input.tenantId,input.clientId,input.channelAccountId]);
@@ -71,7 +74,7 @@ export async function readMetaTextResponse(response:Response):Promise<ChannelTex
     const code=typeof providerError.code==='number'?providerError.code:null;
     // saas-B: Meta refuses this message type for a customer known only by a BSUID.
     if(code===META_BSUID_UNSUPPORTED)return reject('recipient_unsupported','Meta no admite este tipo de mensaje para un cliente sin número (BSUID).');
-    return reject(code===190?'authorization_revoked':code===131047?'window_closed':'meta_rejected',code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.');
+    return {kind:'rejected',code:code===190?'authorization_revoked':code===131047?'window_closed':'meta_rejected',error:code===131047?'Meta indica que la ventana está cerrada. Usa una plantilla aprobada.':'Meta rechazó el mensaje. Tu texto se conserva; revisa la conexión antes de volver a enviarlo.',metaCode:code};
   }
   return {kind:'unknown',error:'No pudimos confirmar si Meta recibió el mensaje. Revisa el hilo antes de enviarlo otra vez para evitar duplicados.'};
 }

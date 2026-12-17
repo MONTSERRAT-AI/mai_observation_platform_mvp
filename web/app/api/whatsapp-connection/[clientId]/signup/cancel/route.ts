@@ -1,4 +1,4 @@
-import { cancelWhatsappSignup } from "@worker/connections/signup.js";
+import { cancelWhatsappSignup, parseSignupLog } from "@worker/connections/signup.js";
 import { fromConnectionError, jsonNoStore, withSignupAccess } from "@/lib/whatsappConnectionAccess";
 
 /**
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request, { params }: { params: Promise<{ clientId: string }> }): Promise<Response> {
   const { clientId } = await params;
   return withSignupAccess(req, clientId, async (ctx, b) => {
-    const r = await cancelWhatsappSignup({ tenantId: ctx.tenantId, clientId: ctx.clientId, actorUserId: ctx.actorUserId, state: b.state });
+    const r = await cancelWhatsappSignup({ tenantId: ctx.tenantId, clientId: ctx.clientId, actorUserId: ctx.actorUserId, state: b.state, log: parseSignupLog(b.log) });
     return r.ok ? jsonNoStore({ ok: true }) : fromConnectionError(r);
   });
 }

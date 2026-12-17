@@ -7,6 +7,7 @@ import { insertConnectionLog, storeSendCapacity, type ConnectionRow } from '../d
 import { evaluateScopes, evaluateTokenDebug, graphFailureReason, QUALITY_LABEL, readSendCapacity, SEND_CAPACITY_STAFF } from './checks.js';
 import { createConnectionGraph } from './graph.js';
 import { raiseAlertSafely, resolveAlertSafely } from '../alerts/store.js';
+import { runCoexistenceHealthOnce, sweepCoexistenceSync } from './coexistenceHealth.js';
 
 /**
  * saas-2.4 — connection health (design saas-1 §4.5), in the worker.
@@ -21,6 +22,9 @@ import { raiseAlertSafely, resolveAlertSafely } from '../alerts/store.js';
  * resolves itself when its condition clears (see resolveClearedConnectionAlerts). Health only ever demotes: a connection leaves «requiere atención» when MAI
  * staff re-check it from the page. A transient failure (Meta down, rate limit, staging block) is
  * recorded but never changes the state.
+ *
+ * saas-ES 3b: coexistence numbers (the WhatsApp Business app on the phone) are checked HOURLY by
+ * src/connections/coexistenceHealth.ts (two failed cycles = disconnected) and skip these two passes.
  *
  * Without the base Meta variables a cycle returns at once: no SQL, no call (production today).
  * Only connections created by this piece (origin set) with a stored token are checked.
@@ -45,6 +49,7 @@ async function claim(kind: 'token' | 'number'): Promise<ConnectionRow[]> {
         SELECT id FROM inbox_channel_accounts
          WHERE kind='whatsapp' AND transport='meta' AND origin IS NOT NULL AND access_token_encrypted IS NOT NULL
            AND external_account_id IS NOT NULL AND state IN ('verification_pending','connected')
+           AND connection_type <> 'coexistence'
            AND (${col} IS NULL OR ${col} < now() - interval '${every}')
          ORDER BY ${col} NULLS FIRST LIMIT ${BATCH}
          FOR UPDATE SKIP LOCKED)
@@ -82,9 +87,9 @@ function record(row: ConnectionRow, source: 'health_token' | 'health_number', ok
   return insertConnectionLog({ tenantId: row.tenant_id, clientId: row.client_id, accountId: row.id, runId: randomUUID(), source, step: null, ok, code, reason, detail });
 }
 
-export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; now?: Date; env?: NodeJS.ProcessEnv } = {}): Promise<{ token: number; number: number }> {
+export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; now?: Date; env?: NodeJS.ProcessEnv } = {}): Promise<{ token: number; number: number; coexistence: number }> {
   const config = readMetaBaseConfiguration(opts.env ?? process.env);
-  if (!config) return { token: 0, number: 0 };
+  if (!config) return { token: 0, number: 0, coexistence: 0 };
   const now = opts.now ?? new Date();
   const graphFor = (row: ConnectionRow) => {
     try {
@@ -158,8 +163,10 @@ export async function runConnectionHealthOnce(opts: { fetcher?: typeof fetch; no
     }
     await storeSendCapacity(row, capacity);
   }
+  await sweepCoexistenceSync(graphFor);
+  const coexistence = await runCoexistenceHealthOnce(config, graphFor, now);
   await resolveClearedConnectionAlerts();
-  return { token: tokens.length, number: numbers.length };
+  return { token: tokens.length, number: numbers.length, coexistence };
 }
 
 async function cycle(): Promise<void> {
@@ -167,7 +174,7 @@ async function cycle(): Promise<void> {
   running = true;
   try {
     const n = await runConnectionHealthOnce();
-    if (n.token || n.number) logger.info(n, 'whatsapp connection health checked');
+    if (n.token || n.number || n.coexistence) logger.info(n, 'whatsapp connection health checked');
   } catch (err) {
     // Never the error object: a pg error could echo a parameter.
     logger.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'whatsapp connection health cycle failed; will retry next cycle');

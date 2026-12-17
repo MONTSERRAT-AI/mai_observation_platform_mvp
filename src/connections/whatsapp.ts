@@ -161,6 +161,8 @@ export interface SaveConnectionInput {
   phoneNumberId: string;
   token: string;
   facts: ConnectionFacts;
+  /** Set by the signup. Omitted (a re-check) = the stored type stays; a new row is 'api_only'. */
+  connectionType?: 'api_only' | 'coexistence';
 }
 
 /** Stores a connection whose checks 1–5 passed. Returns null when the client does not exist here,
@@ -187,13 +189,13 @@ export async function saveWhatsappConnection(input: SaveConnectionInput, db: Poo
       `UPDATE inbox_channel_accounts SET
          label=$3, address=$4, waba_id=$5, access_token_encrypted=$6, app_id=$7, token_hint=$8, token_key_version=$9,
          token_expires_at=$10, token_scopes=$11::jsonb, display_phone=$12, verified_name=$18, quality_rating=$13, platform_type=$14,
-         origin=COALESCE(origin,$15), connection_type='api_only',
+         origin=COALESCE(origin,$15), connection_type=COALESCE($19,connection_type),
          state=CASE WHEN state='connected' THEN 'connected' ELSE 'verification_pending' END,
          send_verified_at=CASE WHEN $16::boolean THEN send_verified_at ELSE NULL END,
          last_verified_at=now(), catalog_authorized_at=now(), issue=NULL, health_issue=NULL,
          health_checked_at=now(), health_token_checked_at=now(), health_number_checked_at=now(), updated_at=now()
        WHERE tenant_id=$1 AND client_id=$2 AND id=$17 RETURNING *`,
-      [input.tenantId, input.clientId, ...values, input.origin, sameToken, existing.id, f.verifiedName?.slice(0, 160) ?? null]);
+      [input.tenantId, input.clientId, ...values, input.origin, sameToken, existing.id, f.verifiedName?.slice(0, 160) ?? null, input.connectionType ?? null]);
     return withCapacity(r.rows[0], f, db);
   }
   const r = await db.query<ConnectionRow>(
@@ -201,9 +203,9 @@ export async function saveWhatsappConnection(input: SaveConnectionInput, db: Poo
        tenant_id,client_id,kind,transport,label,address,state,external_account_id,waba_id,access_token_encrypted,app_id,token_hint,
        token_key_version,token_expires_at,token_scopes,display_phone,verified_name,quality_rating,platform_type,origin,connection_type,
        last_verified_at,catalog_authorized_at,health_checked_at,health_token_checked_at,health_number_checked_at,created_by)
-     VALUES($1,$2,'whatsapp','meta',$3,$4,'verification_pending',$15,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$18,$13,$14,$16,'api_only',
+     VALUES($1,$2,'whatsapp','meta',$3,$4,'verification_pending',$15,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$18,$13,$14,$16,$19,
        now(),now(),now(),now(),now(),$17) RETURNING *`,
-    [input.tenantId, input.clientId, ...values, input.phoneNumberId, input.origin, input.actorUserId, f.verifiedName?.slice(0, 160) ?? null]);
+    [input.tenantId, input.clientId, ...values, input.phoneNumberId, input.origin, input.actorUserId, f.verifiedName?.slice(0, 160) ?? null, input.connectionType ?? 'api_only']);
   return withCapacity(r.rows[0], f, db);
 }
 
@@ -274,7 +276,8 @@ export async function runConnectionChecks(input: RunChecksInput, env: NodeJS.Pro
   const existing = stored ?? (holder.holder === 'this' ? holder.row : null);
 
   const graph = createConnectionGraph({ config, token, phoneNumberId, fetcher: input.fetcher });
-  const run = await runChecksOneToFive({ graph, appId: config.appId, wabaId, phoneNumberId, subscribe: input.subscribe === true, now: input.now });
+  const connectionType = existing?.connection_type === 'coexistence' ? 'coexistence' as const : 'api_only' as const;
+  const run = await runChecksOneToFive({ graph, appId: config.appId, wabaId, phoneNumberId, subscribe: input.subscribe === true, now: input.now, connectionType });
   const runId = randomUUID();
 
   if (run.passed) {
