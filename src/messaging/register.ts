@@ -12,6 +12,7 @@ import { pipelineOnInboundMessage } from '../pipeline/hooks.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../identity/sentinel.js';
 import { logger } from '../logger.js';
 import { withTransaction } from '../db/client.js';
+import type { PoolClient } from 'pg';
 import { associateChannelConversation } from '../db/repositories/inboxChannels.js';
 import { stampConversationOwner } from '../conversations/owner.js';
 import { afterInboundRegistered, assistantRoutingFor, type AssistantRouting, type EngineHookResult } from '../assistant/bridge.js';
@@ -402,6 +403,9 @@ export interface RegisterMessageUpdateInput {
   text: string | null;
   contentType: string | null;
   occurredAt: Date;
+  /** Whose message is edited. 'user' (default): the customer's. 'human_agent' (saas-ES coexistence):
+   *  a team message sent from the WhatsApp Business app on the business's phone (an echo edit/revoke). */
+  originalSender?: 'user' | 'human_agent';
 }
 
 export type RegisterMessageUpdateResult =
@@ -420,15 +424,20 @@ const MAX_UPDATE_IDS_KEPT = 20;
  * would block the real message when it arrives.
  */
 export async function registerMessageUpdate(input: RegisterMessageUpdateInput): Promise<RegisterMessageUpdateResult> {
-  return withTransaction(async (db) => {
+  return withTransaction((db) => registerMessageUpdateIn(db, input));
+}
+
+/** registerMessageUpdate on the caller's open transaction (saas-ES coexistence echoes). */
+export async function registerMessageUpdateIn(db: PoolClient, input: RegisterMessageUpdateInput): Promise<RegisterMessageUpdateResult> {
+  {
     const found = await db.query<{ id: string; metadata: Record<string, unknown> | null }>(
       `SELECT m.id, m.metadata
          FROM handoff_messages m
          JOIN conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id
         WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND c.conversation_ref = $3
-          AND m.external_message_id = $4 AND m.sender = 'user'
+          AND m.external_message_id = $4 AND m.sender = $5
         FOR UPDATE OF m`,
-      [input.tenantId, input.threadNamespace, input.conversationRef, input.originalMessageId],
+      [input.tenantId, input.threadNamespace, input.conversationRef, input.originalMessageId, input.originalSender ?? 'user'],
     );
     const row = found.rows[0];
     if (!row) return { status: 'original_not_found' };
@@ -451,5 +460,5 @@ export async function registerMessageUpdate(input: RegisterMessageUpdateInput): 
       [row.id, input.tenantId, JSON.stringify(next)],
     );
     return { status: 'applied', messageId: row.id };
-  });
+  }
 }

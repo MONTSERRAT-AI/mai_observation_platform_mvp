@@ -1,0 +1,3 @@
+{"object":"whatsapp_business_account","entry":[{"id":"{{WABA}}","time":{{TS}},"changes":[{"field":"smb_app_state_sync","value":{
+ "messaging_product":"whatsapp","metadata":{"display_phone_number":"{{BUSINESS}}","phone_number_id":"{{PHONE_ID}}"},
+ "state_sync":[{"type":"contact","contact":{"full_name":"Cliente Importado Prueba","first_name":"Cliente","phone_number":"{{CUSTOMER2}}"},"action":"remove","metadata":{"timestamp":"{{TS_LATER}}"}}]}}]}]}

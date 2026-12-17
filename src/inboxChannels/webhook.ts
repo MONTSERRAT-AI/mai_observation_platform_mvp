@@ -123,6 +123,10 @@ const MAX_TEXT = 16_000;
 /** Bounds the work one signed payload can cause (Meta batches far fewer). */
 export const MAX_ITEMS_PER_PAYLOAD = 1000;
 
+/** Meta 131060 (coexistence): the message can only be read in the WhatsApp Business app. */
+export const COEXISTENCE_ON_PHONE_ONLY = 131060;
+export const ON_PHONE_ONLY_TEXT = '[Este mensaje solo se ve en WhatsApp Business del celular]';
+
 /** The Inbox label of a message without text of its own. */
 export const TYPE_LABELS: Record<string, string> = {
   image: '[Imagen]', audio: '[Audio]', video: '[Video]', document: '[Documento]', sticker: '[Sticker]',
@@ -273,8 +277,13 @@ export function parseMetaWebhookEvents(payload: unknown, now = new Date()): Meta
         }
 
         const type = m.type;
+        // saas-ES coexistence: Meta's 131060 is an EXPECTED unsupported message on a WhatsApp Business
+        // app number (a first message from a new contact, or one from a companion device Meta cannot
+        // relay). The message itself is only on the business's phone, so the Inbox says where to read it.
+        const unsupportedErrors = type === 'unsupported' ? safeErrors(m.errors) : [];
+        const onPhoneOnly = unsupportedErrors.some((e) => e.code === COEXISTENCE_ON_PHONE_ONLY);
         const typed = type === 'unsupported'
-          ? { details: { unsupported: { type: str(obj(m.unsupported).type, 40), errors: safeErrors(m.errors) } } as Record<string, unknown>, text: null }
+          ? { details: { unsupported: { type: str(obj(m.unsupported).type, 40), errors: unsupportedErrors } } as Record<string, unknown>, text: onPhoneOnly ? ON_PHONE_ONLY_TEXT : null }
           : typeDetails(type, m[type]);
         const context = obj(m.context);
         if (context.forwarded === true || context.frequently_forwarded === true) {

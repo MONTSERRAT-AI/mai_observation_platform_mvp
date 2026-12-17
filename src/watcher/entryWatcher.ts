@@ -7,6 +7,7 @@ import { createConnectionGraph, type ConnectionGraph, type GraphResult } from '.
 import { raiseAlertSafely, resolveAlertSafely } from '../alerts/store.js';
 import { beat } from '../ops/heartbeat.js';
 import { isOwnEntryUrl } from '../ops/publicUrl.js';
+import { coexistenceFieldsMissing } from '../inboxChannels/coexistence.js';
 
 /**
  * saas-2.7 — THE ENTRY WATCHER (design saas-1 §5.4). Every 5 minutes, READ-ONLY (three GETs; it
@@ -28,6 +29,10 @@ import { isOwnEntryUrl } from '../ops/publicUrl.js';
  *     and include the `messages` field (level checks — n8n deleting it would cut every delivery);
  *     and its URL and fields must not change from the first observation ('app_subscription_changed',
  *     an edge: the new state becomes the reference and the alert stays open until a person closes it).
+ *     saas-ES coexistence: while any watched connection is a WhatsApp Business app number, the
+ *     subscription must also carry `history`, `smb_app_state_sync` and `smb_message_echoes`
+ *     ('coexistence_fields_missing', a level condition that stays open while it lasts — e.g. n8n
+ *     reactivating its workflow rewrites the fields to `messages` only).
  *
  * Any change raises an `entry_changed` alert at once (critical); a level condition that clears
  * resolves its alert. A subject Meta cannot be read for 3 runs in a row raises a warning. URLs are
@@ -65,6 +70,7 @@ interface WatchedConnection {
   waba_id: string | null;
   webhook_route: WebhookRoute;
   access_token_encrypted: string;
+  connection_type: 'api_only' | 'coexistence';
 }
 
 type UrlKind = 'own' | 'n8n' | 'other' | 'none';
@@ -116,13 +122,14 @@ export function evaluateWaba(body: Record<string, unknown>, appId: string, env: 
 }
 
 /** Pure: the app's general WhatsApp subscription. Level reasons first, then the change from baseline. */
-export function evaluateApp(body: Record<string, unknown>, baseline: Record<string, unknown> | null, env: NodeJS.ProcessEnv): { observed: Record<string, unknown>; level: string | null; changed: boolean } {
+export function evaluateApp(body: Record<string, unknown>, baseline: Record<string, unknown> | null, env: NodeJS.ProcessEnv, needCoexistence = false): { observed: Record<string, unknown>; level: string | null; changed: boolean } {
   const subs = Array.isArray(body.data) ? body.data.map(asObject) : [];
   const sub = subs.find((s) => s.object === 'whatsapp_business_account');
   const url = urlFacts(sub?.callback_url, env);
   const fields = (Array.isArray(sub?.fields) ? sub!.fields : []).map((f) => String(asObject(f).name ?? f)).filter(Boolean).sort();
   const observed = { present: Boolean(sub), active: sub ? sub.active === true : false, url: url.kind, urlFp: url.fp, fields };
-  const level = !sub || sub.active !== true ? 'app_subscription_missing' : !fields.includes('messages') ? 'messages_field_missing' : null;
+  const level = !sub || sub.active !== true ? 'app_subscription_missing' : !fields.includes('messages') ? 'messages_field_missing'
+    : needCoexistence && coexistenceFieldsMissing(body).length ? 'coexistence_fields_missing' : null;
   const changed = baseline !== null && (baseline.urlFp !== observed.urlFp || JSON.stringify(baseline.fields ?? []) !== JSON.stringify(fields) || baseline.active !== observed.active || baseline.present !== observed.present);
   return { observed, level, changed };
 }
@@ -189,7 +196,7 @@ async function settle(input: {
 
 async function watchedConnections(): Promise<WatchedConnection[]> {
   return (await query<WatchedConnection>(
-    `SELECT id, tenant_id, client_id, external_account_id, waba_id, webhook_route, access_token_encrypted
+    `SELECT id, tenant_id, client_id, external_account_id, waba_id, webhook_route, access_token_encrypted, connection_type
        FROM inbox_channel_accounts
       WHERE kind = 'whatsapp' AND transport = 'meta' AND origin IS NOT NULL
         AND access_token_encrypted IS NOT NULL AND external_account_id IS NOT NULL
@@ -243,7 +250,7 @@ export async function runEntryWatcherOnce(opts: { env?: NodeJS.ProcessEnv; fetch
     findings.push(await settle({
       scope: 'app_subscription', subjectRef: config.appId, accountId: null, tenantId: null, clientId: null, read: aread,
       evaluate: (body, prev) => {
-        const a = evaluateApp(body, prev?.baseline ?? null, env);
+        const a = evaluateApp(body, prev?.baseline ?? null, env, connections.some((c) => c.connection_type === 'coexistence'));
         if (a.level) return { observed: a.observed, reason: a.level, baseline: prev?.baseline ? null : a.observed };
         if (a.changed) return { observed: a.observed, reason: 'app_subscription_changed', baseline: a.observed, edge: true };
         return { observed: a.observed, reason: null, baseline: prev?.baseline ? null : a.observed };
