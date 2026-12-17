@@ -259,3 +259,9 @@ Migración: una sola, aditiva, con número ≥ 1852900000000. Se vuelve a compro
   - Contactos e historial se piden justo después de guardar; la revisión de salud (cada 15 min) barre lo que falte dentro de las 24 h y, pasado el plazo, marca «vencido» sin llamar a Meta.
   - **Salud** (`src/connections/coexistenceHealth.ts`): cada hora, token con acceso a la cuenta, número `CONNECTED` en `CLOUD_API` e `is_on_biz_app`. Dos fallas seguidas = desconectado: «requiere atención», el dueño lee «Abre WhatsApp Business en tu celular para volver a conectar» y se abre la alerta `coexistence_disconnected`. Un envío del Inbox o del motor que falla con un código de desconexión cuenta de inmediato. Si vuelve a pasar, la conexión se restablece sola y la alerta se cierra. Los códigos se calibran en el paso 9 de la prueba.
   - Los recordatorios (plantillas) no cuentan todavía como envío fallido; los cubre la revisión horaria.
+- **PR 3c** (`saas/es-coex-3-owner-page`, sin migración, apilada sobre 3b): la pantalla del dueño.
+  - Primero se elige cómo: «Conectar el WhatsApp Business que ya uso» (primero) o «Usar un número nuevo». El botón de Meta aparece después de elegir.
+  - El camino de la app muestra «qué cambia en tu celular» antes de abrir Meta: lo que sigue igual, y lo que cambia (WhatsApp Web y computador se desconectan, mensajes temporales, ver una vez y ubicación en tiempo real se apagan, difusión solo lectura, abrir la app cada 13 días). El aviso de pago de #238 está en los dos caminos.
+  - Una conexión en coexistencia dice en una línea que el «hola» de la prueba sale de otro celular, y muestra los chats anteriores: trayéndolos, ya en MAI, no compartidos, o desde que conectaste.
+  - «Volver a conectar» abre el mismo camino que la conexión tenía.
+  - Capturas del arnés real: `WA_COEX_SHOTS=<carpeta>` en `test/unit/whatsappCoexistenceLayout.test.ts`.

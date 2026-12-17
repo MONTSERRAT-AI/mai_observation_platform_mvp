@@ -365,6 +365,7 @@ test('happy path: routed to MAI before the number is registered, then checked; t
   assert.equal(done.status, 200, done.text);
   assert.equal(done.body.connection.phase, 'setting_up');
   assert.equal(done.body.connection.nextStep, 'test_send');
+  assert.equal(done.body.connection.coexistence, null, 'a new number: no app, no earlier chats');
   assert.ok(!/token|waba|EAAG/i.test(done.text), 'owner view only');
   assertGuarantee('happy');
   const writes = meta.calls.filter((c) => !c.startsWith('GET'));
@@ -699,6 +700,7 @@ test('coexistence: the popup names only the account; routed to MAI in the step a
   });
   assert.equal(done.status, 200, done.text);
   assert.equal(done.body.connection.nextStep, 'test_send');
+  assert.deepEqual(done.body.connection.coexistence, { history: 'importing' }, 'the owner sees the earlier chats coming (saas-ES 3c)');
   assertGuarantee('coexistence');
   assert.deepEqual(writesTo(), [
     'POST oauth/access_token', `POST ${b.waba}/subscribed_apps`, `POST ${b.phone}/smb_app_data`, `POST ${b.phone}/smb_app_data`,

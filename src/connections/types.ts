@@ -159,6 +159,19 @@ export interface OwnerConnectionDTO {
   nextStep: 'test_send' | 'mai_activation' | null;
   /** saas-ES follow-up: Meta blocks the messages the business starts (payment method, or another notice). */
   sendNotice: OwnerSendNotice | null;
+  /** saas-ES 3c: the WhatsApp Business app on the phone (coexistence) and its earlier chats; null = a number only on MAI. */
+  coexistence: { history: OwnerHistory } | null;
+}
+
+/** The earlier chats of a coexistence number: being imported, in MAI, not shared by the owner, or none. */
+export type OwnerHistory = 'importing' | 'done' | 'declined' | 'none';
+export function ownerHistory(state: string | null | undefined): OwnerHistory {
+  switch (state) {
+    case 'not_requested': case 'requesting': case 'requested': case 'receiving': return 'importing';
+    case 'complete': return 'done';
+    case 'not_authorized': return 'declined';
+    default: return 'none'; // expired, error, unknown, unconfirmed: nothing promised to the owner
+  }
 }
 
 export interface ConnectionLogDTO {

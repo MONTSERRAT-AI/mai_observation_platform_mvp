@@ -17,7 +17,7 @@ import { promoteToConnected } from './connectedRule.js';
 import { paceWhatsappSend } from './sendPace.js';
 import { phoneWroteInLast24Hours } from '../db/repositories/inboxChannels.js';
 import {
-  CONNECTION_STATUS_LABEL, ownerAttention, ownerPhase, ownerSendNotice, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
+  CONNECTION_STATUS_LABEL, ownerAttention, ownerHistory, ownerPhase, ownerSendNotice, qualityView, type CheckResultDTO, type ConnectionLogDTO, type ConnectionPageView,
   type ConnectionStatus, type OwnerConnectionDTO, type StaffConnectionDTO,
 } from './types.js';
 
@@ -88,6 +88,7 @@ export function toOwnerDTO(row: ConnectionRow, lastFailureCode: string | null = 
     nextStep: status === 'checked_send_pending' ? 'test_send' : status === 'ready_to_send' ? 'mai_activation' : null,
     // «Requiere atención» already says the connection cannot work; the sending notice adds nothing there.
     sendNotice: phase === 'attention' ? null : ownerSendNotice(row.send_capacity),
+    coexistence: row.connection_type === 'coexistence' ? { history: ownerHistory(row.coexistence_history_state) } : null,
   };
 }
 

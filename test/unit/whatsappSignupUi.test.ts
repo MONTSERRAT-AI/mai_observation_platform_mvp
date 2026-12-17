@@ -18,7 +18,7 @@ import { dom } from './support/dom.js';
  */
 const d = await dom();
 const { ConnectWhatsappButton, BUTTON_COPY } = await import('../../web/components/whatsapp/ConnectWhatsappButton.js');
-const { OwnerConnectionView, OWNER_ANSWER_COPY } = await import('../../web/components/whatsapp/OwnerConnectionView.js');
+const { OwnerConnectionView, OWNER_ANSWER_COPY, OWNER_TEST_UI, OWNER_HISTORY_COPY, SIGNUP_CHOICES, COEXISTENCE_CHANGES } = await import('../../web/components/whatsapp/OwnerConnectionView.js');
 after(() => d.cleanup());
 
 const CLIENT = '22222222-2222-4222-8222-222222222222';
@@ -195,6 +195,7 @@ test('the owner card: off → the inactive 2.4 button; on → the active «Conec
   await d.flush(3);
   card = host.querySelector('[data-testid="wa-owner-card"]')!;
   assert.equal(card.getAttribute('data-signup'), 'on');
+  await d.click(host.querySelector('[data-testid="wa-signup-choice-new_number"]'));
   const button = host.querySelector('[data-slot="embedded-signup"] [data-testid="wa-signup-button"]') as HTMLButtonElement;
   assert.equal(button.disabled, false);
   assert.equal(host.querySelectorAll('[data-testid="wa-signup-needs"] li').length, 3);
@@ -345,4 +346,80 @@ test('no template and that phone never wrote: the Dueño is told to write «hola
   assert.equal(msg!.getAttribute('data-tone'), 'info', 'a next step, not a failure');
   assert.equal(host.querySelector('[data-testid="wa-owner-confirm"]'), null, 'nothing was sent, so nothing to confirm');
   assert.ok(host.querySelector('[data-testid="wa-owner-test-send"]'), '«Enviar prueba» stays for after the «hola»');
+});
+
+// ── saas-ES 3c: two ways to connect, the app on the phone first ───────────────────────────────────
+
+test('signup on: the owner first chooses how — the WhatsApp Business app already in use comes first; nothing opens Meta yet', async () => {
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: LAUNCH, connections: [] }));
+  await d.flush(3);
+  const choices = [...host.querySelectorAll('[data-testid="wa-signup-choices"] button')].map((b) => b.getAttribute('data-testid'));
+  assert.deepEqual(choices, ['wa-signup-choice-coexistence', 'wa-signup-choice-new_number']);
+  assert.match(d.textOf(host.querySelector('[data-testid="wa-signup-choice-coexistence"]')), new RegExp(SIGNUP_CHOICES.coexistence.title));
+  assert.match(d.textOf(host.querySelector('[data-testid="wa-signup-choice-new_number"]')), new RegExp(SIGNUP_CHOICES.new_number.title));
+  assert.equal(host.querySelector('[data-testid="wa-signup-button"]'), null, 'no Meta button before a choice');
+  assert.ok(d.findButton('Escribir al equipo de MAI', host), 'the team can still do it');
+});
+
+test('the app path: what changes on the phone and what stays, the payment note, then Meta opens on the Business-app path', async () => {
+  routes();
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: LAUNCH, connections: [] }));
+  await d.flush(3);
+  await d.click(host.querySelector('[data-testid="wa-signup-choice-coexistence"]'));
+  await d.flush(2);
+  const card = host.querySelector('[data-testid="wa-owner-card"]')!;
+  assert.equal(card.getAttribute('data-choice'), 'coexistence');
+  assert.match(d.textOf(card), new RegExp(COEXISTENCE_CHANGES.title));
+  const changes = d.textOf(host.querySelector('[data-testid="wa-coex-changes"]'));
+  for (const t of ['WhatsApp Web', 'mensajes temporales', 'ver una vez', 'ubicación en tiempo real', 'difusión', '13 días']) assert.ok(changes.includes(t), t);
+  assert.match(d.textOf(host.querySelector('[data-testid="wa-coex-stays"]')), /Tus chats, tus contactos y tu número/);
+  const note = host.querySelector('[data-testid="wa-signup-payment-note"]')!;
+  const button = host.querySelector('[data-testid="wa-signup-button"]') as HTMLButtonElement;
+  assert.ok(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING, 'the payment note (#238) before the button, on this path too');
+  await d.click(button);
+  assert.equal((fb.logins[0].extras as Record<string, unknown>).featureType, 'whatsapp_business_app_onboarding');
+  assert.deepEqual(d.calls[0].body, { path: 'coexistence' });
+  await d.cleanup();
+});
+
+test('«Volver a las opciones» goes back to the choice', async () => {
+  const host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: LAUNCH, connections: [], initialChoice: 'coexistence' }));
+  await d.flush(3);
+  await d.click(host.querySelector('[data-testid="wa-signup-back"]'));
+  assert.equal(host.querySelector('[data-testid="wa-owner-card"]')!.getAttribute('data-choice'), 'none');
+  assert.ok(host.querySelector('[data-testid="wa-signup-choices"]'));
+});
+
+test('a coexistence connection: the test «hola» comes from another phone (one line), and the earlier chats are shown in words', async () => {
+  const coex = (history: string, over: Record<string, unknown> = {}) => conn({ coexistence: { history }, ...over });
+  let host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [coex('importing')] }));
+  assert.equal(d.textOf(host.querySelector('[data-testid="wa-owner-test-how"]')), OWNER_TEST_UI.coexistenceHow);
+  assert.match(OWNER_TEST_UI.coexistenceHow, /desde otro celular, porque el tuyo ya es el WhatsApp del negocio/);
+  assert.equal(host.querySelector('[data-testid="wa-owner-history"]')!.getAttribute('data-history'), 'importing');
+  await d.cleanup();
+  for (const h of ['done', 'declined', 'none'] as const) {
+    host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [coex(h, { phase: 'connected', nextStep: null })] }));
+    assert.equal(d.textOf(host.querySelector('[data-testid="wa-owner-history"] p:last-child')), OWNER_HISTORY_COPY[h].text, h);
+    await d.cleanup();
+  }
+  // A new-number connection keeps today's words and shows no history.
+  host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [conn({ coexistence: null })] }));
+  assert.equal(d.textOf(host.querySelector('[data-testid="wa-owner-test-how"]')), OWNER_TEST_UI.how);
+  assert.equal(host.querySelector('[data-testid="wa-owner-history"]'), null);
+  await d.cleanup();
+  // Disconnected: the owner's words, no history line.
+  host = await d.render(d.h(OwnerConnectionView, { ...ownerBase, signup: null, connections: [coex('done', {
+    phase: 'attention', nextStep: null, attention: { title: 'Abre WhatsApp Business en tu celular para volver a conectar', what: 'x', impact: 'y' } })] }));
+  assert.match(d.textOf(host.querySelector('[data-testid="wa-owner-card"]')), /Abre WhatsApp Business en tu celular para volver a conectar/);
+  assert.equal(host.querySelector('[data-testid="wa-owner-history"]'), null);
+});
+
+test('the owner never reads token / WABA / API / webhook in the coexistence words', () => {
+  const words = [
+    ...Object.values(SIGNUP_CHOICES).flatMap((c) => [c.title, c.text]),
+    COEXISTENCE_CHANGES.title, ...COEXISTENCE_CHANGES.stays, ...COEXISTENCE_CHANGES.changes,
+    ...COEXISTENCE_CHANGES.needs.flatMap((n) => [n.title, n.why]),
+    ...Object.values(OWNER_HISTORY_COPY).map((h) => h.text), OWNER_TEST_UI.coexistenceHow,
+  ];
+  for (const t of words) assert.ok(!/\b(token|WABA|API|CLOUD_API|webhook|coexistencia|sincroniza\w*)\b/i.test(t), t);
 });
