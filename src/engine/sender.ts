@@ -7,6 +7,7 @@ import { metaRecipient } from '../inboxChannels/recipient.js';
 import { metaTextBody, readMetaTextResponse, type ChannelTextResult } from '../inboxChannels/sendText.js';
 import type { PresenceResult, ReplySender, SendResult } from './agent.js';
 import type { ClaimedTurn } from './queue.js';
+import { paceWhatsappSend } from '../connections/sendPace.js';
 
 /**
  * saas-3.4c — THE engine's reply sender (design saas-1 §2 «una sola salida», §6.2 R4, §13.6): the
@@ -112,6 +113,7 @@ export class WhatsappReplySender implements ReplySender {
 
     let result: ChannelTextResult;
     try {
+      await paceWhatsappSend(p.channel.phoneNumberId); // saas-ES 3d: under 20 messages per second per number
       const response = await fetchForWhatsappConnection(this.graphUrl(p.config, p.channel, p.accessToken), {
         method: 'POST',
         headers: { Authorization: `Bearer ${p.accessToken}`, 'Content-Type': 'application/json' },
@@ -153,6 +155,7 @@ export class WhatsappReplySender implements ReplySender {
       if (!wamid) return { ok: false, code: 'no_wamid' };
       const p = await this.prepare(turn);
       if (!p.ok) return { ok: false, code: p.code };
+      await paceWhatsappSend(p.channel.phoneNumberId); // «visto» is a /messages POST too
       const response = await fetchForWhatsappConnection(this.graphUrl(p.config, p.channel, p.accessToken), {
         method: 'POST',
         headers: { Authorization: `Bearer ${p.accessToken}`, 'Content-Type': 'application/json' },

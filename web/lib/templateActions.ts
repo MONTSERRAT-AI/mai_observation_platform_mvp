@@ -12,6 +12,7 @@ import { readMetaConfiguration } from "@worker/inboxChannels/meta.js";
 import { metaRecipient } from "@worker/inboxChannels/recipient.js";
 import { getOfficialCatalog, replaceOfficialCatalog, recordOfficialCatalogError, getTemplateAttempt, claimTemplateAttempt, finishTemplateAttempt } from "@worker/db/repositories/inboxTemplates.js";
 import { fetchTemplateCatalog, fetchCurrentTemplate, sendOfficialTemplate } from "@worker/inboxTemplates/meta.js";
+import { paceWhatsappSend } from "@worker/connections/sendPace.js";
 import { renderTemplateText, sameTemplateDefinition, templateDisabledReason, templateMessagePayload, validateTemplateValues, type TemplateCatalog } from "@worker/inboxTemplates/model.js";
 
 /** Viewing the catalog never requests account administration or sends a message. */
@@ -97,6 +98,7 @@ export async function sendTemplateAction(clientId: string, input: { conversation
   try { claim = await claimTemplateAttempt({ ...key, conversationId, requestKey: input.requestKey, fingerprint, agentUserId: scope.userId, template, text: renderTemplateText(template, validated.values) }); }
   catch { return { ok: false, error: "No se pudo preparar el envío. La conversación o la cuenta pudo cambiar; revisa el hilo." }; }
   if (!claim.claimed) return claim.attempt.outcome === "rejected" ? { ok: false, error: "Meta rechazó este intento. No se volvió a enviar." } : { ok: true, kind: claim.attempt.outcome, messageId: claim.attempt.messageId };
+  await paceWhatsappSend(remote.phoneNumberId); // saas-ES 3d: under 20 messages per second per number
   const outcome = await sendOfficialTemplate(remote, { ...payload, biz_opaque_callback_data: claim.attempt.messageId });
   try { await finishTemplateAttempt(key, claim.attempt, outcome); }
   catch { return { ok: true, kind: "unknown", messageId: claim.attempt.messageId }; }

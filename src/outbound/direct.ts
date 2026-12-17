@@ -6,6 +6,7 @@ import { appSecretProof, readMetaBaseConfiguration } from '../inboxChannels/meta
 import { engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedError, STAGING_BLOCKED_MESSAGE } from '../egress.js';
 import { utcToZonedParts } from '../scheduling/timezone.js';
 import { logger } from '../logger.js';
+import { paceWhatsappSend } from '../connections/sendPace.js';
 
 /**
  * saas-4A-4 — A REMINDER SENT BY MAI STRAIGHT TO META (no n8n in between).
@@ -172,6 +173,7 @@ export async function sendReminderToMeta(
   if (!engineRecipientAllowed(recipient, env)) return fail(STAGING_BLOCKED_MESSAGE);
   const url = new URL(`https://graph.facebook.com/${credentials.graphVersion}/${credentials.phoneNumberId}/messages`);
   url.searchParams.set('appsecret_proof', appSecretProof(config.appSecret, credentials.accessToken));
+  await paceWhatsappSend(credentials.phoneNumberId); // saas-ES 3d: under 20 messages per second per number
   let response: Response;
   try {
     response = await fetchForWhatsappConnection(
