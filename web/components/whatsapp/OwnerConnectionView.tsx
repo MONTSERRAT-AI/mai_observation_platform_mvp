@@ -16,12 +16,17 @@
  * saas-ES follow-up: when Meta blocks the messages the business starts (no payment method, or
  * another notice on the account), the card leads with SendNotice — what happened, what it means for
  * their customers and the steps to fix it — and «Ya lo agregué» re-reads Meta right away.
+ * saas-ES 3c (coexistence): the signup card first asks HOW — «Conectar el WhatsApp Business que ya
+ * uso» (first) or «Usar un número nuevo» — and, for the app, says what changes on the phone and what
+ * stays before Meta's window opens. The payment note is on both paths. A coexistence card shows its
+ * earlier chats (importing / in MAI / not shared) and says in one line that the test «hola» comes
+ * from ANOTHER phone. A disconnection reads «Abre WhatsApp Business en tu celular para volver a conectar».
  */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button, buttonClass, CARD, INPUT } from "@/components/ui/controls";
 import { MaiMascot } from "@/components/inbox/MaiMascot";
-import type { OwnerConnectionDTO, OwnerSendNotice, SignupLaunchDTO } from "@worker/connections/types.js";
+import type { OwnerConnectionDTO, OwnerHistory, OwnerSendNotice, SignupLaunchDTO } from "@worker/connections/types.js";
 import type { AnsweredBy } from "@worker/assistant/types.js";
 import { BusinessProfile, post, QualityRow, SidePanel, StatusLine, supportHref } from "./connectionKit";
 import { ConnectWhatsappButton } from "./ConnectWhatsappButton";
@@ -79,43 +84,151 @@ export const SIGNUP_PAYMENT_NOTE = {
   text: "No lo omitas: sin un método de pago, WhatsApp no deja enviar los recordatorios de citas a tus clientes.",
 } as const;
 
-function SignupCard({ clientId, signup, support }: { clientId: string; signup: SignupLaunchDTO; support: string | null }) {
+/** saas-ES 3c — the two ways to connect, the app already on the phone first (operator, 2026-12-16). */
+export const SIGNUP_CHOICES = {
+  coexistence: {
+    title: "Conectar el WhatsApp Business que ya uso",
+    text: "Sigues usando la app en tu celular con tus mismos chats. MAI atiende a tus clientes y tú ves todo en los dos lados.",
+  },
+  new_number: {
+    title: "Usar un número nuevo",
+    text: "Un número que no esté en WhatsApp. Lo atiendes solo desde MAI.",
+  },
+} as const;
+
+/** What changes on the phone and what stays, said BEFORE Meta's window (Meta's own list, in plain words). */
+export const COEXISTENCE_CHANGES = {
+  title: "Antes de conectar: qué cambia en tu celular",
+  stays: [
+    "Tus chats, tus contactos y tu número. Tus clientes no notan nada.",
+    "Sigues respondiendo desde la app cuando quieras. MAI ve esas respuestas.",
+    "Las llamadas, el catálogo, las etiquetas y los mensajes de bienvenida y de ausencia siguen en la app.",
+  ],
+  changes: [
+    "WhatsApp Web y WhatsApp en el computador se desconectan.",
+    "En los chats con clientes se apagan los mensajes temporales, los de ver una vez y la ubicación en tiempo real.",
+    "Las listas de difusión quedan solo para leer.",
+    "Abre WhatsApp Business en tu celular al menos una vez cada 13 días. Si no, Meta desconecta a MAI.",
+  ],
+  needs: [
+    { title: "WhatsApp Business actualizado en tu celular", why: "Ten el celular a mano: Meta te pide confirmar desde la app." },
+    { title: "Acceso de administrador a tu negocio en Meta", why: "Si todavía no tienes un negocio en Meta, la misma ventana te deja crearlo." },
+    { title: "Una tarjeta para el método de pago", why: "Meta cobra los recordatorios que MAI envía a tus clientes, y te pide la tarjeta en la misma ventana." },
+  ],
+  back: "Volver a las opciones",
+} as const;
+
+type SignupChoice = "coexistence" | "new_number";
+
+function NeedsList({ items, testId }: { items: ReadonlyArray<{ title: string; why: string }>; testId: string }) {
   return (
-    <section className={`${CARD} flex flex-col gap-6 p-5 sm:p-7`} data-testid="wa-owner-card" data-phase="not_connected" data-signup="on">
+    <div className="flex flex-col gap-3">
+      <p className="text-[0.8125rem] font-semibold text-foreground">Ten a mano</p>
+      <ul className="flex flex-col gap-3" data-testid={testId}>
+        {items.map((n) => (
+          <li key={n.title} className="flex gap-3">
+            <span aria-hidden className="mt-[0.45rem] size-1.5 shrink-0 rounded-full bg-foreground/60" />
+            <div className="min-w-0">
+              <p className="text-[0.9375rem] font-medium text-foreground">{n.title}</p>
+              <p className="mt-0.5 max-w-prose text-[0.8125rem] text-muted">{n.why}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PaymentNote() {
+  return (
+    <div className="flex gap-3 rounded-sch-control border border-line px-4 py-3" data-testid="wa-signup-payment-note">
+      <span aria-hidden className="mt-[0.4rem] size-2 shrink-0 rounded-full bg-warn" />
+      <div className="min-w-0">
+        <p className="text-[0.875rem] font-semibold text-foreground">{SIGNUP_PAYMENT_NOTE.title}</p>
+        <p className="mt-0.5 max-w-prose text-[0.8125rem] text-muted">{SIGNUP_PAYMENT_NOTE.text}</p>
+      </div>
+    </div>
+  );
+}
+
+function ChangeList({ title, items, tone, testId }: { title: string; items: readonly string[]; tone: "ok" | "warn"; testId: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5 rounded-sch-control border border-line px-4 py-3.5" data-testid={testId}>
+      <p className="text-[0.8125rem] font-semibold text-foreground">{title}</p>
+      <ul className="flex flex-col gap-2">
+        {items.map((t) => (
+          <li key={t} className="flex gap-2.5">
+            <span aria-hidden className={`mt-[0.45rem] size-1.5 shrink-0 rounded-full ${tone === "ok" ? "bg-success" : "bg-warn"}`} />
+            <p className="max-w-prose text-[0.8125rem] text-foreground/80">{t}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SignupCard({ clientId, signup, support, initialChoice = null }: {
+  clientId: string; signup: SignupLaunchDTO; support: string | null;
+  /** Tests and screenshots only: open on a chosen path. */
+  initialChoice?: SignupChoice | null;
+}) {
+  const [choice, setChoice] = useState<SignupChoice | null>(initialChoice);
+  return (
+    <section className={`${CARD} flex flex-col gap-6 p-5 sm:p-7`} data-testid="wa-owner-card" data-phase="not_connected" data-signup="on" data-choice={choice ?? "none"}>
       <div className="flex items-start gap-4">
         <MaiMascot size={44} label="MAI" />
         <div className="min-w-0">
-          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">Conecta tu WhatsApp a MAI</h2>
-          <p className="mt-1 max-w-prose text-[0.875rem] text-muted">Hazlo tú mismo en unos minutos, desde la ventana oficial de Meta.</p>
+          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">
+            {choice === "coexistence" ? COEXISTENCE_CHANGES.title : "Conecta tu WhatsApp a MAI"}
+          </h2>
+          <p className="mt-1 max-w-prose text-[0.875rem] text-muted">
+            {choice === "coexistence" ? "Léelo con calma: así sabes qué esperar en tu celular." : "Hazlo tú mismo en unos minutos, desde la ventana oficial de Meta."}
+          </p>
         </div>
       </div>
 
-      <div className="flex flex-col gap-3">
-        <p className="text-[0.8125rem] font-semibold text-foreground">Ten a mano</p>
-        <ul className="flex flex-col gap-3" data-testid="wa-signup-needs">
-          {SIGNUP_NEEDS.map((n) => (
-            <li key={n.title} className="flex gap-3">
-              <span aria-hidden className="mt-[0.45rem] size-1.5 shrink-0 rounded-full bg-foreground/60" />
-              <div className="min-w-0">
-                <p className="text-[0.9375rem] font-medium text-foreground">{n.title}</p>
-                <p className="mt-0.5 max-w-prose text-[0.8125rem] text-muted">{n.why}</p>
-              </div>
-            </li>
+      {choice === null ? (
+        <div className="flex flex-col gap-3" role="group" aria-label="Cómo quieres conectar tu WhatsApp" data-testid="wa-signup-choices">
+          {(["coexistence", "new_number"] as const).map((k, i) => (
+            <button key={k} type="button" onClick={() => setChoice(k)} data-testid={`wa-signup-choice-${k}`}
+              className={`flex w-full items-start gap-3.5 rounded-sch-control border px-4 py-3.5 text-left transition-colors hover:bg-foreground/[0.03] focus-visible:outline-2 focus-visible:outline-offset-2 ${i === 0 ? "border-line-strong" : "border-line"}`}>
+              <span aria-hidden className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong text-[0.75rem] font-semibold text-foreground">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block text-[0.9375rem] font-semibold text-foreground">{SIGNUP_CHOICES[k].title}</span>
+                <span className="mt-0.5 block max-w-prose text-[0.8125rem] text-muted">{SIGNUP_CHOICES[k].text}</span>
+              </span>
+            </button>
           ))}
-        </ul>
-      </div>
-
-      <div className="flex gap-3 rounded-sch-control border border-line px-4 py-3" data-testid="wa-signup-payment-note">
-        <span aria-hidden className="mt-[0.4rem] size-2 shrink-0 rounded-full bg-warn" />
-        <div className="min-w-0">
-          <p className="text-[0.875rem] font-semibold text-foreground">{SIGNUP_PAYMENT_NOTE.title}</p>
-          <p className="mt-0.5 max-w-prose text-[0.8125rem] text-muted">{SIGNUP_PAYMENT_NOTE.text}</p>
         </div>
-      </div>
+      ) : choice === "coexistence" ? (
+        <>
+          <div className="grid gap-3 md:grid-cols-2">
+            <ChangeList title="Sigue igual" items={COEXISTENCE_CHANGES.stays} tone="ok" testId="wa-coex-stays" />
+            <ChangeList title="Cambia" items={COEXISTENCE_CHANGES.changes} tone="warn" testId="wa-coex-changes" />
+          </div>
+          <NeedsList items={COEXISTENCE_CHANGES.needs} testId="wa-signup-needs" />
+          <PaymentNote />
+          <div data-slot="embedded-signup">
+            <ConnectWhatsappButton clientId={clientId} launch={signup} path="coexistence" />
+          </div>
+        </>
+      ) : (
+        <>
+          <NeedsList items={SIGNUP_NEEDS} testId="wa-signup-needs" />
+          <PaymentNote />
+          <div data-slot="embedded-signup">
+            <ConnectWhatsappButton clientId={clientId} launch={signup} path="new_number" />
+          </div>
+        </>
+      )}
 
-      <div data-slot="embedded-signup">
-        <ConnectWhatsappButton clientId={clientId} launch={signup} />
-      </div>
+      {choice !== null ? (
+        <div>
+          <button type="button" onClick={() => setChoice(null)} className="text-[0.8125rem] font-medium text-foreground underline underline-offset-4" data-testid="wa-signup-back">
+            {COEXISTENCE_CHANGES.back}
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-2 border-t border-line pt-5 sm:flex-row sm:items-center sm:gap-4">
         <p className="text-[0.8125rem] text-muted">¿Prefieres que lo haga el equipo de MAI?</p>
@@ -231,7 +344,27 @@ export const OWNER_TEST_UI = {
   ask: "¿Te llegó el mensaje de prueba?",
   readyTitle: "Tu número ya puede enviar mensajes desde MAI",
   readyText: "El equipo de MAI activa la atención de tus clientes por este número y te avisa. No tienes que hacer nada más.",
+  /** saas-ES 3c: the business's number IS the owner's phone, so the test goes to another one. */
+  coexistenceHow: "Escribe “hola” desde otro celular, porque el tuyo ya es el WhatsApp del negocio. Luego pon aquí el número de ese otro celular.",
 } as const;
+
+/** saas-ES 3c: the earlier chats of a coexistence number, in the owner's words. */
+export const OWNER_HISTORY_COPY: Record<OwnerHistory, { tone: "ok" | "muted" | "warn"; text: string }> = {
+  importing: { tone: "muted", text: "Estamos trayendo tus chats anteriores a MAI. Puede tardar unas horas; aparecen en su fecha, sin avisos." },
+  done: { tone: "ok", text: "Tus chats anteriores ya están en MAI." },
+  declined: { tone: "warn", text: "No compartiste tus chats anteriores, así que MAI muestra solo las conversaciones desde que conectaste." },
+  none: { tone: "muted", text: "MAI muestra las conversaciones desde que conectaste tu WhatsApp Business." },
+};
+
+function HistoryLine({ history }: { history: OwnerHistory }) {
+  const h = OWNER_HISTORY_COPY[history];
+  return (
+    <div className="flex flex-col gap-1" data-testid="wa-owner-history" data-history={history}>
+      <StatusLine tone={h.tone}>Chats anteriores</StatusLine>
+      <p className="max-w-prose text-[0.8125rem] text-muted">{h.text}</p>
+    </div>
+  );
+}
 
 function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerConnectionDTO; onChange: (c: OwnerConnectionDTO) => void }) {
   const [to, setTo] = useState("");
@@ -274,7 +407,7 @@ function OwnerTestSend({ clientId, c, onChange }: { clientId: string; c: OwnerCo
     <div className="flex flex-col gap-3" data-testid="wa-owner-test">
       <StatusLine tone="muted">Falta un paso</StatusLine>
       <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-foreground">{OWNER_TEST_UI.title}</h2>
-      <p className="max-w-prose text-[0.875rem] text-muted">{OWNER_TEST_UI.how}</p>
+      <p className="max-w-prose text-[0.875rem] text-muted" data-testid="wa-owner-test-how">{c.coexistence ? OWNER_TEST_UI.coexistenceHow : OWNER_TEST_UI.how}</p>
       {pending ? (
         <div className="flex flex-col gap-2" data-testid="wa-owner-confirm">
           <p className="text-[0.9375rem] font-medium text-foreground">{OWNER_TEST_UI.ask}</p>
@@ -309,7 +442,7 @@ function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, re
   const [c, setC] = useState(initial);
   const retry = resume && c.phase !== "connected" && c.nextStep === null ? (
     <div className="mt-1" data-slot="embedded-signup" data-testid="wa-signup-resume">
-      <ConnectWhatsappButton clientId={clientId} launch={resume} label="Volver a conectar" />
+      <ConnectWhatsappButton clientId={clientId} launch={resume} label="Volver a conectar" path={c.coexistence ? "coexistence" : "new_number"} />
     </div>
   ) : null;
   return (
@@ -366,6 +499,8 @@ function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, re
         </div>
       ) : null}
 
+      {c.coexistence && c.phase !== "attention" ? <HistoryLine history={c.coexistence.history} /> : null}
+
       <div className="border-t border-line pt-5">
         <QualityRow quality={c.quality} checkedAt={c.healthCheckedAt} timeZone={timeZone} />
       </div>
@@ -376,7 +511,7 @@ function ConnectionCard({ clientId, c: initial, support, inboxHref, timeZone, re
 const HELP = [
   {
     q: "¿Puedo seguir usando el número en mi celular?",
-    a: "No en la app de WhatsApp. Un número conectado a MAI se atiende desde MAI: ahí ves cada conversación y puedes responder tú.",
+    a: "Sí, si lo conectas con «Conectar el WhatsApp Business que ya uso»: sigues respondiendo desde la app y MAI ve todo. Un número nuevo se atiende solo desde MAI.",
   },
   {
     q: "¿Cuánto cobra Meta?",
@@ -392,7 +527,7 @@ const HELP = [
   },
 ] as const;
 
-export function OwnerConnectionView({ clientId, signup = null, signupResume = false, connections, support, inboxHref, timeZone, answeredBy = "bot" }: {
+export function OwnerConnectionView({ clientId, signup = null, signupResume = false, connections, support, inboxHref, timeZone, answeredBy = "bot", initialChoice = null }: {
   clientId: string;
   /** saas-ES: non-null only when Embedded Signup is on and this business has no WhatsApp connection
    *  (or, with `signupResume`, an unfinished signup). */
@@ -404,12 +539,14 @@ export function OwnerConnectionView({ clientId, signup = null, signupResume = fa
   timeZone: string;
   /** saas-ES — who answers the customers (the page reads it on the server). */
   answeredBy?: AnsweredBy;
+  /** Tests and screenshots only: open the signup card on a chosen path. */
+  initialChoice?: "coexistence" | "new_number" | null;
 }) {
   return (
     <div className="grid items-start gap-[var(--content-pad)] lg:grid-cols-[minmax(0,1fr)_320px]" data-viewer="owner">
       <div className="flex min-w-0 flex-col gap-[var(--content-pad)]">
         {connections.length === 0 ? (
-          signup ? <SignupCard clientId={clientId} signup={signup} support={support} /> : <NotConnected support={support} />
+          signup ? <SignupCard clientId={clientId} signup={signup} support={support} initialChoice={initialChoice} /> : <NotConnected support={support} />
         ) : (
           connections.map((c) => <ConnectionCard key={c.id} clientId={clientId} c={c} support={support} inboxHref={inboxHref} timeZone={timeZone} resume={signupResume ? signup : null} answeredBy={answeredBy} />)
         )}

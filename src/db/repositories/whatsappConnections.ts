@@ -26,6 +26,8 @@ export interface ConnectionRow {
   registration_pin_encrypted: string | null; signup_registered_at: Date | null;
   display_phone: string | null; verified_name: string | null; quality_rating: string | null; platform_type: string | null;
   health_checked_at: Date | null; health_token_checked_at: Date | null; health_number_checked_at: Date | null; health_issue: string | null;
+  /** saas-ES 3c: a coexistence number's history import state (inbox_channel_coexistence), when read with it. */
+  coexistence_history_state?: string | null;
   /** saas-ES follow-up: Meta's sending capacity (health_status). NULL = can send, or never read. */
   send_capacity: 'payment_method' | 'blocked' | 'limited' | null;
   send_capacity_detail: { entity: string; code: number | null; description: string | null }[] | null;
@@ -53,15 +55,17 @@ const dbOrPool = (db?: Db) => db ?? { query };
 
 export async function listClientConnections(tenantId: string, clientId: string): Promise<ConnectionRow[]> {
   return (await query<ConnectionRow>(
-    `SELECT * FROM inbox_channel_accounts
-      WHERE tenant_id=$1 AND client_id=$2 AND kind='whatsapp' AND transport='meta' AND origin IS NOT NULL
-      ORDER BY created_at, id`, [tenantId, clientId])).rows;
+    `SELECT a.*, cx.history_state AS coexistence_history_state FROM inbox_channel_accounts a
+       LEFT JOIN inbox_channel_coexistence cx ON cx.account_id = a.id
+      WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.kind='whatsapp' AND a.transport='meta' AND a.origin IS NOT NULL
+      ORDER BY a.created_at, a.id`, [tenantId, clientId])).rows;
 }
 
 export async function getClientConnection(tenantId: string, clientId: string, accountId: string, db?: Db, lock = false): Promise<ConnectionRow | null> {
   return (await dbOrPool(db).query<ConnectionRow>(
-    `SELECT * FROM inbox_channel_accounts
-      WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND kind='whatsapp' AND transport='meta' AND origin IS NOT NULL${lock ? ' FOR UPDATE' : ''}`,
+    `SELECT a.*, cx.history_state AS coexistence_history_state FROM inbox_channel_accounts a
+       LEFT JOIN inbox_channel_coexistence cx ON cx.account_id = a.id
+      WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.id=$3 AND a.kind='whatsapp' AND a.transport='meta' AND a.origin IS NOT NULL${lock ? ' FOR UPDATE OF a' : ''}`,
     [tenantId, clientId, accountId])).rows[0] ?? null;
 }
 

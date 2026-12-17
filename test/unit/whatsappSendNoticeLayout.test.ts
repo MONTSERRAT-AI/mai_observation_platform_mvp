@@ -81,11 +81,11 @@ const SIGNUP_MEASURE = `
   const c = card.getBoundingClientRect(), n = note.getBoundingClientRect(), b = button.getBoundingClientRect();
   return { sideways: root.scrollWidth - root.clientWidth, inside: n.left >= c.left && n.right <= c.right, above: n.bottom <= b.top, gap: b.top - n.bottom };
 `;
-for (const theme of ['light', 'dark'] as const) {
-  test(`signup card on a 390 px phone (${theme}): the payment note right above the button`, { skip }, async () => {
+for (const theme of ['light', 'dark'] as const) for (const choice of ['new_number', 'coexistence'] as const) {
+  test(`signup card (${choice}) on a 390 px phone (${theme}): the payment note right above the button`, { skip }, async () => {
     const body = renderToStaticMarkup(h('div', { id: 'frame', className: 'overflow-auto px-4 py-4', style: { width: 390 } },
-      h(OwnerConnectionView, { clientId: '22222222-2222-4222-8222-222222222222', signup: LAUNCH, connections: [], support: '573001234567', inboxHref: null, timeZone: 'America/Bogota' })));
-    const r = await measureInChrome<{ sideways: number; inside: boolean; above: boolean; gap: number }>(chrome!, { body, measure: SIGNUP_MEASURE, width: 500, height: 1500, theme, screenshot: SHOTS ? join(SHOTS, `alta-aviso-pago-celular-${theme}.png`) : undefined });
+      h(OwnerConnectionView, { clientId: '22222222-2222-4222-8222-222222222222', signup: LAUNCH, connections: [], support: '573001234567', inboxHref: null, timeZone: 'America/Bogota', initialChoice: choice })));
+    const r = await measureInChrome<{ sideways: number; inside: boolean; above: boolean; gap: number }>(chrome!, { body, measure: SIGNUP_MEASURE, width: 500, height: 2200, theme, screenshot: SHOTS ? join(SHOTS, `alta-aviso-pago-${choice}-celular-${theme}.png`) : undefined });
     assert.ok(r.sideways <= 0);
     assert.ok(r.inside);
     assert.ok(r.above && r.gap < 60, `note ${r.gap}px above the button`);
