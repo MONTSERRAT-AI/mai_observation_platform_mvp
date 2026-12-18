@@ -265,3 +265,4 @@ Migración: una sola, aditiva, con número ≥ 1852900000000. Se vuelve a compro
   - Una conexión en coexistencia dice en una línea que el «hola» de la prueba sale de otro celular, y muestra los chats anteriores: trayéndolos, ya en MAI, no compartidos, o desde que conectaste.
   - «Volver a conectar» abre el mismo camino que la conexión tenía.
   - Capturas del arnés real: `WA_COEX_SHOTS=<carpeta>` en `test/unit/whatsappCoexistenceLayout.test.ts`.
+- **Limpieza de la línea de prueba** (`saas/es-coex-cleanup`, sin migración): `npm run saas:coex-test-cleanup` borra de staging todo lo que trajo la línea de prueba y deja el cliente y su Dueño vacíos. Simula por defecto, cuenta y compara cada tabla, y se niega fuera de staging o si el cliente tiene algo que no viene de esa línea. Se corre después del paso 10 y solo con el OK del operador (scripts/saas/README.md).

@@ -13,6 +13,7 @@ also opens the session with `default_transaction_read_only=on`.
 | `test-message-cleanup-check.sql` | 2.5 | Before/after of the 2026-12-07 test-message cleanup (below): 2 / 1 / 1 before, 0 / 0 / 1 after. Run with `run-check.sh <env> test-message-cleanup`. |
 | `meta-wizard-cleanup-check.sql` | — | Before/after of the cleanup of the 2 «Canales» wizard accounts (below): 2 / 2 and 0 references before; 0 / 0 after, `other_*` unchanged. Run with `run-check.sh <env> meta-wizard-cleanup`. |
 | `c1-dashboard-parity-check.sql` | `npx tsx src/scripts/c1DashboardParitySql.ts` | saas-C1: the value dashboard's conversation queries (Q3, Q2d) for every client, with the rule before saas-C1 vs today's (which also counts the business's own native account), over all time and the last 30 days. Expect 0 native conversations and `identicas = t` on every row. Run with `run-check.sh <env> c1-dashboard-parity`. |
+| `coex-test-cleanup-check.sql` | `npx tsx src/scripts/coexTestCleanupSql.ts` | saas-ES 3: before/after of the staging cleanup of one coexistence test line (below). Generated from the cleanup module, so it cannot drift from what it deletes. Guards found = expected before; `line_rows` = 0 everywhere after. Run with `run-check.sh staging coex-test-cleanup client=<uuid> account=<uuid>`. |
 
 Both files are generated from the live resolver by `src/scripts/ownerEqualitySql.ts`, so they
 cannot drift from it. `test/unit/saasVerificationSql.test.ts` fails if a committed file no longer
@@ -165,4 +166,32 @@ scripts/saas/run-check.sh production meta-wizard-cleanup               # SELECT 
 DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:meta-wizard-cleanup              # dry-run
 DATABASE_URL=<prod public URL>?sslmode=no-verify npm run saas:meta-wizard-cleanup -- --apply   # after OK
 scripts/saas/run-check.sh production meta-wizard-cleanup               # SELECT after
+```
+
+## `npm run saas:coex-test-cleanup` — delete one coexistence test line from STAGING
+
+The staging test of «Conectar el WhatsApp Business que ya uso» (docs/saas/saas-es-coexistencia.md §5)
+connects a real WhatsApp Business app number to a throwaway staging client, and the history import,
+echoes, live messages and contact sync copy real people's chats and address book into staging. After
+the test (step 10, the disconnection) this deletes everything that line brought in — messages,
+conversations, contacts and what hangs off them, raw Meta events, history/contact sync rows,
+connection logs, signup sessions, watcher rows, alerts, pacer rows and the connection — and keeps the
+client and its Dueño, empty. The table list is `STEPS` in `src/saas/coexTestCleanup.ts`.
+
+Dry-run by default. `--apply` is one transaction that refuses unless `MAI_ENV=staging` (and not a
+Railway production environment), the account is a coexistence connection of exactly that client, the
+client has no other connection, every conversation and contact of the client comes from the line, and
+there are no appointments, payments, meetings, reminder taps or native-assistant rows. Each delete must
+remove exactly the rows counted, every table's other rows must be untouched, or it rolls back. Counts
+only in the output. Tests: `test/integration/saasCoexTestCleanup.test.ts` (after `--apply` EVERY table
+of the database is back to its count before the line; another client's line is untouched; each refusal
+changes nothing; a table that can point at the line's rows and is not listed fails the test) and
+`test/unit/saasCoexTestCleanup.test.ts`.
+
+```
+scripts/saas/run-check.sh staging coex-test-cleanup client=<uuid> account=<uuid>        # SELECT before
+STG="$(railway variables -s Postgres -e staging --json | node -pe 'JSON.parse(require("fs").readFileSync(0)).DATABASE_PUBLIC_URL')"
+DATABASE_URL="$STG?sslmode=no-verify" MAI_ENV=staging npm run saas:coex-test-cleanup -- --client <uuid> --account <uuid>            # dry-run
+DATABASE_URL="$STG?sslmode=no-verify" MAI_ENV=staging npm run saas:coex-test-cleanup -- --client <uuid> --account <uuid> --apply    # after OK
+scripts/saas/run-check.sh staging coex-test-cleanup client=<uuid> account=<uuid>        # SELECT after
 ```
