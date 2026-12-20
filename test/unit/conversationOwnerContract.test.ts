@@ -91,6 +91,7 @@ const CHANNEL_LINK_ALLOWED: Record<string, string> = {
   'src/nativeAssistant/worker.ts': 'native-assistant prototype: send routing per channel account',
   'src/staging/sanitize.ts': 'staging sanitizer: masks recipient addresses',
   'src/saas/metaWizardCleanup.ts': 'one-off cleanup: refuses if any link row points at the accounts it deletes (a count, no ownership)',
+  'src/saas/coexTestCleanup.ts': 'staging-only cleanup of one coexistence test line: deletes the line account\'s link rows (by account id, no ownership)',
 };
 
 test('no conversation-owner logic outside src/conversations/owner.ts', () => {
