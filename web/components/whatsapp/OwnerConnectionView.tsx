@@ -108,6 +108,7 @@ export const COEXISTENCE_CHANGES = {
     "WhatsApp Web y WhatsApp en el computador se desconectan.",
     "En los chats con clientes se apagan los mensajes temporales, los de ver una vez y la ubicación en tiempo real.",
     "Las listas de difusión quedan solo para leer.",
+    "Los chats de grupo no pasan a MAI: los sigues viendo solo en la app.",
     "Abre WhatsApp Business en tu celular al menos una vez cada 13 días. Si no, Meta desconecta a MAI.",
   ],
   needs: [

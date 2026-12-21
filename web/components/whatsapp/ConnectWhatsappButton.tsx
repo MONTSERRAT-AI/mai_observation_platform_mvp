@@ -38,6 +38,9 @@ export const FINISH_GRACE_MS = 10_000;
 
 export const BUTTON_COPY = {
   closed: "Cerraste la ventana de Meta antes de terminar. No se conectó nada; puedes intentarlo otra vez.",
+  // saas-ES (staging, 2026-12-20): Meta said the number was connected (FINISH…) but the window closed
+  // without handing MAI the code. «No se conectó nada» would be false: the number is on Meta's side.
+  finishedNoCode: "Meta conectó tu número, pero no le entregó el permiso a MAI porque la ventana se cerró antes de tiempo. Vuelve a conectar y, si al final Meta muestra un botón, úsalo en vez de cerrar la ventana.",
   metaError: "Meta no pudo terminar la conexión. No se cambió nada; vuelve a intentarlo en unos minutos.",
   noNumber: "Meta no nos dijo qué número elegiste. No se cambió nada; vuelve a intentarlo.",
   sdk: "No pudimos abrir la ventana de Meta. Revisa que tu navegador permita ventanas emergentes y vuelve a intentarlo.",
@@ -181,9 +184,10 @@ export function ConnectWhatsappButton({ clientId, launch, onConnected, label = "
       fb.login((response) => {
         const code = response?.authResponse?.code;
         if (!code) {
-          // Closed without finishing. A CANCEL/ERROR message, if Meta sent one, says which.
+          // Closed without a code. A CANCEL/ERROR message, if Meta sent one, says which; a FINISH means Meta
+          // connected the number but MAI never got the authorization.
           const e = event as SignupEvent | null;
-          void end(e?.kind === "error" ? BUTTON_COPY.metaError : BUTTON_COPY.closed, true);
+          void end(e?.kind === "error" ? BUTTON_COPY.metaError : e?.kind === "finish" ? BUTTON_COPY.finishedNoCode : BUTTON_COPY.closed, true);
           return;
         }
         if (event) { void finish(code); return; }

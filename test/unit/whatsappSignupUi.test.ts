@@ -122,6 +122,7 @@ test('closing the window, CANCEL and ERROR never complete; the cancel carries Me
     ['closed', async () => closeWindow(), BUTTON_COPY.closed, undefined],
     ['cancel', async () => { await popup('CANCEL', { current_step: 'PHONE_NUMBER_SETUP' }); await closeWindow(); }, BUTTON_COPY.closed, { event: 'CANCEL', step: 'PHONE_NUMBER_SETUP' }],
     ['cancel+code', async () => { await popup('CANCEL', {}); await closeWindow('AQ-x'); }, BUTTON_COPY.closed, { event: 'CANCEL', step: null }],
+    ['finished without a code', async () => { await popup('FINISH', { waba_id: WABA, phone_number_id: PHONE }); await closeWindow(); }, BUTTON_COPY.finishedNoCode, undefined],
     ['error', async () => { await popup('ERROR', { error_message: 'boom', error_code: '524126', session_id: 'abc123' }); await closeWindow(); }, BUTTON_COPY.metaError,
       { event: 'ERROR', errorCode: '524126', metaSessionId: 'abc123' }],
   ];
