@@ -121,6 +121,34 @@ export function evaluateWaba(body: Record<string, unknown>, appId: string, env: 
   return { observed, reason: null };
 }
 
+const fieldsFp = (fields: unknown): string | null =>
+  Array.isArray(fields) ? createHash('sha256').update(fields.map(String).sort().join(',')).digest('hex').slice(0, 16) : null;
+
+/**
+ * Pure: what an `app_subscription_changed` alert keeps (operator, 2026-12-20). The edge swaps the
+ * baseline, so without this nobody could tell afterwards whether the URL or the fields changed. It keeps:
+ * the URL kind and fingerprint before → after (never the URL), the field names and their fingerprint
+ * before → after, the fields added / removed, and which parts changed. Flat, so it survives safeDetail.
+ */
+export function appChangeDetail(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).sort() : []);
+  const bf = list(before.fields), af = list(after.fields);
+  const changed = [
+    before.urlFp !== after.urlFp ? 'url' : null,
+    JSON.stringify(bf) !== JSON.stringify(af) ? 'fields' : null,
+    before.active !== after.active ? 'active' : null,
+    before.present !== after.present ? 'present' : null,
+  ].filter((x): x is string => x !== null);
+  return {
+    changed,
+    urlBefore: typeof before.url === 'string' ? before.url : null, urlFpBefore: typeof before.urlFp === 'string' ? before.urlFp : null,
+    urlAfter: typeof after.url === 'string' ? after.url : null, urlFpAfter: typeof after.urlFp === 'string' ? after.urlFp : null,
+    fieldsBefore: bf, fieldsFpBefore: fieldsFp(bf), fieldsAfter: af, fieldsFpAfter: fieldsFp(af),
+    fieldsAdded: af.filter((f) => !bf.includes(f)), fieldsRemoved: bf.filter((f) => !af.includes(f)),
+    activeBefore: before.active === true, activeAfter: after.active === true,
+  };
+}
+
 /** Pure: the app's general WhatsApp subscription. Level reasons first, then the change from baseline. */
 export function evaluateApp(body: Record<string, unknown>, baseline: Record<string, unknown> | null, env: NodeJS.ProcessEnv, needCoexistence = false): { observed: Record<string, unknown>; level: string | null; changed: boolean } {
   const subs = Array.isArray(body.data) ? body.data.map(asObject) : [];
@@ -163,7 +191,7 @@ function unreadableReason(r: GraphResult): string {
 /** Records one observation, raising / resolving its alert. */
 async function settle(input: {
   scope: WatchScope; subjectRef: string; accountId: string | null; tenantId: string | null; clientId: string | null;
-  read: GraphResult; evaluate: (body: Record<string, unknown>, prev: StateRow | null) => { observed: Record<string, unknown>; reason: string | null; baseline?: Record<string, unknown> | null; edge?: boolean };
+  read: GraphResult; evaluate: (body: Record<string, unknown>, prev: StateRow | null) => { observed: Record<string, unknown>; reason: string | null; baseline?: Record<string, unknown> | null; edge?: boolean; alertDetail?: Record<string, unknown> };
 }): Promise<WatchFinding> {
   const prev = await previous(input.scope, input.subjectRef);
   const owner = { tenantId: input.tenantId, clientId: input.clientId };
@@ -184,7 +212,7 @@ async function settle(input: {
   if (e.edge) {
     // An edge change: its own incident, closed by a person (the new state is the new reference).
     // No level condition holds, so the subject's level/unreadable alert (if any) clears.
-    await raiseAlertSafely({ ...alertBase, subjectRef: `${alertBase.subjectRef}:change`, detail: { scope: input.scope, reason: e.reason } });
+    await raiseAlertSafely({ ...alertBase, subjectRef: `${alertBase.subjectRef}:change`, detail: { scope: input.scope, reason: e.reason, ...e.alertDetail } });
     await resolveAlertSafely({ ...alertBase });
   } else if (e.reason) {
     await raiseAlertSafely({ ...alertBase, detail: { scope: input.scope, reason: e.reason } });
@@ -252,7 +280,7 @@ export async function runEntryWatcherOnce(opts: { env?: NodeJS.ProcessEnv; fetch
       evaluate: (body, prev) => {
         const a = evaluateApp(body, prev?.baseline ?? null, env, connections.some((c) => c.connection_type === 'coexistence'));
         if (a.level) return { observed: a.observed, reason: a.level, baseline: prev?.baseline ? null : a.observed };
-        if (a.changed) return { observed: a.observed, reason: 'app_subscription_changed', baseline: a.observed, edge: true };
+        if (a.changed) return { observed: a.observed, reason: 'app_subscription_changed', baseline: a.observed, edge: true, alertDetail: appChangeDetail(prev!.baseline!, a.observed) };
         return { observed: a.observed, reason: null, baseline: prev?.baseline ? null : a.observed };
       },
     }));
