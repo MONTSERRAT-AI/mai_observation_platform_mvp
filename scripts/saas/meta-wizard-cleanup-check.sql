@@ -25,6 +25,7 @@ SELECT
    + (SELECT count(*) FROM inbox_channel_connection_log WHERE account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM inbox_channel_conversations WHERE account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM inbox_channel_events WHERE account_id IN (SELECT id FROM t))
+   + (SELECT count(*) FROM inbox_channel_pending_updates WHERE account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM inbox_channel_sync_events WHERE account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM inbox_official_templates WHERE account_id IN (SELECT id FROM t))
    + (SELECT count(*) FROM inbox_template_attempts WHERE account_id IN (SELECT id FROM t))
