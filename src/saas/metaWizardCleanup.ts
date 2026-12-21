@@ -53,6 +53,7 @@ export const REFERENCES: readonly { table: string; column: string }[] = [
   { table: 'inbox_channel_connection_log', column: 'account_id' },
   { table: 'inbox_channel_conversations', column: 'account_id' },
   { table: 'inbox_channel_events', column: 'account_id' },
+  { table: 'inbox_channel_pending_updates', column: 'account_id' },
   { table: 'inbox_channel_sync_events', column: 'account_id' },
   { table: 'inbox_official_templates', column: 'account_id' },
   { table: 'inbox_template_attempts', column: 'account_id' },

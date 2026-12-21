@@ -93,6 +93,9 @@ async function useLine(l: Line): Promise<void> {
   await deliver(fixture('unsupported-131060', l));
   await drain();
   await drain();
+  // An echo edit whose original never comes: after its retries it waits (pending table + a notice).
+  await deliver(fixture('echo-edit', l, { ORIGINAL: `wamid.never.${randomUUID()}` }));
+  for (let i = 0; i < 3; i++) await drain();
   // Health: two failed cycles → disconnected (connection log + alert); the watcher row; the pacer.
   await countCoexistenceFailure({ tenant_id: l.tenantId, client_id: l.clientId, id: l.accountId }, 'coexistence_off', 'test');
   await countCoexistenceFailure({ tenant_id: l.tenantId, client_id: l.clientId, id: l.accountId }, 'coexistence_off', 'test');
