@@ -83,6 +83,7 @@ export const STEPS: readonly { table: string; where: string }[] = [
   { table: 'inbox_channel_connection_log', where: `account_id = $3::uuid` },
   { table: 'inbox_channel_events', where: `account_id = $3::uuid` },
   { table: 'inbox_channel_sync_events', where: `account_id = $3::uuid` },
+  { table: 'inbox_channel_pending_updates', where: `account_id = $3::uuid` },
   { table: 'inbox_channel_app_contacts', where: `account_id = $3::uuid` },
   { table: 'inbox_channel_coexistence', where: `account_id = $3::uuid` },
   { table: 'inbox_channel_onboarding', where: `account_id = $3::uuid` },

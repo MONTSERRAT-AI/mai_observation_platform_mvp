@@ -135,7 +135,7 @@ test('dry-run changes nothing; apply leaves every table exactly as before the li
   await useLine(line);
   const used = await everyTable();
   // The line really reached the tables this cleanup exists for.
-  for (const t of ['handoff_messages', 'conversations', 'contacts', 'contact_identities', 'inbox_channel_sync_events', 'inbox_channel_events', 'inbox_channel_app_contacts', 'inbox_channel_connection_log', 'whatsapp_signup_sessions', 'ops_alerts']) {
+  for (const t of ['handoff_messages', 'conversations', 'contacts', 'contact_identities', 'inbox_channel_sync_events', 'inbox_channel_pending_updates', 'inbox_channel_events', 'inbox_channel_app_contacts', 'inbox_channel_connection_log', 'whatsapp_signup_sessions', 'ops_alerts']) {
     assert.ok(used[t] > before[t], `the line wrote nothing to ${t}`);
   }
 

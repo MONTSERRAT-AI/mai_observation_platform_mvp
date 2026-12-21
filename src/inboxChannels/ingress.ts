@@ -3,6 +3,7 @@ import { query, withTransaction } from '../db/client.js';
 import type { ChannelAccountRow } from '../db/repositories/inboxChannels.js';
 import { resolveNamespaceOwner } from '../conversations/owner.js';
 import { registerInboundMessage, registerMessageUpdate } from '../messaging/register.js';
+import { holdUpdate, noticeHeldUpdates } from './pendingUpdates.js';
 import { markNativeConversationPending } from '../db/repositories/nativeAssistant.js';
 import { attachChangedWhatsappIdentity } from '../db/repositories/contactIdentities.js';
 import { recordNativeAssistantDeliveryUsage } from '../db/repositories/nativeAssistantUsage.js';
@@ -211,7 +212,23 @@ async function ingestUpdate(e: MetaMessageUpdate): Promise<IngestOutcome> {
     tenantId: account.tenant_id, threadNamespace: thread.namespace, conversationRef: e.sender.conversationRef,
     originalMessageId: e.originalMessageId, updateId: e.externalId, action: e.action, text: e.text, contentType: e.type, occurredAt: e.occurredAt,
   });
-  if (r.status === 'original_not_found') { recordNativeEntry('update_original_not_found', { ...ctx(e, account, 'update'), reason: e.action }); return 'ignored'; }
+  if (r.status === 'original_not_found') {
+    recordNativeEntry('update_original_not_found', { ...ctx(e, account, 'update'), reason: e.action });
+    // saas-ES coexistence: the original may be a chat from before the connection, still to come with the
+    // history. The update waits for it and the connection gets a notice — never a silent drop
+    // (src/inboxChannels/pendingUpdates.ts). n8n threads keep the old behavior (n8n never stored many types).
+    if (account.connection_type === 'coexistence' && thread.native) {
+      await withTransaction(async (db) => {
+        await holdUpdate(db, account, e.sender.conversationRef, {
+          updateId: e.externalId, originalMessageId: e.originalMessageId, action: e.action, text: e.text, contentType: e.type, occurredAt: e.occurredAt,
+        }, 'user', 'live');
+        await noticeHeldUpdates(db, account, 'live');
+      });
+      await recordEvent(account, `update:${e.externalId}`, 'message', e.occurredAt);
+      return 'processed';
+    }
+    return 'ignored';
+  }
   await recordEvent(account, `update:${e.externalId}`, 'message', e.occurredAt);
   return r.status === 'applied' ? 'processed' : 'duplicate';
 }

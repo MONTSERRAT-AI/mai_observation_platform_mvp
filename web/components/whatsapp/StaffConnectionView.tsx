@@ -48,6 +48,7 @@ const SOURCE_LABEL: Record<ConnectionLogDTO["source"], string> = {
   activation: "Activación de la conexión",
   entry: "Entrada de mensajes",
   meta_notice: "Aviso de Meta",
+  whatsapp_app: "Sincronización con WhatsApp Business",
 };
 
 type Check = { step: number; mark: Mark; reason: string; code: string; action?: "subscribe" };
