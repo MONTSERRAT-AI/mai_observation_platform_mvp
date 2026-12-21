@@ -178,7 +178,7 @@ export interface ConnectionLogDTO {
   id: string;
   /** saas-C2 adds the staff operations: 'namespace' (n8n threads), 'activation' (deactivate /
    *  reactivate), 'entry' (message entry moved / returned / restored). */
-  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry' | 'meta_notice';
+  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry' | 'meta_notice' | 'whatsapp_app';
   step: number | null;
   /** null = a test send waiting for «¿Te llegó?», or a check that did not run. */
   ok: boolean | null;

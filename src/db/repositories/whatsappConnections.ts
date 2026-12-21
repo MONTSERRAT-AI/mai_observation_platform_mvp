@@ -36,7 +36,7 @@ export interface ConnectionRow {
 }
 
 /** Where a history entry comes from (the CHECK of inbox_channel_connection_log.source). */
-export type ConnectionLogSource = 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry' | 'meta_notice';
+export type ConnectionLogSource = 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry' | 'meta_notice' | 'whatsapp_app';
 
 export interface ConnectionLogRow {
   id: string; account_id: string; run_id: string; source: ConnectionLogSource;

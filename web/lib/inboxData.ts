@@ -22,7 +22,7 @@ import {
   type InboxConversationDetail,
   type ThreadMessageRow,
 } from "@worker/db/repositories/handoff.js";
-import { parseAutomatedAuthor, parseMessagePayload } from "./inboxView";
+import { parseAutomatedAuthor, parseMessagePayload, whatsappChange } from "./inboxView";
 import { plainTemplateBubble, resolveTemplateBubbles, templateKind } from "@worker/whatsappMeta/inboxBubbles.js";
 import { metaTemplatesByName, officialSnapshots, sentTemplateRefs, triggerTemplates } from "@worker/db/repositories/templateBubbles.js";
 import { getInboxContactPipeline } from "@worker/db/repositories/pipeline.js";
@@ -167,12 +167,15 @@ function parseOfficialTemplate(metadata: unknown): InboxMessageView['officialTem
 }
 
 export function toMessageView(m: ThreadMessageRow): InboxMessageView {
+  // saas-ES: an edit/deletion made on WhatsApp shows the latest text / «Mensaje eliminado».
+  const changed = whatsappChange(m.text, m.content_type, m.metadata);
   return {
+    whatsappChange: changed.change,
     id: m.id,
     sender: m.sender,
     agentName: m.agent_name,
     agentUserId: m.agent_user_id ?? null,
-    text: m.text,
+    text: changed.text,
     contentType: m.content_type,
     status: m.status,
     failureCode: m.failure_code,

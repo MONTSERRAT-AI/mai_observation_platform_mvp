@@ -266,3 +266,12 @@ Migración: una sola, aditiva, con número ≥ 1852900000000. Se vuelve a compro
   - «Volver a conectar» abre el mismo camino que la conexión tenía.
   - Capturas del arnés real: `WA_COEX_SHOTS=<carpeta>` en `test/unit/whatsappCoexistenceLayout.test.ts`.
 - **Limpieza de la línea de prueba** (`saas/es-coex-cleanup`, sin migración): `npm run saas:coex-test-cleanup` borra de staging todo lo que trajo la línea de prueba y deja el cliente y su Dueño vacíos. Simula por defecto, cuenta y compara cada tabla, y se niega fuera de staging o si el cliente tiene algo que no viene de esa línea. Se corre después del paso 10 y solo con el OK del operador (scripts/saas/README.md).
+- **Ediciones y borrados** (`saas/es-coex-message-updates`, migración 1853200000000; operador, 2026-12-20). En la prueba de staging, Meta sí envió la edición y el borrado hechos desde la app, y MAI los guardó, pero el Inbox no los mostraba.
+  - El Inbox muestra el texto editado con «Editado» junto a la hora, y un mensaje borrado como «Mensaje eliminado», sin el texto anterior. Vale para los mensajes del equipo y para los de los clientes, en la conversación y en la lista (`whatsappChange` en `web/lib/inboxView.ts` y `visibleMessageText` en `src/db/repositories/handoff.ts`; las dos siguen la misma regla). El texto original se sigue guardando.
+  - Una edición o un borrado sin su mensaje original nunca se descarta en silencio ni se vuelve un mensaje nuevo. Espera cifrado en `inbox_channel_pending_updates` y se aplica en cuanto llega el original (`src/inboxChannels/pendingUpdates.ts`).
+  - Si no tiene original, queda un aviso en el historial de la conexión, «Sincronización con WhatsApp Business»: con cantidades, sin el texto de ningún mensaje. El aviso se deja una sola vez por cambio, en estos casos:
+    - un eco, después de sus tres intentos;
+    - una edición en vivo de un cliente, solo en números de coexistencia;
+    - una edición del historial, cuando el historial termina.
+  - El historial aplica las ediciones y los borrados antiguos sobre su mensaje original, aunque el original llegue después, en otro trozo.
+  - No cubre todavía: el contexto que ve el asistente, el Pipeline y la ficha del contacto siguen mostrando el texto original.

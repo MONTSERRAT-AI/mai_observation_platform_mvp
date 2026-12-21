@@ -88,27 +88,29 @@ SELECT 24 AS step, 'inbox_channel_events' AS table_name, (SELECT count(*) FROM i
 UNION ALL
 SELECT 25 AS step, 'inbox_channel_sync_events' AS table_name, (SELECT count(*) FROM inbox_channel_sync_events WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_sync_events) AS all_rows
 UNION ALL
-SELECT 26 AS step, 'inbox_channel_app_contacts' AS table_name, (SELECT count(*) FROM inbox_channel_app_contacts WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_app_contacts) AS all_rows
+SELECT 26 AS step, 'inbox_channel_pending_updates' AS table_name, (SELECT count(*) FROM inbox_channel_pending_updates WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_pending_updates) AS all_rows
 UNION ALL
-SELECT 27 AS step, 'inbox_channel_coexistence' AS table_name, (SELECT count(*) FROM inbox_channel_coexistence WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_coexistence) AS all_rows
+SELECT 27 AS step, 'inbox_channel_app_contacts' AS table_name, (SELECT count(*) FROM inbox_channel_app_contacts WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_app_contacts) AS all_rows
 UNION ALL
-SELECT 28 AS step, 'inbox_channel_onboarding' AS table_name, (SELECT count(*) FROM inbox_channel_onboarding WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_onboarding) AS all_rows
+SELECT 28 AS step, 'inbox_channel_coexistence' AS table_name, (SELECT count(*) FROM inbox_channel_coexistence WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_coexistence) AS all_rows
 UNION ALL
-SELECT 29 AS step, 'inbox_official_templates' AS table_name, (SELECT count(*) FROM inbox_official_templates WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_official_templates) AS all_rows
+SELECT 29 AS step, 'inbox_channel_onboarding' AS table_name, (SELECT count(*) FROM inbox_channel_onboarding WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_onboarding) AS all_rows
 UNION ALL
-SELECT 30 AS step, 'inbox_template_catalogs' AS table_name, (SELECT count(*) FROM inbox_template_catalogs WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_template_catalogs) AS all_rows
+SELECT 30 AS step, 'inbox_official_templates' AS table_name, (SELECT count(*) FROM inbox_official_templates WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_official_templates) AS all_rows
 UNION ALL
-SELECT 31 AS step, 'whatsapp_template_catalog_state' AS table_name, (SELECT count(*) FROM whatsapp_template_catalog_state WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM whatsapp_template_catalog_state) AS all_rows
+SELECT 31 AS step, 'inbox_template_catalogs' AS table_name, (SELECT count(*) FROM inbox_template_catalogs WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM inbox_template_catalogs) AS all_rows
 UNION ALL
-SELECT 32 AS step, 'whatsapp_signup_sessions' AS table_name, (SELECT count(*) FROM whatsapp_signup_sessions WHERE tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid AND (account_id = :'account'::uuid OR account_id IS NULL)) AS line_rows, (SELECT count(*) FROM whatsapp_signup_sessions) AS all_rows
+SELECT 32 AS step, 'whatsapp_template_catalog_state' AS table_name, (SELECT count(*) FROM whatsapp_template_catalog_state WHERE account_id = :'account'::uuid) AS line_rows, (SELECT count(*) FROM whatsapp_template_catalog_state) AS all_rows
 UNION ALL
-SELECT 33 AS step, 'ops_alert_notifications' AS table_name, (SELECT count(*) FROM ops_alert_notifications WHERE alert_id IN (SELECT id FROM ops_alerts WHERE tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid)) AS line_rows, (SELECT count(*) FROM ops_alert_notifications) AS all_rows
+SELECT 33 AS step, 'whatsapp_signup_sessions' AS table_name, (SELECT count(*) FROM whatsapp_signup_sessions WHERE tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid AND (account_id = :'account'::uuid OR account_id IS NULL)) AS line_rows, (SELECT count(*) FROM whatsapp_signup_sessions) AS all_rows
 UNION ALL
-SELECT 34 AS step, 'ops_alerts' AS table_name, (SELECT count(*) FROM ops_alerts WHERE id IN (SELECT id FROM ops_alerts WHERE tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid)) AS line_rows, (SELECT count(*) FROM ops_alerts) AS all_rows
+SELECT 34 AS step, 'ops_alert_notifications' AS table_name, (SELECT count(*) FROM ops_alert_notifications WHERE alert_id IN (SELECT id FROM ops_alerts WHERE tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid)) AS line_rows, (SELECT count(*) FROM ops_alert_notifications) AS all_rows
 UNION ALL
-SELECT 35 AS step, 'whatsapp_send_pace' AS table_name, (SELECT count(*) FROM whatsapp_send_pace WHERE phone_number_id = (SELECT external_account_id FROM inbox_channel_accounts WHERE id = :'account'::uuid)) AS line_rows, (SELECT count(*) FROM whatsapp_send_pace) AS all_rows
+SELECT 35 AS step, 'ops_alerts' AS table_name, (SELECT count(*) FROM ops_alerts WHERE id IN (SELECT id FROM ops_alerts WHERE tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid)) AS line_rows, (SELECT count(*) FROM ops_alerts) AS all_rows
 UNION ALL
-SELECT 36 AS step, 'inbox_channel_accounts' AS table_name, (SELECT count(*) FROM inbox_channel_accounts WHERE id = :'account'::uuid AND tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_accounts) AS all_rows
+SELECT 36 AS step, 'whatsapp_send_pace' AS table_name, (SELECT count(*) FROM whatsapp_send_pace WHERE phone_number_id = (SELECT external_account_id FROM inbox_channel_accounts WHERE id = :'account'::uuid)) AS line_rows, (SELECT count(*) FROM whatsapp_send_pace) AS all_rows
+UNION ALL
+SELECT 37 AS step, 'inbox_channel_accounts' AS table_name, (SELECT count(*) FROM inbox_channel_accounts WHERE id = :'account'::uuid AND tenant_id = (SELECT cl.tenant_id FROM clients cl WHERE cl.id = :'client'::uuid)::uuid AND client_id = :'client'::uuid) AS line_rows, (SELECT count(*) FROM inbox_channel_accounts) AS all_rows
 ORDER BY step;
 
 ROLLBACK;

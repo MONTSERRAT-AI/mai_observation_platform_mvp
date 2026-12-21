@@ -93,6 +93,9 @@ async function useLine(l: Line): Promise<void> {
   await deliver(fixture('unsupported-131060', l));
   await drain();
   await drain();
+  // An echo edit whose original never comes: after its retries it waits (pending table + a notice).
+  await deliver(fixture('echo-edit', l, { ORIGINAL: `wamid.never.${randomUUID()}` }));
+  for (let i = 0; i < 3; i++) await drain();
   // Health: two failed cycles → disconnected (connection log + alert); the watcher row; the pacer.
   await countCoexistenceFailure({ tenant_id: l.tenantId, client_id: l.clientId, id: l.accountId }, 'coexistence_off', 'test');
   await countCoexistenceFailure({ tenant_id: l.tenantId, client_id: l.clientId, id: l.accountId }, 'coexistence_off', 'test');
@@ -135,7 +138,7 @@ test('dry-run changes nothing; apply leaves every table exactly as before the li
   await useLine(line);
   const used = await everyTable();
   // The line really reached the tables this cleanup exists for.
-  for (const t of ['handoff_messages', 'conversations', 'contacts', 'contact_identities', 'inbox_channel_sync_events', 'inbox_channel_events', 'inbox_channel_app_contacts', 'inbox_channel_connection_log', 'whatsapp_signup_sessions', 'ops_alerts']) {
+  for (const t of ['handoff_messages', 'conversations', 'contacts', 'contact_identities', 'inbox_channel_sync_events', 'inbox_channel_pending_updates', 'inbox_channel_events', 'inbox_channel_app_contacts', 'inbox_channel_connection_log', 'whatsapp_signup_sessions', 'ops_alerts']) {
     assert.ok(used[t] > before[t], `the line wrote nothing to ${t}`);
   }
 

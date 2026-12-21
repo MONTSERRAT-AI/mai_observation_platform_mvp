@@ -11,6 +11,7 @@ import { requestCoexistenceSync } from '../../src/inboxChannels/coexistence.js';
 import { ingestMetaPayload } from '../../src/inboxChannels/ingress.js';
 import { ON_PHONE_ONLY_TEXT } from '../../src/inboxChannels/webhook.js';
 import { readGraphResponse, type GraphResult } from '../../src/connections/graph.js';
+import { listConversationsForClient } from '../../src/db/repositories/handoff.js';
 import { cleanupTenant, closeDb, seedScenario } from './fixtures.js';
 
 /**
@@ -197,6 +198,116 @@ test('echoes: an edit and a deletion from the phone apply to the original team m
   assert.equal(rows[0].metadata.whatsapp_update.edits[0].text, 'Te espero a las 11 (corregido, prueba)');
   assert.ok(rows[0].metadata.whatsapp_update.revoked_at);
   assert.equal(await count(`SELECT count(*) n FROM inbox_channel_sync_events WHERE account_id=$1 AND state<>'done'`, [c.accountId]), 0);
+});
+
+// saas-ES coexistence follow-up (operator, 2026-12-20): an edit or a deletion is never a new message and
+// never dropped in silence (src/inboxChannels/pendingUpdates.ts).
+const pending = (c: Coex) => query(`SELECT * FROM inbox_channel_pending_updates WHERE account_id=$1 ORDER BY created_at`, [c.accountId]).then((r) => r.rows);
+const notices = (c: Coex) => query(`SELECT code, ok, reason, detail FROM inbox_channel_connection_log WHERE account_id=$1 AND source='whatsapp_app' ORDER BY created_at`, [c.accountId]).then((r) => r.rows);
+const historyIds = () => ({
+  CUST_ORIG: `wamid.hist.corig.${randomUUID()}`, TEAM_ORIG: `wamid.hist.torig.${randomUUID()}`, LATER_ORIG: `wamid.hist.lorig.${randomUUID()}`,
+  TS_OLD_1: String(OLD() + 10), TS_OLD_2: String(OLD() + 20), TS_OLD_3: String(OLD() + 30), TS_OLDER: String(OLD() - 100),
+});
+
+test('history: old edits and deletions land on their original (customer and team), never as messages; one waiting for a later chunk applies when it arrives; what never gets an original leaves ONE notice when the history is complete', async () => {
+  const c = await setup();
+  const ids = historyIds();
+  const chunk = fixture('history-edits', c, ids);
+  await deliver(chunk);
+  await deliver(chunk); // Meta redelivers
+  await drain();
+  let rows = await messages(c, c.customer);
+  assert.equal(rows.length, 2, 'only the two originals are messages');
+  assert.ok(rows.every((m) => m.content_type !== 'edit' && m.content_type !== 'revoke'));
+  const customer = rows.find((m) => m.external_message_id === ids.CUST_ORIG);
+  assert.equal(customer.sender, 'user');
+  assert.equal(customer.text, '¿Hay turno a las 10? (prueba)', 'the original text is kept');
+  assert.deepEqual(customer.metadata.whatsapp_update.edits.map((e: { text: string }) => e.text), ['Mejor a las 11 (corregido, prueba)'],
+    'the edit listed BEFORE its original in the chunk still lands on it');
+  const team = rows.find((m) => m.external_message_id === ids.TEAM_ORIG);
+  assert.equal(team.sender, 'human_agent');
+  assert.ok(team.metadata.whatsapp_update.revoked_at);
+  assert.deepEqual((await pending(c)).map((p) => [p.origin, p.original_sender, p.action, p.noticed_at]).sort(),
+    [['history', 'human_agent', 'edit', null], ['history', 'user', 'edit', null]], 'two wait for their original; no notice while the history is coming');
+  assert.equal((await pending(c)).every((p) => !String(p.payload_encrypted).includes('prueba')), true, 'the waiting text is encrypted');
+  assert.equal((await notices(c)).length, 0);
+
+  // The older chunk brings one of the originals and completes the history.
+  await deliver(fixture('history-edits-final', c, ids));
+  await drain();
+  rows = await messages(c, c.customer);
+  assert.equal(rows.length, 3);
+  const later = rows.find((m) => m.external_message_id === ids.LATER_ORIG);
+  assert.equal(later.text, 'Soy Ane (prueba)');
+  assert.equal(later.metadata.whatsapp_update.edits[0].text, 'Soy Ana, no Ane (corregido, prueba)');
+  assert.equal((await coex(c)).history_state, 'complete');
+  const left = await pending(c);
+  assert.equal(left.length, 1, 'only the one whose original never came');
+  assert.ok(left[0].noticed_at);
+  const [note, ...more] = await notices(c);
+  assert.equal(more.length, 0, 'one notice');
+  assert.equal(note.code, 'update_without_original');
+  assert.equal(note.ok, null);
+  assert.deepEqual([note.detail.origin, note.detail.count, note.detail.edits, note.detail.deletions], ['history', 1, 1, 0]);
+  assert.doesNotMatch(JSON.stringify(note), /Nunca llega/, 'no message text in the notice');
+
+  // The Inbox list shows today's text: the last message (the team's) was deleted.
+  const listed = (await listConversationsForClient(c.tenantId, c.clientId)).find((r) => r.conversation_ref === c.customer);
+  assert.equal(listed?.last_message_text, 'Mensaje eliminado');
+});
+
+test('echoes: an edit whose original never came waits for it after its retries and leaves ONE notice on the connection (no silent drop); the original arriving later gets it', async () => {
+  const c = await setup();
+  const original = fixture('echo-text', c) as { entry: { changes: { value: { message_echoes: { id: string }[] } }[] }[] };
+  const originalId = original.entry[0].changes[0].value.message_echoes[0].id;
+  const edit = fixture('echo-edit', c, { ORIGINAL: originalId });
+  await deliver(edit);
+  for (let i = 0; i < 4; i++) await drain();
+  assert.equal(await count(`SELECT count(*) n FROM inbox_channel_sync_events WHERE account_id=$1 AND state<>'done'`, [c.accountId]), 0);
+  assert.equal(await count(`SELECT count(*) n FROM inbox_channel_sync_events WHERE account_id=$1 AND issue IS NOT NULL`, [c.accountId]), 0);
+  const [held] = await pending(c);
+  assert.deepEqual([held.origin, held.original_sender, held.action, held.original_message_id], ['app_echo', 'human_agent', 'edit', originalId]);
+  assert.ok(held.noticed_at);
+  const [note, ...more] = await notices(c);
+  assert.equal(more.length, 0);
+  assert.deepEqual([note.detail.origin, note.detail.count], ['app_echo', 1]);
+  assert.match(note.reason, /WhatsApp Business/);
+  assert.equal((await messages(c, c.customer)).filter((m) => m.sender === 'human_agent').length, 0, 'never a message of its own');
+
+  await deliver(edit); // a redelivery adds nothing
+  await drain();
+  assert.equal((await notices(c)).length, 1);
+
+  await deliver(original);
+  await drain();
+  const rows = (await messages(c, c.customer)).filter((m) => m.sender === 'human_agent');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].metadata.whatsapp_update.edits[0].text, 'Te espero a las 11 (corregido, prueba)');
+  assert.equal((await pending(c)).length, 0, 'applied, so it no longer waits');
+});
+
+test('live: a customer edit whose original MAI does not have waits and leaves a notice on a coexistence number; the history brings the original and it applies — n8n-era and new-number connections keep ignoring it', async () => {
+  const c = await setup();
+  const ids = historyIds();
+  await deliver(fixture('live-edit', c, { ORIGINAL: ids.CUST_ORIG }));
+  assert.equal((await messages(c, c.customer)).length, 0, 'an edit is never a message');
+  const [held] = await pending(c);
+  assert.deepEqual([held.origin, held.original_sender], ['live', 'user']);
+  const [note] = await notices(c);
+  assert.deepEqual([note.detail.origin, note.detail.count], ['live', 1]);
+
+  await deliver(fixture('history-edits', c, ids));
+  await drain();
+  const customer = (await messages(c, c.customer)).find((m) => m.external_message_id === ids.CUST_ORIG);
+  assert.deepEqual(customer.metadata.whatsapp_update.edits.map((e: { text: string }) => e.text),
+    ['Mejor a las 11 (corregido, prueba)', 'Era el jueves (corregido, prueba)'], 'both edits, in time order: the live one is the latest');
+  assert.equal((await pending(c)).filter((p) => p.origin === 'live').length, 0);
+
+  const plain = await setup();
+  await query(`UPDATE inbox_channel_accounts SET connection_type='api_only' WHERE id=$1`, [plain.accountId]);
+  await deliver(fixture('live-edit', plain, { ORIGINAL: `wamid.unknown.${randomUUID()}` }));
+  assert.equal((await pending(plain)).length, 0);
+  assert.equal((await notices(plain)).length, 0);
 });
 
 test('contacts: add upserts the MAI contact; remove on the phone never deletes anything in MAI', async () => {

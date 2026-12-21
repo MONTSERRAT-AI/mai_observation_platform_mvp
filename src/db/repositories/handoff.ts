@@ -683,6 +683,16 @@ export async function releaseAgentConversations(
  * takes the clientId as a data-layer scope (the web layer authorizes access first).
  */
 
+/**
+ * saas-ES: the text a message shows TODAY in the Inbox list — «Mensaje eliminado» once it was deleted on
+ * WhatsApp, else its latest edit (src/messaging/register.ts keeps the original text and records the change
+ * in metadata.whatsapp_update; the legacy `message_update` rows mark `meta_revoked` / content 'revoked').
+ * The thread applies the same rule in web/lib/inboxView.ts (whatsappChange) — keep the two in step.
+ */
+export const visibleMessageText = (a: string): string =>
+  `CASE WHEN ${a}.metadata->'whatsapp_update'->>'revoked_at' IS NOT NULL OR ${a}.metadata->>'meta_revoked' = 'true' OR ${a}.content_type = 'revoked'
+     THEN 'Mensaje eliminado' ELSE COALESCE(${a}.metadata->'whatsapp_update'->'edits'->-1->>'text', ${a}.text) END`;
+
 /** A conversation as a row in the per-client inbox list. */
 export interface InboxConversationRow {
   id: string;
@@ -868,7 +878,7 @@ export async function listConversationsForWorkflow(
      LEFT JOIN LATERAL (${contactLateral('own.client_id')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
-       SELECT text, sender, content_type
+       SELECT ${visibleMessageText('hm')} AS text, sender, content_type
          FROM handoff_messages hm
         WHERE hm.conversation_id = c.id
         ORDER BY hm.occurred_at DESC, hm.id DESC
@@ -918,7 +928,7 @@ export async function listConversationsForClient(
      LEFT JOIN LATERAL (${contactLateral('$2')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
-       SELECT text, sender, content_type
+       SELECT ${visibleMessageText('hm')} AS text, sender, content_type
          FROM handoff_messages hm
         WHERE hm.conversation_id = c.id
         ORDER BY hm.occurred_at DESC, hm.id DESC

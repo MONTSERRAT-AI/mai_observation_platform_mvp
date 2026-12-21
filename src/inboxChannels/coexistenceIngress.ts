@@ -6,7 +6,7 @@ import { resolveContactByIdentity } from '../db/repositories/contactIdentities.j
 import { stampConversationOwner } from '../conversations/owner.js';
 import { isInboxEnabledForUpdate } from '../db/repositories/clientModules.js';
 import { transitionModeIn } from '../db/repositories/handoff.js';
-import { registerMessageUpdateIn } from '../messaging/register.js';
+import { updateFacts, applyUpdate, holdUpdate, applyHeldUpdates, noticeHeldUpdates } from './pendingUpdates.js';
 import { isBsuid } from '../scheduling/phone.js';
 import { metaObject as obj, metaList as list, type MetaCoexistenceEvent } from './coexistenceWebhook.js';
 import {takeCoexistenceBatch} from './coexistenceBatch.js';
@@ -47,7 +47,8 @@ const recipient=(m:Record<string,unknown>)=>identity(m.to)??identity(m.to_user_i
 const businessDigits=(account:ChannelAccountRow)=>account.address?.replace(/^\+/,'')??null;
 /** Echo types that change an earlier message instead of adding one. */
 const UPDATE_TYPES=new Set(['edit','revoke']);
-/** An edit/revoke whose original has not arrived is retried this many times, then left alone. */
+/** An echo edit/revoke whose original has not arrived is retried this many times, then it waits for its
+ * original in inbox_channel_pending_updates and a notice goes to the connection (src/inboxChannels/pendingUpdates.ts). */
 const UPDATE_ORIGINAL_TRIES=3;
 
 /** Only the connection's own native thread namespace carries coexistence data. */
@@ -165,11 +166,14 @@ function messageText(message:Record<string,unknown>,type:string,imported:boolean
   return imported?'[Mensaje no textual importado de WhatsApp Business]':'[Archivo enviado desde WhatsApp Business]';
 }
 
+/** Direction from the sender: the business's own number (or an echo) is the team; anyone else is the customer. */
+const teamMessage=(account:ChannelAccountRow,message:Record<string,unknown>,address:string,source:string)=>
+  source==='app_echo'||recipient(message)===address||identity(message.from)===businessDigits(account);
+
 async function importMessage(db:PoolClient,account:ChannelAccountRow,message:Record<string,unknown>,address:string,fallback:Date,source:'history'|'app_echo'|'unsupported_message',extra:Record<string,unknown>={},name?:string){
   if(typeof message.id!=='string'||!message.id||message.id.length>240)return;
   const imported=source!=='app_echo';
-  // Direction from the sender: the business's own number (or an echo) is the team; anyone else is the customer.
-  const outgoing=source==='app_echo'||recipient(message)===address||identity(message.from)===businessDigits(account);
+  const outgoing=teamMessage(account,message,address,source);
   const c=await conversation(db,account,address,name),type=typeof message.type==='string'?message.type.slice(0,30):'unsupported';
   const at=eventDate(message.timestamp,fallback);
   const metadata={provider:'meta',channel_account_id:account.id,source,imported,...extra,
@@ -178,6 +182,8 @@ async function importMessage(db:PoolClient,account:ChannelAccountRow,message:Rec
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) ON CONFLICT(conversation_id,external_message_id) WHERE external_message_id IS NOT NULL DO NOTHING RETURNING id`,
     [account.tenant_id,c.id,outgoing?'human_agent':'user',messageText(message,type,imported),type,message.id,outgoing?'sent':'received',at,JSON.stringify(metadata)]);
   if(!ins.rowCount)return;
+  // An edit/deletion that arrived before this message (another history chunk, a delayed echo) lands on it now.
+  await applyHeldUpdates(db,account,address,message.id,outgoing?'human_agent':'user');
   // Never last_user_message_at (the 24-hour window), webhook_verified_at, bot jobs or contact counters.
   if(source==='app_echo'){
     // A live team reply is activity, like an Inbox reply.
@@ -191,17 +197,16 @@ async function importMessage(db:PoolClient,account:ChannelAccountRow,message:Rec
   }
 }
 
-/** An echo edit/revoke → onto the original team message. False when the original is not there (yet). */
-async function applyEchoUpdate(db:PoolClient,account:ChannelAccountRow,message:Record<string,unknown>,address:string,fallback:Date):Promise<boolean>{
-  const type=String(message.type),update=obj(message[type]);
-  if(typeof message.id!=='string'||!message.id||typeof update.original_message_id!=='string'||!update.original_message_id||update.original_message_id.length>240)return true;
-  const replacement=obj(update.message),rtype=typeof replacement.type==='string'?replacement.type.slice(0,30):null;
-  const body=rtype?obj(replacement[rtype]):{};
-  const text=type==='revoke'?null:typeof body.body==='string'?body.body.slice(0,16_000):typeof body.caption==='string'?body.caption.slice(0,16_000):null;
-  const r=await registerMessageUpdateIn(db,{tenantId:account.tenant_id,threadNamespace:`inbox-channel:${account.id}`,conversationRef:address,
-    originalMessageId:update.original_message_id,updateId:message.id,action:type==='revoke'?'revoke':'edit',text,contentType:rtype,
-    occurredAt:eventDate(message.timestamp,fallback),originalSender:'human_agent'});
-  return r.status!=='original_not_found';
+/** An echo edit/revoke → onto the original team message. False when the original is not there yet and
+ * this is not the last try; on the last try it waits for its original and the connection gets a notice. */
+async function applyEchoUpdate(db:PoolClient,account:ChannelAccountRow,message:Record<string,unknown>,address:string,fallback:Date,lastTry:boolean):Promise<boolean>{
+  const f=updateFacts(message,eventDate(message.timestamp,fallback));
+  if(!f)return true;
+  if(await applyUpdate(db,account,address,f,'human_agent'))return true;
+  if(!lastTry)return false;
+  await holdUpdate(db,account,address,f,'human_agent','app_echo');
+  await noticeHeldUpdates(db,account,'app_echo');
+  return true;
 }
 
 class OriginalNotYetError extends Error {}
@@ -241,6 +246,15 @@ async function applySync(db:PoolClient,row:SyncRow,value:Record<string,unknown>,
         if(!address){unsupported+=list(thread.messages).length||1;continue;}
         for(const rawMessage of list(thread.messages)){
           const message=obj(rawMessage);
+          // An old edit/deletion applies to its original, never as a message of its own. Its original may be in
+          // another chunk (Meta sends the most recent days first): then it waits for it (pendingUpdates.ts).
+          if(UPDATE_TYPES.has(String(message.type))){
+            const f=updateFacts(message,eventDate(message.timestamp,row.occurred_at));
+            if(!f){unsupported++;continue;}
+            const sender=teamMessage(account,message,address,'history')?'human_agent':'user';
+            if(!await applyUpdate(db,account,address,f,sender))await holdUpdate(db,account,address,f,sender,'history');
+            continue;
+          }
           await importMessage(db,account,message,address,row.occurred_at,'history',{history_status:obj(message.history_context).status??null,history_phase:phase});
         }
       }
@@ -248,18 +262,21 @@ async function applySync(db:PoolClient,row:SyncRow,value:Record<string,unknown>,
     // Supplementary media asset callbacks are retained as diagnostics; no media fetching or synthetic AI question.
     unsupported+=list(value.messages).length;
     if(globalDenied)denied=true;
-    await db.query(`UPDATE inbox_channel_coexistence SET history_progress=GREATEST(history_progress,$2),
+    const done=await db.query<{history_state:string}>(`UPDATE inbox_channel_coexistence SET history_progress=GREATEST(history_progress,$2),
       history_state=CASE WHEN $3 THEN 'not_authorized' WHEN history_state='not_authorized' THEN history_state
         WHEN GREATEST(history_progress,$2)=100 AND NOT $5 AND NOT EXISTS(SELECT 1 FROM inbox_channel_sync_events pending
           WHERE pending.account_id=$1 AND pending.field='history' AND pending.id<>$4 AND pending.state<>'done') THEN 'complete' ELSE 'receiving' END,
-      issue=CASE WHEN $3 THEN 'El negocio no compartió el historial desde WhatsApp Business (Meta 2593109). Los mensajes nuevos siguen llegando.' ELSE issue END,updated_at=now() WHERE account_id=$1`,[account.id,progress,denied,row.id,hasRemaining]);
+      issue=CASE WHEN $3 THEN 'El negocio no compartió el historial desde WhatsApp Business (Meta 2593109). Los mensajes nuevos siguen llegando.' ELSE issue END,updated_at=now() WHERE account_id=$1
+      RETURNING history_state`,[account.id,progress,denied,row.id,hasRemaining]);
+    // The whole history is in: what still waits for an original will not get one from it — say so once.
+    if(done.rows[0]?.history_state==='complete')await noticeHeldUpdates(db,account,'history');
   }else if(row.field==='smb_message_echoes'){
     for(const raw of list(value.message_echoes)){
       const message=obj(raw),address=recipient(message);
       if(!address){unsupported++;continue;}
       if(UPDATE_TYPES.has(String(message.type))){
-        // The original may still be queued: retry a few times, then leave it (it was sent before MAI).
-        if(!await applyEchoUpdate(db,account,message,address,row.occurred_at)&&row.attempts<UPDATE_ORIGINAL_TRIES)throw new OriginalNotYetError();
+        // The original may still be queued: retry a few times, then it waits for it and the connection gets a notice.
+        if(!await applyEchoUpdate(db,account,message,address,row.occurred_at,row.attempts>=UPDATE_ORIGINAL_TRIES))throw new OriginalNotYetError();
         continue;
       }
       await importMessage(db,account,message,address,row.occurred_at,'app_echo');

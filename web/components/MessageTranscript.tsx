@@ -338,8 +338,13 @@ function Bubble({
         : "border border-bubble-agent-border bg-bubble-agent text-bubble-agent-fg rounded-br-bubble-tail"
       : "bg-bubble-bot text-bubble-bot-fg rounded-br-bubble-tail";
 
-  const body =
-    msg.text && msg.text.trim() !== ""
+  // saas-ES: deleted on WhatsApp (by the customer or from the WhatsApp Business app) → only the mark,
+  // never the old text; edited → the latest text, with «Editado» beside the time.
+  const deleted = msg.whatsappChange?.deleted === true;
+  const edited = !deleted && msg.whatsappChange?.edited === true;
+  const body = deleted
+    ? "Mensaje eliminado"
+    : msg.text && msg.text.trim() !== ""
       ? msg.text
       : msg.contentType && msg.contentType !== "text"
         ? `[${msg.contentType}]`
@@ -379,9 +384,11 @@ function Bubble({
         } ${highlighted ? "ring-2 ring-[var(--warn-rule)]" : ""}`}
       >
         {msg.officialTemplate?<span className="mb-1 block text-[10px] font-semibold opacity-75">Plantilla · {templateDisplayName(msg.officialTemplate.name)}</span>:null}
-        <span className="block whitespace-pre-wrap break-words [text-wrap:pretty]">{body}</span>
-        {msg.payload ? <PayloadBlock payload={msg.payload} onDark={!isUser && !isAgent} /> : null}
-        <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${timeColor}`}>{time}</span>
+        <span data-wa-deleted={deleted ? "" : undefined} className={`block whitespace-pre-wrap break-words [text-wrap:pretty] ${deleted ? "italic opacity-70" : ""}`}>{body}</span>
+        {msg.payload && !deleted ? <PayloadBlock payload={msg.payload} onDark={!isUser && !isAgent} /> : null}
+        <span data-ib-time="" className={`mt-0.5 block text-right text-[0.6875rem] tabular-nums ${timeColor}`}>
+          {edited ? <span data-wa-edited="" className="mr-1">Editado ·</span> : null}{time}
+        </span>
       </div>}
       {sending ? <span className="px-0.5 text-xs text-faint">Enviando…</span> : null}
       {msg.status === "unconfirmed" ? <span role="status" className="max-w-[min(62ch,100%)] px-0.5 text-right text-xs text-muted">Envío sin confirmar. Revisa su estado antes de volver a enviarlo.</span> : null}

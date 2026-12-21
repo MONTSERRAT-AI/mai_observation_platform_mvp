@@ -1,0 +1,7 @@
+{"object":"whatsapp_business_account","entry":[{"id":"{{WABA}}","time":{{TS}},"changes":[{"field":"history","value":{
+ "messaging_product":"whatsapp","metadata":{"display_phone_number":"{{BUSINESS}}","phone_number_id":"{{PHONE_ID}}"},
+ "history":[{"metadata":{"phase":1,"chunk_order":2,"progress":100},"threads":[
+  {"id":"{{CUSTOMER}}","context":{"wa_id":"{{CUSTOMER}}"},"messages":[
+   {"from":"{{CUSTOMER}}","id":"{{LATER_ORIG}}","timestamp":"{{TS_OLDER}}","type":"text","text":{"body":"Soy Ane (prueba)"},"history_context":{"status":"READ"}}
+  ]}
+ ]}]}}]}]}
