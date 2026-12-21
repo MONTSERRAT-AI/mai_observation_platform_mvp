@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {query,withTransaction} from '../db/client.js';
 import {logger} from '../logger.js';
 import {decrypt} from '../crypto.js';
-import {readMetaConfiguration} from '../inboxChannels/meta.js';
+import {readMetaBaseConfiguration,readMetaConfiguration} from '../inboxChannels/meta.js';
 import {sendOfficialMetaText} from '../inboxChannels/sendText.js';
 import {processPendingCoexistenceEvents} from '../inboxChannels/coexistenceIngress.js';
 import {claimNativeAssistantDispatch,finishNativeAssistantDispatch,getNativeAssistantAttempt,markNativeConversationPending,nativeAssistantEvent,withCurrentNativeJob} from '../db/repositories/nativeAssistant.js';
@@ -121,7 +121,9 @@ export async function recoverNativeAssistantJobs():Promise<number>{
 }
 let timer:NodeJS.Timeout|null=null,cycle:Promise<void>|null=null;
 export async function runNativeAssistantOnce(fetcher:typeof fetch=fetch):Promise<void>{
-  if(readMetaConfiguration())await processPendingCoexistenceEvents(20);
+  // saas-ES: coexistence events (history, contacts, echoes) need only the base Meta variables — the
+  // Worker never runs Embedded Signup, so it must not wait for the signup switch (META_CHANNELS_ENABLED).
+  if(readMetaBaseConfiguration())await processPendingCoexistenceEvents(20);
   // Recovery continues while paused, so previously claimed sends cannot stay "sending" forever.
   await recoverNativeAssistantJobs();
   if(!readNativeAssistantConfiguration())return;
