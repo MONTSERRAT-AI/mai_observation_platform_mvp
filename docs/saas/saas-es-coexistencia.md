@@ -275,3 +275,13 @@ Migración: una sola, aditiva, con número ≥ 1852900000000. Se vuelve a compro
     - una edición del historial, cuando el historial termina.
   - El historial aplica las ediciones y los borrados antiguos sobre su mensaje original, aunque el original llegue después, en otro trozo.
   - No cubre todavía: el contexto que ve el asistente, el Pipeline y la ficha del contacto siguen mostrando el texto original.
+- **Alerta del vigía con huellas** (`saas/watcher-alert-fingerprints`, sin migración; operador, 2026-12-20). Antes, cuando cambiaba la suscripción general de la app, el vigía cambiaba su referencia, y después nadie podía saber qué había cambiado. Ahora la alerta `app_subscription_changed` guarda en su detalle:
+  - de la dirección: el tipo y la huella, antes y después (nunca la dirección misma);
+  - de los campos: los nombres y su huella, antes y después;
+  - los campos agregados y quitados, y qué partes cambiaron.
+  
+  Se lee con un SELECT de solo lectura sobre `ops_alerts.detail`. La página de alertas y el correo siguen sin mostrar el detalle.
+
+## 9. Punto C (producción): condición para abrirlo
+
+Se ve después del cambio de Gallery (operador, 2026-12-20). **Condición para abrirlo:** un alta completa en coexistencia con una cuenta de Facebook **sin rol en la app** y con **su propio número**. Hoy, a quien no tiene rol, Meta le dice que la app «está en cambios». La prueba de staging del 2026-12-20 se hizo con una cuenta con rol.
