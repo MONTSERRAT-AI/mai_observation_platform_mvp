@@ -1,4 +1,5 @@
 import { pool, query, firstRowOrThrow, withTransaction } from '../client.js';
+import { deletedOnWhatsappSql, latestTextSql } from '../../messaging/whatsappUpdateSql.js';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
@@ -690,8 +691,7 @@ export async function releaseAgentConversations(
  * The thread applies the same rule in web/lib/inboxView.ts (whatsappChange) — keep the two in step.
  */
 export const visibleMessageText = (a: string): string =>
-  `CASE WHEN ${a}.metadata->'whatsapp_update'->>'revoked_at' IS NOT NULL OR ${a}.metadata->>'meta_revoked' = 'true' OR ${a}.content_type = 'revoked'
-     THEN 'Mensaje eliminado' ELSE COALESCE(${a}.metadata->'whatsapp_update'->'edits'->-1->>'text', ${a}.text) END`;
+  `CASE WHEN ${deletedOnWhatsappSql(a)} THEN 'Mensaje eliminado' ELSE ${latestTextSql(a)} END`;
 
 /** A conversation as a row in the per-client inbox list. */
 export interface InboxConversationRow {

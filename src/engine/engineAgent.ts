@@ -1,4 +1,5 @@
 import { query } from '../db/client.js';
+import { deletedOnWhatsappSql, latestTextSql } from '../messaging/whatsappUpdateSql.js';
 import { readConversationOrigin, readEngineConversationContext } from '../db/repositories/handoffContext.js';
 import { assemblePrompt, assembleTools, AssemblyError } from '../agentProfile/assemble.js';
 import { loadBusinessSnapshot } from '../agentProfile/businessData.js';
@@ -84,13 +85,16 @@ async function loadTurn(turn: ClaimedTurn): Promise<Loaded> {
   if (!c) return { ok: false, code: 'conversation_not_found', detail: 'La conversación del turno no existe.' };
   if (!turn.cursorMessageId) return { ok: false, code: 'no_customer_text', detail: 'El turno no tiene un texto del cliente.' };
   const m = (await query<{ id: string; text: string | null; external_message_id: string | null }>(
-    `SELECT id, text, external_message_id FROM handoff_messages
+    // saas-ES: a message the customer edited on WhatsApp is read as its latest text.
+    `SELECT id, ${latestTextSql('handoff_messages')} AS text, external_message_id FROM handoff_messages
       WHERE id = $1 AND tenant_id = $2 AND conversation_id = $3 AND sender = 'user' AND content_type = 'text'`,
     [turn.cursorMessageId, turn.tenantId, turn.conversationId])).rows[0];
   if (!m || !m.text) return { ok: false, code: 'no_customer_text', detail: 'El texto del cliente del turno no se encontró.' };
   const b = (await query<{ id: string; text: string }>(
-    `SELECT id, text FROM handoff_messages
-      WHERE tenant_id = $1 AND conversation_id = $2 AND id = ANY($3::uuid[]) AND sender = 'user' AND content_type = 'text' AND text IS NOT NULL
+    // saas-ES: the burst reads each message's latest text and leaves out the ones deleted on WhatsApp.
+    `SELECT id, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
+      WHERE tenant_id = $1 AND conversation_id = $2 AND id = ANY($3::uuid[]) AND sender = 'user' AND content_type = 'text'
+        AND ${latestTextSql('handoff_messages')} IS NOT NULL AND (id = $4 OR NOT ${deletedOnWhatsappSql('handoff_messages')})
         AND (created_at, id) <= (SELECT cm.created_at, cm.id FROM handoff_messages cm WHERE cm.id = $4)
       ORDER BY created_at, id`,
     [turn.tenantId, turn.conversationId, turn.inboundMessageIds, m.id])).rows;
@@ -222,10 +226,11 @@ async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversatio
  */
 async function previousBotText(turn: ClaimedTurn, conversationId: string, firstCurrentId: string): Promise<string | null> {
   const r = await query<{ sender: string; text: string | null }>(
-    `SELECT sender, text FROM handoff_messages
+    // saas-ES: a team message edited from the WhatsApp Business app reads as its latest text; a deleted one is skipped.
+    `SELECT sender, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
       WHERE tenant_id = $1 AND conversation_id = $2
         AND ((sender = 'bot' AND status IN ('received', 'sent')) OR (sender = 'human_agent' AND status = 'sent'))
-        AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> ''
+        AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> '' AND NOT ${deletedOnWhatsappSql('handoff_messages')}
         AND (created_at, id) < (SELECT cm.created_at, cm.id FROM handoff_messages cm WHERE cm.id = $3 AND cm.tenant_id = $1)
       ORDER BY created_at DESC, id DESC LIMIT 1`,
     [turn.tenantId, conversationId, firstCurrentId]);

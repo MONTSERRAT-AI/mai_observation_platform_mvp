@@ -189,3 +189,27 @@ test('history is bounded and ordered by recording time, not a caller-supplied oc
   assert.equal(body.messages[0].text, 'history-5');
   assert.equal(body.messages[49].text, 'history-54');
 });
+
+test('saas-ES: a message edited on WhatsApp reads as its latest text; one deleted there is left out (customer and team, new and legacy marks)', async () => {
+  const s = await fixture();
+  const mark = (id: string, metadata: unknown) => query(`UPDATE handoff_messages SET metadata = $2::jsonb WHERE id = $1`, [id, JSON.stringify(metadata)]);
+  await mark(await message(s, 'ORIGINAL-EDITED-BY-CUSTOMER', 0), {
+    whatsapp_update: { edits: [{ at: 'x1', text: 'primera corrección', type: 'text' }, { at: 'x2', text: 'Mejor el jueves', type: 'text' }], revoked_at: null, update_ids: ['u1', 'u2'] },
+  });
+  await mark(await message(s, 'DELETED-BY-CUSTOMER', 1), { whatsapp_update: { edits: [], revoked_at: '2024-01-01T00:00:00.000Z', update_ids: ['u3'] } });
+  await mark(await message(s, 'ORIGINAL-EDITED-FROM-PHONE', 2, { sender: 'human_agent', status: 'sent' }), {
+    via: 'whatsapp_business_app', whatsapp_update: { edits: [{ at: 'x3', text: 'Te espero a las 11', type: 'text' }], update_ids: ['u4'] },
+  });
+  await mark(await message(s, 'DELETED-FROM-PHONE', 3, { sender: 'human_agent', status: 'sent' }), {
+    whatsapp_update: { edits: [{ at: 'x4', text: 'EDIT-OF-DELETED', type: 'text' }], revoked_at: '2024-01-01T00:00:00.000Z', update_ids: ['u5', 'u6'] },
+  });
+  await mark(await message(s, 'LEGACY-DELETED', 4), { meta_revoked: true });
+  // An edit without text (a media edit with no caption) keeps the stored text.
+  await mark(await message(s, 'Texto que se queda', 5), { whatsapp_update: { edits: [{ at: 'x5', text: null, type: 'image' }], update_ids: ['u7'] } });
+  const anchor = await message(s, 'Mensaje actual', 6);
+  const res = await call(s, anchor);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body.messages.map((m: { text: string }) => m.text), ['Mejor el jueves', 'Te espero a las 11', 'Texto que se queda']);
+  assert.ok(!/ORIGINAL-EDITED|DELETED|EDIT-OF-DELETED|primera corrección/.test(JSON.stringify(body)), 'no old or deleted text reaches the assistant');
+});

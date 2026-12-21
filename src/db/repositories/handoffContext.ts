@@ -1,4 +1,5 @@
 import { query } from '../client.js';
+import { deletedOnWhatsappSql, latestTextSql } from '../../messaging/whatsappUpdateSql.js';
 import { ownedBy, ownerJoin } from '../../conversations/owner.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import {
@@ -41,13 +42,16 @@ function contextSelect(chars: string, limit: string): string {
                   'text_truncated', m.text_truncated)
                   ORDER BY m.created_at DESC, m.id DESC) AS messages
            FROM (
-             SELECT hm.id, hm.sender, left(hm.text, ${chars}) AS text,
+             SELECT hm.id, hm.sender, left(v.text, ${chars}) AS text,
                     hm.occurred_at, hm.created_at,
-                    char_length(hm.text) > ${chars} AS text_truncated
+                    char_length(v.text) > ${chars} AS text_truncated
                FROM handoff_messages hm
+               -- saas-ES: a message edited on WhatsApp reads as its latest text; one deleted there is left out.
+               CROSS JOIN LATERAL (SELECT ${latestTextSql('hm')} AS text) v
               WHERE s.mode = 'bot' AND hm.tenant_id = s.tenant_id AND hm.conversation_id = s.id
                 AND (hm.created_at, hm.id) < (s.anchor_at, s.anchor_id)
-                AND hm.content_type = 'text' AND hm.text IS NOT NULL AND btrim(hm.text) <> ''
+                AND hm.content_type = 'text' AND v.text IS NOT NULL AND btrim(v.text) <> ''
+                AND NOT ${deletedOnWhatsappSql('hm')}
                 AND ((hm.sender IN ('user', 'bot') AND hm.status IN ('received', 'sent'))
                   OR (hm.sender = 'human_agent' AND hm.status = 'sent'))
               ORDER BY hm.created_at DESC, hm.id DESC LIMIT ${limit}

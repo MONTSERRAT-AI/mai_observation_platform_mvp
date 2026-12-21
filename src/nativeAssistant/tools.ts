@@ -1,4 +1,5 @@
 import {query} from '../db/client.js';
+import {deletedOnWhatsappSql,latestTextSql} from '../messaging/whatsappUpdateSql.js';
 import {listSites,getSiteById} from '../db/repositories/scheduling/sites.js';
 import {listBookableServicesForSite} from '../db/repositories/scheduling/services.js';
 import {isActiveStaffOfSite} from '../db/repositories/scheduling/staff.js';
@@ -45,9 +46,10 @@ export async function readNativeAssistantContext(identity:NativeAssistantIdentit
     siteHints.push({id:site.id,name:site.name.slice(0,80),timezone:site.timezone,services:hints.map(s=>({id:s.id,name:s.name.slice(0,80)})),servicesTruncated:services.length>hints.length||serviceHintsRemaining===0});
   }
   const messages=await query<{sender:string;text:string;is_current:boolean}>(`SELECT sender,text,is_current FROM (
-    SELECT m.sender,m.text,m.id=$3 AS is_current,m.created_at,m.id FROM handoff_messages m
+    SELECT m.sender,${latestTextSql('m')} AS text,m.id=$3 AS is_current,m.created_at,m.id FROM handoff_messages m
     JOIN handoff_messages inbound ON inbound.id=$3 AND inbound.tenant_id=m.tenant_id AND inbound.conversation_id=m.conversation_id
     WHERE m.tenant_id=$1 AND m.conversation_id=$2 AND m.content_type='text' AND m.text IS NOT NULL
+      AND (m.id=$3 OR NOT ${deletedOnWhatsappSql('m')})
       AND m.status IN ('received','sent') AND m.created_at<=inbound.created_at
     ORDER BY m.created_at DESC,m.id DESC LIMIT 4
   ) history ORDER BY created_at,id`,[identity.tenantId,identity.conversationId,identity.inboundMessageId]);
