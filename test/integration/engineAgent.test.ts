@@ -594,3 +594,159 @@ test('saas-3.6 cancel refused when the question was about another appointment, o
   assert.equal(toolOutput(m2.requests[1])[0].motivo_rechazo, 'not_a_yes');
   assert.equal(await statusOf(eleven), 'scheduled');
 });
+
+// A synthetic customer and a local-only sender. The appointment is on the fixture's
+// working Wednesday. Advance the turn clock to that date without touching the host clock.
+async function lateScenario(time = '10:00', grace: number | null = 10) {
+  const c = await setup({ profile: false });
+  const actor = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR };
+  const d = await saveDraft({ ...actor, payload: { ...GALLERY_V1_PAYLOAD, late_grace_minutes: grace ?? undefined },
+    versions: { core: 'core@2', pack: 'barberia@2' } });
+  assert.ok(d.ok);
+  assert.ok((await publishDraft({ ...actor, versions: { core: 'core@2', pack: 'barberia@2' } })).ok);
+  const id = await book(c, time);
+  const start = Date.parse(day(c, 0) + 'T' + time + ':00-05:00');
+  const model = new ScriptedModel([]);
+  const run = async (text: string, minutes: number, draft = false) => {
+    const msg = await register(c, text);
+    const instant = new Date(start + minutes * 60_000);
+    await query('UPDATE agent_turns SET first_inbound_at=$2,last_inbound_at=$2,due_at=$2 WHERE id=$1', [msg.turnId, instant]);
+    const clock = new ManualClock(instant.getTime());
+    const sender: ReplySender = { async send(input) {
+      const r = await query<{id: string}>(`INSERT INTO handoff_messages (tenant_id,conversation_id,sender,text,status,occurred_at)
+        VALUES ($1,$2,'bot',$3,'sent',now()) RETURNING id`, [c.s.tenantId,msg.conversationId,input.text]);
+      return { ok: true, replyMessageId: r.rows[0].id };
+    }};
+    await runDue(runtime(c, clock, model, draft ? null : sender), clock);
+    const row = await turnRow(msg.turnId);
+    const steps = await stepsOf(msg.turnId);
+    assert.equal(model.requests.length, 0);
+    assert.ok(['sent','drafted','escalated'].includes(row.status), row.status + ' ' + row.error_code);
+    return { steps, row, offer: steps.find(s => s.name === 'late_offer')?.payload, msg };
+  };
+  const state = async () => (await query<{start_at:Date,staff_id:string,service_id:string,version:number}>(
+    'SELECT start_at,staff_id,service_id,version FROM appointments WHERE id=$1', [id])).rows[0];
+  return { c, id, start, run, state };
+}
+
+test('late: active appointment, explicit choice moves the same appointment, duration and professional preserved', async () => {
+  const { c, start, run, state } = await lateScenario();
+  const initial = await state();
+  const first = await run('Me demoro un poco, ¿todavía puedo ir?', 3);
+  assert.deepEqual(first.offer.starts, [start + 30*60_000, start + 60*60_000]);
+  assert.deepEqual(await state(), initial);
+  const ambiguous = await run('Sí', 4);
+  assert.deepEqual(ambiguous.offer.starts, first.offer.starts);
+  assert.deepEqual(await state(), initial);
+  const accepted = await run('La primera', 5);
+  assert.equal(accepted.steps.filter(s => s.name === 'reprogramar_cita' && s.ok).length, 1);
+  const moved = await state();
+  assert.equal(moved.start_at.getTime(), start + 30*60_000);
+  assert.equal(moved.staff_id, initial.staff_id);
+  assert.equal(moved.service_id, initial.service_id);
+  assert.equal((await appointmentsOf(c)).length, 1);
+});
+
+test('late: a refusal leaves the original untouched even after the grace period', async () => {
+  const { run, state } = await lateScenario();
+  const initial = await state();
+  assert.ok((await run('Voy tarde', 12)).offer);
+  assert.equal((await run('No, gracias', 13)).offer, undefined);
+  assert.deepEqual(await state(), initial);
+});
+
+test('late: no openings today offers the next working day, drafts never write', async () => {
+  const { start, run, state } = await lateScenario('17:00');
+  const initial = await state();
+  const r = await run('Llego 11 minutos tarde', 2, true);
+  assert.equal(r.row.status, 'drafted');
+  assert.equal(r.offer.starts.length, 2);
+  assert.ok(r.offer.starts[0] >= start + 16*3_600_000);
+  assert.deepEqual(await state(), initial);
+});
+
+test('late: tolerance comes from this shop, no extra booking within it', async () => {
+  const { run, state } = await lateScenario('10:00', 15);
+  const before = await state();
+  const r = await run('Llego 11 minutos tarde', 2, true);
+  assert.match(r.steps.find(s => s.name === 'draft')?.payload.text, /10:15/);
+  assert.equal(r.offer, undefined);
+  assert.deepEqual(await state(), before);
+});
+
+test('late: if another customer takes an opening, offer fresh options and keep the original', async () => {
+  const { c, run, state } = await lateScenario();
+  const before = await state();
+  const first = await run('Voy tarde', 1);
+  const other = await createAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, {
+    idempotencyKey: randomUUID(), body: { site_id: c.s.siteId, service: 'Haircut', day: day(c, 0), time: '11:00',
+      staff: 'Ana', channel: 'whatsapp', channel_user_id: '573001110992', conversation_ref: '573001110992', customer_name: 'Test' },
+  });
+  assert.ok(other.ok);
+  const next = await run('2', 2);
+  assert.ok(next.offer.starts[0] > first.offer.starts[1]);
+  assert.deepEqual(await state(), before);
+});
+
+test('late: a finished appointment goes to the team, no reschedule', async () => {
+  const { run, state } = await lateScenario();
+  const before = await state();
+  const r = await run('Voy tarde', 65, true);
+  assert.ok(r.steps.some(s => s.name === 'escalar_a_humano' && s.payload.simulated));
+  assert.deepEqual(await state(), before);
+});
+
+test('late: no configured grace or no alternatives means handoff, never a guessed time', async () => {
+  for (const grace of [null, 10]) {
+    const { c, run, state } = await lateScenario('10:00', grace);
+    if (grace !== null) await query('UPDATE staff SET takes_bookings=false WHERE id=$1', [c.s.staffA]);
+    const before = await state();
+    const r = await run('Me demoro un poco', 1, true);
+    assert.ok(r.steps.some(s => s.name === 'escalar_a_humano' && s.payload.simulated));
+    assert.deepEqual(await state(), before);
+  }
+});
+
+test('late: cannot act on an offer after a change to the original appointment', async () => {
+  const { id, run, state } = await lateScenario();
+  await run('Voy tarde', 1);
+  await query('UPDATE appointments SET version=version+1 WHERE id=$1', [id]);
+  const before = await state();
+  const r = await run('1', 2, true);
+  assert.ok(r.steps.some(s => s.name === 'escalar_a_humano'));
+  assert.deepEqual(await state(), before);
+});
+
+test('late: an extra hour of travel rules out earlier openings', async () => {
+  const { run, start } = await lateScenario();
+  const r = await run('Llego 60 minutos tarde', 1, true);
+  assert.equal(r.offer.starts[0], start + 60*60_000);
+});
+
+test('late: multiple appointments on the same day must never be guessed', async () => {
+  const { c, run, state } = await lateScenario();
+  await book(c, '13:00');
+  const before = await state();
+  const r = await run('Voy a llegar tarde', 3, true);
+  assert.equal(r.offer, undefined);
+  assert.ok(r.steps.some(s => s.name === 'escalar_a_humano' && s.payload.simulated));
+  assert.deepEqual(await state(), before);
+});
+
+test('late: a vague yes cannot pick an opening or suggest one before the arrival estimate', async () => {
+  const { run, state } = await lateScenario();
+  const original = await state();
+  const first = await run('Llego 45 minutos tarde', 1);
+  const again = await run('sí', 2);
+  assert.deepEqual(again.offer.starts, first.offer.starts);
+  assert.deepEqual(await state(), original);
+});
+
+test('late: requests for an exception go to a human and leave the appointment intact', async () => {
+  const { run, state } = await lateScenario();
+  const before = await state();
+  const r = await run('Voy tarde, ¿pueden hacer una excepción?', 2);
+  assert.equal(r.row.status, 'escalated');
+  assert.equal((await lastTransition(r.msg.conversationId))?.reason_code, 'incidencia_llegada');
+  assert.deepEqual(await state(), before);
+});

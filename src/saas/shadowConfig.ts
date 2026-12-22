@@ -8,13 +8,15 @@ import { engineShadowClientIds } from '../assistant/mode.js';
 /**
  * saas-S — Gallery's configuration for the shadow week (operator, 2026-12-14): Gallery v1's content
  * (name, greeting, «Sobre el negocio», steps) on núcleo@2 + barbería@2, «Siempre tú», confirmation
- * before booking OFF. Published as a NEW version of the client's configuration; n8n never reads it.
+ * before booking OFF, late arrival grace 10 minutes. Published as a NEW version of the client's configuration; n8n never reads it.
  *
  * Only for a client on MAI_ENGINE_SHADOW_CLIENT_IDS (any environment): the script refuses any other.
  * Dry-run by default; idempotent (an identical published version is left alone).
  */
 export const SHADOW_VERSIONS = Object.freeze({ core: 'core@2', pack: 'barberia@2' });
-export const GALLERY_SHADOW_PAYLOAD: ProfilePayload = Object.freeze({ ...GALLERY_V1_PAYLOAD, address_form: 'tu', confirm_before_booking: false }) as ProfilePayload;
+export const GALLERY_SHADOW_PAYLOAD: ProfilePayload = Object.freeze({
+  ...GALLERY_V1_PAYLOAD, address_form: 'tu', confirm_before_booking: false, late_grace_minutes: 10,
+}) as ProfilePayload;
 export const SHADOW_CONFIG_ACTOR = { userId: null, name: 'script:shadow-config' } as const;
 
 export class ShadowConfigRefused extends Error {}

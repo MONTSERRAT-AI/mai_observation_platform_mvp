@@ -248,7 +248,7 @@ export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'client
 // ── R6 ──────────────────────────────────────────────────────────────────────────────────────────
 
 /** A customer text this turn has not seen: a newer waiting turn, or a text registered after the cursor. */
-async function newerInbound(db: Runner, turn: ClaimedTurn): Promise<boolean> {
+export async function newerInbound(db: Runner, turn: ClaimedTurn): Promise<boolean> {
   const r = await db.query<{ newer: boolean }>(
     `SELECT EXISTS (
               SELECT 1 FROM agent_turns w

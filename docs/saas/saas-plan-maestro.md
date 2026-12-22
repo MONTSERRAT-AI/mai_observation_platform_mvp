@@ -330,6 +330,8 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 - 2026-12-20: #257: la alerta del vigía `app_subscription_changed` guarda las huellas de antes y después de la dirección y de los campos, nunca la dirección misma.
 - 2026-12-21: plan maestro puesto al día. En staging y no en main: #218 a #257, con 10 migraciones (`1852300000000` a `1853200000000`). **Siguiente:** el informe de la sombra (ver «Lo que sigue, en orden»).
 
+- 2026-12-21: llegadas tarde (decisión de Juan Pablo, pendiente de probar en staging). En núcleo@2 la tolerancia se configura por negocio en la versión del perfil (`late_grace_minutes`). Para Gallery se aprobaron 10 minutos desde el inicio original. Sin política, el equipo decide. Se ofrecen hasta dos inicios disponibles con el mismo profesional y servicio, también en días posteriores. Un horario libre posterior solo sirve para reprogramar. Se conserva la cita y solo se mueve si el cliente elige una opción y la agenda la vuelve a validar. Una excepción, la falta de cupos o una cita terminada o ambigua pasan al equipo. Sin migración. El perfil ya publicado de Gallery sigue intacto hasta aprobar una nueva versión.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).

@@ -165,6 +165,7 @@ test('Gallery\'s shadow configuration: only for a shadow-listed client, publishe
   const v = (await query<{ core_version: string; pack_version: string; payload: Record<string, unknown> }>(
     `SELECT core_version, pack_version, payload FROM agent_profile_versions WHERE tenant_id = $1 AND client_id = $2 AND status = 'published'`, [c.s.tenantId, c.s.clientId])).rows[0];
   assert.deepEqual([v.core_version, v.pack_version, v.payload.address_form, v.payload.confirm_before_booking], ['core@2', 'barberia@2', 'tu', false]);
+  assert.equal(v.payload.late_grace_minutes, 10);
   assert.equal((await applyShadowConfig(c.s.clientId, env)).plan.action, 'unchanged');
 
   assert.ok((await push(c, '573001110301', 'user', 'hola')).ok);
