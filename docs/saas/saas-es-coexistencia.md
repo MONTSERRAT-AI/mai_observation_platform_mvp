@@ -284,4 +284,4 @@ Migración: una sola, aditiva, con número ≥ 1852900000000. Se vuelve a compro
 
 ## 9. Punto C (producción): condición para abrirlo
 
-Se ve después del cambio de Gallery (operador, 2026-12-20). **Condición para abrirlo:** un alta completa en coexistencia con una cuenta de Facebook **sin rol en la app** y con **su propio número**. Hoy, a quien no tiene rol, Meta le dice que la app «está en cambios». La prueba de staging del 2026-12-20 se hizo con una cuenta con rol.
+Se ve después del cambio de Gallery (operador, 2026-12-20). **Condición para abrirlo:** un alta completa en coexistencia con una cuenta de Facebook **sin rol en la app** y con **su propio número**. Antes del 2026-12-18, a quien no tenía rol Meta le decía que la app «está en cambios». El 2026-12-18, `public_profile` recibió acceso avanzado; después, una cuenta sin rol en la app pasó el inicio de sesión de Meta y la frenó su portafolio comercial, no la app (según el operador). Lo pendiente es un alta completa con una cuenta sin rol. La prueba de staging del 2026-12-20 se hizo con una cuenta con rol.
