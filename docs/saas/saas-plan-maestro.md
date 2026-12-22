@@ -8,22 +8,25 @@ Pasar el bot de n8n a código dentro de MAI (Railway), como un solo motor que at
 
 ## Estado final de este refactor
 
-MAI **todavía no es Tech Provider** cuando esto termine. El resultado debe funcionar así:
+**MAI ya es Tech Provider de Meta.** La app «MontserratAI Demos» fue aprobada como Tech Provider el 2026-12-10 (PR #185) y está en modo Live desde ese día (según el operador). La configuración de Embedded Signup v4 es `1465903522188679` (`saas-es-plan.md` §5). El 2026-12-18, `public_profile` recibió acceso avanzado. Después, una cuenta sin rol en la app pasó el inicio de sesión de Meta; la frenó su portafolio comercial, no la app (según el operador). Todavía no se ha hecho un alta completa con una cuenta sin rol (ver «Condiciones para abrir "Conectar WhatsApp" a barberías nuevas»).
 
-- Hoy: la agencia conecta el WhatsApp de un cliente pegando sus datos de Meta una sola vez, en MAI.
-- Cuando MAI sea Tech Provider: ese paso se reemplaza por un botón «Conectar WhatsApp». Nada más cambia en el motor.
+El resultado funciona así:
 
-Por eso la conexión de WhatsApp de cada cliente se guarda como una pieza aparte, con su origen (manual o conexión automática), y el motor nunca sabe de dónde salió.
+- **Conexión manual (2.4):** la agencia conecta el WhatsApp de un cliente pegando sus datos de Meta una sola vez, en MAI. Es la única vía en producción hoy, y la que usará Gallery.
+- **«Conectar WhatsApp» (Embedded Signup, saas-ES):** el dueño conecta su número solo, con un número nuevo o con el WhatsApp Business que ya usa (coexistencia). Está construido y probado en staging. En producción sigue apagado (`META_CHANNELS_ENABLED`) hasta cumplir las condiciones de apertura.
+
+Las dos vías guardan la conexión de WhatsApp de cada cliente como una pieza aparte, con su origen (`manual` o `embedded_signup`), y el motor nunca sabe de dónde salió.
 
 ## Coexistencia: requisito de diseño desde ya
 
-Cuando MAI sea Tech Provider, debe poder conectar números que hoy usan la app de WhatsApp Business, sin que el negocio pierda la app ni sus chats. No se construye en este refactor, pero el motor se diseña para recibirlo sin rehacer nada:
+MAI puede conectar números que hoy usan la app de WhatsApp Business, sin que el negocio pierda la app ni sus chats. Al principio no iba en este refactor; se construyó en la PR 3 de «Conectar WhatsApp» (#248 a #255, unidas a staging entre el 2026-12-16 y el 2026-12-20) y se probó en staging. El plan, las decisiones y la prueba están en `docs/saas/saas-es-coexistencia.md`. Cómo quedó cada requisito:
 
-- **Mensajes enviados desde el celular del negocio.** Llegan a MAI como un evento distinto. Se guardan en el Inbox como mensajes del equipo y pausan al bot en esa conversación.
-- **Historial importado** (hasta 6 meses, una sola vez, si el negocio acepta). Entra al Inbox y al CRM marcado como importado. Nunca dispara al bot, recordatorios ni seguimientos.
-- **Contactos importados** desde la app.
-- **Desconexión.** Si Meta desconecta el número, MAI deja de enviar y avisa al negocio.
-- **Tipo de conexión por cliente:** solo API o coexistencia, guardado en la pieza de conexión.
+- **Mensajes enviados desde el celular del negocio** (ecos). Se guardan en el Inbox como mensajes del equipo y pasan la conversación a una persona por el mismo camino que una respuesta del Inbox (`phone_reply`), con la vuelta automática al bot. Las ediciones y los borrados hechos en el celular se ven en el Inbox (#254), y el asistente lee el texto editado y nunca ve lo borrado (#255).
+- **Historial importado** (hasta 6 meses, una sola vez, si el negocio acepta). Entra al Inbox y al CRM marcado como importado, sin subir el chat. Nunca dispara al bot, recordatorios, automatizaciones ni Leads (#248).
+- **Contactos importados** desde la app (#248).
+- **Desconexión.** Meta la avisa por `account_update`, que no se suscribe (va a la URL general, hoy n8n). MAI la detecta con la revisión de salud de cada hora: dos fallas seguidas marcan la conexión, el dueño ve qué hacer y se abre la alerta `coexistence_disconnected` (#250).
+- **Tipo de conexión por cliente:** `connection_type` (`api_only` o `coexistence`), guardado en la pieza de conexión (#250).
+- **Velocidad:** el número en coexistencia queda en 20 mensajes por segundo. MAI envía como mucho 15 por segundo por número, en Web, Worker y Engine (#249).
 
 ## Principios
 
@@ -60,11 +63,11 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 |---|---|---|
 | 0 | Mapa de impacto y disección del bot | **Cerrada el 2026-11-28** |
 | 1 | Diseño (`docs/saas/saas-1-diseno.md`) | **Cerrada el 2026-11-28.** D1 a D12 aprobadas |
-| 2 | Cimientos. Primero el dueño único de cada conversación; después conexión manual de WhatsApp, entrada única, interruptor por cliente con puente, registro de turnos, alertas y vigía | Desplegado y apagado; Gallery sin cambios |
-| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y evaluación de escenarios | Evaluación de escenarios hecha (3.5) y las mejoras que apruebe el operador, aplicadas |
-| S | **Modo sombra con Gallery.** Empieza al cerrar la fase 3 y corre en paralelo con 4A y 5 | **Una semana** sin un problema grave: una reserva que habría salido mal, un dato inventado o una respuesta a quien no debía recibirla. Si aparece uno, se arregla y la sombra empieza de nuevo antes del cambio (operador, 2026-12-14). **Termina el viernes 18 de diciembre de 2026 a las 11:59 p. m. (hora de Colombia)** (operador, 2026-12-15) |
-| 4A | Lo que hoy vive en n8n y bloquea el cambio: envío, respuestas humanas y recordatorios desde MAI | Funciona en la barbería de prueba |
-| 5 | Pantallas de agencia: turnos del asistente, comparación de sombra, configuración del asistente | La agencia opera la barbería de prueba sin tocar código |
+| 2 | Cimientos. Primero el dueño único de cada conversación; después conexión manual de WhatsApp, entrada única, interruptor por cliente con puente, registro de turnos, alertas y vigía | Desplegado y apagado; Gallery sin cambios. **Cerrada: en producción completa con la publicación #167 (2026-12-09)** |
+| 3 | Motor: herramientas internas, configuración en capas con «Gallery v1», motor y evaluación de escenarios | Evaluación de escenarios hecha (3.5) y las mejoras que apruebe el operador, aplicadas. **Cerrada el 2026-12-14** (3.6, #204 a #211). En producción con la publicación #216: el motor corre en su propio servicio de Railway, «Engine», y en producción solo redacta en sombra |
+| S | **Modo sombra con Gallery.** Empieza al cerrar la fase 3 y corre en paralelo con 4A y 5 | **Una semana** sin un problema grave: una reserva que habría salido mal, un dato inventado o una respuesta a quien no debía recibirla. Si aparece uno, se arregla y la sombra empieza de nuevo antes del cambio (operador, 2026-12-14). **Termina el viernes 18 de diciembre de 2026 a las 11:59 p. m. (hora de Colombia)** (operador, 2026-12-15). Gallery en sombra en producción desde el 2026-12-15 a las 11:36 (según el operador). **Informe de la sombra pendiente** |
+| 4A | Lo que hoy vive en n8n y bloquea el cambio: envío, respuestas humanas y recordatorios desde MAI | Funciona en la barbería de prueba. **Construida en staging** (#223 a #232), con la parada C pasada (según el operador); falta publicarla |
+| 5 | Pantallas de agencia: turnos del asistente, comparación de sombra, configuración del asistente | La agencia opera la barbería de prueba sin tocar código. Hechas: `/sombra` (#214, en producción) y «Turnos del asistente» (#234, #235, en staging). Falta la configuración del asistente (personalización del agente) |
 | 6 | Barbería de prueba en vivo, en staging y en producción | El equipo la usa a diario sin incidentes |
 | 7 | Cambio de Gallery, **una semana estable** y retiro de n8n. La semana vuelve a empezar si hay un incidente serio. El apagado de n8n sigue su propio procedimiento (ver «Apagado de n8n» en las decisiones) | n8n cancelado |
 | 4B | Imágenes y audios. No bloquea el cambio; se enciende para Gallery después de dos semanas estables | Encendido en Gallery |
@@ -72,16 +75,38 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 
 **Camino crítico hasta el cambio de Gallery:** fases 2, 3, sombra y 4A.
 
-**Bloqueantes del cambio de Gallery (fase 7).** Sin esto, Gallery no pasa al motor:
+**Bloqueantes del cambio de Gallery (fase 7).** Sin esto, Gallery no pasa al motor. **Los cinco están resueltos en staging** (unidos el 2026-12-15); llegan a producción con la próxima publicación:
 
-- Responder a los clientes que escriben solo con BSUID, sin número de teléfono. Hoy son el 38 % de los clientes de Gallery, y el motor no les responde: el envío se rechaza con `recipient_unsupported` (3.4c). Decidido por el operador el 2026-12-11.
-- Atender los toques de los botones del recordatorio que llegan por la entrada directa como mensajes `button`. Hoy el gancho del motor los ignora (`not_customer_text`): solo atiende los que llegan por el puente de n8n. El día que la entrada de Gallery pase a MAI (C2), ningún toque se puede perder. Decidido por el operador el 2026-12-13. Los botones reales de Gallery dicen «Confirmar» y «Reprogramar» (plantilla `recordatorio_cita_final`), no «Confirmo» y «Necesito cambiarla»: la etiqueta de «cambiar» se lee de la configuración de botones del cliente, no de un texto fijo (operador, 2026-12-15).
-- Enlazar a la conexión las conversaciones del espacio de n8n. La entrada nativa solo enlazaba los hilos de su propio espacio (`inbox-channel:<id>`); los de Gallery viven en el espacio del workflow de n8n, así que después de C2 el motor no habría podido responder a ningún cliente de Gallery, con o sin teléfono (`channel_unavailable`). Hallado en el paso 0 de saas-B; va en la PR 1 de saas-B (operador, 2026-12-15).
+- ~~Responder a los clientes que escriben solo con BSUID, sin número de teléfono. Hoy son el 38 % de los clientes de Gallery, y el motor no les responde: el envío se rechaza con `recipient_unsupported` (3.4c). Decidido por el operador el 2026-12-11.~~ **Resuelto en staging, #219:** una sola regla de destinatario (`src/inboxChannels/recipient.ts`: teléfono → `to`; BSUID → `recipient`) para el motor, el Inbox y los recordatorios. Probado con mensajes grabados (no existe una cuenta real solo con BSUID para la prueba).
+- ~~Atender los toques de los botones del recordatorio que llegan por la entrada directa como mensajes `button`. Hoy el gancho del motor los ignora (`not_customer_text`): solo atiende los que llegan por el puente de n8n.~~ El día que la entrada de Gallery pase a MAI (C2), ningún toque se puede perder. Decidido por el operador el 2026-12-13. Los botones reales de Gallery dicen «Confirmar» y «Reprogramar» (plantilla `recordatorio_cita_final`), no «Confirmo» y «Necesito cambiarla»: la etiqueta de «cambiar» se lee de la configuración de botones del cliente, no de un texto fijo (operador, 2026-12-15). **Resuelto en staging, #220** (migración `1852300000000`): «Confirmar» confirma y responde el texto fijo sin modelo; «Reprogramar» llega al modelo con el contexto de la cita.
+- ~~Enlazar a la conexión las conversaciones del espacio de n8n. La entrada nativa solo enlazaba los hilos de su propio espacio (`inbox-channel:<id>`); los de Gallery viven en el espacio del workflow de n8n, así que después de C2 el motor no habría podido responder a ningún cliente de Gallery, con o sin teléfono (`channel_unavailable`).~~ Hallado en el paso 0 de saas-B (operador, 2026-12-15). **Resuelto en staging, #219.**
+- ~~Entregas simultáneas del mismo mensaje: la perdedora podía chocar con la otra clave única del enlace y responder 503 (Meta reintentaba y no se perdía nada).~~ Hallado al unir la #220. **Resuelto en staging, #221.**
+- ~~«Devolver al bot» (y «Descartar») en una conversación enlazada a una conexión solo funcionaba con el piloto del asistente antiguo; el motor no contaba, y la vuelta automática (JP-2) dejaba de devolver esos hilos.~~ Hallado en la prueba de botones de la #220 en staging. **Resuelto en staging, #222** (`src/assistant/returnToBot.ts`).
 
 **saas-B (2026-12-15), decisiones del operador:**
 - Un toque repetido de «Confirmar» no hace nada, salvo que el primer texto de confirmación haya fallado al enviarse: en ese caso se reenvía.
 - La respuesta a clientes con solo BSUID se prueba con mensajes grabados: no hay una cuenta de WhatsApp con nombre de usuario y teléfono oculto para una prueba real en staging. Meta no ofrece una herramienta que cree un remitente así, y el botón «Test» de webhooks del panel de Meta envía a la URL de la app, que hoy es el n8n de Gallery: no se usa.
 - A clientes con solo BSUID se les puede enviar cualquier mensaje, plantillas de recordatorio incluidas, salvo plantillas de autenticación (Meta, error 131062). No hay recordatorios que saltar.
+
+## Lo que sigue, en orden
+
+Cada paso empieza solo cuando el anterior terminó bien. Los pasos 2 a 5 siguen los procedimientos de `docs/saas/produccion/`.
+
+1. **Informe de la sombra.** Si hubo un problema grave (una reserva que habría salido mal, un dato inventado o una respuesta a quien no debía recibirla), se arregla y la sombra empieza de nuevo.
+2. **Publicación a producción** de todo lo que hay en staging (procedimiento 1). Hoy son las PR #218 a #257 y 10 migraciones (`1852300000000` a `1853200000000`). La lista exacta se saca otra vez el día de la publicación.
+3. **Encender Meta en producción** (procedimiento 2) y **crear la conexión de Gallery** (procedimiento 3), el mismo día y uno detrás del otro. `META_CHANNELS_ENABLED` sigue apagado en producción.
+4. **Cambio de Gallery** (procedimiento 4): el interruptor a «mai» y después «Mover entrada a MAI». Gallery cambia con la configuración publicada para la sombra: núcleo@2 + barbería@2, «Siempre tú» y la confirmación antes de agendar apagada (operador).
+5. **Una semana estable** (vuelve a empezar después de un incidente serio) y **apagado de n8n** (procedimiento 5).
+6. **Abrir «Conectar WhatsApp» a barberías nuevas**, solo con las condiciones de abajo.
+7. **Personalización del agente:** la pantalla de configuración del asistente para el dueño.
+
+## Condiciones para abrir «Conectar WhatsApp» a barberías nuevas
+
+Antes de abrir el botón en producción (el «punto C» de `saas-es-coexistencia.md` §9, que se ve después del cambio de Gallery; operador, 2026-12-20):
+
+- **Un alta completa con una cuenta de Facebook sin rol en la app y con su propio número.** Hasta ahora, todas las altas de staging se hicieron con cuentas con rol.
+- **`META_CHANNELS_ENABLED` sigue apagado en producción** hasta que esa alta funcione (y `META_SIGNUP_CONFIG_ID` sin poner). El dueño de Gallery nunca ve el botón que funciona (Juan Pablo, 2026-12-16).
+- **La pantalla de personalización del agente** para el dueño (operador).
 
 ## Cómo se prueba, en orden
 
@@ -93,16 +118,16 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 
 ## Fuera de alcance
 
-Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech Provider (va en otra sesión, lo ejecuta Santiago).
+Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech Provider se hizo en otra sesión, con Santiago, y está terminado (ver «Estado final de este refactor»).
 
 ## Hallazgos de la fase 0 que cambian el plan
 
-- **MAI no puede enviar por WhatsApp hoy.** Los tokens de envío viven en n8n. La conexión manual (token de usuario del sistema, cuenta de WhatsApp y número) es lo primero de la fase 2.
+- **MAI no puede enviar por WhatsApp hoy.** Los tokens de envío viven en n8n. La conexión manual (token de usuario del sistema, cuenta de WhatsApp y número) es lo primero de la fase 2. *Resuelto en la 2.4 (#157).*
 - **Ya existen piezas apagadas en MAI:** entrada directa de Meta, envío, coexistencia y un prototipo de motor. Se evolucionan para que quede un solo camino.
 - **Las 724 conversaciones de Gallery se identifican por el id del workflow de n8n.** El motor nuevo continúa esos mismos hilos; no se parten.
 - **La conexión de n8n se desactiva, nunca se borra:** borrarla elimina tokens y deja las conversaciones sin dueño.
 - **El modo sombra se dispara desde el registro de mensajes que n8n ya hace en MAI,** sin tocar Meta ni n8n.
-- **Faltan alertas:** un envío fallido hoy no deja rastro. Se resuelve antes del cambio de Gallery.
+- **Faltan alertas:** un envío fallido hoy no deja rastro. Se resuelve antes del cambio de Gallery. *Resuelto: alertas de la 2.7 y del motor (3.4c), y en la 4A `human_send_failed` (#225) y `reminder_failed` (#228), en staging.*
 - **La tabla de ejecuciones de MAI era el material de la repetición** (2.151 turnos). La repetición se canceló el 2026-12-13; la tabla, su guarda en CI y la copia cifrada se mantienen hasta la fase 7 (decisión del operador, 2026-12-13).
 
 ## Decisiones tomadas
@@ -110,7 +135,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Tema | Decisión |
 |---|---|
 | Dueño de la cuenta de WhatsApp | El cliente (en Gallery, Mike). MAI opera con acceso compartido. Ese es el modelo para todos. |
-| Segundo cliente antes de ser Tech Provider | Igual que Gallery: el cliente comparte su cuenta y la agencia carga la conexión a mano en MAI. |
+| Segundo cliente antes de ser Tech Provider | Igual que Gallery: el cliente comparte su cuenta y la agencia carga la conexión a mano en MAI. *MAI ya es Tech Provider; mientras «Conectar WhatsApp» siga cerrado en producción, la conexión manual es la única vía allí.* |
 | Número de la barbería de prueba | El segundo número, que es de MAI. |
 | Base de conocimiento | Se elimina (Supabase y vectores). La reemplaza una sección «Sobre el negocio y políticas» en la configuración, que se inyecta en el prompt. |
 | Sedes | El motor estándar es multisede. Con una sola sede activa, se usa sin preguntar. Con varias, «¿en qué sede?» es un paso de la conversación, temprano por defecto, y servicios, profesionales, horarios y citas se consultan para la sede elegida. |
@@ -120,9 +145,9 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Imágenes | Se guardan, se ven en el Inbox y el bot escala a una persona con un aviso breve al cliente. |
 | Audios | Se transcriben y el bot responde. El Inbox los muestra como en WhatsApp, con reproductor y el transcript debajo, si se logra sin proveedor adicional; si no, solo el transcript. El archivo se guarda en ambos casos. |
 | Otros tipos (video, documento, sticker, reacción, ubicación) | Quedan registrados en el Inbox con su tipo. El bot no responde. |
-| Botones del recordatorio | Pospuestos. La entrada no los descarta: quedan en el Inbox. |
+| Botones del recordatorio | Pospuestos. La entrada no los descarta: quedan en el Inbox. *Superada: los atiende el motor, por el puente (3.4-0, opción C) y por la entrada directa (#220).* |
 | Motivos de escalamiento | Lista cerrada más detalle libre. |
-| Imágenes y audios frente al cambio de Gallery | Se construyen con interruptor propio. Gallery cambia primero con paridad en texto; se encienden después. |
+| Imágenes y audios frente al cambio de Gallery | Se construyen con interruptor propio. Gallery cambia primero solo con texto; se encienden después. |
 | Carril de publicación | Todo este refactor pasa por staging. |
 | D1 a D12 del diseño | Aprobadas tal como las recomienda el diseño. D2 se revisa en la versión 2. |
 | Pasos en el panel de Meta que no son del trámite de Tech Provider | Los hace Juan Pablo, con la guía que se entrega en la pieza que los necesite. Los secretos se cargan directamente en Railway o en MAI, nunca en un chat. |
@@ -130,9 +155,9 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Costo de IA | Incluido en el precio de MAI, con tope de uso. |
 | Costo de Meta | Lo paga el cliente directamente a Meta, con su propio medio de pago. Desde el 2026-10-01 Meta cobra los mensajes de servicio después de 1.000 gratis por número al mes, y sin medio de pago deja de entregarlos. MAI muestra al cliente su consumo del mes y el motor responde en un solo mensaje cuando puede. Tener medio de pago en Meta es requisito de alta. |
 | Regla operativa desde hoy | Nadie activa, desactiva ni edita un workflow de n8n con disparador de WhatsApp hasta la fase 7: al desactivarse, n8n borra la suscripción de la app en Meta y corta la entrada de todos los números. |
-| Fin de la sombra y estabilidad antes de apagar n8n | La sombra termina el viernes 18 de diciembre de 2026 a las 11:59 p. m. (hora de Colombia). Después del cambio de Gallery, n8n se apaga tras **una semana estable**; si hay un incidente serio, la semana empieza de nuevo. Decidido por el operador el 2026-12-15. |
+| Fin de la sombra y estabilidad antes de apagar n8n | La sombra dura una semana y termina el viernes 18 de diciembre de 2026 a las 11:59 p. m. (hora de Colombia). Después del cambio de Gallery, n8n se apaga tras **una semana estable**; si hay un incidente serio, la semana empieza de nuevo. Decidido por el operador el 2026-12-15. |
 | Apagado de n8n | Necesita un **procedimiento propio**, escrito y aprobado antes de la fase 7: al desactivar el workflow con disparador de WhatsApp, n8n borra la suscripción de la app en Meta (`DELETE /{app}/subscriptions`) y con ella la URL general del webhook. El procedimiento tiene que dejar la entrada de MAI confirmada antes de tocar n8n. Decidido por el operador el 2026-12-15. |
-| Dónde corre el motor | En su propio servicio de Railway («engine»), con el mismo código y el mismo repo que Web y Worker. Así, si el motor se cuelga o se queda sin memoria, no se lleva consigo al vigía ni a las alertas, y escala por su cuenta. Se construye así en la pieza 3.4. Decidido el 2026-12-09. |
+| Dónde corre el motor | En su propio servicio de Railway («engine»), con el mismo código y el mismo repo que Web y Worker. Así, si el motor se cuelga o se queda sin memoria, no se lleva consigo al vigía ni a las alertas, y escala por su cuenta. Se construye así en la pieza 3.4. Decidido el 2026-12-09. Así corre en staging y en producción (en producción, según el operador). |
 | Rotación de los secretos de n8n (2.8) | No se hace. Los receptores de n8n se retiran en la fase 7 y la exposición está limitada a la cuenta de n8n y al Mac de Juan Pablo. A cambio: se borran o cifran las exportaciones locales y se revisa quién tiene acceso a n8n. El mecanismo queda construido por si hace falta. Decidido el 2026-12-09. |
 | «Sobre el negocio» de Gallery v1 (3.3) | Queda como está: concepto, lema, Instagram, sede única y «el servicio a domicilio lo coordina el equipo». Se edita desde MAI cuando exista la pantalla de configuración. Decidido el 2026-12-10. |
 | Dirección de Gallery en MAI (3.3) | La corrige Juan Pablo en MAI (hoy dice «…Chapinero. Bogotra, Colombia»). Gallery v1 sigue usando el texto del prompt de hoy (`legacy_overrides.direccion_sede`); pasar a leerla del dato es de la versión 2. Decidido el 2026-12-10. |
@@ -149,12 +174,19 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 | Alertas de envío fallido (4A) | Se disparan de verdad: `human_send_failed` en la 4A-2 para las respuestas humanas y `reminder_failed` en la 4A-4 para los recordatorios. Hoy existen en el catálogo y nadie las dispara. Decidido por el operador el 2026-12-15. |
 | Tabla `executions` después de cancelar la repetición | Se mantienen la tabla, su guarda en CI y la copia cifrada hasta la fase 7. Decidido por el operador el 2026-12-13. |
 | Orden de secciones del diseño (8.0) | Llega con núcleo@2, en la versión 2. Núcleo@1 conserva el orden de hoy, donde las capas van intercaladas, porque es la única forma de que el prompt sea idéntico. Decidido el 2026-12-10. |
+| Tech Provider | MAI es Tech Provider de Meta: «MontserratAI Demos» aprobada el 2026-12-10 (#185), en modo Live desde ese día (según el operador). Embedded Signup v4 con la configuración `1465903522188679`, solo WhatsApp Cloud API, en v4 explícita para que la coexistencia salga solo cuando el dueño la elige (`saas-es-plan.md` §5, `saas-es-coexistencia.md` §1.1). |
+| `META_CHANNELS_ENABLED` en producción | Apagado (y `META_SIGNUP_CONFIG_ID` sin poner) hasta abrir «Conectar WhatsApp» a barberías nuevas. El dueño de Gallery nunca ve el botón que funciona. Decidido por Juan Pablo el 2026-12-16. |
+| Procedimientos 2 y 3 | Encender Meta en producción y crear la conexión de Gallery se hacen el mismo día, uno detrás del otro. Decidido por Juan Pablo el 2026-12-16. |
+| Configuración de Gallery en el cambio | La misma publicada para la sombra: núcleo@2 + barbería@2, «Siempre tú», confirmación antes de agendar apagada (operador). |
+| Abrir «Conectar WhatsApp» en producción (punto C) | Se ve después del cambio de Gallery. Condición: un alta completa con una cuenta de Facebook sin rol en la app y con su propio número (operador, 2026-12-20). También hace falta la pantalla de personalización del agente para el dueño (operador). |
+| «Conectar WhatsApp»: números ya registrados y desvío no confirmado | Un número ya registrado en Cloud API se rechaza («requiere atención» y alerta). Si Meta no confirma el desvío, se desuscribe la app de la cuenta del cliente nuevo (nunca la de Gallery). No se suscribe `account_update`. Decidido por el operador el 2026-12-11 (`saas-es-plan.md` §5). |
+| Coexistencia: condiciones | Se acepta solo si el dueño la eligió, Meta terminó con el evento de la app, el número está en la app y en Cloud API, y ninguna otra app está suscrita a la cuenta. Si Meta rechaza la suscripción con desvío, el alta se detiene. La desconexión se declara tras dos revisiones fallidas seguidas. Decidido por el operador el 2026-12-16 (`saas-es-coexistencia.md` §7). |
 
 ## Decisiones abiertas
 
 
 - Cuánto historial de ejecuciones de n8n se conserva después del retiro.
-- Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.
+- ~~Modo de la app de Meta y su nivel de acceso: bloquea al segundo cliente, no a Gallery. Va en la sesión de Tech Provider.~~ La app está en modo Live desde el 2026-12-10 y `public_profile` tiene acceso avanzado desde el 2026-12-18; desde entonces una cuenta sin rol pasa el inicio de sesión (según el operador). Lo que queda abierto es la condición del punto C: un alta completa con una cuenta sin rol en la app.
 - Los 6 medios de pago de Gallery en MAI: se confirman antes de la versión 2.
 - ~~A quién le llegan las alertas~~: decidido en la 2.7, una tabla de destinatarios (`ops_alert_recipients`) que el equipo de MAI edita en «Alertas», con cada cambio auditado. Alcance «equipo de MAI» (recibe todas) o un cliente (solo las de ese cliente; listo, sin pantalla para el dueño todavía). Cada entorno tiene su propia lista: `staging:refresh` borra la copiada de producción.
 
@@ -236,6 +268,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - El cliente de prueba de MAI tiene su propia configuración y sus propios datos de negocio, todos ficticios (decisión del operador, 2026-12-11): `src/agentProfile/testClientV1.ts` y `npm run saas:engine-test-client`, que solo corre en staging y solo para ese cliente.
   - Lo que el servicio «Engine» necesita para enviar: las variables base de Meta (`META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_VERSION`) y `ENCRYPTION_KEY`, más las dos listas de staging. Sin las de Meta, todo turno queda en borrador.
   - Enviar a clientes que escriben solo con BSUID queda como bloqueante del cambio de Gallery (ver «Fases»); hoy se rechaza con `recipient_unsupported`.
+- 2026-12-11: «Conectar WhatsApp» (Embedded Signup v4), PR 1 (#195, el botón para el Dueño, apagado por defecto) y PR 2 (#198, migración `1852200000000`) en staging. El orden del alta lo garantiza MAI y no Meta: la app se suscribe con el desvío a la cuenta, la ruta se lee de vuelta y solo entonces se registra el número. Plan y decisiones en `docs/saas/saas-es-plan.md`.
 - 2026-12-13: cambio de plan del líder de producto. Se cancela la repetición contra n8n. Del plan de la repetición no se construyó nada: no hubo copia nueva, ni base `mai_replay`, ni publicación. La 3.5 pasa a ser la evaluación de escenarios con juez (ver «Decisiones tomadas»). Dato que queda de ese análisis, contado en producción en solo lectura: el bot de n8n no calcula «primer contacto» ni «tiempo de silencio». Saluda solo cuando el mensaje del cliente es solo un saludo, y en el primer mensaje de un lead de anuncio.
 - 2026-12-13: **3.5 cerrada.** Dos corridas de las 72 conversaciones (2,05 USD de 10, veredictos estables en 70 de 72). Problemas que se repiten: pasa a una persona sin avisar, no se presenta, pierde el «sí» que llega en una ráfaga, escala el regateo, pregunta el barbero antes de decir que la hora no se puede y tutea a quien escribe de usted. El informe es la base de la 3.6.
 - Pieza 3.6, PR 1 (arreglos del motor, sin cambio de prompt), a staging, sin migración:
@@ -264,9 +297,38 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
   - #210: cancelar es una regla del motor (`src/engine/cancelGuard.ts`). Solo se cancela si el mensaje anterior del bot pidió confirmar esa cita concreta y el cliente respondió que sí; si no, el motor rechaza la cancelación y le da al bot la pregunta.
   - #211 (núcleo@2): lo que no está en las herramientas, en los datos del negocio ni en «Sobre el negocio» nunca se afirma; con la confirmación apagada, se agenda sin «¿la reservo?»; «me da igual» del barbero es aceptar el disponible; «pasado mañana» se toma del calendario y se pregunta solo con duda real; no se repite una pregunta ya respondida.
   - Corrida de los 8 escenarios afectados con sus tres personajes: 21 de 24 aprobadas (antes 15 de 24). E10:P2 y E12:P7 arreglados. Gasto total de la evaluación: unos 7,05 de 10 USD; la base `mai_eval` se borró.
+  - La evaluación completa pasó de 31 % (núcleo@1) a 66 % (núcleo@2) y a 88 % (núcleo@2, tras la #209); la última ronda, 21 de 24 (según el operador).
+- 2026-12-14: publicación #216 a producción (staging@a0e5584, main 8238523): #168 a #215, con 6 migraciones (`1851700000000` a `1852200000000`). Llegan a producción la fase 3, el motor (sin poder atender a ningún cliente), «Conectar WhatsApp» apagado y el modo sombra. Todos los clientes siguen en n8n.
+- 2026-12-15: Gallery en «sombra» en producción desde las 11:36, en el servicio «Engine» (según el operador). n8n responde y el motor solo redacta.
+- 2026-12-15: saas-B, los bloqueantes del cambio de Gallery, en staging. #218 (documentación), #219 (clientes solo con BSUID y enlace de los hilos del espacio de n8n), #220 (botones del recordatorio por la entrada directa, migración `1852300000000`), #221 (entregas simultáneas sin 503) y #222 («Devolver al bot» con el motor). Ver «Bloqueantes».
 - 2026-12-15: plan de la 4A aprobado (respuestas humanas y recordatorios sin n8n), con las cinco decisiones y las alertas de envío fallido. Orden: 4A-1 → 4A-2 → 4A-3 → 4A-4; la parada C, al final. PR #223 (4A-1, solo pruebas): pruebas de contrato de las dos peticiones que MAI le manda hoy a n8n, para que la 4A-2 y la 4A-4 no cambien lo que reciben los clientes en n8n.
-- 2026-12-16: procedimientos de producción en `docs/saas/produccion/` (solo documentación): publicación después de la sombra, encender Meta, conexión de Gallery, cambio de Gallery y apagado de n8n, cada uno con quién, comprobaciones, vuelta atrás y duración. La documentación de Meta no dice si los desvíos por número o por cuenta sobreviven al borrado de la suscripción general de la app: el procedimiento 5 lo prueba primero con una app desechable y pasa la URL general a MAI antes de desactivar nada en n8n. Lista de piezas que faltan antes del cambio en `produccion/README.md`.
-- 2026-12-16: Juan Pablo aprueba las cuatro piezas de los procedimientos 3 y 4, una PR por pieza: «Hilos de n8n» (#239, migración `1852700000000`), «Desactivar conexión» (#240), «mai» en producción solo para `MAI_ENGINE_LIVE_CLIENT_IDS` (#242) y «Mover / Devolver / Restaurar entrada» (#241). Los procedimientos 2 y 3 se hacen el mismo día, seguidos. `META_CHANNELS_ENABLED` no se enciende en producción hasta lanzar la ES. El orden del procedimiento 5 está aprobado.
+- 2026-12-15: la 4A en staging. Respuestas humanas y recordatorios salen desde MAI, sin n8n, para los clientes en «mai»; en n8n o en «sombra» todo queda como antes.
+  - #225 (4A-2): las respuestas del Inbox siguen al interruptor, con una sola regla (`src/inboxChannels/replyRoute.ts`), enlace al enviar, ventana de 24 h y alerta `human_send_failed`.
+  - #226 (4A-3, migración `1852400000000`): las automatizaciones leen las plantillas por la conexión de WhatsApp, con la de Integraciones (WA-1) de respaldo y la comprobación de la WABA.
+  - #228 (4A-4, migración `1852500000000`): los recordatorios salen directo a Meta, con el mismo mensaje que arma n8n («3:30 p.m.» en la zona de la sede) y la alerta `reminder_failed`. #230: solo necesitan la configuración base de Meta.
+  - #229 y #232: en staging, la respuesta del Inbox y la lectura del catálogo pasan por la puerta de la conexión, solo hacia los números y el cliente permitidos.
+  - #227 y #233: documentación (fin de la sombra, semana estable, apagado de n8n; deuda de la fase 5).
+  - Parada C de la 4A pasada en staging con el cliente de prueba (según el operador): recordatorio directo, toque por la entrada directa y respuestas humanas directas.
+- 2026-12-15: saas-C1 en staging (#231, sin migración): crear un negocio sin n8n. Recibe un borrador del motor en núcleo@2 + barbería@2, «tú», con la confirmación apagada: el estándar para negocios nuevos. Plan en `docs/saas/saas-c1-plan.md`.
+- 2026-12-16: «Turnos del asistente» en staging (#234 y el arreglo #235): el registro de turnos del motor para el equipo de MAI, con enlaces desde las alertas y el Inbox y el costo del motor en «Costos de IA» (el de la sombra, solo en la vista de agencia).
+- 2026-12-16: procedimientos de producción en `docs/saas/produccion/` (#236, solo documentación): publicación después de la sombra, encender Meta, conexión de Gallery, cambio de Gallery y apagado de n8n, cada uno con quién, comprobaciones, vuelta atrás y duración. La documentación de Meta no dice si los desvíos por número o por cuenta sobreviven al borrado de la suscripción general de la app: el procedimiento 5 lo prueba primero con una app desechable y pasa la URL general a MAI antes de desactivar nada en n8n. Lista de piezas que faltan antes del cambio en `produccion/README.md`.
+- 2026-12-16: Juan Pablo aprueba las cuatro piezas de los procedimientos 3 y 4, una PR por pieza: «Hilos de n8n» (#239, migración `1852700000000`), «Desactivar conexión» (#240), «mai» en producción solo para `MAI_ENGINE_LIVE_CLIENT_IDS` (#242) y «Mover / Devolver / Restaurar entrada» (#241). Los procedimientos 2 y 3 se hacen el mismo día, seguidos. `META_CHANNELS_ENABLED` no se enciende en producción hasta lanzar la ES. El orden del procedimiento 5 está aprobado (#243).
+- 2026-12-16: las cuatro piezas, unidas a staging: #239, #240, #241 y #242. Después, #245: «Restaurar entrada» siempre reescribe la dirección propia de MAI y la lee de vuelta, para poder probarla en staging sin que la entrada salga de MAI. En staging no se usa «Devolver entrada a n8n»: mandaría el número a la URL general de la app, que es el n8n de Gallery en producción.
+- 2026-12-16: «Conectar WhatsApp» probado en staging.
+  - Con el sandbox: las dos incógnitas de Meta quedaron resueltas (el token del alta es `SYSTEM_USER` y no caduca; el desvío de la cuenta quedó confirmado), pero la prueba de envío falló porque el alta dejó omitir el método de pago (`saas-es-plan.md` §9).
+  - Arreglos: #237 (capacidad de envío leída de Meta y aviso de método de pago, migración `1852600000000`), #238 (aviso del método de pago antes de abrir la ventana de Meta), #244 (staging anota los ids cuando frena un alta).
+  - Con un número real, «MAI Piloto»: #246 (la cuenta oficial de Meta no es un cliente; «Conectada» exige la prueba de envío confirmada y un mensaje de una persona real; textos del dueño según quién responde; migración `1852800000000`) y #247 (pedir «hola» antes de una prueba de envío que no puede llegar). «MAI Piloto» quedó «Conectada», con la prueba de envío confirmada, el 2026-12-16 a las 23:18 UTC (según el operador).
+- 2026-12-16: coexistencia, punto A aprobado por el operador. #248 (recibir historial, ecos y contactos según las reglas, migración `1852900000000`), #249 (máximo 15 envíos por segundo por número, migración `1853000000000`), #250 (el alta en coexistencia y su salud, migración `1853100000000`) y #251 (la página del dueño) en staging.
+- 2026-12-18: termina la sombra a las 11:59 p. m. (hora de Colombia). El informe está pendiente. Ese día `public_profile` recibió acceso avanzado en la app de Meta. Después, una cuenta sin rol en la app pasó el inicio de sesión y la frenó su portafolio comercial, no la app (según el operador).
+- 2026-12-20: prueba de coexistencia de punta a punta en staging, con el número del operador (según el operador) y una cuenta con rol en la app. Arreglos de la prueba:
+  - #253: el Worker procesa los eventos de coexistencia con la configuración base de Meta (antes exigía la configuración del alta, que el Worker no tiene, y el historial se quedaba sin procesar);
+  - #254 (migración `1853200000000`): las ediciones y los borrados hechos en WhatsApp se ven en el Inbox, y ninguno se pierde en silencio;
+  - #255: el asistente lee el texto editado y nunca ve los mensajes borrados (también el `/context` de n8n);
+  - #256: textos del alta (Meta conectó pero no entregó el código; los chats de grupo no pasan a MAI).
+  
+  Después, la línea de prueba se limpió de staging con `npm run saas:coex-test-cleanup` (#252): 18.589 filas (según el operador). Decisión: el punto C (producción) se ve después del cambio de Gallery (`saas-es-coexistencia.md` §9).
+- 2026-12-20: #257: la alerta del vigía `app_subscription_changed` guarda las huellas de antes y después de la dirección y de los campos, nunca la dirección misma.
+- 2026-12-21: plan maestro puesto al día. En staging y no en main: #218 a #257, con 10 migraciones (`1852300000000` a `1853200000000`). **Siguiente:** el informe de la sombra (ver «Lo que sigue, en orden»).
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
@@ -286,7 +348,7 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 - **Durante el puente:**
   - `afterInboundRegistered` devuelve `reminderTap` cuando el texto registrado es un toque que `/confirm` dejó al motor. El motor lo confirma y responde con esas reglas.
   - Devuelve `answered_by_n8n` cuando n8n ya confirmó y contestó ese «Confirmo». Pasa si `/confirm` no pudo leer el interruptor y confirmó como siempre (lo que pide la salvaguarda), o si el interruptor cambió entre las dos llamadas. **El motor no responde ese texto.** El siguiente mensaje del cliente sí le llega normal.
-- **Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`). Desde el 2026-12-13 es bloqueante del cambio de Gallery (ver «Fases»).
+- ~~**Después de C2:** el gancho debe atender los mensajes `button` de la entrada directa con las mismas reglas. Hoy los ignora (`not_customer_text`). Desde el 2026-12-13 es bloqueante del cambio de Gallery (ver «Fases»).~~ Hecho en staging en la #220.
 - **«Necesito cambiarla» o un «Confirmo» rechazado que entran por n8n** llegan como texto plano, sin el contexto de la cita. **Decisión del operador (2026-12-10):** el motor arma ese contexto en la 3.4, con las citas activas del contacto.
 - **La prueba dorada** de los botones hoy compara con lo que produjo n8n. Con el motor, MAI produce los textos: repetir la comparación sobre los turnos del motor.
 - **La nota interna** (persona atendiendo) va en la **franja de citas del Inbox**, como el evento de confirmación con su motivo (decisión del operador, 2026-12-10). Las notas internas de verdad quedan para la fase 5.
@@ -339,14 +401,14 @@ Clínicas, Instagram, e-commerce, editor visual de flujos y el trámite de Tech 
 **Antes de mover cualquier número a la entrada nativa (C2):**
 - **Paso de operador, antes del cambio de Gallery:** crear en producción la conexión del número de Gallery en MAI, con el token de «MAI Motor» (operador, 2026-12-15). Hoy Gallery no tiene conexión en MAI en producción: sin ella, la entrada nativa no reconoce el número y el motor no tiene con qué enviar. Crearla no cambia nada mientras Meta siga enviando a n8n: la entrada nativa solo actúa cuando el número se desvía a MAI.
   - **Orden:** esa conexión se crea solo después de que la 4A-2 esté en producción (operador, 2026-12-15). Antes de la 4A-2, el Inbox envía directo a toda conversación enlazada a una conexión aunque el cliente siga en n8n, porque `sendActions` no lee el interruptor; con la conexión creada, las respuestas humanas de Gallery dejarían de pasar por n8n sin que nadie lo decida.
-- La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos).
+- La conexión de Gallery debe tener `thread_namespace` = id del workflow de n8n, para que la entrada nativa escriba en los mismos hilos (sin eso abriría hilos nuevos). *El equipo de MAI lo pone desde la página con «Hilos de n8n» (#239, en staging); se hace en el procedimiento 3.*
 - El workflow de Gallery en n8n tiene una rama para el número de prueba de MAI. Con el desvío D ya no le llega nada desde ese número; si se quita D, vuelve a escribir en los datos de Gallery.
 - Los contadores de la entrada nativa viven en memoria y en los logs. Desde la 2.7 los mensajes para números desconocidos también se cuentan en `ops_alerts`; las demás señales siguen solo en logs.
 - Opcional: un índice único de wamid por tenant como segunda barrera contra registro doble (necesita migración).
-- El botón «Mover entrada a MAI» (C2) debe, igual que `scripts/saas/test-number-override.sh` desde la 2.7, guardar en la conexión `webhook_route = 'phone_override'` y `webhook_override_set_at` cuando Meta confirme el desvío, y volver a `'app'` con la fecha vacía al quitarlo. Si no, el vigía ve un desvío que MAI no registró y abre «cambió la entrada».
+- El botón «Mover entrada a MAI» (C2) debe, igual que `scripts/saas/test-number-override.sh` desde la 2.7, guardar en la conexión `webhook_route = 'phone_override'` y `webhook_override_set_at` cuando Meta confirme el desvío, y volver a `'app'` con la fecha vacía al quitarlo. Si no, el vigía ve un desvío que MAI no registró y abre «cambió la entrada». *Hecho en staging en la #241 (y la #245 para «Restaurar entrada»).*
 
 **Para cuando MAI sea Tech Provider:**
-- Reconstruir Embedded Signup (se retiró en ux-1 el 2026-11-24), llamando a la función de guardado compartida de la 2.4.
+- ~~Reconstruir Embedded Signup (se retiró en ux-1 el 2026-11-24), llamando a la función de guardado compartida de la 2.4.~~ Hecho en staging: #195 y #198, más los arreglos #237, #238, #244, #246, #247 y #256, y la coexistencia (#248 a #255).
 
 **Versión 2:**
 - Un mensaje simple en un chat ya vinculado no guarda el nombre de usuario de WhatsApp ni el origen.
