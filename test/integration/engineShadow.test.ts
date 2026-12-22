@@ -300,3 +300,27 @@ test('production isolation: a shadow-listed client never gets a live turn taken;
   assert.deepEqual(r2.ok && r2.assistant.engine, { triggered: false, reason: 'not_on_mai' });
   assert.equal((await turnsOf(other)).length, 0);
 });
+
+test('late: shadow uses the published grace, offers two openings and never sends or changes the appointment', async () => {
+  const c = await setup();
+  const env = production([c.s.clientId]);
+  const { applyShadowConfig } = await import('../../src/saas/shadowConfig.js');
+  await applyShadowConfig(c.s.clientId, env);
+  await book(c, '10:00');
+  await register(c, 'Voy tarde, ¿todavía puedo ir?');
+  const at = new Date(day(c, 0) + 'T10:03:00-05:00');
+  await query('UPDATE agent_turns SET first_inbound_at=$2,last_inbound_at=$2,due_at=$2 WHERE tenant_id=$1', [c.s.tenantId, at]);
+  const before = await tenantSnapshot(c.s.tenantId);
+  const model = new ScriptedModel([]);
+  const sender = recordingSender();
+  const clock = new ManualClock(at);
+  await runDue(prodRuntime(env, model, clock, sender), clock);
+  const [turn] = await turnsOf(c);
+  assert.equal(turn.status, 'drafted');
+  const steps = await stepsOf(turn.id);
+  assert.equal(steps.find(s => s.name === 'late_offer')?.payload.starts.length, 2);
+  assert.match(steps.find(s => s.name === 'draft')?.payload.text, /10:10/);
+  assert.equal(model.requests.length, 0);
+  assert.equal(sender.sent.length, 0);
+  assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
+});

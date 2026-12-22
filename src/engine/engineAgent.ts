@@ -15,6 +15,7 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
+import { lateArrival } from './lateArrival.js';
 import { promisesHandoff } from './handoffPromise.js';
 import { ENGINE_RULES } from './rules.js';
 import { runEngineTool, senderIdentity, type EngineToolContext } from './tools.js';
@@ -224,10 +225,10 @@ async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversatio
  * saas-3.6 — the cancel rule's «previous message»: the newest message before the customer's current
  * one (its first text), when the bot sent it; null when it was a person's, or there is none.
  */
-async function previousBotText(turn: ClaimedTurn, conversationId: string, firstCurrentId: string): Promise<string | null> {
-  const r = await query<{ sender: string; text: string | null }>(
+async function previousBotMessage(turn: ClaimedTurn, conversationId: string, firstCurrentId: string) {
+  const r = await query<{ id: string; sender: string; text: string | null }>(
     // saas-ES: a team message edited from the WhatsApp Business app reads as its latest text; a deleted one is skipped.
-    `SELECT sender, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
+    `SELECT id, sender, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
       WHERE tenant_id = $1 AND conversation_id = $2
         AND ((sender = 'bot' AND status IN ('received', 'sent')) OR (sender = 'human_agent' AND status = 'sent'))
         AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> '' AND NOT ${deletedOnWhatsappSql('handoff_messages')}
@@ -235,7 +236,7 @@ async function previousBotText(turn: ClaimedTurn, conversationId: string, firstC
       ORDER BY created_at DESC, id DESC LIMIT 1`,
     [turn.tenantId, conversationId, firstCurrentId]);
   const row = r.rows[0];
-  return row && row.sender === 'bot' ? row.text : null;
+  return row && row.sender === 'bot' ? row : null;
 }
 
 const errMessage = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
@@ -356,15 +357,25 @@ export class EngineAgent implements TurnAgent {
     }
     const versions: TurnVersions = { core: assembled.coreVersion, pack: assembled.packVersion, configVersionId: assembled.configVersionId ?? undefined, promptHash: assembled.promptHash };
 
+    const previous = await previousBotMessage(turn, conversation.id, currentMessageIds[0]);
     const toolCtx: EngineToolContext = {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
       cancelCheck: {
-        previousBotText: await previousBotText(turn, conversation.id, currentMessageIds[0]),
+        previousBotText: previous?.text ?? null,
         currentText, today: localIsoWithOffset(ctx.now(), business.timeZone).slice(0, 10),
       },
     };
+    if (!replaced && profile.coreVersion === 'core@2') {
+      const start = ctx.now();
+      const late = await lateArrival(ctx, toolCtx, currentText, assembled.lateGraceMinutes, previous,
+        () => activeAppointments(scope, conversation.ref));
+      if (late) {
+        toolsMs += ctx.now().getTime() - start.getTime();
+        return { ...late, contextMessageIds, versions, timings: timings() };
+      }
+    }
     const provider = this.o.provider;
     const tariff = modelTariff(provider.model);
     const input: ModelItem[] = [{ role: 'user', content: assembled.user }];

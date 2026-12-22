@@ -977,10 +977,10 @@ export interface RescheduleInput {
   /** REQUIRED: the appointment must belong to this client, else not-found. */
   scopeClientId: string;
   now?: Date;
-  /** Optional optimistic check (agenda UI): the time and professional the operator SAW.
+  /** Optional optimistic check for the agenda and the engine. A proposal can also pin the version.
    *  If the appointment moved meanwhile, nothing is written ('stale'). Checked under the
    *  row lock, so it cannot race with another reschedule. */
-  expected?: { startAt: Date; staffId: string } | null;
+  expected?: { startAt: Date; staffId: string; version?: number } | null;
 }
 
 /** Reschedule keeps the SAME appointment id, revalidates availability for the new
@@ -1002,7 +1002,8 @@ export async function rescheduleAppointment(input: RescheduleInput): Promise<Boo
       if (TERMINAL.includes(current.status)) return { kind: 'invalid' as const, from: current.status };
       if (
         input.expected &&
-        (new Date(current.start_at).getTime() !== input.expected.startAt.getTime() || current.staff_id !== input.expected.staffId)
+        (new Date(current.start_at).getTime() !== input.expected.startAt.getTime() || current.staff_id !== input.expected.staffId ||
+          (input.expected.version !== undefined && current.version !== input.expected.version))
       ) {
         return { kind: 'stale' as const };
       }
