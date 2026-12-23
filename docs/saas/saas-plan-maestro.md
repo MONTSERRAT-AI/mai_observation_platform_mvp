@@ -334,6 +334,8 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 
 - 2026-12-23: confirmación antes de cancelar (#210). El motor y la sombra interpretan las horas de 12 y 24 horas como la agenda. Si la hora es inválida, hay cero o varias citas activas para ese día y hora, o la pregunta previa indica otra hora, se rechaza la cancelación. Sigue siendo obligatorio el sí del cliente a la pregunta del bot sobre esa cita. Sin migración. Pendiente de verificar en staging.
 
+- 2026-12-23: simulación de agenda en sombra. El motor consulta la disponibilidad y devuelve al modelo el resultado previsto al reservar, mover o cancelar. Mantiene la confirmación obligatoria para cancelar. «Ver mis citas» refleja los cambios simulados solo durante ese turno. Al pasar a una persona, el borrador termina con el aviso configurado. El informe conserva los intentos en los pasos y solo cuenta como acciones los que tuvieron éxito. Sin envíos, cambios de agenda, cambios de responsable ni migraciones. Pendiente de contrastar los nuevos borradores con la atención real antes de decidir el cambio de motor.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).

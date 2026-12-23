@@ -7,7 +7,7 @@ import { BOT_VALUE } from '../scheduling/botValues.js';
 import { dialingRegionForTimezone, normalizeE164 } from '../scheduling/phone.js';
 import { parseClockTime } from '../scheduling/timezone.js';
 import { buildAlternatives, offGridHint } from '../tools/lib/bookingAlternatives.js';
-import { DEFAULT_LABEL_LOCALE, localClock24 } from '../tools/lib/localTime.js';
+import { DEFAULT_LABEL_LOCALE, localClock24, localDay } from '../tools/lib/localTime.js';
 import { toolError, toolOk, type ToolOutcome, type ToolScope } from '../tools/outcome.js';
 import { projectAppointment, resolveOwnedSite, slotRefusal, staffNameMap } from '../tools/scheduling/common.js';
 import { resolveServiceParam, resolveStaffParam, resolveStartParam } from '../tools/scheduling/params.js';
@@ -92,8 +92,9 @@ export class ShadowAgenda {
     return this.place(site.id, start.value, staff.value, service.value, catalog.name, name, null);
   }
 
-  async change(cancel: boolean, args: Args, listed: ToolOutcome): Promise<ToolOutcome> {
+  async change(action: 'cancel' | 'move', args: Args, listed: ToolOutcome): Promise<ToolOutcome> {
     if (!listed.ok) return listed;
+    const cancel = action === 'cancel';
     const day = field(args, cancel ? 'dia' : 'dia_actual');
     const time = parseClockTime(field(args, cancel ? 'hora' : 'hora_actual'));
     if (!day || !time || !Array.isArray(listed.body.appointments)) return invalid();
@@ -107,6 +108,7 @@ export class ShadowAgenda {
     const owned = await resolveOwnedSite(this.scope, a.site_id, { requireActive: !cancel });
     if (!owned.ok) return owned;
     const tz = owned.site.timezone;
+    if (localDay(a.start_at, tz) !== day || localClock24(a.start_at, tz) !== time) return missing();
     const name = match.contact?.name ?? null;
     if (cancel) {
       return this.remember({ ...a, status: 'cancelled', version: a.version + 1, updated_at: this.now() }, tz, name);

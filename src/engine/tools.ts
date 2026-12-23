@@ -308,8 +308,8 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
         }
         let preview: ToolOutcome | undefined;
         if (name === 'agendar_cita') preview = await agenda.create(ctx.siteId, ctx.lastWamid, args);
-        if (name === 'reprogramar_cita') preview = await agenda.change(false, args, await activeList(ctx));
-        if (name === 'cancelar_cita' && listed) preview = await agenda.change(true, args, listed);
+        if (name === 'reprogramar_cita') preview = await agenda.change('move', args, await activeList(ctx));
+        if (name === 'cancelar_cita' && listed) preview = await agenda.change('cancel', args, listed);
         if (preview) return { output: JSON.stringify(preview.body), ok: preview.ok,
           errorCode: preview.ok ? null : errorCodeOf(preview.body), simulated: true, escalated: false };
       }

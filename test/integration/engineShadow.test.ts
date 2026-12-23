@@ -11,6 +11,7 @@ import { engineClientIds, engineShadowClientIds } from '../../src/assistant/mode
 import { enqueueInbound } from '../../src/engine/queue.js';
 import { ManualClock } from '../../src/engine/clock.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
+import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
 import { EngineAgent } from '../../src/engine/engineAgent.js';
 import { engineEscalationMailer } from '../../src/engine/escalate.js';
 import { ModelCallError, type ModelProvider, type ModelRequest, type ModelResponse } from '../../src/engine/provider.js';
@@ -133,7 +134,7 @@ async function tenantSnapshot(tenantId: string): Promise<Record<string, string>>
 }
 
 const turnsOf = async (c: ToolCtx) => (await query<Record<string, any>>(`SELECT * FROM agent_turns WHERE tenant_id = $1 ORDER BY created_at`, [c.s.tenantId])).rows;
-const stepsOf = async (id: string) => (await query<Record<string, any>>(`SELECT * FROM agent_turn_steps WHERE turn_id = $1 ORDER BY seq`, [id])).rows;
+const stepsOf = async (id: string) => (await query<ShadowStep & Record<string, any>>(`SELECT * FROM agent_turn_steps WHERE turn_id = $1 ORDER BY seq`, [id])).rows;
 
 async function book(c: ToolCtx, time: string): Promise<string> {
   const r = await createAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, {
@@ -194,7 +195,6 @@ test('a shadow turn tries every write and changes nothing: no appointment, conta
       { name: 'cancelar_cita', args: { dia: day(c, 0), hora: '12:00', motivo: 'viaje' } },
       { name: 'escalar_a_humano', args: { reason_code: 'special_request', detail: 'prueba' } },
     ] },
-
   ]);
   await runDue(prodRuntime(env, model, clock, sender), clock);
 
@@ -434,6 +434,16 @@ test('shadow: a validated booking is visible to the model, scoped to one turn an
   assert.deepEqual(next.outputs[0].appointments, []);
 });
 
+test('shadow: reusing a message for a different time produces a conflict and just one report action', async () => {
+  const c = await setup();
+  const { outputs, steps } = await preview(c, [
+    { calls: [booking(c), booking(c, '12:00'), list] }, { text: 'La cita sigue a las once.' },
+  ]);
+  assert.equal(outputs[1].error.code, 'conflict_idempotency');
+  assert.deepEqual(outputs[2].appointments.map((a: { time: string }) => a.time), ['11:00']);
+  assert.deepEqual(engineSide(steps).actions.map(a => a.kind), ['book']);
+});
+
 test('shadow: occupied, off-grid, invalid professional and missing name never produce a booking', async () => {
   const c = await setup();
   const id = await book(c, '10:00');
@@ -444,6 +454,7 @@ test('shadow: occupied, off-grid, invalid professional and missing name never pr
     { text: '¿Te sirve otro horario?' },
   ]);
   assert.deepEqual(outputs.slice(0, 4).map(o => o.error.code), ['unavailable', 'unavailable', 'staff_not_found', 'invalid_body']);
+  assert.deepEqual(engineSide(steps).actions, []);
   assert.equal(outputs[0].alternatives.after.time, '11:00');
   assert.equal(outputs[1].alternatives.on_grid, false);
   assert.deepEqual(outputs[4].appointments.map((a: { id: string }) => a.id), [id]);
@@ -489,6 +500,7 @@ test('shadow: a requested handoff ends the turn before more calls and drafts the
   const { steps, rounds } = await preview(c, [
     { calls: [{ name: 'escalar_a_humano', args: { reason_code: 'persona_solicitada' } }, booking(c)] },
   ], 'Quiero hablar con una persona');
+  assert.deepEqual(engineSide(steps).actions.map(a => a.kind), ['escalate']);
   assert.equal(rounds, 1);
   assert.equal(steps.find(s => s.name === 'agendar_cita'), undefined);
   assert.equal(steps.find(s => s.name === 'escalar_a_humano')?.payload.simulated, true);
