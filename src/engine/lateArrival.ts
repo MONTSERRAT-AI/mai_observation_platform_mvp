@@ -87,6 +87,7 @@ export async function lateArrival(ctx: TurnContext, tools: EngineToolContext, te
     const result = await runEngineTool(tools, 'escalar_a_humano', args);
     await ctx.step({ kind: 'tool_call', name: 'escalar_a_humano', startedAt, ok: result.ok,
       errorCode: result.errorCode, payload: { arguments: args, simulated: result.simulated } });
+    if (result.shadowNotice !== undefined) return reply(result.shadowNotice);
     if (result.escalated) return { kind: 'no_reply', escalated: true };
     return reply(result.simulated ? 'El equipo te ayudará con la llegada. No he cambiado tu cita.'
       : 'No pude pasar tu solicitud al equipo. Contacta directamente a la barbería para revisar la cita.');

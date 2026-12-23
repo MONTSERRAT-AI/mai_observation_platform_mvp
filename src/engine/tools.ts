@@ -21,6 +21,8 @@ import {
   type ToolOutcome,
   type ToolScope,
 } from '../tools/index.js';
+import type { ShadowAgenda } from './shadowAgenda.js';
+import { resolveHandoffNotice, handoffNoticeContext } from './handoffNotice.js';
 import { escalateConversation } from './escalate.js';
 import { cancelGuard, confirmationRequiredBody, type GuardAppointment } from './cancelGuard.js';
 import type { EscalationMailer } from '../tools/handoff/escalationAlert.js';
@@ -60,6 +62,8 @@ export interface EngineToolContext {
   /** The wamid of the turn's newest customer text (agendar_cita's idempotency key, qualify's message_ref). */
   lastWamid: string | null;
   writes: 'execute' | 'simulate';
+  /** Present only on a shadow turn. Other drafts keep their existing fail-safe output. */
+  shadowAgenda?: ShadowAgenda;
   checkpoint(): Promise<void>;
   sendEmail: EscalationMailer;
   /**
@@ -77,6 +81,7 @@ export interface ToolRunResult {
   simulated: boolean;
   /** escalar_a_humano moved the conversation bot → pending. */
   escalated: boolean;
+  shadowNotice?: string;
 }
 
 interface ToolDef {
@@ -117,6 +122,11 @@ export function dayBound(day: string | undefined, clock: 'T00:00:00' | 'T23:59:5
 }
 
 const scopeOf = (ctx: EngineToolContext): ToolScope => ({ tenantId: ctx.tenantId, clientId: ctx.clientId, workflowRef: ctx.workflowRef, botValue: BOT_VALUE });
+
+async function activeList(ctx: EngineToolContext): Promise<ToolOutcome> {
+  const real = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
+  return ctx.shadowAgenda?.active(real) ?? real;
+}
 
 const TOOLS: Record<ToolName, ToolDef> = {
   buscar_cliente: {
@@ -162,7 +172,7 @@ const TOOLS: Record<ToolName, ToolDef> = {
   },
   ver_mis_citas: {
     module: 'scheduling', writes: false,
-    run: (ctx) => listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) }),
+    run: activeList,
   },
   cancelar_cita: {
     module: 'scheduling', writes: true,
@@ -278,13 +288,33 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
     const body = def.module === 'inbox' ? { error: 'module_disabled', module: 'inbox' } : { error: { code: 'module_disabled', message: moduleDisabledMessage(def.module) } };
     return { output: JSON.stringify(body), ok: false, errorCode: 'module_disabled', simulated: false, escalated: false };
   }
-  if (name === 'cancelar_cita') {
-    const refusal = await checkCancel(ctx, args);
+  // The cancellation guard and the preview must operate on the very same active list.
+  const listed = name === 'cancelar_cita' ? await activeList(ctx) : undefined;
+  if (listed) {
+    const refusal = checkCancel(ctx, args, listed);
     if (refusal) return { output: JSON.stringify(refusal), ok: false, errorCode: errorCodeOf(refusal), simulated: false, escalated: false };
   }
   if (def.writes) {
     await ctx.checkpoint();
-    if (ctx.writes === 'simulate') return { output: JSON.stringify(SIMULATED_WRITE), ok: true, errorCode: null, simulated: true, escalated: false };
+    if (ctx.writes === 'simulate') {
+      const agenda = ctx.shadowAgenda;
+      if (agenda) {
+        if (name === 'escalar_a_humano') {
+          const context = await handoffNoticeContext(ctx.tenantId, ctx.conversationId);
+          const shadowNotice = await resolveHandoffNotice(ctx.tenantId, ctx.clientId,
+            { ...context, reasonCode: arg(args, 'reason_code') ?? null });
+          return { output: JSON.stringify({ conversation: { mode: 'pending' } }), ok: true,
+            errorCode: null, simulated: true, escalated: false, shadowNotice };
+        }
+        let preview: ToolOutcome | undefined;
+        if (name === 'agendar_cita') preview = await agenda.create(ctx.siteId, ctx.lastWamid, args);
+        if (name === 'reprogramar_cita') preview = await agenda.change(false, args, await activeList(ctx));
+        if (name === 'cancelar_cita' && listed) preview = await agenda.change(true, args, listed);
+        if (preview) return { output: JSON.stringify(preview.body), ok: preview.ok,
+          errorCode: preview.ok ? null : errorCodeOf(preview.body), simulated: true, escalated: false };
+      }
+      return { output: JSON.stringify(SIMULATED_WRITE), ok: true, errorCode: null, simulated: true, escalated: false };
+    }
   }
   const r = await def.run(ctx, args);
   const outcome = 'escalation' in r ? r.outcome : r;
@@ -298,8 +328,7 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
  * checking consent. Use the same clock parser as resolveAppointmentTarget. Passing
  * an unmatched time on to the by-time tool could otherwise cancel a different slot.
  */
-async function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-  const listed = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
+function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>, listed: ToolOutcome): Record<string, unknown> | null {
   if (!listed.ok || !Array.isArray(listed.body.appointments)) return confirmationRequiredBody({});
   const rows = listed.body.appointments as Array<GuardAppointment & { date_label?: string | null; start_label?: string | null; service_name?: string | null }>;
   const day = (arg(args, 'dia') ?? '').trim();

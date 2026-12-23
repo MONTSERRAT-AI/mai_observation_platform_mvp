@@ -15,6 +15,7 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
+import { ShadowAgenda } from './shadowAgenda.js';
 import { lateArrival } from './lateArrival.js';
 import { promisesHandoff } from './handoffPromise.js';
 import { ENGINE_RULES } from './rules.js';
@@ -362,6 +363,7 @@ export class EngineAgent implements TurnAgent {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
+      shadowAgenda: turn.kind === 'shadow' && writes === 'simulate' ? new ShadowAgenda(scope, () => ctx.now()) : undefined,
       cancelCheck: {
         previousBotText: previous?.text ?? null,
         currentText, today: localIsoWithOffset(ctx.now(), business.timeZone).slice(0, 10),
@@ -431,6 +433,11 @@ export class EngineAgent implements TurnAgent {
         toolsMs += tMs;
         await ctx.step({ kind: 'tool_call', name: call.name, startedAt: tStart, durationMs: tMs, ok: r.ok, errorCode: r.errorCode,
           payload: { arguments: call.arguments, output: r.output, simulated: r.simulated } });
+        // A real handoff ends the turn. In shadow, draft the configured notice through
+        // the normal confirmation point, preserving both the draft and the escalation flag.
+        if (r.shadowNotice !== undefined) {
+          return { kind: 'reply', text: r.shadowNotice, contextMessageIds, versions, timings: timings() };
+        }
         input.push({ type: 'function_call_output', call_id: call.callId, output: r.output });
         // The conversation is a person's now: no further model round or tool. The runtime sends the
         // handoff notice (saas-3.6) and the turn ends 'escalated'.
