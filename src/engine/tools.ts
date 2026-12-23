@@ -1,5 +1,6 @@
 import { query } from '../db/client.js';
 import { getAgentSummary } from '../db/repositories/handoff.js';
+import { parseClockTime } from '../scheduling/timezone.js';
 import { BOT_VALUE } from '../scheduling/botValues.js';
 import { localIsoWithOffset } from '../tools/lib/localTime.js';
 import { moduleDisabledMessage, toolModuleEnabled, type ToolModule } from '../tools/gate.js';
@@ -279,7 +280,7 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
   }
   if (name === 'cancelar_cita') {
     const refusal = await checkCancel(ctx, args);
-    if (refusal) return { output: JSON.stringify(refusal), ok: false, errorCode: 'confirmation_required', simulated: false, escalated: false };
+    if (refusal) return { output: JSON.stringify(refusal), ok: false, errorCode: errorCodeOf(refusal), simulated: false, escalated: false };
   }
   if (def.writes) {
     await ctx.checkpoint();
@@ -292,26 +293,25 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
   return { output: JSON.stringify(outcome.body), ok: outcome.ok, errorCode, simulated: false, escalated };
 }
 
-const hhmm = (v: string | undefined): string => {
-  const m = /^(\d{1,2}):(\d{2})/.exec((v ?? '').trim());
-  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : (v ?? '').trim();
-};
-
 /**
- * saas-3.6 — the cancel rule (src/engine/cancelGuard.ts), BEFORE the write and in draft too. Returns
- * the refusal body, or null when the cancellation may run. An appointment the args do not match is
- * left to the tool (it refuses with appointment_not_found and the active list: nothing is cancelled).
+ * A simulation and a live cancellation both require a unique, active match BEFORE
+ * checking consent. Use the same clock parser as resolveAppointmentTarget. Passing
+ * an unmatched time on to the by-time tool could otherwise cancel a different slot.
  */
 async function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   const listed = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
-  const rows = (listed.ok && Array.isArray(listed.body.appointments) ? listed.body.appointments : []) as Array<GuardAppointment & { date_label?: string | null; start_label?: string | null; service_name?: string | null }>;
+  if (!listed.ok || !Array.isArray(listed.body.appointments)) return confirmationRequiredBody({});
+  const rows = listed.body.appointments as Array<GuardAppointment & { date_label?: string | null; start_label?: string | null; service_name?: string | null }>;
   const day = (arg(args, 'dia') ?? '').trim();
-  const time = hhmm(arg(args, 'hora'));
-  const target = rows.find((a) => a.day === day && hhmm(a.time) === time);
-  if (!target) return listed.ok ? null : confirmationRequiredBody({});
+  const time = parseClockTime(arg(args, 'hora'));
+  if (!day || !time) return toolError('bad_request', 'invalid_request', 'Indica el día y la hora exactos de la cita.').body;
+  const matches = rows.filter(a => a.day === day && a.time === time);
+  if (!matches.length) return toolError('not_found', 'appointment_not_found', 'No hay una cita activa a esa hora. Consulta ver_mis_citas.').body;
+  if (matches.length !== 1) return toolError('bad_request', 'ambiguous_match', 'Hay varias citas a esa hora. No se canceló ninguna.').body;
+  const [target] = matches;
   const check = ctx.cancelCheck;
   const verdict = check
-    ? cancelGuard({ target: { day: target.day, time: hhmm(target.time) }, active: rows.map((a) => ({ day: a.day, time: hhmm(a.time) })),
+    ? cancelGuard({ target, active: rows,
       previousBotText: check.previousBotText, currentText: check.currentText, today: check.today })
     : { ok: false as const, reason: 'no_previous_question' as const };
   return verdict.ok ? null : { ...confirmationRequiredBody(target), motivo_rechazo: verdict.reason };

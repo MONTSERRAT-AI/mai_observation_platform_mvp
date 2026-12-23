@@ -1,3 +1,5 @@
+import { parseClockTime } from '../scheduling/timezone.js';
+
 /**
  * saas-3.6 — CANCELLING IS AN ENGINE RULE, not a prompt wish (operator decision, 2026-12-14).
  *
@@ -42,7 +44,7 @@ export function normalizeForGuard(text: string): string {
   return text
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/\b([ap])\s*\.?\s*m\b\.?/g, ' $1m ')
+    .replace(/(?<![a-z])([ap])\s*\.?\s*m\b\.?/g, ' $1m ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -53,21 +55,27 @@ const addDays = (day: string, n: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
+// An explicit clock overrides the fuzzy spoken forms, even for a single active
+// appointment. A different or invalid time must never count as an unspecified one.
+function explicitTimes(text: string): Array<string | null> {
+  const normalized = text.replace(/\b(\d{1,2}(?::\d{2})?) de la (manana|tarde|noche)\b/g,
+    (_, hour, period) => hour + (period === 'manana' ? ' am' : ' pm'));
+  const clocks = normalized.match(/\b(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)\b/g) ?? [];
+  return clocks.map(parseClockTime);
+}
+
 /** Does the (normalized) text point at this time? «15:00», «3:00 pm», «3 pm», «a las 3», «3 de la tarde», «3 y media». */
 export function mentionsTime(t: string, time: string): boolean {
+  const clocks = explicitTimes(t);
+  if (clocks.length) return clocks.includes(time);
   const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
   if (!m) return false;
   const h24 = Number(m[1]);
   const mm = m[2];
   const h12 = h24 % 12 || 12;
-  const ap = h24 < 12 ? 'am' : 'pm';
-  const period = h24 < 12 ? 'manana' : h24 < 19 ? 'tarde' : 'noche';
-  const pats = [
-    `\\b0?${h24}:${mm}\\b`,
-    `\\b0?${h12}:${mm}\\b`,
-  ];
+  const pats: string[] = [];
   if (mm === '00') {
-    pats.push(`\\b${h12}\\s*${ap}\\b`, `\\blas? ${h12}\\b(?!:)`, `\\b${h12} de la ${period}\\b`);
+    pats.push(`\\blas? ${h12}\\b(?!:)`);
     if (h24 === 12) pats.push('\\bmediodia\\b');
   }
   if (mm === '30') pats.push(`\\b${h12} y media\\b`);
@@ -95,6 +103,8 @@ export function askedToCancel(previousBotText: string | null, target: GuardAppoi
   if (!previousBotText) return false;
   const t = normalizeForGuard(previousBotText);
   if (!t.includes('?') || !/\b(cancel|anul)/.test(t)) return false;
+  const clocks = explicitTimes(t);
+  if (clocks.some(time => time !== target.time)) return 'other';
   const same = (a: GuardAppointment) => a.day === target.day && a.time === target.time;
   const list = active.some(same) ? active : [...active, target];
   // Score each appointment: its time counts more than its day (two the same day differ by time).

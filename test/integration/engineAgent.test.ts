@@ -595,6 +595,72 @@ test('saas-3.6 cancel refused when the question was about another appointment, o
   assert.equal(await statusOf(eleven), 'scheduled');
 });
 
+// Same local start, different spellings from the model. Exercise the actual write
+// path with PostgreSQL and a recording sender, including the agenda's 12-hour inputs.
+for (const hour of ['15:00', '3:00 pm', '3 p. m.']) {
+  for (const scenario of ['no_previous_question', 'not_a_yes', 'confirmed'] as const) {
+    test(`cancel guard: ${hour} with ${scenario} in send mode`, async () => {
+      const c = await setup();
+      const id = await book(c, '15:00');
+      const ask = '¿Confirmas que cancelo tu cita del miércoles a las 3:00 p. m.?';
+      if (scenario !== 'no_previous_question') await registerBot(c, ask);
+      const model = new ScriptedModel([
+        { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, hour) }] },
+        { text: scenario === 'confirmed' ? 'Cancelada.' : ask },
+      ]);
+      await register(c, scenario === 'confirmed' ? 'Sí' : scenario === 'not_a_yes' ? 'No, espera' : 'Quiero cancelar');
+      const clock = new ManualClock(Date.now());
+      await runDue(runtime(c, clock, model, recordingSender()), clock);
+      const [out] = toolOutput(model.requests[1]);
+      if (scenario === 'confirmed') {
+        assert.equal(out.appointment.id, id);
+        assert.equal(await statusOf(id), 'cancelled');
+      } else {
+        assert.equal(await statusOf(id), 'scheduled');
+        assert.equal(out.error.code, 'confirmation_required');
+        assert.equal(out.motivo_rechazo, scenario);
+      }
+    });
+  }
+}
+
+test('cancel guard: a question for a different hour never authorizes the only remaining appointment', async () => {
+  const c = await setup();
+  const id = await book(c, '15:00');
+  await registerBot(c, '¿Confirmas que cancelo tu cita del miércoles a las 3:00 a. m.?');
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '15:00') }] },
+    { text: '¿Cuál cita quieres cancelar?' },
+  ]);
+  await register(c, 'Sí');
+  const clock = new ManualClock(Date.now());
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal(await statusOf(id), 'scheduled');
+  assert.equal(toolOutput(model.requests[1])[0].motivo_rechazo, 'not_this_appointment');
+});
+
+test('cancel guard: even a yes cannot choose between two active appointments at the same time', async () => {
+  const c = await setup();
+  const first = await book(c, '15:00');
+  const second = await createAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, {
+    idempotencyKey: `setup-${randomUUID()}`,
+    body: { site_id: c.s.siteId, service: 'Haircut', day: day(c, 0), time: '15:00', staff: 'Beto',
+      channel: 'whatsapp', channel_user_id: WA, conversation_ref: WA, customer_name: 'Ana' },
+  });
+  assert.ok(second.ok);
+  await registerBot(c, '¿Confirmas que cancelo tu cita del miércoles a las 3:00 p. m.?');
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '3 pm') }] },
+    { text: '¿Cuál cita quieres cancelar?' },
+  ]);
+  await register(c, 'Sí');
+  const clock = new ManualClock(Date.now());
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal(toolOutput(model.requests[1])[0].error.code, 'ambiguous_match');
+  assert.equal(await statusOf(first), 'scheduled');
+  assert.equal(await statusOf((second.body.appointment as { id: string }).id), 'scheduled');
+});
+
 // A synthetic customer and a local-only sender. The appointment is on the fixture's
 // working Wednesday. Advance the turn clock to that date without touching the host clock.
 async function lateScenario(time = '10:00', grace: number | null = 10) {
