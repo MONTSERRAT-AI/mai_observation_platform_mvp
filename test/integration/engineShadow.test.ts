@@ -11,6 +11,7 @@ import { engineClientIds, engineShadowClientIds } from '../../src/assistant/mode
 import { enqueueInbound } from '../../src/engine/queue.js';
 import { ManualClock } from '../../src/engine/clock.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
+import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
 import { EngineAgent } from '../../src/engine/engineAgent.js';
 import { engineEscalationMailer } from '../../src/engine/escalate.js';
 import { ModelCallError, type ModelProvider, type ModelRequest, type ModelResponse } from '../../src/engine/provider.js';
@@ -133,7 +134,7 @@ async function tenantSnapshot(tenantId: string): Promise<Record<string, string>>
 }
 
 const turnsOf = async (c: ToolCtx) => (await query<Record<string, any>>(`SELECT * FROM agent_turns WHERE tenant_id = $1 ORDER BY created_at`, [c.s.tenantId])).rows;
-const stepsOf = async (id: string) => (await query<Record<string, any>>(`SELECT * FROM agent_turn_steps WHERE turn_id = $1 ORDER BY seq`, [id])).rows;
+const stepsOf = async (id: string) => (await query<ShadowStep & Record<string, any>>(`SELECT * FROM agent_turn_steps WHERE turn_id = $1 ORDER BY seq`, [id])).rows;
 
 async function book(c: ToolCtx, time: string): Promise<string> {
   const r = await createAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, {
@@ -190,11 +191,10 @@ test('a shadow turn tries every write and changes nothing: no appointment, conta
       { name: 'guardar_datos_cliente', args: { nombre: 'Ana Pérez', email: 'ana@example.com' } },
       { name: 'marcar_calificado', args: { servicio_calificado: 'Haircut', plazo_calificado: 'mañana' } },
       { name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Ana' } },
-      { name: 'reprogramar_cita', args: { dia_actual: day(c, 0), hora_actual: '10:00', dia_nuevo: day(c, 0), hora_nueva: '12:00' } },
-      { name: 'cancelar_cita', args: { dia: day(c, 0), hora: '10:00', motivo: 'viaje' } },
+      { name: 'reprogramar_cita', args: { dia_actual: day(c, 0), hora_actual: '10:00', nuevo_dia: day(c, 0), nueva_hora: '12:00' } },
+      { name: 'cancelar_cita', args: { dia: day(c, 0), hora: '12:00', motivo: 'viaje' } },
       { name: 'escalar_a_humano', args: { reason_code: 'special_request', detail: 'prueba' } },
     ] },
-    { text: 'Listo, una persona del equipo sigue con esta conversación por aquí apenas pueda.' },
   ]);
   await runDue(prodRuntime(env, model, clock, sender), clock);
 
@@ -208,6 +208,9 @@ test('a shadow turn tries every write and changes nothing: no appointment, conta
   for (const w of ['guardar_datos_cliente', 'marcar_calificado', 'agendar_cita', 'reprogramar_cita', 'escalar_a_humano']) {
     assert.equal(tool(w)?.payload.simulated, true, `${w} is simulated`);
   }
+  assert.equal(tool('agendar_cita')?.ok, true);
+  assert.equal(tool('reprogramar_cita')?.ok, true);
+  assert.equal(model.requests.length, 1);
   // The cancel rule (3.6) refuses before simulating: no previous question.
   assert.equal(tool('cancelar_cita')?.error_code, 'confirmation_required');
   // escalar_a_humano was called (simulated), so the promise check does not run on top of it.
@@ -378,4 +381,128 @@ test('cancel guard: shadow accepts a confirmed 12-hour time but never changes th
   assert.deepEqual(sender.sent, []);
   assert.equal(sender.presences, 0);
   assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
+});
+
+const booking = (c: ToolCtx, time = '11:00') => ({
+  name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: time, nombre_cliente: 'Alex', barbero: 'Ana' },
+});
+const list = { name: 'ver_mis_citas', args: {} };
+const move = (c: ToolCtx, time: string) => ({
+  name: 'reprogramar_cita', args: { dia_actual: day(c, 0), hora_actual: '10:00', nuevo_dia: day(c, 0), nueva_hora: time },
+});
+
+async function preview(c: ToolCtx, script: Script[], text = 'Quiero reservar para el miércoles') {
+  const env = production([c.s.clientId]);
+  const model = new ScriptedModel(script);
+  const sender = recordingSender();
+  await register(c, text);
+  const before = await tenantSnapshot(c.s.tenantId);
+  const clock = new ManualClock(Date.now());
+  await runDue(prodRuntime(env, model, clock, sender), clock);
+  const turn = (await turnsOf(c)).at(-1)!;
+  assert.equal(turn.status, 'drafted');
+  assert.equal(turn.reply_message_id, null);
+  assert.equal(sender.presences, 0);
+  assert.deepEqual(sender.sent, []);
+  assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
+  const steps = await stepsOf(turn.id);
+  const outputs = model.requests.at(-1)!.input.filter(i => i.type === 'function_call_output')
+    .map(i => JSON.parse((i as { output: string }).output));
+  return { steps, outputs, rounds: model.requests.length };
+}
+
+test('shadow: a validated booking is visible to the model, scoped to one turn and safe to retry', async () => {
+  const c = await setup();
+  const { steps, outputs } = await preview(c, [
+    { calls: [booking(c)] }, { calls: [booking(c), list] }, { text: 'Tu cita quedó reservada.' },
+  ]);
+  const [first, again, read] = outputs;
+  assert.equal(first.appointment.status, 'scheduled');
+  assert.equal(first.appointment.day, day(c, 0));
+  assert.equal(first.appointment.start_local.slice(11, 16), '11:00');
+  assert.equal(first.appointment.service_name, 'Haircut');
+  assert.equal(first.appointment.staff_name, 'Ana');
+  assert.equal(first.appointment.duration_min, 60);
+  assert.deepEqual(again, first);
+  assert.equal(first.nota, undefined);
+  assert.equal(read.appointments.length, 1);
+  assert.equal(read.appointments[0].id, first.appointment.id);
+  assert.equal(read.appointments[0].time, '11:00');
+  assert.equal(steps.find(s => s.name === 'escalar_a_humano'), undefined);
+  assert.equal(steps.find(s => s.name === 'agendar_cita')?.payload.simulated, true);
+  const next = await preview(c, [{ calls: [list] }, { text: 'No encuentro citas.' }], '¿Qué citas tengo?');
+  assert.deepEqual(next.outputs[0].appointments, []);
+});
+
+test('shadow: reusing a message for a different time produces a conflict and just one report action', async () => {
+  const c = await setup();
+  const { outputs, steps } = await preview(c, [
+    { calls: [booking(c), booking(c, '12:00'), list] }, { text: 'La cita sigue a las once.' },
+  ]);
+  assert.equal(outputs[1].error.code, 'conflict_idempotency');
+  assert.deepEqual(outputs[2].appointments.map((a: { time: string }) => a.time), ['11:00']);
+  assert.deepEqual(engineSide(steps).actions.map(a => a.kind), ['book']);
+});
+
+test('shadow: occupied, off-grid, invalid professional and missing name never produce a booking', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  const { outputs, steps } = await preview(c, [
+    { calls: [booking(c, '10:00'), booking(c, '11:15'),
+      { name: 'agendar_cita', args: { ...booking(c).args, barbero: 'Inexistente' } },
+      { name: 'agendar_cita', args: { ...booking(c).args, nombre_cliente: ' ' } }, list] },
+    { text: '¿Te sirve otro horario?' },
+  ]);
+  assert.deepEqual(outputs.slice(0, 4).map(o => o.error.code), ['unavailable', 'unavailable', 'staff_not_found', 'invalid_body']);
+  assert.deepEqual(engineSide(steps).actions, []);
+  assert.equal(outputs[0].alternatives.after.time, '11:00');
+  assert.equal(outputs[1].alternatives.on_grid, false);
+  assert.deepEqual(outputs[4].appointments.map((a: { id: string }) => a.id), [id]);
+  assert.equal(steps.filter(s => s.name === 'agendar_cita' && !s.ok && s.payload.simulated).length, 4);
+});
+
+test('shadow: moving an appointment excludes its own block, keeps its duration and replaces the old time', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  await book(c, '12:00');
+  const { outputs } = await preview(c, [
+    { calls: [move(c, '12:00'), move(c, '10:30'), list] }, { text: 'Quedó a las diez y media.' },
+  ]);
+  const [blocked, moved, read] = outputs;
+  assert.equal(blocked.error.code, 'unavailable');
+  assert.equal(moved.appointment.id, id);
+  assert.equal(moved.appointment.staff_name, 'Ana');
+  assert.equal(moved.appointment.duration_min, 60);
+  assert.equal(moved.appointment.start_local.slice(11, 16), '10:30');
+  assert.deepEqual(read.appointments.map((a: { time: string }) => a.time), ['10:30', '12:00']);
+});
+
+test('shadow: cancellation requires confirmation, then disappears only from this turn', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  const cancel = { name: 'cancelar_cita', args: { dia: day(c, 0), hora: '10:00' } };
+  const question = '¿Confirmas que cancelo tu cita de Haircut del miércoles a las 10:00 a. m.?';
+  const refused = await preview(c, [{ calls: [cancel] }, { text: question }], 'Quiero cancelar');
+  assert.equal(refused.outputs[0].error.code, 'confirmation_required');
+  const registered = await registerInboundMessage({
+    tenantId: c.s.tenantId, clientId: c.s.clientId, threadNamespace: WF, conversationRef: WA, sender: 'bot',
+    text: question, contentType: 'text', contentDetail: null, externalMessageId: `wamid.${randomUUID()}`, occurredAt: new Date(), metadata: null,
+  });
+  assert.ok(registered.ok);
+  const { outputs } = await preview(c, [{ calls: [cancel, list] }, { text: 'Cancelada.' }], 'Sí');
+  assert.equal(outputs[0].appointment.id, id);
+  assert.equal(outputs[0].appointment.status, 'cancelled');
+  assert.deepEqual(outputs[1].appointments, []);
+});
+
+test('shadow: a requested handoff ends the turn before more calls and drafts the configured notice', async () => {
+  const c = await setup();
+  const { steps, rounds } = await preview(c, [
+    { calls: [{ name: 'escalar_a_humano', args: { reason_code: 'persona_solicitada' } }, booking(c)] },
+  ], 'Quiero hablar con una persona');
+  assert.deepEqual(engineSide(steps).actions.map(a => a.kind), ['escalate']);
+  assert.equal(rounds, 1);
+  assert.equal(steps.find(s => s.name === 'agendar_cita'), undefined);
+  assert.equal(steps.find(s => s.name === 'escalar_a_humano')?.payload.simulated, true);
+  assert.match(steps.find(s => s.name === 'draft')?.payload.text, /persona del equipo/);
 });
