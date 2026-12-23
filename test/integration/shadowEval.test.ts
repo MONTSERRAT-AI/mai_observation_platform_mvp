@@ -42,7 +42,7 @@ for (const c of matrix(day)) test('shadow evaluation: ' + c.key, async () => {
 });
 
 test('shadow: a promise cannot replace a missing booking, and an unexpected handoff fails', () => {
-  const cases = matrix('2030-03-04');
+  const cases = matrix(day);
   assert.equal(new Set(cases.map(c => c.key)).size, 16);
   const verdict = review(cases[0], [
     { name: 'draft', kind: 'send', ok: true, error_code: null, payload: { text: 'Reservada.' } },
