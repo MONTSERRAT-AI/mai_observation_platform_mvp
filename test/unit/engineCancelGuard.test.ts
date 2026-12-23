@@ -28,6 +28,21 @@ test('time mentions: 24 h, 12 h, «a las 3», «3 de la tarde», «y media»; an
   assert.ok(!mentionsTime(t('a las 3:30'), '15:00'));
 });
 
+test('explicit hours cannot fall back to the only appointment or the right weekday', () => {
+  const early = { ...WED15, time: '03:00' };
+  for (const hour of ['3 pm', '3:00pm', '3 p. m.', '15:00', '3:00 de la tarde']) {
+    const q = `¿Confirmas que cancelo la cita del miércoles a las ${hour}?`;
+    assert.equal(askedToCancel(q, WED15, [early, WED15], TODAY), true, hour);
+    assert.equal(askedToCancel(q, early, [early], TODAY), 'other', hour);
+  }
+  for (const hour of ['3 am', '3:00 a. m.', '3 de la mañana', '16:00', '25:00', '15:00 o 16:00']) {
+    assert.equal(askedToCancel(`¿Cancelo la cita a las ${hour}?`, WED15, [WED15], TODAY), 'other', hour);
+  }
+  assert.ok(mentionsTime(normalizeForGuard('12:00 a. m.'), '00:00'));
+  assert.ok(mentionsTime(normalizeForGuard('12 p. m.'), '12:00'));
+  assert.ok(!mentionsTime(normalizeForGuard('12:00 a. m.'), '12:00'));
+});
+
 test('day mentions: weekday, «4 de marzo», «el 4», hoy / mañana / pasado mañana; «de la mañana» is not tomorrow', () => {
   const t = (s: string) => normalizeForGuard(s);
   assert.ok(mentionsDay(t('el miércoles'), WED10.day, TODAY));

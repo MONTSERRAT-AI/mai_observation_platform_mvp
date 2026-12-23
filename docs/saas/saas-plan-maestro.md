@@ -332,6 +332,8 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 
 - 2026-12-21: llegadas tarde (decisión de Juan Pablo, pendiente de probar en staging). En núcleo@2 la tolerancia se configura por negocio en la versión del perfil (`late_grace_minutes`). Para Gallery se aprobaron 10 minutos desde el inicio original. Sin política, el equipo decide. Se ofrecen hasta dos inicios disponibles con el mismo profesional y servicio, también en días posteriores. Un horario libre posterior solo sirve para reprogramar. Se conserva la cita y solo se mueve si el cliente elige una opción y la agenda la vuelve a validar. Una excepción, la falta de cupos o una cita terminada o ambigua pasan al equipo. Sin migración. El perfil ya publicado de Gallery sigue intacto hasta aprobar una nueva versión.
 
+- 2026-12-23: confirmación antes de cancelar (#210). El motor y la sombra interpretan las horas de 12 y 24 horas como la agenda. Si la hora es inválida, hay cero o varias citas activas para ese día y hora, o la pregunta previa indica otra hora, se rechaza la cancelación. Sigue siendo obligatorio el sí del cliente a la pregunta del bot sobre esa cita. Sin migración. Pendiente de verificar en staging.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).

@@ -324,3 +324,58 @@ test('late: shadow uses the published grace, offers two openings and never sends
   assert.equal(sender.sent.length, 0);
   assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
 });
+
+test('cancel guard: shadow rejects both time formats without confirmation, including invalid and missing targets', async () => {
+  const c = await setup();
+  const env = production([c.s.clientId]);
+  await book(c, '15:00');
+  await register(c, 'Quiero cancelar mi cita');
+  const before = await tenantSnapshot(c.s.tenantId);
+  const model = new ScriptedModel([
+    { calls: ['3:00 pm', '15:00', '3 p. m.', '25:00', '16:00'].map(hora => ({
+      name: 'cancelar_cita', args: { dia: day(c, 0), hora },
+    })) },
+    { text: '¿Confirmas que cancelo tu cita del miércoles a las 3:00 p. m.?' },
+  ]);
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  await runDue(prodRuntime(env, model, clock, sender), clock);
+  const [turn] = await turnsOf(c);
+  assert.equal(turn.status, 'drafted');
+  const calls = (await stepsOf(turn.id)).filter(s => s.name === 'cancelar_cita');
+  assert.deepEqual(calls.map(s => s.error_code), [
+    'confirmation_required', 'confirmation_required', 'confirmation_required', 'invalid_request', 'appointment_not_found',
+  ]);
+  assert.ok(calls.every(s => !s.ok && !s.payload.simulated));
+  assert.deepEqual(sender.sent, []);
+  assert.equal(sender.presences, 0);
+  assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
+});
+
+test('cancel guard: shadow accepts a confirmed 12-hour time but never changes the appointment', async () => {
+  const c = await setup();
+  const env = production([c.s.clientId]);
+  await book(c, '15:00');
+  const question = await registerInboundMessage({
+    tenantId: c.s.tenantId, clientId: c.s.clientId, threadNamespace: WF, conversationRef: WA, sender: 'bot',
+    text: '¿Confirmas que cancelo tu cita del miércoles a las 15:00?', contentType: 'text', contentDetail: null,
+    externalMessageId: `wamid.${randomUUID()}`, occurredAt: new Date(), metadata: null,
+  });
+  assert.ok(question.ok);
+  await register(c, 'Sí');
+  const before = await tenantSnapshot(c.s.tenantId);
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: { dia: day(c, 0), hora: '3:00 p. m.' } }] },
+    { text: 'Cancelada.' },
+  ]);
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  await runDue(prodRuntime(env, model, clock, sender), clock);
+  const [turn] = await turnsOf(c);
+  assert.equal(turn.status, 'drafted');
+  const step = (await stepsOf(turn.id)).find(s => s.name === 'cancelar_cita');
+  assert.ok(step?.ok && step.payload.simulated);
+  assert.deepEqual(sender.sent, []);
+  assert.equal(sender.presences, 0);
+  assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
+});
