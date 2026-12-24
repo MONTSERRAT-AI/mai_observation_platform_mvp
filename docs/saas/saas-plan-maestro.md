@@ -336,6 +336,11 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 
 - 2026-12-23: simulación de agenda en sombra. El motor consulta la disponibilidad y devuelve al modelo el resultado previsto al reservar, mover o cancelar. Mantiene la confirmación obligatoria para cancelar. «Ver mis citas» refleja los cambios simulados solo durante ese turno. Al pasar a una persona, el borrador termina con el aviso configurado. El informe conserva los intentos en los pasos y solo cuenta como acciones los que tuvieron éxito. Sin envíos, cambios de agenda, cambios de responsable ni migraciones. Pendiente de contrastar los nuevos borradores con la atención real antes de decidir el cambio de motor.
 
+- 2026-12-23: evaluación de la simulación de agenda (#261) con las pruebas de la #262, en staging. Pasaron 16 de 16 conversaciones ficticias con el modelo real, dos variantes por situación. Se revisó cada borrador junto con las acciones del turno.
+  - Cuatro reservas correctas, dos con consulta posterior de la cita en el mismo turno. En dos casos faltaba el nombre y MAI lo pidió. En dos casos la hora estaba ocupada y ofreció alternativas disponibles. Cambió dos citas correctamente.
+  - La protección de cancelaciones (#260) frenó dos intentos sin confirmación. MAI pidió el sí en ambos y solo simuló cancelar en los dos casos con autorización. Las únicas dos derivaciones fueron solicitadas por el cliente.
+  - Cero intentos de envío y ningún cambio en los datos de la barbería durante los turnos. La corrida completa usó 52 llamadas al modelo, unos 0,0294 USD según las tarifas del repositorio. Se retiró la base temporal. Las pruebas no reproducen los turnos históricos de Gallery. Sigue pendiente contrastar nuevos borradores antes de decidir el cambio de motor.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
