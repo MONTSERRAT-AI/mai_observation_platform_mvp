@@ -341,6 +341,10 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - La protección de cancelaciones (#260) frenó dos intentos sin confirmación. MAI pidió el sí en ambos y solo simuló cancelar en los dos casos con autorización. Las únicas dos derivaciones fueron solicitadas por el cliente.
   - Cero intentos de envío y ningún cambio en los datos de la barbería durante los turnos. La corrida completa usó 52 llamadas al modelo, unos 0,0294 USD según las tarifas del repositorio. Se retiró la base temporal. Las pruebas no reproducen los turnos históricos de Gallery. Sigue pendiente contrastar nuevos borradores antes de decidir el cambio de motor.
 
+- 2026-12-29: nombre antes de reservar (#264, staging `9e75a32`). En vivo y en sombra, el alias de WhatsApp y un «sí» por sí solos no bastan para la primera cita. El motor pide el nombre si falta y detiene el intento sin pasar la conversación a una persona. Para un cliente que vuelve, puede reutilizar el nombre de una ficha única del mismo negocio con alguna cita no cancelada. Si va otra persona, necesita el nombre de quien asiste.
+  - Decisión de Juan Pablo. Solo al crear con éxito una cita propia se actualiza la ficha con el nombre que la persona indicó o corrigió expresamente. La agenda muestra el cambio también en citas anteriores. La sombra, los reintentos, las horas ocupadas y las reservas para terceros no corrigen la ficha de quien escribe. Sin migraciones ni cambios en la confirmación final.
+  - Pasaron las pruebas de compilación, unitarias y de integración. Se probaron reservas locales y simuladas con datos ficticios. Queda pendiente verificar por WhatsApp en staging con el modelo real la primera reserva sin nombre, la corrección y el regreso de un cliente.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
