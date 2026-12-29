@@ -15,6 +15,7 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
+import { nameEvidence, recentMessages } from './bookingName.js';
 import { ShadowAgenda } from './shadowAgenda.js';
 import { lateArrival } from './lateArrival.js';
 import { promisesHandoff } from './handoffPromise.js';
@@ -363,6 +364,11 @@ export class EngineAgent implements TurnAgent {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
+      writerContactId: conversation.contactId,
+      bookingName: nameEvidence(
+        recentMessages(context.messages.filter(m => !currentMessageIds.includes(m.id)), ctx.now()),
+        replaced ? [] : currentText.split('\n'),
+      ),
       shadowAgenda: turn.kind === 'shadow' && writes === 'simulate' ? new ShadowAgenda(scope, () => ctx.now()) : undefined,
       cancelCheck: {
         previousBotText: previous?.text ?? null,
@@ -433,6 +439,8 @@ export class EngineAgent implements TurnAgent {
         toolsMs += tMs;
         await ctx.step({ kind: 'tool_call', name: call.name, startedAt: tStart, durationMs: tMs, ok: r.ok, errorCode: r.errorCode,
           payload: { arguments: call.arguments, output: r.output, simulated: r.simulated } });
+        // Never let a refused booking turn into a confirmation, retry or handoff in the same batch.
+        if (r.nameQuestion) return { kind: 'reply', text: r.nameQuestion, contextMessageIds, versions, timings: timings() };
         // A real handoff ends the turn. In shadow, draft the configured notice through
         // the normal confirmation point, preserving both the draft and the escalation flag.
         if (r.shadowNotice !== undefined) {

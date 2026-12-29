@@ -75,7 +75,7 @@ test('a booking conversation: the burst is ONE engine turn, the real tool writes
   const judge = judgeAllGood();
   const cust = customer(
     { mensajes: ['hola', 'quiero un corte', 'con Tomás el jueves'], terminar: false },
-    { mensajes: ['a las 4 de la tarde'], terminar: false },
+    { mensajes: ['a las 4 de la tarde, soy Mateo Herrera'], terminar: false },
     { mensajes: ['gracias'], terminar: true },
   );
   const providers: EvalProviders = {
@@ -89,7 +89,7 @@ test('a booking conversation: the burst is ONE engine turn, the real tool writes
   // The first turn's model input carries the three burst messages together (the last one as the
   // current message, the first two in its history — the way the 7-second grouping hands them over).
   for (const m of ['hola', 'quiero un corte', 'con Tomás el jueves']) assert.ok(userText(engine.requests[0]).includes(m), m);
-  assert.deepEqual(r.transcript.filter((l) => l.de === 'cliente').map((l) => l.texto), ['hola', 'quiero un corte', 'con Tomás el jueves', 'a las 4 de la tarde', 'gracias']);
+  assert.deepEqual(r.transcript.filter((l) => l.de === 'cliente').map((l) => l.texto), ['hola', 'quiero un corte', 'con Tomás el jueves', 'a las 4 de la tarde, soy Mateo Herrera', 'gracias']);
   assert.equal(r.transcript.filter((l) => l.de === 'asistente').length, 3, 'one reply per engine turn');
   assert.ok(r.checks?.ok, JSON.stringify(r.checks?.results));
   assert.equal(r.verdict?.criterios.tarea.veredicto, 'cumple');

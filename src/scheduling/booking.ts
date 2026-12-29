@@ -29,7 +29,7 @@ import {
   type AppointmentOrigin,
   type ActorType,
 } from '../db/repositories/scheduling/appointments.js';
-import { isBotValue } from './botValues.js';
+import { BOT_VALUE, isBotValue } from './botValues.js';
 import { recordSchedulingEvent } from '../db/repositories/scheduling/events.js';
 import { isImmediateStart } from './immediate.js';
 import { isOnGrid } from './availability.js';
@@ -110,6 +110,8 @@ export interface CreateAppointmentInput {
   channel?: string | null;
   channelUserId?: string | null;
   customerName?: string | null;
+  /** Contact from the engine's scoped conversation, only for a verified self-declaration. */
+  verifiedSelfContactId?: string | null;
   customerPhone?: string | null;
   customerEmail?: string | null;
   /** A walk-in the operator chose NOT to save as a contact: what they typed is kept on the
@@ -604,6 +606,17 @@ export async function createAppointment(
         bookedByContactId,
         guest: input.guest ?? null,
       });
+
+      // The agenda displays contacts.name. Correct the profile alias atomically with a NEW
+      // booking, never on a retry, explicit-contact booking, or for a third party.
+      if (input.origin === BOT_VALUE && input.verifiedSelfContactId && contactId === input.verifiedSelfContactId &&
+          !input.contactId && !normalizedCustomerPhone && contactOwnsConversation && input.customerName?.trim()) {
+        await client.query(
+          `UPDATE contacts SET name=$4, updated_at=now()
+            WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND name IS DISTINCT FROM $4`,
+          [input.tenantId, clientId, contactId, input.customerName.trim()],
+        );
+      }
 
       await recordAppointmentEvent(
         {
