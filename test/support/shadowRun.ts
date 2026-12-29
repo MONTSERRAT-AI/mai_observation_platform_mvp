@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID, randomInt } from 'node:crypto';
 import { query } from '../../src/db/client.js';
-import { seedEvalBusiness, dropEvalTenant, scopeOf } from '../../src/eval/seed.js';
+import { EVAL_PROMPTS, seedEvalBusiness, dropEvalTenant, scopeOf } from '../../src/eval/seed.js';
 import { allowEngineClient } from '../../src/eval/runner.js';
 import { createAppointmentTool } from '../../src/tools/scheduling/appointments.js';
 import { registerInboundMessage } from '../../src/messaging/register.js';
@@ -11,6 +11,7 @@ import { EngineRuntime } from '../../src/engine/runtime.js';
 import { ENGINE_RULES } from '../../src/engine/rules.js';
 import type { ModelProvider } from '../../src/engine/provider.js';
 import type { ShadowStep } from '../../src/shadow/review.js';
+import { advice, reviewClarification, type ClarificationCase } from './clarificationMatrix.js';
 import { service, staff, customer, review, type Example } from './shadowMatrix.js';
 
 // Include even tables the test did not anticipate. Only the draft and its steps may change.
@@ -28,15 +29,20 @@ async function snapshot(tenant: string) {
   return state;
 }
 
-export async function exercise(c: Example, provider: (client: string) => ModelProvider) {
-  const b = await seedEvalBusiness();
+export async function exercise(c: Example | ClarificationCase, provider: (client: string) => ModelProvider) {
+  const prompt = EVAL_PROMPTS['core@3'];
+  const { payload } = prompt;
+  const b = await seedEvalBusiness('expected' in c ? {
+    ...prompt, payload: { ...payload, about: { ...payload.about,
+      otros: [...payload.about.otros, { tema: 'Asesoría de estilo', respuesta: advice }] } },
+  } : undefined);
   const { tenantId, clientId } = b;
   const restore = allowEngineClient(clientId);
   try {
     const wa = '57300' + String(randomInt(1000000, 10000000));
     await query("INSERT INTO client_assistant_settings (tenant_id,client_id,mode) VALUES ($1,$2,'shadow')", [tenantId, clientId]);
     let original: string | null = null;
-    if (c.own || c.id === 'ocupado') {
+    if ('own' in c && (c.own || c.id === 'ocupado')) {
       const r = await createAppointmentTool(scopeOf(b), { idempotencyKey: randomUUID(), body: {
         site_id: b.siteId, service, staff, day: c.day, time: '15:00',
         customer_name: c.own ? customer : 'Otro ejemplo', customer_phone: '+' + (c.own ? wa : wa.replace('57300','57301')),
@@ -78,7 +84,7 @@ export async function exercise(c: Example, provider: (client: string) => ModelPr
     assert.equal(turn.reply_message_id, null);
     assert.equal(turn.status, 'drafted', 'Sin borrador: ' + turn.error_code);
     const steps = await query<ShadowStep>('SELECT kind,name,ok,error_code,payload FROM agent_turn_steps WHERE turn_id=$1 ORDER BY seq', [turn.id]);
-    return review(c, steps.rows, original);
+    return 'expected' in c ? reviewClarification(c, steps.rows) : review(c, steps.rows, original);
   } finally {
     restore();
     await dropEvalTenant(tenantId);
