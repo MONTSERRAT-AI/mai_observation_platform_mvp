@@ -886,6 +886,7 @@ test('first booking: an explicit name after the prompt replaces the profile alia
   }), firstClock);
   assert.equal((await stepsOf(first.turnId)).find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
   assert.equal((await appointmentsOf(c)).length, 0);
+  await register(c, 'Sí');
   const second = await register(c, 'Alicia');
   const clock = new ManualClock(Date.now());
   const model = new ScriptedModel([{ calls: [nameBooking(c, 'Alicia')] }, { text: 'Ya está reservada.' }]);

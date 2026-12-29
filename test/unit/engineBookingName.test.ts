@@ -75,6 +75,8 @@ test('a guest label or casual mention cannot authorize renaming the writer', () 
   assert.equal(verifiedName('Camilo', guest, null, true), 'Camilo');
   assert.equal(guest.writerDeclaration, false);
   assert.equal(nameEvidence([question], ['Carolina']).writerDeclaration, true);
+  assert.equal(nameEvidence([question], ['Sí', 'Carolina']).writerDeclaration, true);
+  assert.equal(nameEvidence([question], ['Sí']).declared, undefined);
   assert.equal(nameEvidence([], ['Mi nombre es Jose']).writerDeclaration, true);
   assert.equal(verifiedName('Ana', nameEvidence([], ['Ese no es mi nombre']), 'Ana', false), null);
 });

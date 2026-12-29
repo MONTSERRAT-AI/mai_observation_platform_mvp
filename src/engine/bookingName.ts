@@ -62,6 +62,11 @@ export function nameEvidence(history: Message[], current: string[]): NameEvidenc
       evidence = { attendee: 'self' };
     }
     if (/\b(?:no es mi nombre|ese no es|ese nombre esta mal|no soy)\b/u.test(normal)) evidence.declared = null;
+    // A grouped «sí» followed by a separate name still answers the pending question.
+    if (answering && /^(?:si+|ok|dale|listo|claro|correcto)[.!]*$/u.test(normal)) {
+      asked = true;
+      return;
+    }
     const intro = [...text.matchAll(INTRO)].at(-1);
     if (intro) {
       const label = key(intro[0]);
