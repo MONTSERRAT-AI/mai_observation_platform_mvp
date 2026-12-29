@@ -1,4 +1,6 @@
 import { query } from '../db/client.js';
+import { findContactIdsByIdentity } from '../db/repositories/contactIdentities.js';
+import { verifiedName, type NameEvidence } from './bookingName.js';
 import { getAgentSummary } from '../db/repositories/handoff.js';
 import { parseClockTime } from '../scheduling/timezone.js';
 import { BOT_VALUE } from '../scheduling/botValues.js';
@@ -64,6 +66,7 @@ export interface EngineToolContext {
   writes: 'execute' | 'simulate';
   /** Present only on a shadow turn. Other drafts keep their existing fail-safe output. */
   shadowAgenda?: ShadowAgenda;
+  bookingName?: NameEvidence;
   checkpoint(): Promise<void>;
   sendEmail: EscalationMailer;
   /**
@@ -82,6 +85,7 @@ export interface ToolRunResult {
   /** escalar_a_humano moved the conversation bot → pending. */
   escalated: boolean;
   shadowNotice?: string;
+  nameQuestion?: string;
 }
 
 interface ToolDef {
@@ -122,6 +126,19 @@ export function dayBound(day: string | undefined, clock: 'T00:00:00' | 'T23:59:5
 }
 
 const scopeOf = (ctx: EngineToolContext): ToolScope => ({ tenantId: ctx.tenantId, clientId: ctx.clientId, workflowRef: ctx.workflowRef, botValue: BOT_VALUE });
+
+// The profile alone is not evidence. Reuse only a unique attendee with booking history
+// in this business. Do not trust the model's lookup result or the writer of a guest booking.
+async function previousAttendee(ctx: EngineToolContext): Promise<string | null> {
+  const { tenantId, clientId, conversationRef } = ctx;
+  const ids = await findContactIdsByIdentity({ tenantId, clientId, channelUserId: conversationRef });
+  if (ids.length !== 1) return null;
+  const r = await query<{ name: string | null }>(
+    `SELECT c.name FROM contacts c WHERE c.tenant_id=$1 AND c.client_id=$2 AND c.id=$3
+      AND EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id=c.tenant_id AND a.client_id=c.client_id
+        AND a.contact_id=c.id AND a.status <> 'cancelled')`, [tenantId, clientId, ids[0]]);
+  return r.rows[0]?.name ?? null;
+}
 
 async function activeList(ctx: EngineToolContext): Promise<ToolOutcome> {
   const real = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
@@ -287,6 +304,19 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
   if (!(await toolModuleEnabled(ctx.tenantId, ctx.clientId, def.module))) {
     const body = def.module === 'inbox' ? { error: 'module_disabled', module: 'inbox' } : { error: { code: 'module_disabled', message: moduleDisabledMessage(def.module) } };
     return { output: JSON.stringify(body), ok: false, errorCode: 'module_disabled', simulated: false, escalated: false };
+  }
+  if (name === 'agendar_cita') {
+    const evidence = ctx.bookingName;
+    const other = filled(arg(args, 'telefono_de_la_persona')) || evidence?.attendee === 'other';
+    const prior = evidence && !other && evidence.declared === undefined ? await previousAttendee(ctx) : null;
+    const verified = evidence && verifiedName(args.nombre_cliente, evidence, prior, other);
+    if (!verified) {
+      const nameQuestion = other ? '¿Me dices el nombre de la persona que va a asistir?' : '¿Me dices tu nombre para la reserva?';
+      const errorCode = 'booking_name_required';
+      return { output: JSON.stringify(toolError('unprocessable', errorCode, nameQuestion).body),
+        ok: false, errorCode, simulated: false, escalated: false, nameQuestion };
+    }
+    args.nombre_cliente = verified;
   }
   // The cancellation guard and the preview must operate on the very same active list.
   const listed = name === 'cancelar_cita' ? await activeList(ctx) : undefined;

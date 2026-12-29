@@ -391,7 +391,7 @@ const move = (c: ToolCtx, time: string) => ({
   name: 'reprogramar_cita', args: { dia_actual: day(c, 0), hora_actual: '10:00', nuevo_dia: day(c, 0), nueva_hora: time },
 });
 
-async function preview(c: ToolCtx, script: Script[], text = 'Quiero reservar para el miércoles') {
+async function preview(c: ToolCtx, script: Script[], text = 'Soy Alex, quiero reservar para el miércoles') {
   const env = production([c.s.clientId]);
   const model = new ScriptedModel(script);
   const sender = recordingSender();
@@ -444,21 +444,21 @@ test('shadow: reusing a message for a different time produces a conflict and jus
   assert.deepEqual(engineSide(steps).actions.map(a => a.kind), ['book']);
 });
 
-test('shadow: occupied, off-grid, invalid professional and missing name never produce a booking', async () => {
+test('shadow: occupied, off-grid, and invalid professional never produce a booking', async () => {
   const c = await setup();
   const id = await book(c, '10:00');
   const { outputs, steps } = await preview(c, [
     { calls: [booking(c, '10:00'), booking(c, '11:15'),
       { name: 'agendar_cita', args: { ...booking(c).args, barbero: 'Inexistente' } },
-      { name: 'agendar_cita', args: { ...booking(c).args, nombre_cliente: ' ' } }, list] },
+      list] },
     { text: '¿Te sirve otro horario?' },
   ]);
-  assert.deepEqual(outputs.slice(0, 4).map(o => o.error.code), ['unavailable', 'unavailable', 'staff_not_found', 'invalid_body']);
+  assert.deepEqual(outputs.slice(0, 3).map(o => o.error.code), ['unavailable', 'unavailable', 'staff_not_found']);
   assert.deepEqual(engineSide(steps).actions, []);
   assert.equal(outputs[0].alternatives.after.time, '11:00');
   assert.equal(outputs[1].alternatives.on_grid, false);
-  assert.deepEqual(outputs[4].appointments.map((a: { id: string }) => a.id), [id]);
-  assert.equal(steps.filter(s => s.name === 'agendar_cita' && !s.ok && s.payload.simulated).length, 4);
+  assert.deepEqual(outputs[3].appointments.map((a: { id: string }) => a.id), [id]);
+  assert.equal(steps.filter(s => s.name === 'agendar_cita' && !s.ok && s.payload.simulated).length, 3);
 });
 
 test('shadow: moving an appointment excludes its own block, keeps its duration and replaces the old time', async () => {
@@ -505,4 +505,41 @@ test('shadow: a requested handoff ends the turn before more calls and drafts the
   assert.equal(steps.find(s => s.name === 'agendar_cita'), undefined);
   assert.equal(steps.find(s => s.name === 'escalar_a_humano')?.payload.simulated, true);
   assert.match(steps.find(s => s.name === 'draft')?.payload.text, /persona del equipo/);
+});
+
+test('shadow refuses a fabricated attendee without counting a booking or a handoff', async () => {
+  const c = await setup();
+  const { steps, rounds } = await preview(c, [
+    { calls: [booking(c), { name: 'escalar_a_humano', args: {} }] },
+  ], 'Sí, quiero el corte a las once');
+  assert.equal(rounds, 1);
+  assert.equal(steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
+  assert.match(engineSide(steps).reply ?? '', /nombre/i);
+  assert.deepEqual(engineSide(steps).actions, []);
+});
+
+test('shadow: blank name stops before the simulated write and asks the customer directly', async () => {
+  const c = await setup();
+  const { steps } = await preview(c, [{ calls: [
+    { name: 'agendar_cita', args: { ...booking(c).args, nombre_cliente: ' ' } },
+  ] }], 'Quisiera reservar para mañana');
+  assert.equal(steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
+  assert.deepEqual(engineSide(steps).actions, []);
+  assert.match(engineSide(steps).reply ?? '', /nombre/i);
+});
+
+test('shadow: even after a yes, the profile alone is insufficient. The next reply supplies the attendee', async () => {
+  const c = await setup();
+  const first = await preview(c, [{ calls: [booking(c)] }], 'sí, a las once');
+  assert.equal(first.steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
+  const question = engineSide(first.steps).reply;
+  assert.ok(question);
+  const r = await registerInboundMessage({
+    tenantId: c.s.tenantId, clientId: c.s.clientId, threadNamespace: WF, conversationRef: WA, sender: 'bot',
+    text: question, contentType: 'text', contentDetail: null, externalMessageId: 'wamid.' + randomUUID(), occurredAt: new Date(), metadata: null,
+  });
+  assert.ok(r.ok);
+  const second = await preview(c, [{ calls: [booking(c), list] }, { text: 'Agendada.' }], 'Álex');
+  assert.equal(second.outputs[1].appointments[0].contact.name, 'Álex');
+  assert.deepEqual(engineSide(second.steps).actions.map(a => a.kind), ['book']);
 });

@@ -82,7 +82,7 @@ test('the review pairs each draft with what n8n did, and flags the differences',
 
   // 1. MAI would book; n8n only replied.
   const a = '573001110101';
-  assert.ok((await push(c, a, 'user', 'quiero cita a las 11')).ok);
+  assert.ok((await push(c, a, 'user', 'Soy Ana, quiero cita a las 11')).ok);
   await draft(c, env, [{ calls: [{ name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Ana' } }] }, { text: 'Listo, quedó a las 11.' }]);
   assert.ok((await push(c, a, 'bot', '¿Me confirmas tu nombre?')).ok);
 
@@ -108,7 +108,7 @@ test('the review pairs each draft with what n8n did, and flags the differences',
   assert.equal(turns.length, 3);
   const byText = (t: string) => turns.find((x) => x.customerText === t)!;
 
-  const one = byText('quiero cita a las 11');
+  const one = byText('Soy Ana, quiero cita a las 11');
   assert.equal(one.status, 'drafted');
   assert.equal(one.engineReply, 'Listo, quedó a las 11.');
   assert.deepEqual(one.engineActions.map((x) => x.kind), ['book']);
