@@ -67,6 +67,7 @@ export interface EngineToolContext {
   /** Present only on a shadow turn. Other drafts keep their existing fail-safe output. */
   shadowAgenda?: ShadowAgenda;
   bookingName?: NameEvidence;
+  writerContactId?: string | null;
   checkpoint(): Promise<void>;
   sendEmail: EscalationMailer;
   /**
@@ -177,6 +178,9 @@ const TOOLS: Record<ToolName, ToolDef> = {
       const tel = arg(a, 'telefono_de_la_persona');
       return createAppointmentTool(scopeOf(ctx), {
         idempotencyKey: ctx.lastWamid,
+        // Internal capability, never parsed from the model or from the public request body.
+        verifiedSelfContactId: ctx.bookingName?.writerDeclaration && ctx.bookingName.declared && !filled(tel)
+          ? ctx.writerContactId : undefined,
         body: {
           site_id: ctx.siteId, service: arg(a, 'servicio'), day: arg(a, 'dia'), time: arg(a, 'hora'),
           channel: 'whatsapp', channel_user_id: ctx.conversationRef, conversation_ref: ctx.conversationRef,

@@ -6,6 +6,8 @@ export type NameEvidence = {
   attendee: 'self' | 'other';
   /** Undefined = no declaration. Null = correction or declaration we cannot verify. */
   declared?: string | null;
+  /** An attendee label (e.g. «a nombre de …») by itself does not authorize editing the writer. */
+  writerDeclaration?: boolean;
 };
 
 /** Use the same conversation break as the assistant. Never use a partial message as evidence. */
@@ -59,6 +61,7 @@ export function nameEvidence(history: Message[], current: string[]): NameEvidenc
     else if (evidence.attendee === 'other' && /\b(?:es para mi|para mi mismo|a mi nombre)\b/u.test(normal)) {
       evidence = { attendee: 'self' };
     }
+    if (/\b(?:no es mi nombre|ese no es|ese nombre esta mal|no soy)\b/u.test(normal)) evidence.declared = null;
     const intro = [...text.matchAll(INTRO)].at(-1);
     if (intro) {
       const label = key(intro[0]);
@@ -71,10 +74,14 @@ export function nameEvidence(history: Message[], current: string[]): NameEvidenc
       const tail = text.slice(intro.index! + intro[0].length);
       if (label === 'soy' && /^(?:nuev[oa]|cliente|de |el que|la que)\b/.test(key(tail))) return;
       evidence.declared = declaration(tail);
+      evidence.writerDeclaration = evidence.attendee === 'self' && label !== 'a nombre de' && label !== 'nombre';
     } else if (answering || burst) {
       const reply = text.replace(/^(?:es |sí, |si, )/iu, '');
       const name = answering ? declaration(reply) : possibleName(reply.replace(/[.!]+$/u, ''));
-      if (name) evidence.declared = name;
+      if (name) {
+        evidence.declared = name;
+        evidence.writerDeclaration = evidence.attendee === 'self' && answering;
+      }
     }
   }
   for (const m of history) {
@@ -92,8 +99,8 @@ export function nameEvidence(history: Message[], current: string[]): NameEvidenc
 
 export function verifiedName(candidate: unknown, evidence: NameEvidence, prior: string | null, thirdParty: boolean): string | null {
   if (typeof candidate !== 'string' || !possibleName(candidate)) return null;
-  if (thirdParty && evidence.attendee !== 'other') return null;
-  const source = evidence.declared === undefined && evidence.attendee === 'self' ? prior : evidence.declared;
+  if (thirdParty && evidence.attendee !== 'other' && evidence.writerDeclaration !== false) return null;
+  const source = evidence.declared === undefined && !thirdParty && evidence.attendee === 'self' ? prior : evidence.declared;
   if (!source || !possibleName(source) || key(candidate) !== key(source)) return null;
   return clean(source);
 }

@@ -69,3 +69,12 @@ test('a previous guest cannot carry over across a new conversation or a truncate
   assert.deepEqual(recentMessages([row(13), row(8), row(1)], now), [row(13), row(8), row(1)]);
   assert.deepEqual(recentMessages([row(4), row(2, true), row(1)], now), [row(1)]);
 });
+
+test('a guest label or casual mention cannot authorize renaming the writer', () => {
+  const guest = nameEvidence([], ['A nombre de Camilo']);
+  assert.equal(verifiedName('Camilo', guest, null, true), 'Camilo');
+  assert.equal(guest.writerDeclaration, false);
+  assert.equal(nameEvidence([question], ['Carolina']).writerDeclaration, true);
+  assert.equal(nameEvidence([], ['Mi nombre es Jose']).writerDeclaration, true);
+  assert.equal(verifiedName('Ana', nameEvidence([], ['Ese no es mi nombre']), 'Ana', false), null);
+});

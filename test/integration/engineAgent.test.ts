@@ -872,7 +872,7 @@ test('a name in a separate message is valid, but never overrides the availabilit
   await runDue(runtime(c, clock, new ScriptedModel([{ calls: [call] }, { text: 'Esa hora está ocupada.' }]), sender), clock);
   const step = (await stepsOf(turnId)).find(s => s.name === 'agendar_cita');
   assert.equal(step?.error_code, 'unavailable');
-  assert.equal((await appointmentsOf(c)).length, 1);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana']);
 });
 
 test('first booking: an explicit name after the prompt replaces the profile alias on the scheduled appointment', async () => {
@@ -891,9 +891,7 @@ test('first booking: an explicit name after the prompt replaces the profile alia
   const model = new ScriptedModel([{ calls: [nameBooking(c, 'Alicia')] }, { text: 'Ya está reservada.' }]);
   await runDue(runtime(c, clock, model, sender), clock);
   assert.equal((await stepsOf(second.turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
-  const rows = await query(`SELECT ct.name FROM appointments a JOIN contacts ct ON a.contact_id=ct.id
-    AND ct.tenant_id=a.tenant_id AND ct.client_id=a.client_id WHERE a.tenant_id=$1`, [c.s.tenantId]);
-  assert.deepEqual(rows.rows, [{ name: 'Alicia' }]);
+  assert.deepEqual(await namesOnAppointments(c), ['Alicia']);
 });
 
 test('third-party booking: only the named guest receives the appointment', async () => {
@@ -921,4 +919,42 @@ test('first booking: no name can be borrowed from a different business', async (
   await runDue(runtime(other, clock, new ScriptedModel([{ calls: [nameBooking(other, 'Ana')] }]), sender), clock);
   assert.equal((await appointmentsOf(other)).length, 0);
   assert.match(sender.sent[0], /nombre/i);
+});
+
+async function namesOnAppointments(c: ToolCtx): Promise<string[]> {
+  const result = await query<{ name: string }>(
+    `SELECT ct.name FROM appointments a JOIN contacts ct ON ct.id=a.contact_id
+      AND ct.tenant_id=a.tenant_id AND ct.client_id=a.client_id
+      WHERE a.tenant_id=$1 AND a.client_id=$2 ORDER BY a.start_at`, [c.s.tenantId, c.s.clientId]);
+  return result.rows.map(r => r.name);
+}
+
+test('returning writer: successful correction changes the shared contact for both appointments', async () => {
+  const c = await setup({ crm: true });
+  await book(c);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana']);
+  const clock = new ManualClock(Date.now());
+  const { turnId } = await register(c, 'Mi nombre es Ángela, agéndame a las once');
+  const model = new ScriptedModel([{ calls: [nameBooking(c, 'Angela')] }, { text: 'Listo.' }]);
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal((await stepsOf(turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
+  assert.deepEqual(await namesOnAppointments(c), ['Ángela', 'Ángela']);
+});
+
+test('a correction cannot be supplied through the public appointment body, even on a successful booking', async () => {
+  const c = await setup({ crm: true });
+  const id = await book(c);
+  const contactId = (await query('SELECT contact_id FROM appointments WHERE id=$1', [id])).rows[0].contact_id;
+  const scope = { tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF, botValue: 'bot' as const };
+  const body = {
+    site_id: c.s.siteId, service: 'Haircut', day: day(c, 0), time: '11:00', staff: 'Beto', channel: 'whatsapp',
+    channel_user_id: WA, conversation_ref: WA, customer_name: 'Otra', verifiedSelfContactId: contactId,
+  };
+  const idempotencyKey = randomUUID();
+  const r = await createAppointmentTool(scope, { idempotencyKey, body });
+  assert.ok(r.ok);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana', 'Ana']);
+  const retry = await createAppointmentTool(scope, { idempotencyKey, body, verifiedSelfContactId: contactId });
+  assert.ok(retry.ok);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana', 'Ana']);
 });

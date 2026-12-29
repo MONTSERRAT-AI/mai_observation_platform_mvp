@@ -364,6 +364,7 @@ export class EngineAgent implements TurnAgent {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
+      writerContactId: conversation.contactId,
       bookingName: nameEvidence(
         recentMessages(context.messages.filter(m => !currentMessageIds.includes(m.id)), ctx.now()),
         replaced ? [] : currentText.split('\n'),
