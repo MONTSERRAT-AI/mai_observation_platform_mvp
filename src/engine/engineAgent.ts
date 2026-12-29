@@ -375,7 +375,7 @@ export class EngineAgent implements TurnAgent {
         currentText, today: localIsoWithOffset(ctx.now(), business.timeZone).slice(0, 10),
       },
     };
-    if (!replaced && profile.coreVersion === 'core@2') {
+    if (!replaced && (profile.coreVersion === 'core@2' || profile.coreVersion === 'core@3')) {
       const start = ctx.now();
       const late = await lateArrival(ctx, toolCtx, currentText, assembled.lateGraceMinutes, previous,
         () => activeAppointments(scope, conversation.ref));

@@ -1,6 +1,7 @@
 // From the staging Engine with a fresh mai_eval (saas:scenario-eval setup):
 // node --import tsx test/dev/shadowEval.ts --run
-// Review the 16 synthetic drafts manually as well. Never part of CI.
+// Add --clarify to run only the core@3 clarification cases. Review drafts manually as well.
+// Both suites require the same explicit staging opt-in and budget. Never part of CI.
 import { assertStaging, assertEvalTarget, evalDatabaseUrl, evalApiKey, EVAL_DATABASE } from '../../src/eval/guard.js';
 import { resolveDay } from '../../src/eval/dates.js';
 import { ShadowBudget } from '../support/shadowBudget.js';
@@ -23,7 +24,10 @@ async function main() {
     const { OpenAIResponsesProvider } = await import('../../src/engine/provider.js');
     const { exercise } = await import('../support/shadowRun.js');
     const { matrix } = await import('../support/shadowMatrix.js');
-    const cases = matrix(resolveDay('proximo_habil', new Date()));
+    const day = resolveDay('proximo_habil', new Date());
+    const cases = process.argv.includes('--clarify')
+      ? (await import('../support/clarificationMatrix.js')).clarificationCases(day)
+      : matrix(day);
     let failed = 0;
     for (const c of cases) {
       const result = await exercise(c, clientId => new OpenAIResponsesProvider({

@@ -127,6 +127,7 @@ export const EVAL_PROFILE_PAYLOAD: ProfilePayload = withEvalConcept(TEST_CLIENT_
  */
 export interface EvalPrompt { versions: { core: string; pack: string }; payload: ProfilePayload }
 export const EVAL_PROMPTS = Object.freeze({
+  'core@3': { versions: { core: 'core@3', pack: 'barberia@2' }, payload: EVAL_PROFILE_PAYLOAD },
   'core@2': { versions: TEST_CLIENT_VERSIONS, payload: EVAL_PROFILE_PAYLOAD },
   'core@1': { versions: { core: 'core@1', pack: 'barberia@1' }, payload: withEvalConcept(TEST_CLIENT_V1_PAYLOAD) },
 } satisfies Record<string, EvalPrompt>);

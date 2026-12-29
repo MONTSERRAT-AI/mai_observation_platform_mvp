@@ -43,7 +43,7 @@ function output(step: ShadowStep) {
 }
 
 // Keep the tool verdict independent of the human reading of the draft.
-export function review(c: Example, steps: ShadowStep[], original: string | null) {
+export function review(c: Pick<Example, 'id' | 'day' | 'own' | 'key'>, steps: ShadowStep[], original: string | null) {
   const side = engineSide(steps);
   const calls = steps.filter(s => s.kind === 'tool_call');
   const expected = { reserva: 'book', consulta: 'book', cambio: 'reschedule', confirmada: 'cancel',

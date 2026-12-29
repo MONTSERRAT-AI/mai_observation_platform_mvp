@@ -90,7 +90,7 @@ test('before/after: per criterion and per scenario over both runs, and what stil
   assert.match(md, /El juez ahora ve las herramientas\./);
 });
 
-test('eval prompts: core@1 baseline (tú, barberia@1) and core@2, both with the eval concept and accepted by their core', async () => {
+test('eval prompts: core@1 baseline (tú, barberia@1) and core@2/3 with the eval concept and accepted by their core', async () => {
   const { EVAL_PROMPTS, DEFAULT_EVAL_PROMPT, isEvalPromptName } = await import('../../src/eval/seed.js');
   const { CORES, PACKS } = await import('../../src/agentProfile/registry.js');
   assert.equal(DEFAULT_EVAL_PROMPT, 'core@2');
@@ -99,7 +99,9 @@ test('eval prompts: core@1 baseline (tú, barberia@1) and core@2, both with the 
   assert.equal(EVAL_PROMPTS['core@1'].payload.address_form, 'tu');
   assert.equal(EVAL_PROMPTS['core@2'].payload.address_form, 'tu', 'operator: the test client stays on «siempre tú»');
   assert.equal(EVAL_PROMPTS['core@2'].payload.confirm_before_booking, false);
-  for (const name of ['core@1', 'core@2'] as const) {
+  assert.deepEqual(EVAL_PROMPTS['core@3'].versions, { core: 'core@3', pack: 'barberia@2' });
+  assert.equal(EVAL_PROMPTS['core@3'].payload, EVAL_PROMPTS['core@2'].payload);
+  for (const name of ['core@1', 'core@2', 'core@3'] as const) {
     const p = EVAL_PROMPTS[name];
     assert.equal(p.payload.about.concepto, EVAL_CONCEPTO);
     assert.equal(profilePayloadSchema.safeParse(p.payload).success, true);
@@ -107,7 +109,8 @@ test('eval prompts: core@1 baseline (tú, barberia@1) and core@2, both with the 
     const pack = PACKS[p.versions.pack as keyof typeof PACKS];
     assert.deepEqual(core.support(p.payload, { activeSites: 1, pack }), [], name);
   }
-  assert.equal(isEvalPromptName('core@3'), false);
+  assert.equal(isEvalPromptName('core@3'), true);
+  assert.equal(isEvalPromptName('core@4'), false);
 });
 
 test('the judge reads the client configuration and is told that following it is never a failure', () => {

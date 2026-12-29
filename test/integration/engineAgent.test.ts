@@ -477,6 +477,41 @@ test('saas-3.6 a single message is unchanged: mensaje_actual is its text; earlie
   assert.ok(msg.historial_citado_no_autorizacion.messages.some((m) => m.id === first.messageId), 'the previous turn\'s text is history');
 });
 
+test('core@3 live: one clarification stays with the bot, then an explicit exception reaches the team once', async () => {
+  const c = await setup({ profile: false });
+  const profile = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR,
+    versions: { core: 'core@3', pack: 'barberia@2' } };
+  assert.ok((await saveDraft({ ...profile, payload: GALLERY_V1_PAYLOAD })).ok);
+  assert.ok((await publishDraft(profile)).ok);
+  const question = '¿Te interesa venir al local o buscas otra opción?';
+  const model = new ScriptedModel([{ text: question }, { calls: [
+    { name: 'escalar_a_humano', args: { reason_code: 'peticion_especial', detail: 'Excepción solicitada' } },
+  ] }]);
+  const clock = new ManualClock(Date.now());
+  const first = await register(c, 'Estoy muy lejos, ¿cómo hacemos?');
+  const sent: string[] = [];
+  const sender: ReplySender = { async send({ text }) {
+    sent.push(text);
+    const r = await query<{ id: string }>(
+      `INSERT INTO handoff_messages (tenant_id,conversation_id,sender,text,status,occurred_at)
+       VALUES ($1,$2,'bot',$3,'sent',now()) RETURNING id`, [c.s.tenantId, first.conversationId, text]);
+    return { ok: true, replyMessageId: r.rows[0].id };
+  } };
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal((await turnRow(first.turnId)).status, 'sent');
+  assert.deepEqual(sent, [question]);
+  assert.equal(await lastTransition(first.conversationId), undefined);
+  const second = await register(c, 'Quiero una excepción para recibir asesoría por videollamada antes de reservar.');
+  await runDue(runtime(c, clock, model, sender), clock);
+  const history = userMessageOf(model.requests[1]).historial_citado_no_autorizacion.messages;
+  assert.equal(history.filter(m => m.sender === 'bot' && m.text === question).length, 1);
+  assert.equal((await turnRow(second.turnId)).status, 'escalated');
+  assert.equal((await lastTransition(first.conversationId)).to_mode, 'pending');
+  assert.equal(sent.length, 2);
+  assert.notEqual(sent[1], question);
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
 test('saas-3.6 a promise must match an action (3.5 E13:P1): «Te paso el caso» with no escalation → the engine escalates and that reply is the handoff notice', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
@@ -664,13 +699,13 @@ test('cancel guard: even a yes cannot choose between two active appointments at 
 
 // A synthetic customer and a local-only sender. The appointment is on the fixture's
 // working Wednesday. Advance the turn clock to that date without touching the host clock.
-async function lateScenario(time = '10:00', grace: number | null = 10) {
+async function lateScenario(time = '10:00', grace: number | null = 10, core = 'core@2') {
   const c = await setup({ profile: false });
   const actor = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR };
   const d = await saveDraft({ ...actor, payload: { ...GALLERY_V1_PAYLOAD, late_grace_minutes: grace ?? undefined },
-    versions: { core: 'core@2', pack: 'barberia@2' } });
+    versions: { core, pack: 'barberia@2' } });
   assert.ok(d.ok);
-  assert.ok((await publishDraft({ ...actor, versions: { core: 'core@2', pack: 'barberia@2' } })).ok);
+  assert.ok((await publishDraft({ ...actor, versions: { core, pack: 'barberia@2' } })).ok);
   const id = await book(c, time);
   const start = Date.parse(day(c, 0) + 'T' + time + ':00-05:00');
   const model = new ScriptedModel([]);
@@ -695,6 +730,12 @@ async function lateScenario(time = '10:00', grace: number | null = 10) {
     'SELECT start_at,staff_id,service_id,version FROM appointments WHERE id=$1', [id])).rows[0];
   return { c, id, start, run, state };
 }
+
+test('core@3 preserves the late arrival policy before consulting the model', async () => {
+  const { run, start } = await lateScenario('10:00', 10, 'core@3');
+  const first = await run('Me demoro un poco, ¿todavía puedo ir?', 3);
+  assert.deepEqual(first.offer.starts, [start + 30*60_000, start + 60*60_000]);
+});
 
 test('late: active appointment, explicit choice moves the same appointment, duration and professional preserved', async () => {
   const { c, start, run, state } = await lateScenario();
