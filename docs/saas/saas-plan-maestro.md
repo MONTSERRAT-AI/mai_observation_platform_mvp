@@ -140,6 +140,7 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 | Base de conocimiento | Se elimina (Supabase y vectores). La reemplaza una sección «Sobre el negocio y políticas» en la configuración, que se inyecta en el prompt. |
 | Sedes | El motor estándar es multisede. Con una sola sede activa, se usa sin preguntar. Con varias, «¿en qué sede?» es un paso de la conversación, temprano por defecto, y servicios, profesionales, horarios y citas se consultan para la sede elegida. |
 | Orden de las preguntas | El cliente puede reordenar y encender o apagar pasos, dentro de reglas lógicas fijas: sede antes de servicio, servicio antes de horarios, nombre antes de reservar. |
+| Cancelación de citas por WhatsApp | **MAI solo pide confirmación si hay ambigüedad.** Si el cliente pide cancelar y la agenda identifica una sola cita activa suya que coincide con lo pedido, MAI la cancela una vez e informa el resultado. Si hay varias opciones, pregunta solo lo necesario para distinguirlas. Cuando el cliente identifica una en respuesta a esa pregunta, la cancela sin pedir otro «sí». Si los datos se contradicen o la cita cambió, aclara la duda antes de actuar. Una consulta sobre la política o una hora suelta sin una solicitud de cancelación vigente no autorizan cambios. Si la cita ya no está activa, lo informa sin sugerir cancelar otra. Esta decisión del operador del 2026-12-30 sustituye la confirmación obligatoria de la #210. Es independiente de la opción de confirmar reservas y cambios de horario. |
 | Dónde vive cada dato | Si MAI ya lo guarda como dato (medios de pago, productos, reglas de cancelación, abono), el bot lo lee de MAI. Solo lo que MAI no tiene dónde guardar se escribe como texto corto en «Sobre el negocio». Nada se escribe dos veces. |
 | Servicio a domicilio | Sin lógica propia por ahora: el bot escala a una persona. |
 | Imágenes | Se guardan, se ven en el Inbox y el bot escala a una persona con un aviso breve al cliente. |
@@ -191,6 +192,8 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 - ~~A quién le llegan las alertas~~: decidido en la 2.7, una tabla de destinatarios (`ops_alert_recipients`) que el equipo de MAI edita en «Alertas», con cada cambio auditado. Alcance «equipo de MAI» (recibe todas) o un cliente (solo las de ese cliente; listo, sin pantalla para el dueño todavía). Cada entorno tiene su propia lista: `staging:refresh` borra la copiada de producción.
 
 ## Registro
+
+> Las entradas describen lo que se probó en cada fecha. Para cancelar citas, la decisión del 2026-12-30 en «Decisiones tomadas» reemplaza la exigencia histórica de pedir siempre un «sí».
 
 - 2026-11-28: fase 0 cerrada; fase 1 cerrada con D1 a D12 aprobadas; Gallery confirma medio de pago en Meta.
 - 2026-11-28: pieza 2.1 (dueño único de la conversación) en staging, PR #123. 741 de 741 conversaciones iguales; 34 lectores movidos.
@@ -364,6 +367,10 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - Pasaron los 20 escenarios con respuestas programadas y los 20 en una corrida en sombra con datos ficticios, `core@4`, `barberia@2` y el modelo real habilitado. Se revisaron los 20 borradores y las acciones. Se simularon las 10 cancelaciones autorizadas sin volver a preguntar, incluidas las dos que fallaron en la #270. En las otras 10 se conservaron todas las citas. En los tres casos de cita ausente o ya cancelada no se propuso cancelar otra. Al elegir una hora sin confirmar, el motor bloqueó un intento del modelo y pidió confirmación.
   - El motor resolvió 15 casos directamente. En los otros 5 hizo 9 llamadas al modelo por unos 0,0078 USD. Durante los turnos no hubo intentos de envío ni cambios en los datos de la barbería. Se retiró la base temporal.
   - En una comprobación local adicional de la regla, un nuevo sí autorizó solo la cita correcta tras las dos preguntas explícitas y ninguna tras una aclaración, una selección, un aviso de ausencia o una cancelación ya realizada. También se comprobó en local con dos turnos y envío simulado que se registra una sola cancelación. Queda validar por WhatsApp en staging la conversación completa antes del cambio de Gallery.
+
+- 2026-12-30. **Cambio de criterio para cancelar, aprobado y pendiente de implementación.** En la prueba de WhatsApp de staging con dos citas activas, el motor identificó la hora elegida y bloqueó tres intentos de cancelar. Primero exigió una confirmación adicional y después no reconoció las respuestas como autorización. Ambas citas siguieron activas. Los 20 escenarios de la #272 evaluaban la regla anterior.
+  - Rige la decisión «Cancelación de citas por WhatsApp» de «Decisiones tomadas». La selección de una cita inequívoca completa la solicitud de cancelación en curso. El motor debe comprobar que sigue siendo la misma reserva del cliente antes de cancelarla. Una respuesta repetida, una negativa o un cambio de intención no autorizan cancelar otra cita.
+  - Esta actualización solo modifica el plan. Staging conserva el comportamiento de la #272. Falta alinear el motor, la sombra, las instrucciones del asistente y la evaluación. La prueba de aceptación debe cubrir la conversación completa con dos reservas y comprobar en la agenda que solo se canceló la elegida, una sola vez y sin otra pregunta.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
