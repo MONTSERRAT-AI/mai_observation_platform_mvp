@@ -3,6 +3,7 @@ import { hasFullAccess, type AccessScope } from "./access";
 import { isPlatformAdminId } from "./platformAdmin";
 import { listAlerts, type AlertRow } from "@worker/alerts/store.js";
 import { listRecipientAudit, listRecipients } from "@worker/alerts/recipients.js";
+import { alertTurnLink } from "@worker/alerts/links.js";
 import { ALERT_KINDS, ALERT_SEVERITY_LABEL, isAlertKind, type AlertSeverity } from "@worker/alerts/catalog.js";
 
 /**
@@ -31,6 +32,8 @@ export interface AlertView {
   resolved: { at: string; reason: string | null } | null;
   emailsSent: number;
   environment: string;
+  /** saas-5a: the turn (or filtered turns) the alert is about, in «Turnos del asistente» — MAI staff only, like this panel. */
+  turnLink: { href: string; label: string } | null;
 }
 
 export function alertAudience(scope: AccessScope): { tenantId: string; includeInstallation: boolean } | null {
@@ -56,6 +59,10 @@ export function toAlertView(a: AlertRow): AlertView {
     resolved: a.resolved_at ? { at: a.resolved_at.toISOString(), reason: a.resolved_reason } : null,
     emailsSent: a.emails_sent,
     environment: a.environment,
+    turnLink: (() => {
+      const l = alertTurnLink({ kind: a.kind, client_id: a.client_id, detail: a.detail, last_at: a.last_at });
+      return l ? { href: l.path, label: l.label } : null;
+    })(),
   };
 }
 

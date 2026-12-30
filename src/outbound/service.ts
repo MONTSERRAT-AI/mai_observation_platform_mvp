@@ -189,6 +189,8 @@ export interface DeliveryView {
   last_error: string | null;
   last_response_excerpt: string | null;
   external_id: string | null;
+  /** saas-4A-4: 'meta' = sent by MAI straight to WhatsApp (no webhook). */
+  transport: 'meta' | null;
   is_test: boolean;
   resent_from_delivery_id: string | null;
   /** hooks-3: what a scheduled delivery is about (null for event deliveries and tests). */
@@ -216,6 +218,7 @@ export function deliveryView(r: DeliveryListRow): DeliveryView {
     last_error: r.last_error,
     last_response_excerpt: r.last_response_excerpt,
     external_id: r.external_id,
+    transport: r.transport ?? null,
     is_test: r.is_test,
     resent_from_delivery_id: r.resent_from_delivery_id ? publicId('dlv', r.resent_from_delivery_id) : null,
     occurrence:
@@ -930,7 +933,8 @@ export async function resendDelivery(ctx: OutboundCtx, id: string): Promise<Serv
     const src = await getDelivery(ctx.tenantId, ctx.clientId, id, c);
     if (!src) return fail(404, NOT_FOUND);
     if (src.is_test) return fail(422, 'Las pruebas no se reenvían; envía otra prueba.');
-    if (!['succeeded', 'failed', 'expired'].includes(src.status)) return fail(409, 'Solo se reenvían entregas terminadas (exitosas, fallidas o vencidas).');
+    // saas-4A-4: an «unconfirmed» reminder can be resent by hand — the person decides, MAI never does.
+    if (!['succeeded', 'failed', 'expired', 'unconfirmed'].includes(src.status)) return fail(409, 'Solo se reenvían entregas terminadas (exitosas, fallidas, vencidas o sin confirmar).');
     // A scheduled delivery is rebuilt from live data on send (and re-checked), so it needs no stored
     // payload — but resending after its deadline (the appointment already began) is pointless.
     const scheduled = !!src.occurrence_key;

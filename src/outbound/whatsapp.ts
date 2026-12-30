@@ -1,4 +1,4 @@
-import { isBsuid } from '../scheduling/phone.js';
+import { metaRecipient } from '../inboxChannels/recipient.js';
 import { payloadTypeDef } from './registry.js';
 import { buttonActionDef } from './buttonActions.js';
 import { anchorDef, parseSchedule } from './schedule.js';
@@ -313,13 +313,9 @@ export function whatsappRecipient(snapshot: Snapshot): Recipient | null {
   const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
   const phone = snapshot['contact.phone'];
   if (typeof phone === 'string' && /^\+?[1-9]\d{6,14}$/.test(phone.trim())) return { field: 'to', value: digits(phone) };
+  // saas-B: the one addressing rule of every MAI send (src/inboxChannels/recipient.ts).
   const wa = snapshot['contact.whatsapp_id'];
-  if (typeof wa === 'string' && wa.trim()) {
-    const v = wa.trim();
-    if (isBsuid(v)) return { field: 'recipient', value: v };
-    if (/^\+?[1-9]\d{6,14}$/.test(v)) return { field: 'to', value: digits(v) };
-  }
-  return null;
+  return typeof wa === 'string' ? metaRecipient(wa) : null;
 }
 
 /** Spanish reason when a required (no-fallback) param is empty. */

@@ -112,6 +112,8 @@ export const profilePayloadSchema = z
      * customer asked waits for their acceptance, and cancelling always asks.
      */
     confirm_before_booking: z.boolean().optional(),
+    /** Minutes from the original start. Omitted means the team decides. */
+    late_grace_minutes: z.number().int().nonnegative().optional(),
     emoji_policy: z.enum(EMOJI_POLICIES),
     steps: z.array(z.object({ key: z.enum(STEP_KEYS), enabled: z.boolean() }).strict()).max(STEP_KEYS.length),
     escalation_reasons_enabled: z

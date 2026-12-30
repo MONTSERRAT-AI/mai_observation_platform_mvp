@@ -1,0 +1,12 @@
+{"object":"whatsapp_business_account","entry":[{"id":"{{WABA}}","time":{{TS}},"changes":[{"field":"history","value":{
+ "messaging_product":"whatsapp","metadata":{"display_phone_number":"{{BUSINESS}}","phone_number_id":"{{PHONE_ID}}"},
+ "history":[{"metadata":{"phase":0,"chunk_order":1,"progress":50},"threads":[
+  {"id":"{{CUSTOMER}}","context":{"wa_id":"{{CUSTOMER}}"},"messages":[
+   {"from":"{{CUSTOMER}}","id":"wamid.hist.cedit.{{ID}}","timestamp":"{{TS_OLD_3}}","type":"edit","edit":{"original_message_id":"{{CUST_ORIG}}","message":{"type":"text","text":{"body":"Mejor a las 11 (corregido, prueba)"}}},"history_context":{"status":"READ"}},
+   {"from":"{{CUSTOMER}}","id":"{{CUST_ORIG}}","timestamp":"{{TS_OLD}}","type":"text","text":{"body":"¿Hay turno a las 10? (prueba)"},"history_context":{"status":"READ"}},
+   {"from":"{{BUSINESS}}","to":"{{CUSTOMER}}","id":"{{TEAM_ORIG}}","timestamp":"{{TS_OLD_1}}","type":"text","text":{"body":"Precio especial (prueba)"},"history_context":{"status":"DELIVERED"}},
+   {"from":"{{BUSINESS}}","to":"{{CUSTOMER}}","id":"wamid.hist.trevoke.{{ID}}","timestamp":"{{TS_OLD_2}}","type":"revoke","revoke":{"original_message_id":"{{TEAM_ORIG}}"},"history_context":{"status":"DELIVERED"}},
+   {"from":"{{CUSTOMER}}","id":"wamid.hist.clater.{{ID}}","timestamp":"{{TS_OLD_3}}","type":"edit","edit":{"original_message_id":"{{LATER_ORIG}}","message":{"type":"text","text":{"body":"Soy Ana, no Ane (corregido, prueba)"}}},"history_context":{"status":"READ"}},
+   {"from":"{{BUSINESS}}","to":"{{CUSTOMER}}","id":"wamid.hist.tmissing.{{ID}}","timestamp":"{{TS_OLD_3}}","type":"edit","edit":{"original_message_id":"wamid.hist.never.{{ID}}","message":{"type":"text","text":{"body":"Nunca llega (prueba)"}}},"history_context":{"status":"DELIVERED"}}
+  ]}
+ ]}]}}]}]}

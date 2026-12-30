@@ -8,9 +8,11 @@ import { appSecretProof, type MetaBaseConfiguration } from '../inboxChannels/met
  *  - every call carries `appsecret_proof` (HMAC of the token with the app secret);
  *  - the token travels only in the Authorization header — except `debug_token`, whose `input_token`
  *    query parameter Meta requires — and is never logged, returned or put in an error;
- *  - only two POSTs exist: `{phone}/messages` (the test send) and `{waba}/subscribed_apps` with NO
- *    body (subscribes the MAI app; it can never set a callback URL or an override). Any other POST
- *    path, or a body naming a callback/override field, is refused before the network;
+ *  - only three POSTs exist: `{phone}/messages` (the test send), `{waba}/subscribed_apps` with NO
+ *    body (subscribes the MAI app; it can never set a callback URL or an override) and (saas-ES
+ *    coexistence) `{phone}/smb_app_data` with exactly `{messaging_product, sync_type}` (the one-time
+ *    contacts / history sync request). Any other POST path or body, or a body naming a
+ *    callback/override field, is refused before the network;
  *  - the network door is `fetchForWhatsappConnection` (src/egress.ts): graph.facebook.com only, and
  *    in staging only for the phone-number ids in STAGING_META_PHONE_ALLOW;
  *  - one attempt per call (no retry: a send may already have been accepted), 15 s timeout.
@@ -24,7 +26,8 @@ export type GraphResult = { ok: true; body: Record<string, unknown> } | GraphFai
 
 export interface ConnectionGraph {
   get(path: string, params?: Record<string, string>): Promise<GraphResult>;
-  /** Only `{id}/messages` (with a message body) and `{id}/subscribed_apps` (no body). */
+  /** Only `{id}/messages` (with a message body), `{id}/subscribed_apps` (no body) and
+   *  `{id}/smb_app_data` (exactly `{ messaging_product: 'whatsapp', sync_type }`). */
   post(path: string, body?: Record<string, unknown>): Promise<GraphResult>;
   /** GET /debug_token for the connection token, authenticated as the app. */
   debugToken(): Promise<GraphResult>;
@@ -33,7 +36,14 @@ export interface ConnectionGraph {
 }
 
 const ID_PATH_RE = /^[0-9]{1,80}(\/[a-z_]{1,40})?$/;
-const POST_PATH_RE = /^[0-9]{1,80}\/(messages|subscribed_apps)$/;
+const POST_PATH_RE = /^[0-9]{1,80}\/(messages|subscribed_apps|smb_app_data)$/;
+const SYNC_TYPES = new Set(['smb_app_state_sync', 'history']);
+
+/** The only body a sync request may carry. */
+function isSyncBody(body: Record<string, unknown> | undefined): boolean {
+  return !!body && Object.keys(body).sort().join(',') === 'messaging_product,sync_type'
+    && body.messaging_product === 'whatsapp' && typeof body.sync_type === 'string' && SYNC_TYPES.has(body.sync_type);
+}
 const PARAM_KEY_RE = /^[a-z_]{1,40}$/;
 const FORBIDDEN_BODY_KEY = /callback|override|webhook|verify_token/i;
 export const GRAPH_TIMEOUT_MS = 15_000;
@@ -108,6 +118,7 @@ export function createConnectionGraph(input: {
       if (!POST_PATH_RE.test(path)) throw new GraphUsageError('This Graph POST is not allowed for a connection');
       if (path.endsWith('/subscribed_apps') && body !== undefined) throw new GraphUsageError('Subscribing the app takes no parameters');
       if (path.endsWith('/messages') && (!body || bodyHasForbiddenKey(body))) throw new GraphUsageError('Invalid message body');
+      if (path.endsWith('/smb_app_data') && !isSyncBody(body)) throw new GraphUsageError('Invalid sync request body');
       return send(idUrl(path), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },

@@ -41,12 +41,15 @@ export interface AutoReturnResult {
  */
 const STALE_WHERE = `
   c.mode IN ('pending', 'human')
-  -- Direct Meta accounts have no automation receiver/bot. Their work must stay
-  -- pending/human until a real operator attends it; elapsed time cannot invent one.
+  -- A thread linked to a direct Meta account has no automation receiver/bot: its work stays
+  -- pending/human until a real operator attends it; elapsed time cannot invent one. saas-B: except
+  -- the connection's configured thread_namespace (a client's n8n workflow, linked since #219), which
+  -- keeps its bot (n8n or the engine, per the switch) and returns as it did before the link existed.
   AND NOT EXISTS (
     SELECT 1 FROM inbox_channel_conversations cc
     JOIN inbox_channel_accounts ca ON ca.id=cc.account_id AND ca.tenant_id=cc.tenant_id AND ca.client_id=cc.client_id
     WHERE cc.conversation_id=c.id AND cc.tenant_id=c.tenant_id AND ca.transport='meta'
+      AND (ca.thread_namespace IS NULL OR c.n8n_workflow_id <> ca.thread_namespace)
   )
   AND COALESCE(s.auto_return_minutes, ${DEFAULT_MINUTES}) > 0
   AND (

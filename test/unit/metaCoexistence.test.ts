@@ -1,7 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
 import {embeddedSignupExtras,parseEmbeddedSignupAssets} from '../../src/inboxChannels/signup.js';
-import {configuredSignupVersion,verifyCoexistenceReadiness,COEXISTENCE_FIELDS} from '../../src/inboxChannels/coexistence.js';
+import {coexistenceFieldsMissing,COEXISTENCE_APP_FIELDS} from '../../src/inboxChannels/coexistence.js';
 import {parseMetaCoexistenceEvents} from '../../src/inboxChannels/coexistenceWebhook.js';
 import {verifyMetaPhone,verifyMetaToken,type MetaConfiguration} from '../../src/inboxChannels/meta.js';
 import {parseMetaWebhookEvents} from '../../src/inboxChannels/webhook.js';
@@ -9,7 +9,6 @@ import {takeCoexistenceBatch} from '../../src/inboxChannels/coexistenceBatch.js'
 const config:MetaConfiguration={appId:'123',appSecret:'test-secret',configId:'789',graphVersion:'v99.0',webhookVerifyToken:'test-only'};
 const now=new Date('2020-11-19T15:00:00Z');
 test('supported official signup versions explicitly enable coexistence; v5 session assets stay unambiguous',()=>{
-  assert.equal(configuredSignupVersion({}),'v4');assert.equal(configuredSignupVersion({META_SIGNUP_VERSION:'v5'}),'v5');
   assert.equal(embeddedSignupExtras('v4',true).featureType,'whatsapp_business_app_onboarding');
   assert.equal(embeddedSignupExtras('v4',true).version,'v4');
   assert.deepEqual(embeddedSignupExtras('v5',true),{version:'v5'});
@@ -20,15 +19,16 @@ test('supported official signup versions explicitly enable coexistence; v5 sessi
   assert.equal(parseEmbeddedSignupAssets({...payload,event:'CANCEL'}),null);
   assert.equal(parseEmbeddedSignupAssets({...payload,type:'UNTRUSTED'}),null);
 });
-test('coexistence stays blocked until enabled and actual subscription matches the MAI receiver and all fields',async()=>{
-  const env={META_COEXISTENCE_ENABLED:'true',BETTER_AUTH_URL:'https://mai.example.test'};
-  const subscription={object:'whatsapp_business_account',active:true,callback_url:'https://mai.example.test/api/inbox-channels/meta',fields:COEXISTENCE_FIELDS.map(name=>({name}))};
-  const fetcher=(async()=>Response.json({data:[subscription]})) as typeof fetch;
-  await assert.rejects(verifyCoexistenceReadiness(config,fetcher,{}),/agencia/);
-  await verifyCoexistenceReadiness(config,fetcher,env);
-  for(const patch of [{active:false},{callback_url:'https://other.example.test/meta'},{fields:[{name:'messages'}]}]){
-    await assert.rejects(verifyCoexistenceReadiness(config,(async()=>Response.json({data:[{...subscription,...patch}]})) as typeof fetch,env),/receptor/);
-  }
+// saas-ES PR 3a: the app's general callback URL is NEVER a requirement (it is Gallery's n8n and is
+// never changed); only the three fields matter, and the account override takes the events to MAI.
+test('coexistence readiness reads only the three app fields, never the callback URL',()=>{
+  const subscription={object:'whatsapp_business_account',active:true,callback_url:'https://n8n.example.test/webhook',fields:['messages',...COEXISTENCE_APP_FIELDS].map(name=>({name}))};
+  assert.deepEqual(coexistenceFieldsMissing({data:[subscription]}),[]);
+  assert.deepEqual(coexistenceFieldsMissing({data:[{...subscription,fields:['messages','history','smb_message_echoes','smb_app_state_sync']}]}),[],'plain strings too');
+  assert.deepEqual(coexistenceFieldsMissing({data:[{...subscription,fields:[{name:'messages'}]}]}),[...COEXISTENCE_APP_FIELDS],'n8n rewrote them to messages only');
+  assert.deepEqual(coexistenceFieldsMissing({data:[{...subscription,active:false}]}),[...COEXISTENCE_APP_FIELDS]);
+  assert.deepEqual(coexistenceFieldsMissing({data:[]}),[...COEXISTENCE_APP_FIELDS]);
+  assert.ok(!(COEXISTENCE_APP_FIELDS as readonly string[]).includes('account_update'),'account_update is never required (it ignores overrides and would land in n8n)');
 });
 test('signup token must grant the selected asset, not only global scopes or a readable number',async()=>{
   const data={is_valid:true,app_id:'123',scopes:['whatsapp_business_management','whatsapp_business_messaging'],granular_scopes:[

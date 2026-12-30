@@ -13,11 +13,12 @@ import { useState, type ReactNode } from "react";
 import { Button, CARD, Field, INPUT, Segmented } from "@/components/ui/controls";
 import { InlineError, RelTime, StatusChip } from "@/components/outbound/kit";
 import {
-  CHECK_FIX, plural, type CheckResultDTO, type ConnectionLogDTO, type ConnectionStatus, type StaffConnectionDTO,
+  CHECK_FIX, plural, SEND_CAPACITY_STAFF, type CheckResultDTO, type ConnectionLogDTO, type ConnectionStatus, type StaffConnectionDTO,
 } from "@worker/connections/types.js";
 import { BusinessProfile, post, QualityRow, SidePanel, StepMark, type Mark } from "./connectionKit";
 import type { AssistantSwitchView } from "@worker/assistant/types.js";
 import { AssistantSwitchCard, AssistantSwitchHistory } from "./AssistantSwitchCard";
+import { ActivationSection, EntrySection, ThreadNamespaceSection } from "./ConnectionOperations";
 
 const CHECK_TITLE: Record<number, string> = {
   1: "Token del usuario de sistema de MAI",
@@ -43,6 +44,11 @@ const SOURCE_LABEL: Record<ConnectionLogDTO["source"], string> = {
   health_number: "Revisión del número",
   test_send: "Envío de prueba",
   signup: "Alta con «Conectar WhatsApp»",
+  namespace: "Hilos de n8n",
+  activation: "Activación de la conexión",
+  entry: "Entrada de mensajes",
+  meta_notice: "Aviso de Meta",
+  whatsapp_app: "Sincronización con WhatsApp Business",
 };
 
 type Check = { step: number; mark: Mark; reason: string; code: string; action?: "subscribe" };
@@ -242,6 +248,28 @@ function TestSend({ clientId, c, onChange }: { clientId: string; c: StaffConnect
   );
 }
 
+// ── sending capacity (Meta health_status) ─────────────────────────────────────────────────────────
+
+function SendCapacityNotice({ capacity }: { capacity: NonNullable<StaffConnectionDTO["sendCapacity"]> }) {
+  if (!capacity.code) return null;
+  const blocked = capacity.code !== "limited";
+  return (
+    <div className="flex gap-3 rounded-sch-control border border-line px-3.5 py-3" role="status" data-testid="wa-staff-send-capacity" data-code={capacity.code}>
+      <StepMark mark={blocked ? "fail" : "warn"} />
+      <div className="min-w-0">
+        <p className="text-[0.8125rem] font-medium text-foreground">{blocked ? "No puede iniciar conversaciones" : "Envíos limitados"}</p>
+        <p className="mt-0.5 text-[0.8125rem] text-muted">{SEND_CAPACITY_STAFF[capacity.code]}</p>
+        {capacity.errors.length ? (
+          <ul className="mt-1.5 flex flex-col gap-1 text-xs text-muted">
+            {capacity.errors.map((e, i) => <li key={i}>{e.entity}{e.code !== null ? ` · ${e.code}` : ""}{e.description ? `: ${e.description}` : ""}</li>)}
+          </ul>
+        ) : null}
+        {blocked ? <p className="mt-1 text-[0.8125rem] text-foreground">El Dueño ve el aviso con los pasos. La prueba de texto a un teléfono que escribió sí sale.</p> : null}
+      </div>
+    </div>
+  );
+}
+
 // ── technical details ─────────────────────────────────────────────────────────────────────────────
 
 function TechDetails({ c }: { c: StaffConnectionDTO }) {
@@ -252,7 +280,7 @@ function TechDetails({ c }: { c: StaffConnectionDTO }) {
     ["Token", c.tokenHint ? `Termina en ${c.tokenHint.replace("…", "")}` : "Sin token"],
     ["Vence", c.tokenExpiresAt ? new Date(c.tokenExpiresAt).toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" }) : "No vence"],
     ["Origen", c.origin === "embedded_signup" ? "Conexión directa del negocio" : "Manual, por el equipo de MAI"],
-    ["Entrada de mensajes", c.webhookRoute === "app" ? "Por la app de MAI, sin desvío por número" : "Desvío por número"],
+    ["Entrada de mensajes", c.webhookRoute === "app" ? "Por la app de MAI, sin desvío por número" : c.webhookRoute === "waba_override" ? "Desvío de la cuenta (alta con «Conectar WhatsApp»)" : "Desvío por número"],
   ];
   return (
     <details className="group border-t border-line pt-4" data-testid="wa-tech-details">
@@ -276,8 +304,10 @@ function TechDetails({ c }: { c: StaffConnectionDTO }) {
 
 const EMPTY: Draft = { wabaId: "", phoneId: "", token: "" };
 
-function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }: {
+function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel, assistantMode = null }: {
   clientId: string; c: StaffConnectionDTO | null; configured: boolean; timeZone: string; onSaved: (c: StaffConnectionDTO) => void; onCancel?: () => void;
+  /** saas-C2-2: who answers now (deactivation is refused on «mai»). */
+  assistantMode?: AssistantSwitchView["mode"] | null;
 }) {
   const [draft, setDraft] = useState<Draft>(c ? { wabaId: c.wabaId ?? "", phoneId: c.phoneNumberId ?? "", token: "" } : EMPTY);
   const [editing, setEditing] = useState(false); // step 1 reopened («Cambiar datos» / «Reemplazar token»)
@@ -343,6 +373,8 @@ function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }
         <p className="rounded-sch-control bg-warn-soft px-3.5 py-2.5 text-[0.8125rem] text-warn">{c.healthIssue}</p>
       ) : null}
 
+      {c?.sendCapacity?.code ? <SendCapacityNotice capacity={c.sendCapacity} /> : null}
+
       <ol className="flex flex-col" data-testid="wa-stepper" data-current={current}>
         <Step i={0} current={current} summary={dataSummary}>
           <DataForm draft={draft} setDraft={setDraft} busy={busy} disabled={!configured} replacing={replacing}
@@ -394,6 +426,9 @@ function ConnectionFlow({ clientId, c, configured, timeZone, onSaved, onCancel }
         </Step>
       </ol>
 
+      {c && !editing && status !== "configuring" && status !== "disconnected" ? <EntrySection clientId={clientId} c={c} assistantMode={assistantMode} timeZone={timeZone} onChange={onSaved} /> : null}
+      {c && !editing && status !== "configuring" ? <ThreadNamespaceSection clientId={clientId} c={c} onChange={onSaved} /> : null}
+      {c && !editing && status !== "configuring" ? <ActivationSection clientId={clientId} c={c} assistantMode={assistantMode} timeZone={timeZone} onChange={onSaved} /> : null}
       {c ? <TechDetails c={c} /> : null}
     </section>
   );
@@ -456,7 +491,7 @@ export function StaffConnectionView({ clientId, initial, configured, missingVari
         ) : null}
         {assistant ? <AssistantSwitchCard clientId={clientId} view={assistant} timeZone={timeZone} onChange={setAssistant} /> : null}
         {connections.map((c) => (
-          <ConnectionFlow key={c.id} clientId={clientId} c={c} configured={configured} timeZone={timeZone} onSaved={replace} />
+          <ConnectionFlow key={c.id} clientId={clientId} c={c} configured={configured} timeZone={timeZone} onSaved={replace} assistantMode={assistant?.mode ?? null} />
         ))}
         {adding ? (
           <ConnectionFlow key="new" clientId={clientId} c={null} configured={configured} timeZone={timeZone} onSaved={replace}
@@ -480,7 +515,7 @@ export function StaffConnectionView({ clientId, initial, configured, missingVari
             </dl>
           </SidePanel>
         ) : null}
-        {assistant ? <AssistantSwitchHistory entries={assistant.audit} timeZone={timeZone} /> : null}
+        {assistant ? <AssistantSwitchHistory entries={assistant.audit} timeZone={timeZone} usesN8n={assistant.usesN8n !== false} /> : null}
         <SidePanel title="Historial" testId="wa-staff-history">
           <History entries={history} timeZone={timeZone} />
         </SidePanel>

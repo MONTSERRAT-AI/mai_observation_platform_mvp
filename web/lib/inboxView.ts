@@ -132,7 +132,38 @@ export function parseAutomatedAuthor(sender: string, metadata: unknown): string 
   return label || null;
 }
 
+/**
+ * saas-ES: a change made to the message on WhatsApp — by the customer or by the team from the WhatsApp
+ * Business app. The server keeps the ORIGINAL text and records the change in
+ * `metadata.whatsapp_update = { edits: [{ at, text, type }], revoked_at }` (src/messaging/register.ts);
+ * the legacy coexistence `message_update` rows overwrote the text and set `meta_update_at` /
+ * `meta_revoked` (content 'revoked'). Total, like parseMessagePayload: anything malformed → no change.
+ * The Inbox list applies the same rule in SQL (src/db/repositories/handoff.ts visibleMessageText).
+ */
+export interface WhatsappChange {
+  /** Edited on WhatsApp: the bubble shows the latest text and «Editado». */
+  edited: boolean;
+  /** Deleted on WhatsApp: the bubble shows «Mensaje eliminado» and never the old text. */
+  deleted: boolean;
+}
+
+export function whatsappChange(text: string | null, contentType: string, metadata: unknown): { text: string | null; change: WhatsappChange | null } {
+  const m = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : {};
+  const u = m.whatsapp_update && typeof m.whatsapp_update === "object" && !Array.isArray(m.whatsapp_update) ? (m.whatsapp_update as Record<string, unknown>) : {};
+  const edits = Array.isArray(u.edits) ? u.edits.filter((e): e is Record<string, unknown> => !!e && typeof e === "object" && !Array.isArray(e)) : [];
+  const deleted = typeof u.revoked_at === "string" || m.meta_revoked === true || contentType === "revoked";
+  if (deleted) return { text: null, change: { edited: edits.length > 0, deleted: true } };
+  if (edits.length) {
+    const last = edits[edits.length - 1].text;
+    return { text: typeof last === "string" ? last : text, change: { edited: true, deleted: false } };
+  }
+  if (typeof m.meta_update_at === "string") return { text, change: { edited: true, deleted: false } };
+  return { text, change: null };
+}
+
 export interface InboxMessageView {
+  /** saas-ES: edited / deleted on WhatsApp (see whatsappChange). null/absent = unchanged. */
+  whatsappChange?: WhatsappChange | null;
   officialTemplate?: { id:string; name:string; language:string; accountId:string } | null;
   /** wa-2: a WhatsApp template message (rem-2 reminder or #88 Inbox send), laid out as the
    *  template bubble — header / body / footer / buttons recovered read-only at load time; a body-only

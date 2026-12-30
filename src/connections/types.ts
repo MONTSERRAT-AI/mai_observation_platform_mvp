@@ -60,9 +60,21 @@ const BLOCKED = new Set(['number_blocked', 'account_locked']);
 const SIGNUP_REGISTERED = new Set(['signup_number_registered']);
 const SIGNUP_PAUSED = new Set(['signup_route_undone', 'signup_route_undo_unconfirmed', 'signup_register_failed']);
 const SIGNUP_IMPACT = 'Tus clientes no notan nada: tu WhatsApp sigue como estaba. El equipo de MAI ya recibió un aviso.';
+/** saas-ES 3b: a coexistence number left the WhatsApp Business app (or its link with MAI dropped). */
+const COEXISTENCE_DISCONNECTED = new Set(['coexistence_disconnected']);
+/** The owner's words for it (also the connection's health notice). */
+export const COEXISTENCE_DISCONNECTED_TITLE = 'Abre WhatsApp Business en tu celular para volver a conectar';
+/** saas-C2-2: MAI staff deactivated the connection on purpose (it is kept, and can be reactivated). */
+const DEACTIVATED = new Set(['deactivated']);
 
 /** The latest failure's code → plain words. Unknown codes get the general message, never the code. */
 export function ownerAttention(code: string | null | undefined): OwnerAttention {
+  if (code && DEACTIVATED.has(code)) {
+    return { title: 'El equipo de MAI pausó la conexión de tu WhatsApp', what: 'MAI dejó de usar tu número por ahora. El equipo de MAI te avisa antes de volver a activarla.', impact: 'Mientras tanto, MAI no envía mensajes desde tu número.' };
+  }
+  if (code && COEXISTENCE_DISCONNECTED.has(code)) {
+    return { title: COEXISTENCE_DISCONNECTED_TITLE, what: 'Meta desconectó tu WhatsApp Business de MAI. Suele pasar cuando la app no se abre en el celular por unos días. Al abrirla, MAI vuelve a conectarse solo; si no, el equipo de MAI te ayuda.', impact: IMPACT };
+  }
   if (code && ACCESS.has(code)) {
     return { title: 'MAI perdió el acceso a tu WhatsApp', what: 'Meta dejó de darle permiso a MAI para usar tu número. Suele pasar cuando alguien quita a MAI como socio de tu cuenta o cambia sus permisos.', impact: IMPACT };
   }
@@ -81,6 +93,58 @@ export function ownerAttention(code: string | null | undefined): OwnerAttention 
   return { title: 'Tu WhatsApp dejó de funcionar con MAI', what: 'Encontramos un problema en la conexión con Meta.', impact: IMPACT };
 }
 
+/**
+ * saas-ES follow-up — what blocks the messages the business STARTS (Meta's health_status), for the
+ * Dueño: what happened, what it means, and the steps to fix it themselves. Only the two blocking
+ * capacities get a notice; «limitada» (e.g. business not verified) still sends, so the Dueño sees nothing.
+ */
+export interface OwnerSendNotice {
+  kind: 'payment_method' | 'blocked';
+  title: string;
+  what: string;
+  steps: string[];
+  impact: string;
+  /** true: the Dueño can fix it and press «Ya lo agregué» to re-check now. */
+  selfService: boolean;
+}
+
+/** Staff words for a stored sending capacity (the Dueño's words: ownerSendNotice). */
+export const SEND_CAPACITY_STAFF: Record<'payment_method' | 'blocked' | 'limited', string> = {
+  payment_method: 'Meta bloquea los mensajes que inicia el negocio (plantillas: recordatorios, la prueba): la cuenta no tiene un método de pago válido. Las respuestas a quien escribe sí salen.',
+  blocked: 'Meta bloquea los mensajes que inicia el negocio desde esta cuenta. Revisa los avisos de la cuenta en el Administrador de WhatsApp.',
+  limited: 'Meta limita los envíos de esta cuenta (por ejemplo, el negocio no está verificado). Sí puede enviar.',
+};
+
+const SEND_IMPACT = 'Mientras tanto, MAI sí puede responder a los clientes que te escriban. Lo que no sale son los mensajes que inicia tu negocio, como los recordatorios de citas.';
+
+export function ownerSendNotice(code: string | null | undefined): OwnerSendNotice | null {
+  if (code === 'payment_method') {
+    return {
+      kind: 'payment_method',
+      title: 'Falta un método de pago en tu cuenta de WhatsApp',
+      what: 'Meta no deja que tu número inicie conversaciones hasta que tu cuenta de WhatsApp tenga un método de pago.',
+      steps: [
+        'Entra a business.facebook.com con la cuenta de Facebook con la que conectaste tu WhatsApp y abre el Administrador de WhatsApp.',
+        'Abre Configuración de pagos y pulsa Agregar método de pago. Agrega una tarjeta a nombre de tu negocio.',
+        'Vuelve aquí y pulsa «Ya lo agregué».',
+      ],
+      impact: SEND_IMPACT,
+      selfService: true,
+    };
+  }
+  if (code === 'blocked') {
+    return {
+      kind: 'blocked',
+      title: 'WhatsApp no deja que tu número inicie conversaciones',
+      what: 'Meta puso un aviso en tu cuenta de WhatsApp que frena los mensajes que inicia tu negocio.',
+      steps: ['Escríbele al equipo de MAI: revisamos el aviso contigo y te decimos qué hacer.'],
+      impact: SEND_IMPACT,
+      selfService: false,
+    };
+  }
+  return null;
+}
+
 export interface OwnerConnectionDTO {
   id: string;
   phase: OwnerPhase;
@@ -93,11 +157,28 @@ export interface OwnerConnectionDTO {
   /** saas-ES, phase «setting_up» only: what is left. 'test_send' = checks passed, the Dueño (or MAI)
    *  sends a test and answers «¿Te llegó?»; 'mai_activation' = it can send, MAI switches the bot on. */
   nextStep: 'test_send' | 'mai_activation' | null;
+  /** saas-ES follow-up: Meta blocks the messages the business starts (payment method, or another notice). */
+  sendNotice: OwnerSendNotice | null;
+  /** saas-ES 3c: the WhatsApp Business app on the phone (coexistence) and its earlier chats; null = a number only on MAI. */
+  coexistence: { history: OwnerHistory } | null;
+}
+
+/** The earlier chats of a coexistence number: being imported, in MAI, not shared by the owner, or none. */
+export type OwnerHistory = 'importing' | 'done' | 'declined' | 'none';
+export function ownerHistory(state: string | null | undefined): OwnerHistory {
+  switch (state) {
+    case 'not_requested': case 'requesting': case 'requested': case 'receiving': return 'importing';
+    case 'complete': return 'done';
+    case 'not_authorized': return 'declined';
+    default: return 'none'; // expired, error, unknown, unconfirmed: nothing promised to the owner
+  }
 }
 
 export interface ConnectionLogDTO {
   id: string;
-  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup';
+  /** saas-C2 adds the staff operations: 'namespace' (n8n threads), 'activation' (deactivate /
+   *  reactivate), 'entry' (message entry moved / returned / restored). */
+  source: 'check' | 'health_token' | 'health_number' | 'test_send' | 'signup' | 'namespace' | 'activation' | 'entry' | 'meta_notice' | 'whatsapp_app';
   step: number | null;
   /** null = a test send waiting for «¿Te llegó?», or a check that did not run. */
   ok: boolean | null;
@@ -118,6 +199,12 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   origin: 'manual' | 'embedded_signup' | null;
   connectionType: 'api_only' | 'coexistence';
   webhookRoute: 'app' | 'phone_override' | 'waba_override';
+  /** saas-C2-1: the n8n workflow whose threads this connection continues; null = its own threads. */
+  threadNamespace: ThreadNamespaceDTO | null;
+  /** saas-C2-4: when the number override was recorded (route 'phone_override'), and what the entry
+   *  watcher last saw on the number (null = never watched). */
+  overrideSetAt: string | null;
+  entryWatch: { status: 'ok' | 'changed' | 'unreadable'; reason: string | null; checkedAt: string } | null;
   /** «…» + the last 4 characters. Never more. */
   tokenHint: string | null;
   tokenExpiresAt: string | null;
@@ -127,6 +214,27 @@ export interface StaffConnectionDTO extends OwnerConnectionDTO {
   lastRun: ConnectionLogDTO[];
   recent: ConnectionLogDTO[];
   sendableTemplates: { name: string; language: string }[];
+  /** saas-ES follow-up: Meta's sending capacity as last read (null code = can send), with Meta's errors. */
+  sendCapacity: { code: 'payment_method' | 'blocked' | 'limited' | null; errors: { entity: string; code: number | null; description: string | null }[]; checkedAt: string | null } | null;
+}
+
+/** saas-C2-4 — the entry watcher's reasons for a number, in staff words. */
+export const ENTRY_WATCH_WORDS: Record<string, string> = {
+  override_removed: 'Alguien quitó el desvío del número en Meta: sus mensajes volvieron a la app de MAI (hacia n8n).',
+  override_elsewhere: 'El desvío del número apunta a otra dirección, no a MAI.',
+  override_unexpected: 'El número tiene un desvío que MAI no registró.',
+  waba_override_present: 'La cuenta del número tiene un desvío que MAI no esperaba.',
+  app_unsubscribed: 'La app de MAI dejó de estar suscrita a la cuenta del número.',
+};
+
+/** saas-C2-1 — the connection's n8n thread namespace as the staff page shows it. */
+export interface ThreadNamespaceDTO {
+  /** The n8n workflow id (Gallery: its bot's id). */
+  workflowId: string;
+  /** The workflow's name in MAI, when it is still one of this client's workflows. */
+  workflowName: string | null;
+  /** How many conversations already live in that namespace. */
+  conversations: number;
 }
 
 /** saas-ES — what the owner's «Conectar WhatsApp» needs to open Meta's window. Public values only. */
@@ -134,7 +242,7 @@ export interface SignupLaunchDTO {
   appId: string;
   configId: string;
   graphVersion: string;
-  extras: { readonly version: string; readonly setup: Record<string, never>; readonly sessionInfoVersion: string };
+  extras: { readonly version: string; readonly setup: Record<string, never>; readonly sessionInfoVersion: string; readonly featureType?: string };
 }
 
 export type ConnectionPageView =
@@ -164,7 +272,8 @@ export const CHECK_FIX: Record<string, string> = {
   waba_not_covered: 'Asigna esa cuenta al usuario de sistema de MAI y genera el token otra vez.',
   waba_unreadable: 'Revisa que el id esté bien copiado y que el negocio haya compartido la cuenta con MAI como socio; luego asígnala al usuario de sistema.',
   number_other_waba: 'Copia los dos ids de la misma fila en el Administrador de WhatsApp de Meta.',
-  coexistence: 'Por ahora conecta un número que no esté en la app WhatsApp Business del celular.',
+  coexistence: 'Este número está en la app WhatsApp Business del celular: el dueño lo conecta con «Conectar el WhatsApp Business que ya uso», no con un token pegado.',
+  coexistence_off: 'Pide al dueño que abra WhatsApp Business en su celular. Si sigue igual, debe volver a conectar con «Conectar el WhatsApp Business que ya uso».',
   number_not_cloud_api: 'Termina el registro del número en el Administrador de WhatsApp y vuelve a comprobar.',
   number_not_connected: 'Abre el número en el Administrador de WhatsApp, termina su verificación y vuelve a comprobar.',
   number_unreadable: 'Revisa que pegaste el id del número (no el teléfono).',
@@ -184,7 +293,12 @@ export const CHECK_FIX: Record<string, string> = {
   number_blocked: 'Revisa la calidad del número en el Administrador de WhatsApp.',
   account_locked: 'Revisa los avisos de la cuenta en el panel de Meta.',
   not_received: 'Si era texto, prueba con una plantilla.',
+  payment_method: 'El negocio agrega un método de pago en el Administrador de WhatsApp (Configuración de pagos). Mientras tanto, prueba con texto a un teléfono que le haya escrito al número.',
+  delivery_failed: 'Prueba con otro teléfono. Si se repite, revisa los avisos de la cuenta en el Administrador de WhatsApp.',
+  meta_held_back: 'Espera antes de volver a probar con ese teléfono, o prueba con otro.',
+  recipient_opted_out: 'Prueba con otro teléfono.',
   unknown_outcome: 'Mira el teléfono antes de volver a probar, para no enviar dos veces.',
+  deactivated: 'Pulsa «Reactivar»: se vuelven a correr las cinco comprobaciones con el token guardado antes de usarla otra vez.',
 };
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

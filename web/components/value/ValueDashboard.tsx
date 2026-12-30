@@ -195,7 +195,7 @@ export function ValueDashboard({
           <InfoIcon />
           <span>
             <strong style={{ fontWeight: 600, color: "var(--foreground)" }}>Sin actividad automatizada en este periodo.</strong> No hubo reservas del bot ni de la página
-            ni ejecuciones: los ceros son medidos. Prueba con otro periodo o revisa que tus workflows estén activos.
+            ni ejecuciones: los ceros son medidos. Prueba con otro periodo o revisa que el asistente y el WhatsApp del negocio estén funcionando.
           </span>
         </div>
       ) : null}
@@ -402,7 +402,7 @@ export function ValueDashboard({
             <EstimateCard data={data} loading={loading} vk={vk} ev={ev} onOpen={() => setDialog("assumptions")} style={{ ["--i" as string]: 7 }} />
             <CohortCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 8 }} />
             <BotActionsCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 9 }} />
-            <HealthCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 10 }} />
+            {data.health.usesN8n === false ? null : <HealthCard data={data} loading={loading} vk={vk} style={{ ["--i" as string]: 10 }} />}
           </div>
         </>
       )}

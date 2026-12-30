@@ -1,6 +1,8 @@
 import { getChannelAccount } from '../db/repositories/inboxChannels.js';
 import { readMetaConfiguration } from './meta.js';
 
+type GraphConfigReader=()=>{graphVersion:string}|null;
+
 /** Management permission can read the catalog before the first customer message proves reception.
  * This capability NEVER authorizes sending or changes the account's live-reception evidence. */
 export async function getChannelCatalogCredentials(tenantId:string,clientId:string,accountId:string){
@@ -16,11 +18,13 @@ export async function getChannelCatalogCredentials(tenantId:string,clientId:stri
     accessToken:decrypt(account.access_token_encrypted),graphVersion:config.graphVersion};
 }
 
-/** Server/worker only. Never import this module into a Client Component or public DTO module. */
-export async function getChannelCredentials(tenantId:string,clientId:string,accountId:string):Promise<{
+/** Server/worker only. Never import this module into a Client Component or public DTO module.
+ * `readConfig`: which Meta configuration this caller needs. The Inbox keeps the signup one (unchanged);
+ * the Worker's direct reminders pass the base one, like the engine (src/engineMain.ts). */
+export async function getChannelCredentials(tenantId:string,clientId:string,accountId:string,readConfig:GraphConfigReader=readMetaConfiguration):Promise<{
   accountId:string;kind:'whatsapp';state:'connected';providerReady:true;wabaId:string;phoneNumberId:string;accessToken:string;graphVersion:string;
 }|null>{
-  const config=readMetaConfiguration();
+  const config=readConfig();
   if(!config)return null;
   const account=await getChannelAccount(tenantId,clientId,accountId);
   if(!account||account.kind!=='whatsapp'||account.transport!=='meta'||account.state!=='connected'||!account.last_verified_at||

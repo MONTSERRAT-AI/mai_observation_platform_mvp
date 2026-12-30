@@ -27,7 +27,7 @@ export function ContactsEmptyState({ filtered, clearHref }: { filtered: boolean;
   return (
     <EmptyState
       title="Todavía no hay contactos"
-      body="Las personas aparecen aquí en cuanto un flujo, una reserva o un agente las crea, o cuando agregas una con «Nuevo contacto»."
+      body="Las personas aparecen aquí en cuanto escriben al WhatsApp del negocio o reservan, o cuando agregas una con «Nuevo contacto»."
     />
   );
 }

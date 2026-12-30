@@ -82,7 +82,7 @@ test('the review pairs each draft with what n8n did, and flags the differences',
 
   // 1. MAI would book; n8n only replied.
   const a = '573001110101';
-  assert.ok((await push(c, a, 'user', 'quiero cita a las 11')).ok);
+  assert.ok((await push(c, a, 'user', 'Soy Ana, quiero cita a las 11')).ok);
   await draft(c, env, [{ calls: [{ name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Ana' } }] }, { text: 'Listo, quedó a las 11.' }]);
   assert.ok((await push(c, a, 'bot', '¿Me confirmas tu nombre?')).ok);
 
@@ -108,7 +108,7 @@ test('the review pairs each draft with what n8n did, and flags the differences',
   assert.equal(turns.length, 3);
   const byText = (t: string) => turns.find((x) => x.customerText === t)!;
 
-  const one = byText('quiero cita a las 11');
+  const one = byText('Soy Ana, quiero cita a las 11');
   assert.equal(one.status, 'drafted');
   assert.equal(one.engineReply, 'Listo, quedó a las 11.');
   assert.deepEqual(one.engineActions.map((x) => x.kind), ['book']);
@@ -165,6 +165,7 @@ test('Gallery\'s shadow configuration: only for a shadow-listed client, publishe
   const v = (await query<{ core_version: string; pack_version: string; payload: Record<string, unknown> }>(
     `SELECT core_version, pack_version, payload FROM agent_profile_versions WHERE tenant_id = $1 AND client_id = $2 AND status = 'published'`, [c.s.tenantId, c.s.clientId])).rows[0];
   assert.deepEqual([v.core_version, v.pack_version, v.payload.address_form, v.payload.confirm_before_booking], ['core@2', 'barberia@2', 'tu', false]);
+  assert.equal(v.payload.late_grace_minutes, 10);
   assert.equal((await applyShadowConfig(c.s.clientId, env)).plan.action, 'unchanged');
 
   assert.ok((await push(c, '573001110301', 'user', 'hola')).ok);

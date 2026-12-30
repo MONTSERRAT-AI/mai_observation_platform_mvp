@@ -1,6 +1,8 @@
 import "server-only";
 import { getConversationChannel, listConversationChannels } from "@worker/db/repositories/inboxChannels.js";
 import {isNativeAssistantConversationAvailable} from '@worker/db/repositories/nativeAssistant.js';
+import { linkedConversationHasBot } from '@worker/assistant/returnToBot.js';
+import { resolveReplyRoute, type ReplyThread } from '@worker/inboxChannels/replyRoute.js';
 import { getSessionScope, can, inClientScope, type AccessScope } from "./access";
 import { getClientById } from "@worker/db/repositories/clients.js";
 import { botKey } from "@worker/scheduling/botValues.js";
@@ -20,7 +22,7 @@ import {
   type InboxConversationDetail,
   type ThreadMessageRow,
 } from "@worker/db/repositories/handoff.js";
-import { parseAutomatedAuthor, parseMessagePayload } from "./inboxView";
+import { parseAutomatedAuthor, parseMessagePayload, whatsappChange } from "./inboxView";
 import { plainTemplateBubble, resolveTemplateBubbles, templateKind } from "@worker/whatsappMeta/inboxBubbles.js";
 import { metaTemplatesByName, officialSnapshots, sentTemplateRefs, triggerTemplates } from "@worker/db/repositories/templateBubbles.js";
 import { getInboxContactPipeline } from "@worker/db/repositories/pipeline.js";
@@ -44,9 +46,21 @@ export function isUuid(value: string): boolean {
 
 /** Header capability is refreshed with each thread poll and mode action. Never infer it
  * from Meta transport, the sender's phone, or the shared workflow's owner. */
-export async function loadInboxChannel(tenantId:string,clientId:string,conversationId:string){
-  const channel=await getConversationChannel(tenantId,clientId,conversationId);
-  return channel?{...channel,assistantAvailable:channel.transport!=='meta'||await isNativeAssistantConversationAvailable(tenantId,clientId,conversationId)}:null;
+export async function loadInboxChannel(tenantId:string,clientId:string,conversationId:string,conv?:ReplyThread|null){
+  // saas-4A-2: the header shows the channel the reply will actually use, with its route — so the
+  // composer applies the window only when the reply goes direct, and a thread that a send would link
+  // (client on «mai», Gallery-style workflow thread) already shows its connection and templates.
+  const thread=conv??await getConversationForClient(tenantId,clientId,conversationId);
+  if(!thread){
+    const channel=await getConversationChannel(tenantId,clientId,conversationId);
+    return channel?{...channel,assistantAvailable:channel.transport!=='meta'||await isNativeAssistantConversationAvailable(tenantId,clientId,conversationId)||await linkedConversationHasBot(tenantId,clientId,conversationId)}:null;
+  }
+  const route=await resolveReplyRoute(tenantId,clientId,thread);
+  const channel=route.channel;
+  if(!channel)return null;
+  // A workflow thread a send would link has a bot (n8n or the engine, per the switch), like a linked one.
+  if(route.link)return {...channel,replyRoute:route.route,assistantAvailable:true};
+  return {...channel,replyRoute:route.route,assistantAvailable:channel.transport!=='meta'||await isNativeAssistantConversationAvailable(tenantId,clientId,conversationId)||await linkedConversationHasBot(tenantId,clientId,conversationId)};
 }
 
 /**
@@ -153,12 +167,15 @@ function parseOfficialTemplate(metadata: unknown): InboxMessageView['officialTem
 }
 
 export function toMessageView(m: ThreadMessageRow): InboxMessageView {
+  // saas-ES: an edit/deletion made on WhatsApp shows the latest text / «Mensaje eliminado».
+  const changed = whatsappChange(m.text, m.content_type, m.metadata);
   return {
+    whatsappChange: changed.change,
     id: m.id,
     sender: m.sender,
     agentName: m.agent_name,
     agentUserId: m.agent_user_id ?? null,
-    text: m.text,
+    text: changed.text,
     contentType: m.content_type,
     status: m.status,
     failureCode: m.failure_code,
@@ -353,7 +370,7 @@ export async function loadInboxThread(
   }
 
   return {
-    header: { ...toHeaderView(conversation), channelAccount:await loadInboxChannel(tenantId,clientId,conversationId) },
+    header: { ...toHeaderView(conversation), channelAccount:await loadInboxChannel(tenantId,clientId,conversationId,conversation) },
     pipeline,
     messages: await withTemplateBubbles(tenantId, clientId, messages),
     events: transitions.map((t) => ({

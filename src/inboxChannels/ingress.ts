@@ -1,14 +1,24 @@
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../db/client.js';
 import type { ChannelAccountRow } from '../db/repositories/inboxChannels.js';
 import { resolveNamespaceOwner } from '../conversations/owner.js';
 import { registerInboundMessage, registerMessageUpdate } from '../messaging/register.js';
+import { holdUpdate, noticeHeldUpdates } from './pendingUpdates.js';
 import { markNativeConversationPending } from '../db/repositories/nativeAssistant.js';
+import { attachChangedWhatsappIdentity } from '../db/repositories/contactIdentities.js';
 import { recordNativeAssistantDeliveryUsage } from '../db/repositories/nativeAssistantUsage.js';
 import { identityForJob, type NativeAssistantJobRow } from '../nativeAssistant/types.js';
 import { recordNativeEntry, recordUnknownAccount } from './entryLog.js';
+import { parseNativeReminderTap } from '../assistant/reminderTaps.js';
+import { recordTestSendDelivery } from '../connections/testDelivery.js';
+import { logger } from '../logger.js';
+import { promoteToConnected } from '../connections/connectedRule.js';
+import { insertConnectionLog } from '../db/repositories/whatsappConnections.js';
+import { isMetaOfficialSender } from './metaOfficialSender.js';
 import {
   parseMetaWebhookEvents,
   type MetaDeliveryStatus,
+  type MetaIdentityChange,
   type MetaInboundMessage,
   type MetaMessageUpdate,
   type MetaWebhookEvent,
@@ -40,6 +50,7 @@ export type IngestOutcome = 'processed' | 'duplicate' | 'ignored' | 'retry';
 
 interface AccountRow extends ChannelAccountRow {
   thread_namespace: string | null;
+  connection_type?: string | null; origin?: string | null; webhook_route?: string | null;
 }
 
 async function findAccount(phoneNumberId: string, wabaId: string): Promise<AccountRow | null> {
@@ -54,6 +65,10 @@ async function findAccount(phoneNumberId: string, wabaId: string): Promise<Accou
 /** Messages need a connection that was set up (token + a verified check run) and is not cut off. */
 const canReceiveMessages = (a: AccountRow): boolean =>
   (a.state === 'connected' || a.state === 'verification_pending') && !!a.access_token_encrypted && !!a.last_verified_at;
+/** A coexistence number is live (on the phone) BEFORE its signup saves the connection; once Meta
+ *  routes it to MAI, what arrives in those seconds is answered «retry» so nothing is dropped. */
+const signupStillSaving = (a: AccountRow): boolean =>
+  a.connection_type === 'coexistence' && a.origin === 'embedded_signup' && a.state === 'configuring' && a.webhook_route === 'waba_override';
 /** Receipts still reconcile what was sent before a connection needed attention or was disconnected. */
 const canReceiveStatuses = (a: AccountRow): boolean =>
   ['connected', 'verification_pending', 'attention', 'disconnected'].includes(a.state);
@@ -88,21 +103,43 @@ const ctx = (e: { phoneNumberId: string; wabaId: string }, account?: AccountRow 
   phoneNumberId: e.phoneNumberId, wabaId: e.wabaId, ...(account ? { accountId: account.id } : {}), ...(item ? { item } : {}),
 });
 
-/** The durable record of what this connection received (dedup-safe, no content). */
-async function recordEvent(account: AccountRow, key: string, kind: 'message' | 'status', occurredAt: Date): Promise<void> {
-  await query(
+/** The durable record of what this connection received (dedup-safe, no content). True when new. */
+async function recordEvent(account: AccountRow, key: string, kind: 'message' | 'status', occurredAt: Date): Promise<boolean> {
+  const r = await query(
     `INSERT INTO inbox_channel_events (tenant_id, client_id, account_id, provider_event_id, kind, occurred_at, processed_at)
      VALUES ($1, $2, $3, $4, $5, $6, now())
      ON CONFLICT (account_id, provider_event_id) DO NOTHING`,
     [account.tenant_id, account.client_id, account.id, key.slice(0, 300), kind, occurredAt],
   );
+  return (r.rowCount ?? 0) > 0;
+}
+
+/**
+ * saas-ES: a message from Meta's own official account (src/inboxChannels/metaOfficialSender.ts) is
+ * not a customer: nothing is registered (no contact, conversation, message, pipeline or metric) and
+ * it never proves the entry. It is kept once, as a notice in the connection's history.
+ */
+async function recordMetaNotice(account: AccountRow, e: MetaInboundMessage): Promise<IngestOutcome> {
+  if (!(await recordEvent(account, `message:${e.externalId}`, 'message', e.occurredAt))) return 'duplicate';
+  await insertConnectionLog({
+    tenantId: account.tenant_id, clientId: account.client_id, accountId: account.id, runId: randomUUID(),
+    source: 'meta_notice', step: null, ok: null, code: 'meta_notice',
+    reason: `Mensaje de la cuenta oficial de Meta «WhatsApp Business»: «${e.text.replace(/\s+/g, ' ').trim().slice(0, 400)}». No es un cliente: no se creó contacto ni conversación.`,
+    detail: { messageId: e.externalId, type: e.type, occurredAt: e.occurredAt.toISOString() }, actorUserId: null,
+  });
+  recordNativeEntry('meta_notice', ctx(e, account, 'message'));
+  return 'processed';
 }
 
 /** Account gate shared by messages and updates. Returns the thread, or the outcome to stop with. */
 async function messageGate(e: MetaInboundMessage | MetaMessageUpdate, item: string): Promise<{ account: AccountRow; thread: Thread } | IngestOutcome> {
   const account = await findAccount(e.phoneNumberId, e.wabaId);
   if (!account) { await recordUnknownAccount(ctx(e, null, item)); return 'ignored'; }
-  if (!canReceiveMessages(account)) { recordNativeEntry('account_not_ready', { ...ctx(e, account, item), reason: account.state }); return 'ignored'; }
+  if (!canReceiveMessages(account)) {
+    recordNativeEntry('account_not_ready', { ...ctx(e, account, item), reason: account.state });
+    // saas-ES 3b: a coexistence number already routed to MAI, its signup still saving: Meta delivers again.
+    return signupStillSaving(account) ? 'retry' : 'ignored';
+  }
   if (!(await inboxEnabled(account.tenant_id, account.client_id))) { recordNativeEntry('inbox_disabled', ctx(e, account, item)); return 'ignored'; }
   const thread = await threadFor(account);
   if (!thread) { recordNativeEntry('namespace_not_owned', ctx(e, account, item)); return 'retry'; }
@@ -113,8 +150,14 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
   const gate = await messageGate(e, 'message');
   if (typeof gate === 'string') return gate;
   const { account, thread } = gate;
+  if (isMetaOfficialSender(e.sender)) return recordMetaNotice(account, e);
   const whatsapp: Record<string, unknown> = { type: e.type, ...e.details };
   if (e.contextMessageId) whatsapp.context_message_id = e.contextMessageId;
+  // saas-B: a tap on a reminder button (payload confirm:/change:<appointment>) is registered the way
+  // n8n registers taps — its label as the customer's text — so the turn, the burst and the history
+  // treat it as the customer's words; `metadata.whatsapp.type` stays 'button' with the payload, and the
+  // engine hook gets the action + appointment. Any other `button` keeps its type (no turn, as today).
+  const reminderTap = e.type === 'button' ? parseNativeReminderTap(e.details) : null;
   const result = await registerInboundMessage({
     tenantId: account.tenant_id,
     clientId: account.client_id,
@@ -122,7 +165,7 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
     conversationRef: e.sender.conversationRef,
     sender: 'user',
     text: e.text,
-    contentType: e.type,
+    contentType: reminderTap ? 'text' : e.type,
     contentDetail: null,
     externalMessageId: e.externalId,
     occurredAt: e.occurredAt,
@@ -132,7 +175,10 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
     identities: e.sender.identities,
     ...(e.sender.username ? { whatsappUsername: e.sender.username } : {}),
     profileName: e.sender.name,
-    ...(thread.native ? { channelLink: { accountId: account.id, recipientAddress: e.sender.conversationRef } } : {}),
+    // saas-B: every thread this connection receives is linked to it (native or its workflow
+    // namespace): the senders find the connection and the recipient through the link.
+    channelLink: { accountId: account.id, recipientAddress: e.sender.conversationRef },
+    ...(reminderTap ? { reminderTap } : {}),
   });
   if (!result.ok) { recordNativeEntry('rejected_item', { ...ctx(e, account, 'message'), reason: result.refusal }); return 'ignored'; }
   await recordEvent(account, `message:${e.externalId}`, 'message', e.occurredAt);
@@ -141,34 +187,48 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
 }
 
 /**
- * A genuine signed live message newer than the last successful check proves both directions of the
- * setup: a `verification_pending` connection becomes `connected` (design D-1 step C3). Atomic.
+ * A real person's signed live message newer than the last successful check proves the entry works
+ * (design D-1 step C3): recorded on a `verification_pending` connection as `webhook_verified_at`.
+ * saas-ES: it no longer makes the connection «Conectada» on its own — the test send must be confirmed
+ * too (src/connections/connectedRule.ts, either order). Atomic.
  */
 async function markWebhookVerified(account: AccountRow, occurredAt: Date): Promise<void> {
   if (account.state !== 'verification_pending') return;
   const r = await query(
-    `UPDATE inbox_channel_accounts
-        SET state = 'connected', connected_at = COALESCE(connected_at, now()), disconnected_at = NULL,
-            webhook_verified_at = now(), issue = NULL, updated_at = now()
+    `UPDATE inbox_channel_accounts SET webhook_verified_at = now(), updated_at = now()
       WHERE id = $1 AND state = 'verification_pending' AND last_verified_at IS NOT NULL
         AND $2::timestamptz >= date_trunc('second', last_verified_at)`,
     [account.id, occurredAt],
   );
-  if (r.rowCount) {
-    await query(`UPDATE inbox_channel_onboarding SET status = 'completed', step = 5, error = NULL, updated_at = now()
-                  WHERE account_id = $1 AND status = 'verification_pending'`, [account.id]);
-  }
+  if (r.rowCount) await promoteToConnected({ query }, account.id);
 }
 
 async function ingestUpdate(e: MetaMessageUpdate): Promise<IngestOutcome> {
   const gate = await messageGate(e, 'update');
   if (typeof gate === 'string') return gate;
   const { account, thread } = gate;
+  if (isMetaOfficialSender(e.sender)) return 'ignored'; // never registered, so nothing to edit
   const r = await registerMessageUpdate({
     tenantId: account.tenant_id, threadNamespace: thread.namespace, conversationRef: e.sender.conversationRef,
     originalMessageId: e.originalMessageId, updateId: e.externalId, action: e.action, text: e.text, contentType: e.type, occurredAt: e.occurredAt,
   });
-  if (r.status === 'original_not_found') { recordNativeEntry('update_original_not_found', { ...ctx(e, account, 'update'), reason: e.action }); return 'ignored'; }
+  if (r.status === 'original_not_found') {
+    recordNativeEntry('update_original_not_found', { ...ctx(e, account, 'update'), reason: e.action });
+    // saas-ES coexistence: the original may be a chat from before the connection, still to come with the
+    // history. The update waits for it and the connection gets a notice — never a silent drop
+    // (src/inboxChannels/pendingUpdates.ts). n8n threads keep the old behavior (n8n never stored many types).
+    if (account.connection_type === 'coexistence' && thread.native) {
+      await withTransaction(async (db) => {
+        await holdUpdate(db, account, e.sender.conversationRef, {
+          updateId: e.externalId, originalMessageId: e.originalMessageId, action: e.action, text: e.text, contentType: e.type, occurredAt: e.occurredAt,
+        }, 'user', 'live');
+        await noticeHeldUpdates(db, account, 'live');
+      });
+      await recordEvent(account, `update:${e.externalId}`, 'message', e.occurredAt);
+      return 'processed';
+    }
+    return 'ignored';
+  }
   await recordEvent(account, `update:${e.externalId}`, 'message', e.occurredAt);
   return r.status === 'applied' ? 'processed' : 'duplicate';
 }
@@ -229,7 +289,30 @@ async function ingestStatus(e: MetaDeliveryStatus): Promise<IngestOutcome> {
       }
     }
   });
+  // saas-ES follow-up: a receipt of a connection TEST SEND is written on its log row (and a payment
+  // failure marks the connection's sending capacity). Best effort: never blocks the receipt.
+  try {
+    await recordTestSendDelivery({ tenantId: account.tenant_id, accountId: account.id, messageId: e.externalId, status: e.status, occurredAt: e.occurredAt, errorCode: e.errorCode ?? null });
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.name : 'unknown', accountId: account.id }, 'test-send receipt not recorded');
+  }
   await recordEvent(account, `status:${e.externalId}:${e.status}`, 'status', e.occurredAt);
+  return 'processed';
+}
+
+/**
+ * saas-B: a customer's BSUID changed (Meta's `system` message). The connection must be one that may
+ * receive messages, exactly as for a message; then the new BSUID (and phone, when shared) joins the
+ * contact holding the previous one. No conversation, no message, no turn. Idempotent.
+ */
+async function ingestIdentityChange(e: MetaIdentityChange): Promise<IngestOutcome> {
+  const account = await findAccount(e.phoneNumberId, e.wabaId);
+  if (!account) { await recordUnknownAccount(ctx(e, null, 'identity_change')); return 'ignored'; }
+  if (!canReceiveMessages(account)) { recordNativeEntry('account_not_ready', { ...ctx(e, account, 'identity_change'), reason: account.state }); return 'ignored'; }
+  if (!(await inboxEnabled(account.tenant_id, account.client_id))) { recordNativeEntry('inbox_disabled', ctx(e, account, 'identity_change')); return 'ignored'; }
+  const r = await attachChangedWhatsappIdentity({ tenantId: account.tenant_id, clientId: account.client_id, previousUserId: e.previousUserId, userId: e.userId, phone: e.phone });
+  recordNativeEntry(r.contactId ? 'identity_changed' : 'identity_change_unmatched', { ...ctx(e, account, 'identity_change'), reason: e.change });
+  await recordEvent(account, `identity:${e.externalId}`, 'message', e.occurredAt);
   return 'processed';
 }
 
@@ -238,6 +321,7 @@ export async function ingestMetaEvent(event: MetaWebhookEvent): Promise<IngestOu
     case 'message': return ingestMessage(event);
     case 'update': return ingestUpdate(event);
     case 'status': return ingestStatus(event);
+    case 'identity_change': return ingestIdentityChange(event);
     case 'rejected':
       recordNativeEntry('rejected_item', { phoneNumberId: event.phoneNumberId, wabaId: event.wabaId, item: event.item, reason: event.reason });
       return 'ignored';

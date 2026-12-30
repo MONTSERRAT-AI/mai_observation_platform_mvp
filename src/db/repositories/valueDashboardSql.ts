@@ -23,8 +23,9 @@ import { appointmentNotTestWhere, contactNotTestWhere } from '../../metrics/sql.
 import { botValueSql } from '../../scheduling/botValues.js';
 
 // saas-2.1: a conversation's client comes from THE owner resolver (src/conversations/owner.ts).
-// The dashboard keeps its own rule on top of it: only conversations owned through an
-// UNAMBIGUOUS workflow row count; a workflow id synced under 2+ clients is excluded, never guessed.
+// The dashboard keeps its own rule on top of it: only conversations owned WITHOUT AMBIGUITY count —
+// through a workflow row synced under one client only (a workflow id under 2+ clients is excluded,
+// never guessed) or, saas-C1, through the business's own native WhatsApp account.
 const OWN = ownerJoin('c');
 const MINE = ownedUnambiguouslyBy('own', ":'client'");
 

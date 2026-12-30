@@ -583,7 +583,9 @@ export interface ValueDashboardData {
   outOfHours: Record<Franja, number>;
   botActions: { rescheduled: number; cancelled: number; confirmed: number };
   cohort: { tracking: { startedAt: string | null; effectiveStart: string | null; partial: boolean } | null; rows: CohortRow[] };
-  health: { executions: number; errors: number; workflows: Array<{ id: string; name: string | null; executions: number; errors: number }> };
+  /** `usesN8n` (saas-C1): the business has at least one n8n workflow. False = there are no
+   *  automation executions to watch, so the health card is not shown. Absent = true. */
+  health: { executions: number; errors: number; workflows: Array<{ id: string; name: string | null; executions: number; errors: number }>; usesN8n?: boolean };
   /** data-4: always measured, from the messages MAI stores (src/metrics/dictionary.ts, §2.4). */
   conversations: { classes: ConversationClasses; turns: TurnStats };
   units: UnitDay[];

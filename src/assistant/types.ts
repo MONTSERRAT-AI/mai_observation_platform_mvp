@@ -17,6 +17,27 @@ export const ASSISTANT_MODE_SUMMARY: Record<AssistantMode, string> = {
   mai: 'MAI contesta. n8n sigue recibiendo y registrando los mensajes, pero se queda callado.',
 };
 
+/**
+ * saas-C1 — a business WITHOUT n8n (no workflow) is on the same default mode, but there is no n8n
+ * bot behind it: nobody answers automatically and its team answers from the Inbox. The staff card
+ * says that instead of «n8n responde». The stored value and every rule stay the same.
+ */
+export const NO_N8N_MODE_LABEL = 'Sin bot: responde el equipo';
+/**
+ * saas-ES — who actually answers the business's customers, for the Dueño's words (src/assistant/
+ * switch.ts whoAnswers): 'bot' when an assistant replies automatically, 'team' when nobody does and
+ * the team answers from the Inbox.
+ */
+export type AnsweredBy = 'bot' | 'team';
+export const NO_N8N_MODE_SUMMARY = 'Este negocio no usa n8n: nadie contesta automáticamente. Su equipo responde desde el Inbox.';
+export function noN8nModeConsequence(clientName: string): string[] {
+  return [
+    `Desde que confirmes, nadie contesta automáticamente los mensajes de ${clientName}: los responde su equipo desde el Inbox.`,
+    'MAI deja de contestar. Las conversaciones que atiende una persona siguen igual.',
+    'El cambio es inmediato y no toca Meta.',
+  ];
+}
+
 /** The confirmation step: exactly what will happen to the client's messages from the moment of the change. */
 export function assistantModeConsequence(to: AssistantMode, clientName: string): string[] {
   switch (to) {
@@ -39,7 +60,7 @@ export function assistantModeConsequence(to: AssistantMode, clientName: string):
         'Contesta el motor de MAI, por la conexión de WhatsApp de este cliente.',
         'Las conversaciones que atiende una persona siguen igual: el modo de cada conversación no cambia.',
         'Para volver atrás, cambia a «n8n responde». Es inmediato.',
-        'Hoy el motor todavía no envía respuestas (llega en la pieza 3.4). Por eso solo se puede activar para el cliente de prueba de MAI en staging, que mientras tanto se queda sin respuesta del bot.',
+        'Solo se puede activar para los negocios que el equipo de MAI habilitó en el servidor (en staging, solo el cliente de prueba de MAI).',
       ];
   }
 }
@@ -93,4 +114,6 @@ export interface AssistantSwitchView {
   environment: 'production' | 'staging';
   options: AssistantModeOption[];
   audit: AssistantAuditEntry[];
+  /** saas-C1: the business has n8n workflows. False = the default mode means «no bot» (see NO_N8N_*). */
+  usesN8n?: boolean;
 }

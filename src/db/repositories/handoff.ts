@@ -1,9 +1,11 @@
 import { pool, query, firstRowOrThrow, withTransaction } from '../client.js';
+import { deletedOnWhatsappSql, latestTextSql } from '../../messaging/whatsappUpdateSql.js';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { isInboxEnabledForUpdate } from './clientModules.js';
 import { isSentinelIdentifier, isQuarantinedRef } from '../../identity/sentinel.js';
 import { emitConversationEscalated } from '../../outbound/emit.js';
 import {lockNativeAssistantForReturn,NativeAssistantUnavailableError} from '../../nativeAssistant/handoff.js';
+import {linkedConversationHasBotLocked} from '../../assistant/returnToBot.js';
 import { ownerJoin, ownedBy, stampConversationOwner } from '../../conversations/owner.js';
 
 /**
@@ -103,8 +105,11 @@ export class IllegalModeTransitionError extends Error {
 /**
  * The mode state machine — the ONLY legal edges, with the sources allowed on each.
  *   bot → pending  (workflow | platform_rule)   -- an escalation is raised
- *   bot → human    (agent)                       -- an agent takes over directly
- *   pending → human(agent)                       -- an agent claims an escalation
+ *   bot → human    (agent | platform_rule)       -- an agent takes over directly, OR (saas-ES
+ *       coexistence) someone answered from the WhatsApp Business app on the business's phone
+ *       (reason_code 'phone_reply', no MAI user: the conversation stays unassigned)
+ *   pending → human(agent | platform_rule)       -- an agent claims an escalation, OR the same
+ *       phone reply
  *   pending → bot  (agent | platform_rule)       -- an agent dismisses it, OR the auto-return
  *       sweep hands an unattended escalation back to the bot (JP-2)
  *   human → bot    (agent | platform_rule)       -- an agent hands back, OR the auto-return sweep
@@ -121,8 +126,10 @@ const LEGAL_TRANSITIONS: ReadonlyArray<{
   sources: ReadonlyArray<TransitionSource>;
 }> = [
   { from: 'bot', to: 'pending', sources: ['workflow', 'platform_rule'] },
-  { from: 'bot', to: 'human', sources: ['agent'] },
-  { from: 'pending', to: 'human', sources: ['agent'] },
+  // 'platform_rule' (saas-ES coexistence): an echo — a reply sent from the WhatsApp Business app on
+  // the business's phone — means a person took over (reason_code 'phone_reply', unassigned).
+  { from: 'bot', to: 'human', sources: ['agent', 'platform_rule'] },
+  { from: 'pending', to: 'human', sources: ['agent', 'platform_rule'] },
   // 'platform_rule' (JP-2): the AUTO-RETURN sweep hands an unattended pending conversation back to
   // the bot after the per-client threshold (reason_code 'auto_return'); an agent still dismisses too.
   { from: 'pending', to: 'bot', sources: ['agent', 'platform_rule'] },
@@ -451,8 +458,9 @@ export interface TransitionOptions {
    * back, no mode change, no audit). Used by escalation + human-intervention edges.
    */
   inboxGate?: { clientId: string };
-  /** Only the native pilot return path. Account/configuration are locked before the
-   * conversation, then assignment is checked again under that lock. Legacy unchanged. */
+  /** The return path of a Meta-linked conversation: the native pilot (account/configuration locked
+   * before the conversation, assignment checked again under that lock), or — saas-B — a bot that
+   * answers the thread without the pilot (src/assistant/returnToBot.ts). */
   nativeAssistantGate?: {clientId:string;canSupervise:boolean};
 }
 
@@ -494,99 +502,115 @@ export async function transitionMode(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    if(opts.nativeAssistantGate){
-      if(toMode!=='bot'||opts.source!=='agent'||!await lockNativeAssistantForReturn(client,tenantId,opts.nativeAssistantGate.clientId,conversationId))throw new NativeAssistantUnavailableError();
-    }
-    // Inbox module gate (race-safe): FOR SHARE on the client_modules row serializes
-    // with a concurrent disable. Disabled → abort with ModuleDisabledError (nothing
-    // written). Runs BEFORE the conversation lock so a disabled module never mutates.
-    if (opts.inboxGate) {
-      if (!(await isInboxEnabledForUpdate(client, tenantId, opts.inboxGate.clientId))) {
-        await client.query('ROLLBACK');
-        throw new ModuleDisabledError('inbox');
-      }
-    }
-    const cur = await client.query<ConversationRow>(
-      `SELECT * FROM conversations WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-      [conversationId, tenantId],
-    );
-    const conversation = cur.rows[0];
-    if (!conversation) {
-      throw new ConversationNotFoundError(conversationId);
-    }
-
-    const from = conversation.mode;
-    if(opts.nativeAssistantGate&&from==='human'&&!opts.nativeAssistantGate.canSupervise&&conversation.assigned_agent_user_id!==opts.agentUserId){
-      await client.query('ROLLBACK');return {changed:false,conversation};
-    }
-    // Precondition (optimistic concurrency): a caller can require the row still be in
-    // a specific mode. If it moved on, this is a no-op (not an error) — no audit row.
-    if (opts.expectedFrom && from !== opts.expectedFrom) {
-      await client.query('ROLLBACK');
-      return { changed: false, conversation };
-    }
-    // Idempotent no-op — release the lock, report no change, write no audit row.
-    if (from === toMode) {
-      await client.query('ROLLBACK');
-      return { changed: false, conversation };
-    }
-
-    const rule = LEGAL_TRANSITIONS.find((r) => r.from === from && r.to === toMode);
-    if (!rule) {
-      throw new IllegalModeTransitionError(from, toMode, opts.source);
-    }
-    if (!rule.sources.includes(opts.source)) {
-      throw new IllegalModeTransitionError(
-        from,
-        toMode,
-        opts.source,
-        `source '${opts.source}' is not allowed for this transition`,
-      );
-    }
-
-    const agentUserId = opts.agentUserId ?? null;
-    if (opts.source === 'agent' && !agentUserId) {
-      throw new IllegalModeTransitionError(from, toMode, opts.source, 'agent source requires agentUserId');
-    }
-    if (opts.source !== 'agent' && agentUserId) {
-      throw new IllegalModeTransitionError(from, toMode, opts.source, 'agentUserId is only allowed for the agent source');
-    }
-
-    // Assignment: an agent owns a 'human' conversation; cleared on any →bot.
-    const assigned = toMode === 'human' ? agentUserId : null;
-    const updated = await client.query<ConversationRow>(
-      `UPDATE conversations
-          SET mode = $3, assigned_agent_user_id = $4, updated_at = now()
-        WHERE id = $1 AND tenant_id = $2
-        RETURNING *`,
-      [conversationId, tenantId, toMode, assigned],
-    );
-    await client.query(
-      `INSERT INTO conversation_mode_transitions
-         (tenant_id, conversation_id, from_mode, to_mode, source, agent_user_id, reason_code, detail)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [tenantId, conversationId, from, toMode, opts.source, agentUserId, opts.reasonCode ?? null, opts.detail ?? null],
-    );
-    // HOOKS-1: an ESCALATION (bot → pending, the only edge that asks a person to step in) emits
-    // conversation.escalated in THIS transaction. A re-queue (human → pending, e.g. agent removed)
-    // is not an escalation. No client (unassigned workflow) → no event.
-    if (from === 'bot' && toMode === 'pending') {
-      await emitConversationEscalated(client, {
-        tenantId,
-        conversationId,
-        source: opts.source === 'workflow' ? 'bot' : 'system',
-        reasonCode: opts.reasonCode ?? null,
-        detail: opts.detail ?? null,
-      });
-    }
-    await client.query('COMMIT');
-    return { changed: true, conversation: firstRowOrThrow(updated, 'transitionMode update') };
+    const result = await transitionModeIn(client, tenantId, conversationId, toMode, opts);
+    await client.query(result.changed ? 'COMMIT' : 'ROLLBACK');
+    return result;
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     client.release();
   }
+}
+
+/**
+ * The same chokepoint, on the CALLER's open transaction (saas-ES: the coexistence echo switches the
+ * conversation in the transaction that stores the echo). Never begins, commits or rolls back; a
+ * `changed: false` result wrote nothing. Throws exactly like transitionMode.
+ */
+export async function transitionModeIn(
+  client: PoolClient,
+  tenantId: string,
+  conversationId: string,
+  toMode: ConversationMode,
+  opts: TransitionOptions,
+): Promise<TransitionResult> {
+  if(opts.nativeAssistantGate){
+    // The prototype pilot, OR (saas-B) a bot that answers this linked thread without it: its client's
+    // n8n workflow namespace, or the engine (src/assistant/returnToBot.ts).
+    const gate=opts.nativeAssistantGate.clientId;
+    if(toMode!=='bot'||opts.source!=='agent'||!(await lockNativeAssistantForReturn(client,tenantId,gate,conversationId)||await linkedConversationHasBotLocked(client,tenantId,gate,conversationId)))throw new NativeAssistantUnavailableError();
+  }
+  // Inbox module gate (race-safe): FOR SHARE on the client_modules row serializes
+  // with a concurrent disable. Disabled → abort with ModuleDisabledError (nothing
+  // written). Runs BEFORE the conversation lock so a disabled module never mutates.
+  if (opts.inboxGate) {
+    if (!(await isInboxEnabledForUpdate(client, tenantId, opts.inboxGate.clientId))) {
+      throw new ModuleDisabledError('inbox');
+    }
+  }
+  const cur = await client.query<ConversationRow>(
+    `SELECT * FROM conversations WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+    [conversationId, tenantId],
+  );
+  const conversation = cur.rows[0];
+  if (!conversation) {
+    throw new ConversationNotFoundError(conversationId);
+  }
+
+  const from = conversation.mode;
+  if(opts.nativeAssistantGate&&from==='human'&&!opts.nativeAssistantGate.canSupervise&&conversation.assigned_agent_user_id!==opts.agentUserId){
+    return {changed:false,conversation};
+  }
+  // Precondition (optimistic concurrency): a caller can require the row still be in
+  // a specific mode. If it moved on, this is a no-op (not an error) — no audit row.
+  if (opts.expectedFrom && from !== opts.expectedFrom) {
+    return { changed: false, conversation };
+  }
+  // Idempotent no-op — release the lock, report no change, write no audit row.
+  if (from === toMode) {
+    return { changed: false, conversation };
+  }
+
+  const rule = LEGAL_TRANSITIONS.find((r) => r.from === from && r.to === toMode);
+  if (!rule) {
+    throw new IllegalModeTransitionError(from, toMode, opts.source);
+  }
+  if (!rule.sources.includes(opts.source)) {
+    throw new IllegalModeTransitionError(
+      from,
+      toMode,
+      opts.source,
+      `source '${opts.source}' is not allowed for this transition`,
+    );
+  }
+
+  const agentUserId = opts.agentUserId ?? null;
+  if (opts.source === 'agent' && !agentUserId) {
+    throw new IllegalModeTransitionError(from, toMode, opts.source, 'agent source requires agentUserId');
+  }
+  if (opts.source !== 'agent' && agentUserId) {
+    throw new IllegalModeTransitionError(from, toMode, opts.source, 'agentUserId is only allowed for the agent source');
+  }
+
+  // Assignment: an agent owns a 'human' conversation; cleared on any →bot.
+  const assigned = toMode === 'human' ? agentUserId : null;
+  const updated = await client.query<ConversationRow>(
+    `UPDATE conversations
+        SET mode = $3, assigned_agent_user_id = $4, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2
+      RETURNING *`,
+    [conversationId, tenantId, toMode, assigned],
+  );
+  await client.query(
+    `INSERT INTO conversation_mode_transitions
+       (tenant_id, conversation_id, from_mode, to_mode, source, agent_user_id, reason_code, detail)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [tenantId, conversationId, from, toMode, opts.source, agentUserId, opts.reasonCode ?? null, opts.detail ?? null],
+  );
+  // HOOKS-1: an ESCALATION (bot → pending, the only edge that asks a person to step in) emits
+  // conversation.escalated in THIS transaction. A re-queue (human → pending, e.g. agent removed)
+  // is not an escalation. No client (unassigned workflow) → no event.
+  if (from === 'bot' && toMode === 'pending') {
+    await emitConversationEscalated(client, {
+      tenantId,
+      conversationId,
+      source: opts.source === 'workflow' ? 'bot' : 'system',
+      reasonCode: opts.reasonCode ?? null,
+      detail: opts.detail ?? null,
+    });
+  }
+  return { changed: true, conversation: firstRowOrThrow(updated, 'transitionMode update') };
 }
 
 /**
@@ -659,6 +683,15 @@ export async function releaseAgentConversations(
  * workflow, no native link) appears in NO inbox. Every read is tenant-scoped and
  * takes the clientId as a data-layer scope (the web layer authorizes access first).
  */
+
+/**
+ * saas-ES: the text a message shows TODAY in the Inbox list — «Mensaje eliminado» once it was deleted on
+ * WhatsApp, else its latest edit (src/messaging/register.ts keeps the original text and records the change
+ * in metadata.whatsapp_update; the legacy `message_update` rows mark `meta_revoked` / content 'revoked').
+ * The thread applies the same rule in web/lib/inboxView.ts (whatsappChange) — keep the two in step.
+ */
+export const visibleMessageText = (a: string): string =>
+  `CASE WHEN ${deletedOnWhatsappSql(a)} THEN 'Mensaje eliminado' ELSE ${latestTextSql(a)} END`;
 
 /** A conversation as a row in the per-client inbox list. */
 export interface InboxConversationRow {
@@ -845,7 +878,7 @@ export async function listConversationsForWorkflow(
      LEFT JOIN LATERAL (${contactLateral('own.client_id')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
-       SELECT text, sender, content_type
+       SELECT ${visibleMessageText('hm')} AS text, sender, content_type
          FROM handoff_messages hm
         WHERE hm.conversation_id = c.id
         ORDER BY hm.occurred_at DESC, hm.id DESC
@@ -895,7 +928,7 @@ export async function listConversationsForClient(
      LEFT JOIN LATERAL (${contactLateral('$2')}) ct ON true
      LEFT JOIN "user" u ON u.id = c.assigned_agent_user_id
      LEFT JOIN LATERAL (
-       SELECT text, sender, content_type
+       SELECT ${visibleMessageText('hm')} AS text, sender, content_type
          FROM handoff_messages hm
         WHERE hm.conversation_id = c.id
         ORDER BY hm.occurred_at DESC, hm.id DESC

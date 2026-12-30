@@ -1,5 +1,6 @@
-import { query } from '../db/client.js';
+import { query, withTransaction } from '../db/client.js';
 import { getOrCreateConversation, insertMessage } from '../db/repositories/handoff.js';
+import { associateChannelConversation } from '../db/repositories/inboxChannels.js';
 import { isClientModuleEnabled } from '../db/repositories/clientModules.js';
 import { linkConversationToContactIfUnlinked } from '../db/repositories/contacts.js';
 import { isQuarantinedRef, isSentinelIdentifier } from '../identity/sentinel.js';
@@ -31,6 +32,11 @@ import { ownerJoin, ownerClientIdOf } from '../conversations/owner.js';
  *      the one keyed on the address first, then the contact's, then the most recent;
  *   2. none → open it under the client's most active workflow (the live bot) on that address, and
  *      link it to the contact if it is unlinked. No workflow with conversations → not recorded.
+ *
+ * saas-4A-4 — SENT BY MAI THROUGH THE CONNECTION (`via`): the conversation is the connection's thread
+ * (its thread_namespace — Gallery's workflow namespace — or its own `inbox-channel:<id>`) on that
+ * address, opened there when missing (never under «the most active workflow»), and linked to the
+ * connection, so the customer's answer and the Inbox reply stay on the same thread.
  *
  * FAIL-SAFE: called after the delivery's outcome is committed; any error is logged and swallowed —
  * recording the message must never change a delivery's status or trigger a resend.
@@ -86,16 +92,21 @@ export type RecordResult =
   | { recorded: false; reason: string };
 
 /** Record a succeeded WhatsApp-template delivery in the contact's conversation. Never throws. */
-export async function recordSentWhatsapp(d: SentDelivery, externalId: string | null): Promise<RecordResult> {
+export interface SentVia {
+  accountId: string;
+  namespace: string;
+}
+
+export async function recordSentWhatsapp(d: SentDelivery, externalId: string | null, via?: SentVia): Promise<RecordResult> {
   try {
-    return await record(d, externalId);
+    return await record(d, externalId, via);
   } catch (err) {
     logger.warn({ err: String(err), deliveryId: d.id, clientId: d.client_id }, 'rem-2: recording the sent WhatsApp message failed; delivery unaffected');
     return { recorded: false, reason: 'error' };
   }
 }
 
-async function record(d: SentDelivery, externalId: string | null): Promise<RecordResult> {
+async function record(d: SentDelivery, externalId: string | null, via?: SentVia): Promise<RecordResult> {
   if (d.is_test) return { recorded: false, reason: 'test' };
   const wamid = (externalId ?? '').trim();
   if (!wamid) return { recorded: false, reason: 'no_external_id' };
@@ -131,6 +142,17 @@ async function record(d: SentDelivery, externalId: string | null): Promise<Recor
   const contactId = appt.rows[0]?.contact_id ?? null;
   if (!contactId) return { recorded: false, reason: 'no_contact' };
 
+  if (via) {
+    const conv = await getOrCreateConversation(d.tenant_id, via.namespace, address);
+    await linkConversationToContactIfUnlinked(d.tenant_id, conv.id, contactId);
+    try {
+      await withTransaction((c) => associateChannelConversation(c, { tenantId: d.tenant_id, clientId: d.client_id, accountId: via.accountId, conversationId: conv.id, recipientAddress: address }));
+    } catch (err) {
+      logger.warn({ err: String(err), deliveryId: d.id }, 'saas-4A-4: linking the reminder thread to the connection failed; message still recorded');
+    }
+    return insert(d, conv.id, text, wamid);
+  }
+
   const existing = await query<{ id: string; contact_id: string | null }>(
     `SELECT c.id, c.contact_id
        FROM conversations c
@@ -160,6 +182,10 @@ async function record(d: SentDelivery, externalId: string | null): Promise<Recor
     conversationId = conv.id;
   }
 
+  return insert(d, conversationId, text, wamid);
+}
+
+async function insert(d: SentDelivery, conversationId: string, text: string, wamid: string): Promise<RecordResult> {
   const { message, deduped } = await insertMessage({
     tenantId: d.tenant_id,
     conversationId,
@@ -173,7 +199,7 @@ async function record(d: SentDelivery, externalId: string | null): Promise<Recor
       kind: 'automated_message',
       author_label: AUTOMATED_AUTHOR_LABEL,
       delivery_id: publicId('dlv', d.id),
-      trigger_id: publicId('trg', d.trigger_id),
+      trigger_id: publicId('trg', d.trigger_id!),
     },
   });
   return { recorded: true, messageId: message.id, deduped, conversationId };

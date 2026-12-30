@@ -39,7 +39,7 @@ export const SHADOW_FLAG_LABEL: Record<ShadowFlag, string> = {
   n8n_escalates_engine_not: 'n8n pasó a una persona; MAI no lo habría hecho',
   draft_failed: 'El borrador de MAI falló o no llegó a tiempo',
   person_handling: 'MAI habría respondido mientras atendía una persona',
-  bsuid: 'Cliente sin número (solo BSUID): bloqueo conocido, se cuenta aparte',
+  bsuid: 'Cliente sin número (solo BSUID): informativo, se cuenta aparte (desde saas-B el motor sí le envía)',
 };
 
 export type WriteKind = 'book' | 'reschedule' | 'cancel';
@@ -254,7 +254,7 @@ export function summarize(turns: ShadowTurn[]): ShadowSummary {
   return {
     turns: turns.length,
     drafted: turns.filter((t) => t.status === 'drafted').length,
-    // BSUID is a known blocker counted apart: it alone does not make a turn «flagged».
+    // BSUID is counted apart (informative — saas-B made these drafts sendable): it alone does not make a turn «flagged».
     flagged: turns.filter((t) => t.flags.some((f) => f !== 'bsuid')).length,
     byFlag,
     costUsd: Math.round(turns.reduce((s, t) => s + t.costUsd, 0) * 1e4) / 1e4,

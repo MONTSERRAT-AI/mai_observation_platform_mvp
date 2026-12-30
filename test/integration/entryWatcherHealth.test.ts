@@ -196,6 +196,17 @@ test('the app\'s general URL changed → an installation-wide alert that stays o
   assert.ok(summary(r.findings).includes('app_subscription:app=changed/app_subscription_changed'));
   let open = await openAlerts();
   assert.deepEqual(open.map((a) => [a.subject_ref, a.tenant_id]), [[`app_subscription:${APP}:change`, null]]);
+  // The alert keeps what changed: URL kind + fingerprint before → after (never the URL), the fields too.
+  const d = open[0].detail;
+  assert.deepEqual(d.changed, ['url']);
+  assert.deepEqual([d.urlBefore, d.urlAfter], ['n8n', 'n8n']);
+  assert.match(String(d.urlFpBefore), /^[0-9a-f]{16}$/);
+  assert.match(String(d.urlFpAfter), /^[0-9a-f]{16}$/);
+  assert.notEqual(d.urlFpBefore, d.urlFpAfter);
+  assert.deepEqual([d.fieldsBefore, d.fieldsAfter], [['message_template_status_update', 'messages'], ['message_template_status_update', 'messages']]);
+  assert.equal(d.fieldsFpBefore, d.fieldsFpAfter);
+  assert.deepEqual([d.fieldsAdded, d.fieldsRemoved], [[], []]);
+  assert.ok(!JSON.stringify(d).includes('example.com'), 'never the URL itself');
   // Next run: the new URL is the reference → ok, but the change alert waits for a person.
   r = await runEntryWatcherOnce({ env: ENV, fetcher });
   assert.ok(summary(r.findings).includes('app_subscription:app=ok'));
@@ -215,6 +226,26 @@ test('the app\'s general URL changed → an installation-wide alert that stays o
   // Put the reference back to the default fake for the remaining tests (that is a change → close it).
   meta.app.callback = N8N;
   await runEntryWatcherOnce({ env: ENV, fetcher });
+  await query(`UPDATE ops_alerts SET resolved_at = now(), resolved_reason = 'manual' WHERE resolved_at IS NULL AND subject_ref LIKE $1`, [`app_subscription:${APP}%`]);
+});
+
+test('saas-ES: the app\'s fields changed (URL untouched) → the change alert keeps the field names and fingerprints before → after', async () => {
+  meta.app.fields = ['messages', 'message_template_status_update', 'history', 'smb_message_echoes'];
+  const r = await runEntryWatcherOnce({ env: ENV, fetcher });
+  assert.ok(summary(r.findings).includes('app_subscription:app=changed/app_subscription_changed'));
+  const [alert] = (await openAlerts()).filter((a) => a.subject_ref === `app_subscription:${APP}:change`);
+  const d = alert.detail;
+  assert.deepEqual(d.changed, ['fields']);
+  assert.equal(d.urlFpBefore, d.urlFpAfter, 'same URL');
+  assert.deepEqual(d.fieldsAdded, ['history', 'smb_message_echoes']);
+  assert.deepEqual(d.fieldsRemoved, []);
+  assert.notEqual(d.fieldsFpBefore, d.fieldsFpAfter);
+  assert.match(String(d.fieldsFpAfter), /^[0-9a-f]{16}$/);
+  // Back to the default fake (another change), then close what this test opened.
+  meta.app.fields = ['messages', 'message_template_status_update'];
+  await runEntryWatcherOnce({ env: ENV, fetcher });
+  const back = (await openAlerts()).find((a) => a.subject_ref === `app_subscription:${APP}:change`);
+  assert.deepEqual(back?.detail.fieldsRemoved, ['history', 'smb_message_echoes'], 'a later change in the same open incident shows the latest change');
   await query(`UPDATE ops_alerts SET resolved_at = now(), resolved_reason = 'manual' WHERE resolved_at IS NULL AND subject_ref LIKE $1`, [`app_subscription:${APP}%`]);
 });
 

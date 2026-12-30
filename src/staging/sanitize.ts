@@ -140,6 +140,7 @@ export const KNOWN_SECRET_COLUMNS = [
   'inbox_channel_accounts.access_token_encrypted',
   'inbox_channel_accounts.registration_pin_encrypted',
   'inbox_channel_sync_events.payload_encrypted',
+  'inbox_channel_pending_updates.payload_encrypted', // rows deleted
   'inbox_channel_onboarding.oauth_state_hash', // rows deleted
   'invitations.token_ciphertext',
   'invitations.token_hash',
@@ -274,6 +275,11 @@ export async function sanitizeStagingCopy(c: SqlClient, opts: SanitizeOptions): 
              lease_until = NULL
            WHERE payload_encrypted IS NOT NULL OR state IN ('pending', 'processing')`),
     `SELECT id FROM inbox_channel_sync_events WHERE payload_encrypted IS NOT NULL OR state IN ('pending', 'processing')`,
+  );
+  await step(
+    'Ediciones de WhatsApp en espera (cifradas): borradas',
+    () => run(`DELETE FROM inbox_channel_pending_updates`),
+    `SELECT id FROM inbox_channel_pending_updates`,
   );
   await step(
     'Asistente nativo: desactivado',

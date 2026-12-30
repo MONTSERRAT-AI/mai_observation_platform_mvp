@@ -396,6 +396,38 @@ const BACKFILL_CTE = `
   )`;
 
 /**
+ * saas-B — Meta said a customer's business-scoped id changed (src/inboxChannels/webhook.ts,
+ * MetaIdentityChange). The contact holding the PREVIOUS BSUID (exactly one, in this client) also gets
+ * the new BSUID — and the new phone when Meta shared it — so the customer's next message resolves to
+ * the SAME contact instead of creating a second one. Nothing is re-pointed: an identity another
+ * contact already holds stays where it is (ON CONFLICT DO NOTHING; the dedup queue handles real
+ * duplicates). Unknown previous id → nothing to do. Idempotent.
+ */
+export async function attachChangedWhatsappIdentity(input: {
+  tenantId: string; clientId: string; previousUserId: string; userId: string; phone: string | null;
+}): Promise<{ contactId: string | null; attached: number }> {
+  if (!isBsuid(input.previousUserId) || !isBsuid(input.userId)) return { contactId: null, attached: 0 };
+  const holders = await query<{ contact_id: string }>(
+    `SELECT DISTINCT ci.contact_id FROM contact_identities ci
+       JOIN contacts ct ON ct.id = ci.contact_id AND ct.tenant_id = ci.tenant_id AND ct.client_id = ci.client_id
+      WHERE ci.tenant_id = $1 AND ci.client_id = $2 AND ci.kind = 'external' AND ci.value = $3`,
+    [input.tenantId, input.clientId, input.previousUserId.trim()]);
+  if (holders.rows.length !== 1) return { contactId: null, attached: 0 };
+  const contactId = holders.rows[0].contact_id;
+  const phone = input.phone ? normalizeE164(`+${input.phone.replace(/^\+/, '')}`) : null;
+  const rows: Array<[string, string, string]> = [['external', input.userId.trim(), 'whatsapp_bsuid'], ...(phone ? [['phone', phone, 'whatsapp'] as [string, string, string]] : [])];
+  let attached = 0;
+  for (const [kind, value, label] of rows) {
+    const r = await query(
+      `INSERT INTO contact_identities (tenant_id, client_id, contact_id, kind, value, label)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id, client_id, kind, value) DO NOTHING`,
+      [input.tenantId, input.clientId, contactId, kind, value, label]);
+    attached += r.rowCount ?? 0;
+  }
+  return { contactId, attached };
+}
+
+/**
  * E-5 backfill (idempotent, no migration). Links every NULL-contact conversation whose
  * conversation_ref normalizes (phone) — or, for a BSUID, equals an external identity
  * (see BACKFILL_CTE) — to EXACTLY ONE contact in the same tenant+client;

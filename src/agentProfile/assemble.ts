@@ -37,6 +37,7 @@ export interface AssembledPrompt {
   configVersionId: string | null;
   /** Characters of the system prompt each layer contributed (titles and spacing count as nucleo). */
   layerChars: Record<Layer, number>;
+  lateGraceMinutes?: number;
 }
 
 export class AssemblyError extends Error {
@@ -127,6 +128,7 @@ export function assemblePrompt(input: { profile: PublishedProfile; business: Bus
     packVersion: profile.packVersion,
     configVersionId: profile.versionId,
     layerChars,
+    lateGraceMinutes: payload.late_grace_minutes,
   };
 }
 

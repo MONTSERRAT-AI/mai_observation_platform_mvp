@@ -263,3 +263,21 @@ export async function removeMember(tenantId: string, userId: string): Promise<vo
 
 /** A UTC instant for a local Bogota wall-clock time on 2026-08-05 (a Wednesday). */
 export { OPEN_9_18 };
+
+/**
+ * saas-ES — the phone `phone` (digits) wrote to this connection's number just now: a thread on the
+ * connection with a fresh customer message. The Dueño's text test send needs it (24-hour window).
+ */
+export async function seedRecentInbound(tenantId: string, clientId: string, accountId: string, phone: string): Promise<string> {
+  const id = randomUUID();
+  await query(
+    `INSERT INTO conversations (id, tenant_id, client_id, n8n_workflow_id, conversation_ref, channel_account_id, last_user_message_at, last_message_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now(), now())`,
+    [id, tenantId, clientId, `inbox-channel:${accountId}`, phone, accountId],
+  );
+  await query(
+    `INSERT INTO inbox_channel_conversations (tenant_id, client_id, account_id, conversation_id, recipient_address) VALUES ($1, $2, $3, $4, $5)`,
+    [tenantId, clientId, accountId, id, phone],
+  );
+  return id;
+}

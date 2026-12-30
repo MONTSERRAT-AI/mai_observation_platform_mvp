@@ -9,7 +9,8 @@ import { beginWhatsappSignup, completeWhatsappSignup, sealSignupState, SIGNUP_SE
 import { FINISH_COPY } from '../../src/connections/signupFinish.js';
 import { decrypt } from '../../src/crypto.js';
 import { runEntryWatcherOnce } from '../../src/watcher/entryWatcher.js';
-import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from './fixtures.js';
+import { logger } from '../../src/logger.js';
+import { cleanupTenant, closeDb, seedMember, seedRecentInbound, seedScenario, type Scenario } from './fixtures.js';
 
 /**
  * saas-ES — «Conectar WhatsApp» end to end, through the real route handlers and the DB, with Meta
@@ -57,17 +58,19 @@ const TOKEN = 'EAAG-fake-business-token-signup-0001';
 const GALLERY = '1329841990217604';
 type Fault =
   | 'exchange' | 'debug_person' | 'subscribe_error' | 'needs_subscribe_first' | 'override_ignored' | 'readback_down'
-  | 'register_error' | 'unsubscribe_error' | 'never_connected' | 'throw_on_register' | 'number_config_refused' | 'foreign_number_override';
-interface FakeWaba { phones: string[]; subscribed: boolean; override: string | null }
+  | 'register_error' | 'unsubscribe_error' | 'never_connected' | 'throw_on_register' | 'number_config_refused' | 'foreign_number_override'
+  | 'combined_rejected' | 'sync_135000';
+interface FakeWaba { phones: string[]; subscribed: boolean; override: string | null; otherApps?: number }
 interface FakePhone { registered: boolean; onBizApp: boolean; verification: string; phoneOverride: string | null }
 const meta = {
   wabas: new Map<string, FakeWaba>(),
   phones: new Map<string, FakePhone>(),
   faults: new Set<Fault>(),
   calls: [] as string[],
+  syncs: [] as string[],
   /** A registration while the account was NOT routed to MAI: the guarantee is broken. */
   unroutedRegistrations: [] as string[],
-  reset() { this.wabas.clear(); this.phones.clear(); this.faults.clear(); this.calls.length = 0; this.unroutedRegistrations.length = 0; },
+  reset() { this.wabas.clear(); this.phones.clear(); this.faults.clear(); this.calls.length = 0; this.syncs.length = 0; this.unroutedRegistrations.length = 0; },
 };
 const ids = () => String(Math.floor(1e15 + Math.random() * 8e15));
 function newBusiness(opts: { registered?: boolean; extraPhones?: string[] } = {}) {
@@ -99,7 +102,8 @@ const fakeMeta = (async (input: string | URL | Request, init?: RequestInit) => {
   if (waba && edge === 'subscribed_apps') {
     if (method === 'GET') {
       if (meta.faults.has('readback_down')) return json({}, 503);
-      return json({ data: waba.subscribed ? [{ whatsapp_business_api_data: { id: APP, name: 'MAI' }, ...(waba.override ? { override_callback_uri: waba.override } : {}) }] : [] });
+      const others = Array.from({ length: waba.otherApps ?? 0 }, (_, i) => ({ whatsapp_business_api_data: { id: `77700${i}`, name: 'Otra plataforma' } }));
+      return json({ data: [...others, ...(waba.subscribed ? [{ whatsapp_business_api_data: { id: APP, name: 'MAI' }, ...(waba.override ? { override_callback_uri: waba.override } : {}) }] : [])] });
     }
     if (method === 'DELETE') {
       if (meta.faults.has('unsubscribe_error')) return graphError(2, 500);
@@ -108,6 +112,7 @@ const fakeMeta = (async (input: string | URL | Request, init?: RequestInit) => {
     }
     if (body?.override_callback_uri !== undefined) {
       if (meta.faults.has('subscribe_error')) return graphError(200);
+      if (meta.faults.has('combined_rejected')) return graphError(100);
       if (meta.faults.has('needs_subscribe_first') && !waba.subscribed) return graphError(100);
       waba.subscribed = true;
       if (!meta.faults.has('override_ignored')) waba.override = String(body.override_callback_uri);
@@ -128,6 +133,10 @@ const fakeMeta = (async (input: string | URL | Request, init?: RequestInit) => {
     return json({ success: true });
   }
   if (phone && edge === 'messages') return json({ messages: [{ id: 'wamid.fake-test-1' }] });
+  if (phone && edge === 'smb_app_data') {
+    meta.syncs.push(`${id}:${String(body?.sync_type)}`);
+    return meta.faults.has('sync_135000') ? graphError(135000) : json({ success: true, request_id: `req-${meta.syncs.length}` });
+  }
   if (phone && !edge) {
     const fields = u.searchParams.get('fields') ?? '';
     const w = wabaOfPhone(id)!;
@@ -356,6 +365,7 @@ test('happy path: routed to MAI before the number is registered, then checked; t
   assert.equal(done.status, 200, done.text);
   assert.equal(done.body.connection.phase, 'setting_up');
   assert.equal(done.body.connection.nextStep, 'test_send');
+  assert.equal(done.body.connection.coexistence, null, 'a new number: no app, no earlier chats');
   assert.ok(!/token|waba|EAAG/i.test(done.text), 'owner view only');
   assertGuarantee('happy');
   const writes = meta.calls.filter((c) => !c.startsWith('GET'));
@@ -377,6 +387,18 @@ test('happy path: routed to MAI before the number is registered, then checked; t
   assert.deepEqual((await watch()).map((f) => f.status), ['ok', 'ok']);
   await query(`DELETE FROM ops_alerts WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
   await query(`DELETE FROM entry_watch_state WHERE account_id=$1`, [row.id]);
+
+  // saas-ES: no approved template and that phone never wrote → nothing is sent; the Dueño is told to
+  // write «hola» first (a text would only fail with Meta's 131047).
+  const sendsBefore = meta.calls.filter((c) => c.endsWith('/messages')).length;
+  const early = await call(R.testSend.POST, 'POST', clientId, { account_id: row.id, to: '573001234567' });
+  assert.equal(early.status, 200, early.text);
+  assert.equal(early.body.outcome, 'needs_hello');
+  assert.equal(early.body.reason, 'Primero escríbele "hola" a tu número desde este celular, y después pulsa Enviar prueba');
+  assert.equal(meta.calls.filter((c) => c.endsWith('/messages')).length, sendsBefore, 'nothing reached Meta');
+  const note = (await query<{ code: string; ok: boolean }>(`SELECT code, ok FROM inbox_channel_connection_log WHERE id=$1`, [early.body.log_id])).rows[0];
+  assert.deepEqual(note, { code: 'needs_hello', ok: false }, 'MAI staff see it in the history');
+  await seedRecentInbound(s.tenantId, clientId, row.id, '573001234567'); // the Dueño writes «hola»
 
   // The Dueño's test send (MAI chooses the message) and «¿Te llegó?».
   const sent = await call(R.testSend.POST, 'POST', clientId, { account_id: row.id, to: '573001234567', kind: 'whatever' });
@@ -608,9 +630,22 @@ test('an account MAI\'s app already routes somewhere else is refused; no known M
 test('staging: a number outside STAGING_META_PHONE_ALLOW is blocked before ANY call to Meta', async () => {
   setEnv({ MAI_ENV: 'staging', STAGING_META_PHONE_ALLOW: '1079483095237963' });
   const c = await newClient();
-  const r = await signup(c, newBusiness());
+  const b = newBusiness();
+  const warn = mock.method(logger, 'warn');
+  let r;
+  try {
+    r = await signup(c, b);
+  } finally {
+    warn.mock.restore();
+  }
   assert.equal(!r.ok && r.code, 'staging_blocked');
   assert.deepEqual(meta.calls, []);
+  // Nothing else records which number it was: Web's log says it, ids only, so MAI staff can add it
+  // to the allow list and the owner repeats the signup with the same account and number.
+  const notes = warn.mock.calls.map((x) => x.arguments[0] as Record<string, unknown>).filter((o) => o?.event === 'signup_staging_blocked');
+  assert.deepEqual(notes, [{ event: 'signup_staging_blocked', clientId: c, wabaId: b.waba, phoneNumberId: b.phone }]);
+  const logged = JSON.stringify(warn.mock.calls.map((x) => x.arguments));
+  assert.ok(!logged.includes('AQ-one-time-code') && !logged.includes('state'), 'never the code or the session state');
 });
 
 test('two finishes of the same business at once: one runs, the other is told to wait', async () => {
@@ -627,4 +662,167 @@ test('two finishes of the same business at once: one runs, the other is told to 
   assert.ok(codes.includes('in_progress') || codes.includes('has_connection') || codes.includes('ok'), JSON.stringify(codes));
   assert.equal((await accountsOf(clientId)).length, 1, 'never two connections');
   assertGuarantee('concurrent');
+});
+
+// ── saas-ES PR 3b: coexistence («Conectar el WhatsApp Business que ya uso») ──────────────────────
+
+/** A business whose number is live in the WhatsApp Business app on the phone and on Meta's cloud. */
+function newAppBusiness(opts: { extraPhones?: string[]; otherApps?: number } = {}) {
+  const b = newBusiness({ registered: true, extraPhones: opts.extraPhones });
+  meta.phones.get(b.phone)!.onBizApp = true;
+  if (opts.otherApps) meta.wabas.get(b.waba)!.otherApps = opts.otherApps;
+  return b;
+}
+const APP_EVENT = 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING';
+async function coexSignup(clientId: string, b: { waba: string; phone: string | null }, opts: { event?: string; path?: 'coexistence' | 'new_number' } = {}) {
+  const env = { ...process.env };
+  const begun = await beginWhatsappSignup({ tenantId: s.tenantId, clientId, actorUserId: who.owner, path: opts.path ?? 'coexistence' }, env);
+  if (!begun.ok) return begun;
+  return completeWhatsappSignup({
+    tenantId: s.tenantId, clientId, actorUserId: who.owner, state: begun.state, code: 'AQ-one-time-code', wabaId: b.waba, phoneNumberId: b.phone,
+    log: { event: opts.event ?? APP_EVENT, finishToCompleteMs: 850 }, sleep: noSleep,
+  }, env);
+}
+const writesTo = () => meta.calls.filter((c) => !c.startsWith('GET'));
+
+test('coexistence: the popup names only the account; routed to MAI in the step after the code exchange, NO /register, sync asked once', async () => {
+  const clientId = s.clientId; // the Dueño's own business (the routes are owner-only)
+  await query(`DELETE FROM inbox_channel_accounts WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
+  await query(`DELETE FROM whatsapp_signup_sessions WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
+  await query(`DELETE FROM ops_alerts WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
+  const b = newAppBusiness();
+  asUser(who.owner);
+  const begun = await call(R.begin.POST, 'POST', clientId, { path: 'coexistence' });
+  assert.equal(begun.status, 200, begun.text);
+  assert.equal(begun.body.launch.extras.featureType, 'whatsapp_business_app_onboarding', 'Meta opens on the Business-app path');
+  const done = await call(R.complete.POST, 'POST', clientId, {
+    state: begun.body.state, code: 'AQ-one-time-code', waba_id: b.waba, phone_number_id: null, log: { event: APP_EVENT, finishToCompleteMs: 1200 },
+  });
+  assert.equal(done.status, 200, done.text);
+  assert.equal(done.body.connection.nextStep, 'test_send');
+  assert.deepEqual(done.body.connection.coexistence, { history: 'importing' }, 'the owner sees the earlier chats coming (saas-ES 3c)');
+  assertGuarantee('coexistence');
+  assert.deepEqual(writesTo(), [
+    'POST oauth/access_token', `POST ${b.waba}/subscribed_apps`, `POST ${b.phone}/smb_app_data`, `POST ${b.phone}/smb_app_data`,
+  ], 'the combined subscribe+route right after the exchange; never /register; contacts then history');
+  assert.deepEqual(meta.syncs, [`${b.phone}:smb_app_state_sync`, `${b.phone}:history`]);
+  const w = meta.wabas.get(b.waba)!;
+  assert.deepEqual([w.subscribed, w.override], [true, OWN]);
+
+  const [row] = await accountsOf(clientId);
+  const full = (await query<{ connection_type: string; external_account_id: string }>(`SELECT connection_type, external_account_id FROM inbox_channel_accounts WHERE id=$1`, [row.id])).rows[0];
+  assert.deepEqual([full.connection_type, full.external_account_id, row.webhook_route, row.state], ['coexistence', b.phone, 'waba_override', 'verification_pending']);
+  assert.equal(row.registration_pin_encrypted, null, 'no PIN: MAI never registers a coexistence number');
+  const coex = (await query<{ contacts_state: string; history_state: string; contacts_request_id: string }>(`SELECT * FROM inbox_channel_coexistence WHERE account_id=$1`, [row.id])).rows[0];
+  assert.deepEqual([coex.contacts_state, coex.history_state, coex.contacts_request_id], ['requested', 'requested', 'req-1']);
+
+  // Session logging + the measured gap.
+  const sess = (await query<{ path: string; meta_event: string; finish_to_complete_ms: number; status: string }>(
+    `SELECT path, meta_event, finish_to_complete_ms, status FROM whatsapp_signup_sessions WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId])).rows[0];
+  assert.deepEqual(sess, { path: 'coexistence', meta_event: APP_EVENT, finish_to_complete_ms: 1200, status: 'done' });
+  const logs = (await query<{ code: string; ok: boolean; detail: Record<string, unknown> }>(
+    `SELECT code, ok, detail FROM inbox_channel_connection_log WHERE account_id=$1 AND source='signup' ORDER BY created_at, id`, [row.id])).rows;
+  assert.deepEqual(logs.find((l) => l.code === 'signup_subscribe_combined')?.ok, true, 'whether Meta took the combined call is recorded');
+  const gap = logs.find((l) => l.code === 'signup_route_confirmed')?.detail.gap as Record<string, number>;
+  assert.equal(gap.finishToCompleteMs, 1200);
+  for (const k of ['completeToExchangeMs', 'exchangeToRouteMs', 'completeToRouteMs']) assert.equal(typeof gap[k], 'number', k);
+  assert.ok(logs.some((l) => l.code === 'coexistence_sync_requested'));
+  assert.deepEqual(await alertsOf(clientId), []);
+
+  // The checks know it is coexistence: a re-check passes (it would fail an «api_only» number on the app).
+  asUser(who.agency);
+  const recheck = await call((await import('../../web/app/api/whatsapp-connection/[clientId]/check/route.ts')).POST, 'POST', clientId, { account_id: row.id });
+  assert.equal(recheck.body.passed, true, recheck.text);
+  const after = (await query<{ connection_type: string }>(`SELECT connection_type FROM inbox_channel_accounts WHERE id=$1`, [row.id])).rows[0];
+  assert.equal(after.connection_type, 'coexistence', 'a re-check keeps the type');
+  await query(`DELETE FROM ops_alerts WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
+  await query(`DELETE FROM inbox_channel_accounts WHERE tenant_id=$1 AND client_id=$2`, [s.tenantId, clientId]);
+});
+
+test('coexistence: Meta rejects the combined call → stopped (no plain subscribe), undone, «requiere atención» + alert', async () => {
+  const clientId = await newClient();
+  const b = newAppBusiness();
+  meta.faults.add('combined_rejected');
+  const r = await coexSignup(clientId, b);
+  assert.equal(!r.ok && r.code, 'route_rejected');
+  assert.equal(!r.ok && r.error, FINISH_COPY.route_rejected);
+  assert.deepEqual(writesTo(), ['POST oauth/access_token', `POST ${b.waba}/subscribed_apps`, `DELETE ${b.waba}/subscribed_apps`],
+    'one combined try, never the plain subscribe that would send the live number to the general webhook');
+  assert.equal(meta.wabas.get(b.waba)!.subscribed, false);
+  assert.deepEqual(meta.syncs, []);
+  const rows = await accountsOf(clientId);
+  assert.deepEqual([rows[0].state, rows[0].webhook_route], ['attention', 'app']);
+  assert.deepEqual((await alertsOf(clientId)).map((a) => [a.kind, a.detail.outcome]), [['signup_attention', 'route_rejected']]);
+});
+
+test('coexistence: the four conditions — each failing one refuses before any write to Meta', async () => {
+  const refusals: Array<[string, () => Promise<unknown>, string]> = [];
+  // 4a. another platform's app on the account.
+  const b1 = newAppBusiness({ otherApps: 1 });
+  refusals.push(['other app', () => newClient().then((c) => coexSignup(c, b1)), 'other_platform']);
+  // 4b. another registered number on the account that is not this business's.
+  const extra = ids();
+  const b2 = newAppBusiness({ extraPhones: [extra] });
+  meta.phones.set(extra, { registered: true, onBizApp: false, verification: 'VERIFIED', phoneOverride: null });
+  refusals.push(['other registered number', () => newClient().then((c) => coexSignup(c, b2)), 'other_platform']);
+  // 2. the popup did not end with Meta's Business-app event.
+  const b3 = newAppBusiness();
+  refusals.push(['no app event', () => newClient().then((c) => coexSignup(c, b3, { event: 'FINISH' })), 'coexistence_event_missing']);
+  // 3. on the app but not (yet) on Meta's cloud.
+  const b4 = newAppBusiness();
+  meta.phones.get(b4.phone)!.registered = false;
+  refusals.push(['not on the cloud', () => newClient().then((c) => coexSignup(c, b4)), 'coexistence_not_ready']);
+  // 1. the owner chose «número nuevo» and the number is on the app: its own words.
+  const b5 = newAppBusiness();
+  refusals.push(['wrong path', () => newClient().then((c) => coexSignup(c, b5, { path: 'new_number', event: 'FINISH' })), 'coexistence']);
+  for (const [name, run, code] of refusals) {
+    const r = await run() as { ok: boolean; code?: string; error?: string };
+    assert.equal(r.code, code, name);
+    assert.equal(r.error, FINISH_COPY[code], name);
+  }
+  assert.equal(FINISH_COPY.other_platform, 'Tu WhatsApp está conectado a otra plataforma. Desconéctalo de ahí y vuelve a intentarlo.');
+  assert.deepEqual(meta.calls.filter((c) => !c.startsWith('GET') && c !== 'POST oauth/access_token'), [], 'no write to Meta in any refusal');
+  assert.deepEqual(meta.syncs, []);
+});
+
+test('coexistence: chose the app but the number is not on it → the new-number rules (a registered number is refused as today)', async () => {
+  const clientId = await newClient();
+  const b = newBusiness({ registered: true });
+  const r = await coexSignup(clientId, b);
+  assert.equal(!r.ok && r.code, 'number_registered');
+  assert.deepEqual(writesTo(), ['POST oauth/access_token']);
+  assert.deepEqual((await alertsOf(clientId)).map((a) => a.kind), ['signup_attention']);
+});
+
+test('coexistence: without the number, several numbers → the one on the app; two on the app → never a guess', async () => {
+  const one = ids();
+  const b = newAppBusiness({ extraPhones: [one] });
+  meta.phones.set(one, { registered: false, onBizApp: false, verification: 'VERIFIED', phoneOverride: null });
+  const c1 = await newClient();
+  const r = await coexSignup(c1, { waba: b.waba, phone: null });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal((await query<{ external_account_id: string }>(`SELECT external_account_id FROM inbox_channel_accounts WHERE client_id=$1`, [c1])).rows[0].external_account_id, b.phone);
+
+  const two = ids();
+  const b2 = newAppBusiness({ extraPhones: [two] });
+  meta.phones.set(two, { registered: false, onBizApp: true, verification: 'VERIFIED', phoneOverride: null });
+  const c2 = await newClient();
+  const r2 = await coexSignup(c2, { waba: b2.waba, phone: null });
+  assert.equal(!r2.ok && r2.code, 'number_ambiguous');
+  // A missing number is accepted only on a coexistence session.
+  const c3 = await newClient();
+  const r3 = await coexSignup(c3, { waba: b2.waba, phone: null }, { path: 'new_number', event: 'FINISH' });
+  assert.equal(!r3.ok && r3.code, 'invalid_input');
+});
+
+test('coexistence: a 135000 on the sync request is «done, unconfirmed», with its code kept for the MAI team', async () => {
+  const clientId = await newClient();
+  const b = newAppBusiness();
+  meta.faults.add('sync_135000');
+  const r = await coexSignup(clientId, b);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const coex = (await query<{ contacts_state: string; history_state: string; contacts_error_code: number; history_error_code: number; issue: string }>(
+    `SELECT c.* FROM inbox_channel_coexistence c JOIN inbox_channel_accounts a ON a.id=c.account_id WHERE a.client_id=$1`, [clientId])).rows[0];
+  assert.deepEqual([coex.contacts_state, coex.history_state, coex.contacts_error_code, coex.history_error_code], ['unconfirmed', 'unconfirmed', 135000, 135000]);
+  assert.ok(coex.issue, 'visible to the MAI team');
 });

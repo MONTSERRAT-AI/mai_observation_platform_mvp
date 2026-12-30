@@ -495,3 +495,48 @@ test('auto-link refuses (stays «Configuración manual») unless the message wou
   assert.ok(r.ok);
   assert.deepEqual(r.value.buttons!.map((b) => b.action), ['confirm', 'change', 'none']);
 });
+
+// ── saas-4A: the catalog read through a WhatsApp connection uses the connection's door ─────────
+
+test('saas-4A catalog through a connection: staging lets only the allowed connection read (GET), refuses others with no request and no retry; the WA-1 token stays blocked', async () => {
+  const { defaultMetaDeps, fetchTemplates, MetaApiError } = await import('../../src/whatsappMeta/client.js');
+  const { installFetchGuard, uninstallFetchGuardForTests } = await import('../../src/egress.js');
+  const real = globalThis.fetch;
+  const saved = { MAI_ENV: process.env.MAI_ENV, P: process.env.STAGING_META_PHONE_ALLOW };
+  const calls: { url: string; method: string | undefined }[] = [];
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    calls.push({ url: String(input), method: init?.method });
+    return new Response(JSON.stringify({ data: [{ id: '1', name: 'recordatorio' }] }), { status: 200 });
+  }) as typeof fetch;
+  let slept = 0;
+  const deps = { ...defaultMetaDeps(), sleep: async () => { slept += 1; } };
+  const conn = { accessToken: 'tok-conn', graphApiVersion: 'v25.0', appSecret: 'sec', connectionPhoneId: '1234567' };
+  const wa1 = { accessToken: 'tok-wa1', graphApiVersion: 'v25.0' };
+  try {
+    process.env.MAI_ENV = 'staging';
+    process.env.STAGING_META_PHONE_ALLOW = '1234567';
+    assert.equal(installFetchGuard(), true, 'a staging process, guard on (as in Web/Worker)');
+    assert.equal((await fetchTemplates(conn, '1029384756', deps)).length, 1, 'the allowed connection reads its catalog');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'GET');
+    assert.ok(calls[0].url.startsWith('https://graph.facebook.com/v25.0/1029384756/message_templates'));
+    assert.ok(!calls[0].url.includes('tok-conn'));
+    await assert.rejects(fetchTemplates({ ...conn, connectionPhoneId: '7654321' }, '1029384756', deps), (e: unknown) => e instanceof MetaApiError && e.kind === 'unavailable');
+    assert.equal(calls.length, 1, 'another connection: no request');
+    assert.equal(slept, 0, 'refused before the network: no retry');
+    await assert.rejects(fetchTemplates(wa1, '1029384756', deps), (e: unknown) => e instanceof MetaApiError);
+    assert.equal(calls.length, 1, 'the WA-1 token keeps the general staging rule');
+    uninstallFetchGuardForTests();
+    delete process.env.MAI_ENV;
+    delete process.env.STAGING_META_PHONE_ALLOW;
+    assert.equal((await fetchTemplates({ ...conn, connectionPhoneId: '7654321' }, '1029384756', deps)).length, 1, 'outside staging: the same GET as before');
+    assert.equal((await fetchTemplates(wa1, '1029384756', deps)).length, 1);
+    assert.equal(calls.length, 3);
+  } finally {
+    uninstallFetchGuardForTests();
+    globalThis.fetch = real;
+    for (const [k, v] of [['MAI_ENV', saved.MAI_ENV], ['STAGING_META_PHONE_ALLOW', saved.P]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});

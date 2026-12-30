@@ -107,6 +107,11 @@ function AlertItem({ a, now }: { a: AlertView; now: number }) {
         </span>
         {line ? <span className={s.meta}>{line}</span> : null}
         {a.hint && !a.resolved ? <p className={s.hint}>{a.hint}</p> : null}
+        {a.turnLink ? (
+          <Link href={a.turnLink.href} className={`${s.btn} u-focus`} data-testid="alert-turn-link" style={{ alignSelf: "flex-start", marginTop: 6 }}>
+            {a.turnLink.label}
+          </Link>
+        ) : null}
         {!a.resolved ? (
           <div className={s.actions}>
             {!a.acknowledged ? (

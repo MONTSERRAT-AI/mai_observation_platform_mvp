@@ -1,4 +1,5 @@
 import { query } from '../db/client.js';
+import { deletedOnWhatsappSql, latestTextSql } from '../messaging/whatsappUpdateSql.js';
 import { readConversationOrigin, readEngineConversationContext } from '../db/repositories/handoffContext.js';
 import { assemblePrompt, assembleTools, AssemblyError } from '../agentProfile/assemble.js';
 import { loadBusinessSnapshot } from '../agentProfile/businessData.js';
@@ -14,6 +15,11 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
+import { nameEvidence, recentMessages } from './bookingName.js';
+import { ShadowAgenda } from './shadowAgenda.js';
+import { cancellationRequest, chooseCancellation, isYes } from './cancelGuard.js';
+import { confirmedCancellation, missingAppointment } from './confirmedCancellation.js';
+import { lateArrival } from './lateArrival.js';
 import { promisesHandoff } from './handoffPromise.js';
 import { ENGINE_RULES } from './rules.js';
 import { runEngineTool, senderIdentity, type EngineToolContext } from './tools.js';
@@ -52,7 +58,8 @@ import type { ClaimedTurn } from './queue.js';
 /** n8n's «Send message»: an empty model output is replaced by this text (§7.3). */
 export const FALLBACK_REPLY = 'Perdón, se me cruzaron los cables un segundo 🙈 ¿Me repites lo último?';
 
-/** The label of the «change» button of Gallery's reminder (the default n8n's «Contexto del botón» uses). */
+/** The default label of the «change» button (n8n's «Contexto del botón» default). saas-B: the client's
+ *  own labels come from its reminder buttons (changeButtonLabels) — Gallery's says «Reprogramar». */
 export const CHANGE_BUTTON_LABELS: readonly string[] = ['necesito cambiarla'];
 /** A «Necesito cambiarla» refers to the appointment whose reminder went out in this window. */
 export const CHANGE_REMINDER_WINDOW_DAYS = 7;
@@ -83,13 +90,16 @@ async function loadTurn(turn: ClaimedTurn): Promise<Loaded> {
   if (!c) return { ok: false, code: 'conversation_not_found', detail: 'La conversación del turno no existe.' };
   if (!turn.cursorMessageId) return { ok: false, code: 'no_customer_text', detail: 'El turno no tiene un texto del cliente.' };
   const m = (await query<{ id: string; text: string | null; external_message_id: string | null }>(
-    `SELECT id, text, external_message_id FROM handoff_messages
+    // saas-ES: a message the customer edited on WhatsApp is read as its latest text.
+    `SELECT id, ${latestTextSql('handoff_messages')} AS text, external_message_id FROM handoff_messages
       WHERE id = $1 AND tenant_id = $2 AND conversation_id = $3 AND sender = 'user' AND content_type = 'text'`,
     [turn.cursorMessageId, turn.tenantId, turn.conversationId])).rows[0];
   if (!m || !m.text) return { ok: false, code: 'no_customer_text', detail: 'El texto del cliente del turno no se encontró.' };
   const b = (await query<{ id: string; text: string }>(
-    `SELECT id, text FROM handoff_messages
-      WHERE tenant_id = $1 AND conversation_id = $2 AND id = ANY($3::uuid[]) AND sender = 'user' AND content_type = 'text' AND text IS NOT NULL
+    // saas-ES: the burst reads each message's latest text and leaves out the ones deleted on WhatsApp.
+    `SELECT id, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
+      WHERE tenant_id = $1 AND conversation_id = $2 AND id = ANY($3::uuid[]) AND sender = 'user' AND content_type = 'text'
+        AND ${latestTextSql('handoff_messages')} IS NOT NULL AND (id = $4 OR NOT ${deletedOnWhatsappSql('handoff_messages')})
         AND (created_at, id) <= (SELECT cm.created_at, cm.id FROM handoff_messages cm WHERE cm.id = $4)
       ORDER BY created_at, id`,
     [turn.tenantId, turn.conversationId, turn.inboundMessageIds, m.id])).rows;
@@ -104,15 +114,56 @@ async function loadTurn(turn: ClaimedTurn): Promise<Loaded> {
   };
 }
 
-/** The «Confirmo» taps the bridge deferred to the engine and linked to a message of this turn. */
-async function linkedTaps(turn: ClaimedTurn): Promise<Array<{ id: string; appointmentId: string; messageId: string }>> {
+type LinkedTap = { id: string; appointmentId: string; messageId: string; action: 'confirm' | 'change' };
+
+/** The reminder taps handed to the engine and linked to a message of this turn: «Confirmo» deferred by
+ *  the n8n bridge, and (saas-B) native taps — «Confirmar» and «Reprogramar» — from the direct entry. */
+async function linkedTaps(turn: ClaimedTurn): Promise<LinkedTap[]> {
   if (!turn.inboundMessageIds.length) return [];
-  const r = await query<{ id: string; appointment_id: string; linked_message_id: string }>(
-    `SELECT id, appointment_id, linked_message_id FROM assistant_reminder_taps
+  const r = await query<{ id: string; appointment_id: string; linked_message_id: string; action: 'confirm' | 'change' }>(
+    `SELECT id, appointment_id, linked_message_id, action FROM assistant_reminder_taps
       WHERE tenant_id = $1 AND client_id = $2 AND outcome = 'deferred' AND linked_message_id = ANY($3::uuid[])
       ORDER BY received_at`,
     [turn.tenantId, turn.clientId, turn.inboundMessageIds]);
-  return r.rows.map((x) => ({ id: x.id, appointmentId: x.appointment_id, messageId: x.linked_message_id }));
+  return r.rows.map((x) => ({ id: x.id, appointmentId: x.appointment_id, messageId: x.linked_message_id, action: x.action }));
+}
+
+/**
+ * saas-B — the operator's rule for a REPEATED «Confirmar» (2026-12-15): it does nothing, unless the
+ * first confirmation text failed to send — then it is sent again. «Answered» = an earlier confirm tap
+ * of the same appointment (outside this turn) that n8n answered itself, or whose live turn ended
+ * sent, uncertain (never re-sent: a duplicate is worse), or with a person handling it (no text by
+ * design). A turn that failed, went stale or capped, was superseded, or whose reply Meta refused for
+ * sure, did NOT answer — the text goes out again.
+ */
+async function earlierConfirmAnswered(turn: ClaimedTurn, tap: LinkedTap): Promise<boolean> {
+  const r = await query<{ answered: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM assistant_reminder_taps e
+        WHERE e.tenant_id = $1 AND e.client_id = $2 AND e.appointment_id = $3 AND e.action = 'confirm' AND e.id <> $4
+          AND e.received_at <= (SELECT received_at FROM assistant_reminder_taps WHERE id = $4)
+          AND (e.linked_message_id IS NULL OR NOT (e.linked_message_id = ANY($5::uuid[])))
+          AND (e.outcome = 'answered_by_n8n' OR EXISTS (
+                SELECT 1 FROM agent_turns t
+                  LEFT JOIN handoff_messages rm ON rm.id = t.reply_message_id AND rm.tenant_id = t.tenant_id
+                 WHERE t.tenant_id = $1 AND t.client_id = $2 AND t.kind = 'live' AND e.linked_message_id = ANY(t.inbound_message_ids)
+                   AND t.status IN ('sending', 'sent', 'unknown', 'skipped_mode', 'escalated')
+                   AND NOT (rm.id IS NOT NULL AND rm.status = 'failed' AND COALESCE(rm.failure_code, '') <> 'send_outcome_unknown')))
+     ) AS answered`,
+    [turn.tenantId, turn.clientId, tap.appointmentId, tap.id, turn.inboundMessageIds]);
+  return r.rows[0]?.answered ?? false;
+}
+
+/** saas-B — the client's «change» button labels: its reminder templates' buttons with action
+ *  'change' (Gallery: «Reprogramar»), plus the default. Normalized like the tapped text. */
+async function changeButtonLabels(turn: ClaimedTurn): Promise<string[]> {
+  const r = await query<{ label: string }>(
+    `SELECT DISTINCT b->>'text' AS label
+       FROM outbound_triggers t, jsonb_array_elements(COALESCE(t.whatsapp_template->'buttons', '[]'::jsonb)) b
+      WHERE t.tenant_id = $1 AND t.client_id = $2 AND t.deleted_at IS NULL AND t.whatsapp_template IS NOT NULL
+        AND jsonb_typeof(t.whatsapp_template->'buttons') = 'array' AND b->>'action' = 'change' AND COALESCE(b->>'text', '') <> ''`,
+    [turn.tenantId, turn.clientId]);
+  return [...new Set([...CHANGE_BUTTON_LABELS, ...r.rows.map((x) => normalizeLabel(x.label))])];
 }
 
 const scopeFor = (turn: ClaimedTurn, workflowRef: string): ToolScope => ({ tenantId: turn.tenantId, clientId: turn.clientId, workflowRef, botValue: BOT_VALUE });
@@ -146,14 +197,19 @@ async function confirmTap(scope: ToolScope, conversationRef: string, appointment
 const normalizeLabel = (t: string) => t.trim().toLowerCase().replace(/[\s.!¡?¿]+$/u, '');
 
 /**
- * A «Necesito cambiarla» that came through n8n as plain text (n8n registers only the button's label):
- * the appointment is the contact's active one whose reminder went out most recently (last 7 days),
- * else the soonest active one. Returns the agent's current message, or null when the text is not
- * that label.
+ * A «change» tap. Through n8n it arrives as plain text (n8n registers only the button's label): when
+ * the text is one of the client's «change» labels, the appointment is the contact's active one whose
+ * reminder went out most recently (last 7 days), else the soonest active one. saas-B: a native tap
+ * carries its appointment (`knownAppointmentId`) — no guessing. Returns the agent's current message,
+ * or null when the text is not a «change» label (and no native tap says so).
  */
-async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversationRef: string, text: string): Promise<{ textoAgente: string; appointmentId: string | null } | null> {
-  if (!CHANGE_BUTTON_LABELS.includes(normalizeLabel(text))) return null;
+async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversationRef: string, text: string, knownAppointmentId?: string): Promise<{ textoAgente: string; appointmentId: string | null } | null> {
+  if (!knownAppointmentId && !(await changeButtonLabels(turn)).includes(normalizeLabel(text))) return null;
   const list = await activeAppointments(scope, conversationRef);
+  if (knownAppointmentId) {
+    const t = buttonAgentTurn({ tap: { payload: `change:${knownAppointmentId}`, text }, appointments: list });
+    return { textoAgente: t.textoAgente, appointmentId: knownAppointmentId };
+  }
   let appointmentId: string | null = null;
   const ids = list.map((a) => a.id).filter((x): x is string => typeof x === 'string');
   if (ids.length) {
@@ -173,17 +229,18 @@ async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversatio
  * saas-3.6 — the cancel rule's «previous message»: the newest message before the customer's current
  * one (its first text), when the bot sent it; null when it was a person's, or there is none.
  */
-async function previousBotText(turn: ClaimedTurn, conversationId: string, firstCurrentId: string): Promise<string | null> {
-  const r = await query<{ sender: string; text: string | null }>(
-    `SELECT sender, text FROM handoff_messages
+async function previousBotMessage(turn: ClaimedTurn, conversationId: string, firstCurrentId: string) {
+  const r = await query<{ id: string; sender: string; text: string | null; created_at: Date }>(
+    // saas-ES: a team message edited from the WhatsApp Business app reads as its latest text; a deleted one is skipped.
+    `SELECT id, sender, created_at, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
       WHERE tenant_id = $1 AND conversation_id = $2
         AND ((sender = 'bot' AND status IN ('received', 'sent')) OR (sender = 'human_agent' AND status = 'sent'))
-        AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> ''
+        AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> '' AND NOT ${deletedOnWhatsappSql('handoff_messages')}
         AND (created_at, id) < (SELECT cm.created_at, cm.id FROM handoff_messages cm WHERE cm.id = $3 AND cm.tenant_id = $1)
       ORDER BY created_at DESC, id DESC LIMIT 1`,
     [turn.tenantId, conversationId, firstCurrentId]);
   const row = r.rows[0];
-  return row && row.sender === 'bot' ? row.text : null;
+  return row && row.sender === 'bot' ? row : null;
 }
 
 const errMessage = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
@@ -203,7 +260,7 @@ export class EngineAgent implements TurnAgent {
    * entry in the Inbox appointment strip (operator decision, 2026-12-10).
    */
   async settleWithoutReply(input: SettleInput): Promise<void> {
-    const taps = await linkedTaps(input.turn);
+    const taps = (await linkedTaps(input.turn)).filter((t) => t.action === 'confirm'); // a person answers a «change»
     if (!taps.length) return;
     const loaded = await loadTurn(input.turn);
     if (!loaded.ok) return;
@@ -237,7 +294,22 @@ export class EngineAgent implements TurnAgent {
     let replaced = false;
     const taps = await linkedTaps(turn);
     for (const tap of taps) {
+      if (tap.action === 'change') {
+        // saas-B: a native «Reprogramar» — the agent gets THAT appointment's context.
+        if (tap.messageId !== cursor.id) continue;
+        const change = await changeTapContext(scope, turn, conversation.ref, cursor.text, tap.appointmentId);
+        if (change) { currentText = change.textoAgente; replaced = true; }
+        await ctx.step({ kind: 'tool_call', name: 'reminder_change', startedAt: ctx.now(), durationMs: 0, ok: true, payload: { tap: tap.id, appointment: tap.appointmentId } });
+        continue;
+      }
       const started = ctx.now();
+      if (await earlierConfirmAnswered(turn, tap)) {
+        // saas-B: a repeated «Confirmar» whose first answer went out (or was not due) does nothing.
+        await ctx.step({ kind: 'tool_call', name: 'reminder_tap', startedAt: started, durationMs: ctx.now().getTime() - started.getTime(), ok: true,
+          payload: { tap: tap.id, appointment: tap.appointmentId, repeated: true } });
+        if (tap.messageId === cursor.id) return { kind: 'no_reply', timings: timings() };
+        continue;
+      }
       const { confirmation, simulated } = await confirmTap(scope, conversation.ref, tap.appointmentId, writes);
       const plan = planReminderTap({ conversationMode: 'bot', tapText: cursor.id === tap.messageId ? cursor.text : null, confirmation });
       await ctx.step({ kind: 'tool_call', name: 'reminder_tap', startedAt: started, durationMs: ctx.now().getTime() - started.getTime(), ok: confirmation.ok,
@@ -289,15 +361,70 @@ export class EngineAgent implements TurnAgent {
     }
     const versions: TurnVersions = { core: assembled.coreVersion, pack: assembled.packVersion, configVersionId: assembled.configVersionId ?? undefined, promptHash: assembled.promptHash };
 
+    const previous = await previousBotMessage(turn, conversation.id, currentMessageIds[0]);
+    // An earlier yes or refusal cannot be replayed as part of a new turn.
+    const priorMessages = context.messages.filter(m => !currentMessageIds.includes(m.id));
+    const history = recentMessages(priorMessages, ctx.now());
+    const preceding = !replaced && !taps.length && history.at(-1)?.sender === 'bot' &&
+      previous?.id === contextMessageIds.at(-1) ? previous : null;
+    // A bare yes to a choice does not identify a slot. When we showed
+    // the same list again, bind the next selection to the original list.
+    let offset = -1;
+    if (preceding?.text?.endsWith(chooseCancellation)) {
+      while (history.at(offset - 1)?.sender === 'user' && isYes(history.at(offset - 1)!.text) &&
+          history.at(offset - 2)?.sender === 'bot' && history.at(offset - 2)?.text === preceding.text) offset -= 2;
+    }
+    const prior = history.at(offset - 1);
+    const choice = offset < -1 ? priorMessages.at(offset) : undefined;
+    const request = !replaced && !taps.length && (writes === 'execute' || turn.kind === 'shadow')
+      ? cancellationRequest(currentText, preceding?.text ?? null,
+          prior?.sender === 'user' ? prior.text : undefined)
+      : null;
+    // A fresh request is anchored to its first inbound, never to the last bot greeting.
+    const anchor = request && request.within === undefined
+      ? new Date(Math.min(turn.firstInboundAt.getTime(), turn.createdAt.getTime()))
+      : choice ? new Date(choice.recorded_at) : preceding?.created_at;
     const toolCtx: EngineToolContext = {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
+      writerContactId: conversation.contactId,
+      bookingName: nameEvidence(
+        history,
+        replaced ? [] : currentText.split('\n'),
+      ),
+      shadowAgenda: turn.kind === 'shadow' && writes === 'simulate' ? new ShadowAgenda(scope, () => ctx.now()) : undefined,
       cancelCheck: {
-        previousBotText: await previousBotText(turn, conversation.id, currentMessageIds[0]),
-        currentText, today: localIsoWithOffset(ctx.now(), business.timeZone).slice(0, 10),
+        previousBotText: preceding?.text ?? null,
+        askedAt: anchor, request: request ?? undefined,
+        // Relative dates belong to the question, even across midnight.
+        currentText, today: localIsoWithOffset(anchor ?? ctx.now(), business.timeZone).slice(0, 10),
       },
     };
+    const callTool = async (name: string, args: string, expectedId?: string) => {
+      const tStart = ctx.now();
+      const scope = expectedId && toolCtx.cancelCheck
+        ? { ...toolCtx, cancelCheck: { ...toolCtx.cancelCheck, expectedId } } : toolCtx;
+      const r = await runEngineTool(scope, name, args);
+      const tMs = ctx.now().getTime() - tStart.getTime();
+      toolsMs += tMs;
+      await ctx.step({ kind: 'tool_call', name, startedAt: tStart, durationMs: tMs, ok: r.ok, errorCode: r.errorCode,
+        payload: { arguments: args, output: r.output, simulated: r.simulated } });
+      return r;
+    };
+    if ((request || preceding) && (writes === 'execute' || toolCtx.shadowAgenda)) {
+      const cancellation = await confirmedCancellation(ctx, toolCtx, callTool, choice?.id ?? preceding?.id);
+      if (cancellation) return { ...cancellation, contextMessageIds, versions, timings: timings() };
+    }
+    if (!replaced && ['core@2', 'core@3', 'core@4', 'core@5'].includes(profile.coreVersion)) {
+      const start = ctx.now();
+      const late = await lateArrival(ctx, toolCtx, currentText, assembled.lateGraceMinutes, previous,
+        () => activeAppointments(scope, conversation.ref));
+      if (late) {
+        toolsMs += ctx.now().getTime() - start.getTime();
+        return { ...late, contextMessageIds, versions, timings: timings() };
+      }
+    }
     const provider = this.o.provider;
     const tariff = modelTariff(provider.model);
     const input: ModelItem[] = [{ role: 'user', content: assembled.user }];
@@ -347,12 +474,17 @@ export class EngineAgent implements TurnAgent {
       input.push(...resp.items);
       for (const call of resp.toolCalls) {
         if (call.name === 'escalar_a_humano') escalationCalled = true;
-        const tStart = ctx.now();
-        const r = await runEngineTool(toolCtx, call.name, call.arguments);
-        const tMs = ctx.now().getTime() - tStart.getTime();
-        toolsMs += tMs;
-        await ctx.step({ kind: 'tool_call', name: call.name, startedAt: tStart, durationMs: tMs, ok: r.ok, errorCode: r.errorCode,
-          payload: { arguments: call.arguments, output: r.output, simulated: r.simulated } });
+        const r = await callTool(call.name, call.arguments);
+        if (call.name === 'cancelar_cita' && r.errorCode === 'appointment_not_found') {
+          return { kind: 'reply', text: missingAppointment, contextMessageIds, versions, timings: timings() };
+        }
+        // Never let a refused booking turn into a confirmation, retry or handoff in the same batch.
+        if (r.nameQuestion) return { kind: 'reply', text: r.nameQuestion, contextMessageIds, versions, timings: timings() };
+        // A real handoff ends the turn. In shadow, draft the configured notice through
+        // the normal confirmation point, preserving both the draft and the escalation flag.
+        if (r.shadowNotice !== undefined) {
+          return { kind: 'reply', text: r.shadowNotice, contextMessageIds, versions, timings: timings() };
+        }
         input.push({ type: 'function_call_output', call_id: call.callId, output: r.output });
         // The conversation is a person's now: no further model round or tool. The runtime sends the
         // handoff notice (saas-3.6) and the turn ends 'escalated'.

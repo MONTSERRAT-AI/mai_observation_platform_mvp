@@ -8,11 +8,11 @@
  *    Conectada) + history.
  */
 import type { ConnectionPageView } from "@worker/connections/types.js";
-import type { AssistantSwitchView } from "@worker/assistant/types.js";
+import type { AnsweredBy, AssistantSwitchView } from "@worker/assistant/types.js";
 import { OwnerConnectionView } from "./OwnerConnectionView";
 import { StaffConnectionView } from "./StaffConnectionView";
 
-export function WhatsappConnectionPanel({ clientId, timeZone, initial, support, inboxHref, assistant = null }: {
+export function WhatsappConnectionPanel({ clientId, timeZone, initial, support, inboxHref, assistant = null, answeredBy = "bot" }: {
   clientId: string;
   timeZone: string;
   initial: ConnectionPageView;
@@ -21,9 +21,11 @@ export function WhatsappConnectionPanel({ clientId, timeZone, initial, support, 
   inboxHref: string | null;
   /** saas-2.6 — «Quién responde el WhatsApp»; built only for MAI staff, null for the Dueño. */
   assistant?: AssistantSwitchView | null;
+  /** saas-ES — who answers the customers, so the Dueño reads what really happens. */
+  answeredBy?: AnsweredBy;
 }) {
   if (initial.viewer === "owner") {
-    return <OwnerConnectionView clientId={clientId} signup={initial.signup} signupResume={initial.signupResume} connections={initial.connections} support={support} inboxHref={inboxHref} timeZone={timeZone} />;
+    return <OwnerConnectionView clientId={clientId} signup={initial.signup} signupResume={initial.signupResume} connections={initial.connections} support={support} inboxHref={inboxHref} timeZone={timeZone} answeredBy={answeredBy} />;
   }
   return <StaffConnectionView clientId={clientId} initial={initial.connections} configured={initial.configured} missingVariables={initial.missingVariables} timeZone={timeZone} assistant={assistant} />;
 }

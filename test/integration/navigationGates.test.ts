@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { after, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
-import { cleanupTenant, closeDb, seedMember, seedScenario } from './fixtures.js';
+import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from './fixtures.js';
+import { countWorkflowsForClient } from '../../src/db/repositories/clients.js';
 import { buildSections, type NavContext, type PageId } from '../../web/lib/sectionNav.js';
 import { AGENCY_PERMISSIONS, SYSTEM_ROLE_PERMISSIONS, systemRoleEffectivePermissions } from '../../web/lib/permissions/catalog.js';
 
@@ -174,6 +175,11 @@ test('every role × module combination: shown ⇔ the server gate opens, and leg
   const s = await seedScenario();
   const other = await seedScenario();
   try {
+    // saas-C1: «Actividad de automatizaciones» exists only for a business with n8n workflows (the rail
+    // gets hasWorkflows from AppSidebarServer; the page redirects without them). The matrix runs on a
+    // business WITH a workflow; the business without one is checked after it.
+    await seedWorkflow(s.tenantId, s.clientId, 'wf-nav-gates');
+    const hasWorkflows = (await countWorkflowsForClient(s.tenantId, s.clientId)) > 0;
     const users: Array<{ who: string; id: string; nav: Omit<NavContext, 'clientId' | 'modules' | 'defaultClientId'> }> = [
       { who: 'agency', id: await seedMember(s.tenantId, { role: 'owner' }), nav: { isAgency: true, permissions: [...AGENCY_PERMISSIONS], staffBound: false, memberClientId: null } },
       { who: 'admin', id: await seedMember(s.tenantId, { role: 'admin' }), nav: { isAgency: true, permissions: [...AGENCY_PERMISSIONS], staffBound: false, memberClientId: null } },
@@ -207,7 +213,7 @@ test('every role × module combination: shown ⇔ the server gate opens, and leg
       for (const u of users) {
         asUser(u.id);
         const shown = new Set(
-          buildSections({ ...u.nav, clientId: s.clientId, modules, defaultClientId: u.nav.isAgency ? s.defaultClientId : null })
+          buildSections({ ...u.nav, clientId: s.clientId, modules, hasWorkflows, defaultClientId: u.nav.isAgency ? s.defaultClientId : null })
             .flatMap((sec) => sec.pages.map((p) => p.id)),
         );
         for (const p of PAGES) {
@@ -234,6 +240,23 @@ test('every role × module combination: shown ⇔ the server gate opens, and leg
         const out = await visit(p.file, s.clientId, p.withChildren);
         if (out === 'ok' || out.includes(`/clients/${s.clientId}/`)) mismatches.push(`[${combo}] no session · ${p.file}: ${out}`);
       }
+    }
+
+    // saas-C1: the same business without workflows — hidden in the rail, and the page sends the
+    // person to the business's landing (never to an empty flows page).
+    await query(`DELETE FROM workflows WHERE tenant_id = $1 AND client_id = $2`, [s.tenantId, s.clientId]);
+    const noWf = (await countWorkflowsForClient(s.tenantId, s.clientId)) > 0;
+    assert.equal(noWf, false);
+    // (the owner of B keeps its 404 here: access is checked before the redirect — the matrix covers it)
+    const withAutomations = users.filter((x) => x.nav.permissions.includes('automations.view') && (x.nav.isAgency || x.nav.memberClientId === s.clientId));
+    assert.ok(withAutomations.length >= 2, 'the no-workflows check covers real people');
+    for (const u of withAutomations) {
+      asUser(u.id);
+      const ids = buildSections({ ...u.nav, clientId: s.clientId, modules: [], hasWorkflows: noWf, defaultClientId: u.nav.isAgency ? s.defaultClientId : null })
+        .flatMap((sec) => sec.pages.map((p) => p.id));
+      if (ids.includes('workflows')) mismatches.push(`[sin flujos] ${u.who}: workflows still shown`);
+      const out = await visit(`${C}/workflows/page.tsx`, s.clientId);
+      if (out !== `redirect:/clients/${s.clientId}/analytics`) mismatches.push(`[sin flujos] ${u.who} · workflows/page.tsx: ${out}`);
     }
 
     // The default ("Unassigned") client: no scheduling settings and no Módulos, even for

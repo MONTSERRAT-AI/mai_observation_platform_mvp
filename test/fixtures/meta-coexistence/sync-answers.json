@@ -1,0 +1,7 @@
+{
+  "accepted": {"status": 200, "body": {"success": true, "request_id": "sync-request-test"}},
+  "already_requested": {"status": 400, "body": {"error": {"message": "(#2593107) You have exceeded the maximum number of times to call the synchronization api", "type": "OAuthException", "code": 2593107, "fbtrace_id": "test"}}},
+  "window_ended": {"status": 400, "body": {"error": {"message": "(#2593108) Synchronization request can only be made within 24 hours of onboarding", "type": "OAuthException", "code": 2593108, "fbtrace_id": "test"}}},
+  "generic_135000": {"status": 400, "body": {"error": {"message": "(#135000) Generic user error", "type": "OAuthException", "code": 135000, "fbtrace_id": "test"}}},
+  "ok_without_request_id": {"status": 200, "body": {"success": true}}
+}

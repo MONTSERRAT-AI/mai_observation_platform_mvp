@@ -16,7 +16,8 @@ const run = <T extends QueryResultRow>(c: Runner | undefined, sql: string, param
   c ? c.query<T>(sql, params) : query<T>(sql, params);
 
 export type DestinationStatus = 'active' | 'paused' | 'auto_paused';
-export type DeliveryStatus = 'pending' | 'sending' | 'succeeded' | 'failed' | 'expired' | 'cancelled';
+/** saas-4A-4: 'unconfirmed' = a direct reminder whose outcome cannot be known (terminal, never retried). */
+export type DeliveryStatus = 'pending' | 'sending' | 'succeeded' | 'failed' | 'expired' | 'cancelled' | 'unconfirmed';
 
 export interface DestinationRow {
   id: string;
@@ -87,6 +88,8 @@ export interface DeliveryRow {
   last_error: string | null;
   last_response_excerpt: string | null;
   external_id: string | null;
+  /** saas-4A-4: 'meta' = sent by MAI straight to Meta; null = through the destination's webhook. */
+  transport: 'meta' | null;
   is_test: boolean;
   resent_from_delivery_id: string | null;
   created_by: string | null;
@@ -115,7 +118,7 @@ export type DeliveryListRow = Omit<DeliveryRow, 'payload'>;
 /** List projection: everything but the jsonb payload (up to 200 rows a page; the view drops it). */
 const DELIVERY_LIST_COLS = `d.id, d.tenant_id, d.client_id, d.trigger_id, d.destination_id, d.event_id,
   COALESCE(e.type, d.payload->>'type') AS event_type, d.status, d.attempt_count, d.next_attempt_at, d.deadline_at,
-  d.last_status_code, d.last_latency_ms, d.last_error, d.last_response_excerpt, d.external_id, d.is_test,
+  d.last_status_code, d.last_latency_ms, d.last_error, d.last_response_excerpt, d.external_id, d.transport, d.is_test,
   d.resent_from_delivery_id, d.created_by, d.occurrence_key, d.entity_type, d.entity_id, d.anchor_at, d.fire_at,
   t.schedule->>'anchor' AS schedule_anchor, t.name AS trigger_name, ds.name AS destination_name, d.created_at, d.updated_at,
   to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts`;
@@ -566,9 +569,9 @@ export async function summarize(tenantId: string, clientId: string, by: 'trigger
             (array_agg(d.status ORDER BY d.created_at DESC))[1] AS last_status,
             count(*) FILTER (WHERE d.created_at >= now() - interval '7 days')::int AS total_7d,
             count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status = 'succeeded')::int AS succeeded_7d,
-            count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status IN ('failed', 'expired'))::int AS failed_7d,
+            count(*) FILTER (WHERE d.created_at >= now() - interval '7 days' AND d.status IN ('failed', 'expired', 'unconfirmed'))::int AS failed_7d,
             count(*) FILTER (WHERE d.created_at >= now() - interval '24 hours'
-                               AND (d.status IN ('failed', 'expired') OR ${RETRYING_SQL}))::int AS failed_24h
+                               AND (d.status IN ('failed', 'expired', 'unconfirmed') OR ${RETRYING_SQL}))::int AS failed_24h
        FROM outbound_deliveries d
       WHERE d.tenant_id = $1 AND d.client_id = $2 AND d.is_test = false AND d.${col} IS NOT NULL
       GROUP BY d.${col}`,

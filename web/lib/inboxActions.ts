@@ -34,7 +34,7 @@ const NOT_FOUND = "Esta conversación ya no existe.";
 const INBOX_DISABLED = "El inbox está desactivado para este cliente.";
 const NO_ASSISTANT="Esta cuenta no tiene un asistente conectado y activo al que devolverla. Puedes seguir atendiéndola desde Inbox.";
 async function actionHeader(tenantId:string,clientId:string,conversation:InboxConversationDetail):Promise<InboxHeaderView>{
-  return {...toHeaderView(conversation),channelAccount:await loadInboxChannel(tenantId,clientId,conversation.id)};
+  return {...toHeaderView(conversation),channelAccount:await loadInboxChannel(tenantId,clientId,conversation.id,conversation)};
 }
 
 /** Server-side INBOX module gate for the human-intervention actions. Hiding the UI
@@ -99,7 +99,7 @@ export async function dismissConversationAction(
 
   const conv = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!conv) return { ok: false, error: NOT_FOUND };
-  const channel=await loadInboxChannel(scope.tenantId,clientId,conv.id),native=channel?.transport==='meta';
+  const channel=await loadInboxChannel(scope.tenantId,clientId,conv.id,conv),native=channel?.transport==='meta';
   if(native&&!channel.assistantAvailable)return {ok:false,error:NO_ASSISTANT};
   if (conv.mode !== "pending") {
     return {
@@ -145,7 +145,7 @@ export async function returnConversationToBotAction(
 
   const conv = await getConversationForClient(scope.tenantId, clientId, conversationId);
   if (!conv) return { ok: false, error: NOT_FOUND };
-  const channel=await loadInboxChannel(scope.tenantId,clientId,conv.id),native=channel?.transport==='meta';
+  const channel=await loadInboxChannel(scope.tenantId,clientId,conv.id,conv),native=channel?.transport==='meta';
   if(native&&!channel.assistantAvailable)return {ok:false,error:NO_ASSISTANT};
   if (conv.mode !== "human") {
     return {

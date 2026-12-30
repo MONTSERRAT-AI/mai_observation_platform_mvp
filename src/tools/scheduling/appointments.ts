@@ -207,6 +207,8 @@ export const CreateAppointmentBody = z.object({
 });
 
 export interface CreateAppointmentInput {
+  /** Engine only, outside the public body. The writer gave their own name in chat. */
+  verifiedSelfContactId?: string | null;
   /** The request's idempotency key (n8n: the wamid of the turn's message). Required. */
   idempotencyKey: string | null;
   /** The JSON body (see CreateAppointmentBody), or INVALID_JSON. */
@@ -282,6 +284,7 @@ export async function createAppointmentTool(scope: ToolScope, input: CreateAppoi
     channel: b.channel ?? null,
     channelUserId: b.channel_user_id ?? null,
     customerName,
+    verifiedSelfContactId: input.verifiedSelfContactId,
     customerPhone: b.customer_phone ?? null,
     customerEmail,
     identities: b.identities,

@@ -317,6 +317,7 @@ function TemplatePicker({
       : catalog.data.templates;
   }, [catalog, q]);
   const fetchedAt = catalog.state === "ready" && catalog.data.connection.connected ? catalog.data.connection.templates_fetched_at : null;
+  const viaConnection = catalog.state === "ready" && catalog.data.connection.connected && catalog.data.connection.source === "connection";
 
   return (
     <section className="flex flex-col gap-3" aria-label={M.pickTitle}>
@@ -330,6 +331,7 @@ function TemplatePicker({
           {fetchedAt ? (
             <span className="text-xs text-muted">
               {M.refreshedAt} <RelTime iso={fetchedAt} timeZone={timeZone} />
+              {viaConnection ? ` · ${M.viaConnectionShort}` : null}
             </span>
           ) : null}
           <Button variant="secondary" size="sm" disabled={refreshing} onClick={onRefresh}>

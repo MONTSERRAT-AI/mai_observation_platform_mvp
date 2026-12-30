@@ -66,6 +66,8 @@ const CLIENT_SURFACE_LABELS: ReadonlyArray<{ pattern: RegExp; label: string }> =
   // WA-1: Ajustes → Integraciones (the read-only WhatsApp (Meta) template connection).
   { pattern: /^\/clients\/([^/]+)\/integraciones(?:\/|$)/, label: "Integraciones" },
   { pattern: /^\/clients\/([^/]+)\/whatsapp(?:\/|$)/, label: "Conexión de WhatsApp" },
+  // saas-5a: the engine's turn log (MAI staff only).
+  { pattern: /^\/clients\/([^/]+)\/asistente\/turnos(?:\/|$)/, label: "Turnos del asistente" },
 ];
 
 export interface ClientSurface {

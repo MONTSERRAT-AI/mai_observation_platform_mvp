@@ -5,6 +5,7 @@ import h from "./agencyHome.module.css";
 import type { AgencyHome, HomeBusiness, HomeReview } from "@/lib/agencyHome";
 import { ClientsWorkflowsView } from "@/components/ClientsWorkflowsView";
 import { AlertsPanel } from "@/components/alerts/AlertsList";
+import { N8N_OPTIONAL_LINE, WHATSAPP_LINE } from "./homeCopy";
 import type { AlertView } from "@/lib/alertsView";
 
 /**
@@ -38,14 +39,17 @@ const I = {
 };
 const REVIEW_ICON: Record<HomeReview["kind"], React.ReactNode> = { inbox: I.chat, plan: I.warn, openai: I.warn };
 
+
 export function AgencyHomeView({ home, firstName, today, alerts = null }: { home: AgencyHome; firstName: string | null; today: string; alerts?: AlertView[] | null }) {
   const date = dateFmt.format(new Date(today));
-  const { plan } = home.agency;
+  const { plan, usesN8n } = home.agency;
   const byId = new Map<string, HomeBusiness>(home.businesses.map((b) => [b.id, b]));
 
   const planLine =
     plan === null
-      ? "Sin conexión de n8n activa"
+      ? usesN8n
+        ? "Sin conexión de n8n activa"
+        : N8N_OPTIONAL_LINE
       : plan.limit === null
         ? `${nf.format(plan.used)} en el ciclo · plan sin configurar`
         : `${Math.round(plan.usedPct ?? 0)} % del plan${plan.projectedPct !== null ? ` · cierre ~${Math.round(plan.projectedPct)} %` : ""}`;
@@ -87,9 +91,11 @@ export function AgencyHomeView({ home, firstName, today, alerts = null }: { home
         enabledModules={home.manage.enabledModules}
         r2Enabled={home.manage.r2Enabled}
         colorOf={(id) => byId.get(id)?.color ?? null}
+        usesN8n={usesN8n}
         renderMeta={(f) => {
           const b = byId.get(f.id);
-          if (!b || b.workflows === 0) return "Sin flujos asignados";
+          if (!b) return "";
+          if (b.workflows === 0) return WHATSAPP_LINE[b.whatsapp];
           return `${nf.format(b.executions30d)} ejecuciones en 30 días · ${b.workflows} flujo${b.workflows === 1 ? "" : "s"}`;
         }}
         renderDoors={(f) => {
@@ -145,7 +151,9 @@ export function AgencyHomeView({ home, firstName, today, alerts = null }: { home
             <span>
               <span className={h.toolName}>Conexiones de n8n</span>
               <span className={h.toolLine}>
-                {nf.format(home.agency.workflows)} {home.agency.workflows === 1 ? "flujo sincronizado" : "flujos sincronizados"}
+                {usesN8n
+                  ? `${nf.format(home.agency.workflows)} ${home.agency.workflows === 1 ? "flujo sincronizado" : "flujos sincronizados"}`
+                  : N8N_OPTIONAL_LINE}
               </span>
             </span>
           </Link>

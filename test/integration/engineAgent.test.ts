@@ -9,12 +9,13 @@ import { publishDraft, saveDraft } from '../../src/agentProfile/versions.js';
 import { readConversationContext, readEngineConversationContext } from '../../src/db/repositories/handoffContext.js';
 import { registerInboundMessage } from '../../src/messaging/register.js';
 import { ManualClock } from '../../src/engine/clock.js';
+import { runEngineTool } from '../../src/engine/tools.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
 import { EngineAgent, FALLBACK_REPLY } from '../../src/engine/engineAgent.js';
 import { engineEscalationMailer, escalateConversation } from '../../src/engine/escalate.js';
 import { ModelCallError, type ModelProvider, type ModelRequest, type ModelResponse } from '../../src/engine/provider.js';
 import type { ReplySender, SendResult } from '../../src/engine/agent.js';
-import { createAppointmentTool } from '../../src/tools/index.js';
+import { cancelAppointmentTool, createAppointmentTool } from '../../src/tools/index.js';
 import { cleanupTenant, closeDb } from './fixtures.js';
 import { day, setupTools, WA, WF, type ToolCtx } from './toolsContractHarness.js';
 
@@ -61,11 +62,11 @@ async function setup(opts: { crm?: boolean; profile?: boolean } = {}): Promise<T
 }
 
 /** A customer text through THE registration (the engine hook queues the turn). */
-async function register(c: ToolCtx, text: string, opts: { wamid?: string } = {}) {
+async function register(c: ToolCtx, text: string, opts: { wamid?: string; profileName?: string } = {}) {
   const wamid = opts.wamid ?? `wamid.${randomUUID()}`;
   const r = await registerInboundMessage({
     tenantId: c.s.tenantId, clientId: c.s.clientId, threadNamespace: WF, conversationRef: WA, sender: 'user',
-    text, contentType: 'text', contentDetail: null, externalMessageId: wamid, occurredAt: new Date(), metadata: null,
+    text, contentType: 'text', contentDetail: null, externalMessageId: wamid, profileName: opts.profileName, occurredAt: new Date(), metadata: null,
   });
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal(r.assistant.engine.triggered, true, JSON.stringify(r.assistant.engine));
@@ -209,7 +210,7 @@ test('draft: agendar_cita is simulated — the model is told so and the agenda d
     { calls: [{ name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Beto', telefono_de_la_persona: '' } }] },
     { text: 'Listo, te agendé.' },
   ]);
-  const { turnId } = await register(c, 'mañana a las 11 con Beto');
+  const { turnId } = await register(c, 'Soy Ana, mañana a las 11 con Beto');
   await runDue(runtime(c, clock, model), clock);
 
   assert.equal((await turnRow(turnId)).status, 'drafted');
@@ -228,7 +229,7 @@ test('send (a test sender): agendar_cita books with origin bot and the turn\'s w
     { calls: [{ name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Beto', telefono_de_la_persona: '' } }] },
     { calls: [{ name: 'escalar_a_humano', args: { motivo: 'queja', resumen: 'Quiere hablar con alguien.' } }, { name: 'ver_servicios', args: {} }] },
   ]);
-  const { turnId, conversationId, wamid } = await register(c, 'agéndame y luego quiero hablar con alguien');
+  const { turnId, conversationId, wamid } = await register(c, 'Soy Ana, agéndame y luego quiero hablar con alguien');
   await runDue(runtime(c, clock, model, sender), clock);
 
   const appts = await appointmentsOf(c);
@@ -431,6 +432,7 @@ async function registerBot(c: ToolCtx, text: string) {
     text, contentType: 'text', contentDetail: null, externalMessageId: `wamid.${randomUUID()}`, occurredAt: new Date(), metadata: null,
   });
   assert.ok(r.ok, JSON.stringify(r));
+  return r.message.id;
 }
 
 const userMessageOf = (req: ModelRequest) => JSON.parse(String(req.input[0].content)) as {
@@ -474,6 +476,41 @@ test('saas-3.6 a single message is unchanged: mensaje_actual is its text; earlie
   const msg = userMessageOf(m2.requests[0]);
   assert.equal(msg.mensaje_actual.text, 'quiero una cita');
   assert.ok(msg.historial_citado_no_autorizacion.messages.some((m) => m.id === first.messageId), 'the previous turn\'s text is history');
+});
+
+test('core@3 live: one clarification stays with the bot, then an explicit exception reaches the team once', async () => {
+  const c = await setup({ profile: false });
+  const profile = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR,
+    versions: { core: 'core@3', pack: 'barberia@2' } };
+  assert.ok((await saveDraft({ ...profile, payload: GALLERY_V1_PAYLOAD })).ok);
+  assert.ok((await publishDraft(profile)).ok);
+  const question = '¿Te interesa venir al local o buscas otra opción?';
+  const model = new ScriptedModel([{ text: question }, { calls: [
+    { name: 'escalar_a_humano', args: { reason_code: 'peticion_especial', detail: 'Excepción solicitada' } },
+  ] }]);
+  const clock = new ManualClock(Date.now());
+  const first = await register(c, 'Estoy muy lejos, ¿cómo hacemos?');
+  const sent: string[] = [];
+  const sender: ReplySender = { async send({ text }) {
+    sent.push(text);
+    const r = await query<{ id: string }>(
+      `INSERT INTO handoff_messages (tenant_id,conversation_id,sender,text,status,occurred_at)
+       VALUES ($1,$2,'bot',$3,'sent',now()) RETURNING id`, [c.s.tenantId, first.conversationId, text]);
+    return { ok: true, replyMessageId: r.rows[0].id };
+  } };
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal((await turnRow(first.turnId)).status, 'sent');
+  assert.deepEqual(sent, [question]);
+  assert.equal(await lastTransition(first.conversationId), undefined);
+  const second = await register(c, 'Quiero una excepción para recibir asesoría por videollamada antes de reservar.');
+  await runDue(runtime(c, clock, model, sender), clock);
+  const history = userMessageOf(model.requests[1]).historial_citado_no_autorizacion.messages;
+  assert.equal(history.filter(m => m.sender === 'bot' && m.text === question).length, 1);
+  assert.equal((await turnRow(second.turnId)).status, 'escalated');
+  assert.equal((await lastTransition(first.conversationId)).to_mode, 'pending');
+  assert.equal(sent.length, 2);
+  assert.notEqual(sent[1], question);
+  assert.deepEqual(await appointmentsOf(c), []);
 });
 
 test('saas-3.6 a promise must match an action (3.5 E13:P1): «Te paso el caso» with no escalation → the engine escalates and that reply is the handoff notice', async () => {
@@ -540,7 +577,7 @@ test('saas-3.6 in draft a promise is only logged (simulated): no escalation, the
 const cancelArgs = (c: ToolCtx, time: string) => ({ dia: day(c, 0), hora: time, motivo: '' });
 const toolOutput = (req: ModelRequest) => req.input.filter((i) => (i as { type?: string }).type === 'function_call_output').map((i) => JSON.parse((i as { output: string }).output));
 
-test('saas-3.6 cancel without a previous question (3.5 E10:P2): the engine does not cancel; the model reads confirmation_required with the question', async () => {
+test('a question about cancellation never grants consent even if the model tries to cancel', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
   const appt = await book(c, '10:00');
@@ -548,7 +585,7 @@ test('saas-3.6 cancel without a previous question (3.5 E10:P2): the engine does 
     { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '10:00') }] },
     { text: '¿Confirmas que cancelo tu cita del miércoles a las 10:00 a. m.?' },
   ]);
-  const { turnId } = await register(c, 'Cancela mi cita del miércoles a las 10, porfa');
+  const { turnId } = await register(c, '¿Cómo cancelo mi cita del miércoles a las 10?');
   await runDue(runtime(c, clock, model, recordingSender()), clock);
 
   assert.equal(await statusOf(appt), 'scheduled', 'nothing was cancelled (send mode: writes would execute)');
@@ -593,4 +630,588 @@ test('saas-3.6 cancel refused when the question was about another appointment, o
   await runDue(runtime(c, clock, m2), clock);
   assert.equal(toolOutput(m2.requests[1])[0].motivo_rechazo, 'not_a_yes');
   assert.equal(await statusOf(eleven), 'scheduled');
+});
+
+for (const scenario of ['confirmed', 'other', 'redirect', 'replaced'] as const) {
+  test('multiple appointments in send mode: ' + scenario, async () => {
+    const c = await setup();
+    const ten = await book(c, '10:00');
+    const eleven = await book(c, '11:00');
+    await registerBot(c, 'El miércoles tienes 10:00 y 11:00. ¿Confirmas que cancelo la de las 10:00?');
+    let protectedId = ten;
+    if (scenario === 'replaced') {
+      const cancelled = await cancelAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF },
+        { appointmentId: ten, body: {} });
+      assert.ok(cancelled.ok);
+      protectedId = await book(c, '10:00');
+      assert.notEqual(protectedId, ten);
+    }
+    const model = new ScriptedModel([
+      { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, scenario === 'other' ? '11:00' : '10:00') }] },
+      { text: scenario === 'confirmed' ? 'Cancelada.' : '¿Cuál deseas cancelar?' },
+    ]);
+    const { turnId } = await register(c, scenario === 'redirect' ? 'Sí, pero la otra' : 'Sí');
+    const clock = new ManualClock(Date.now());
+    const sender = recordingSender();
+    await runDue(runtime(c, clock, model, sender), clock);
+    // Even a model scripted to target eleven never runs on an explicit yes.
+    const direct = scenario === 'confirmed' || scenario === 'other';
+    const calls = (await stepsOf(turnId)).filter(s => s.name === 'cancelar_cita');
+    if (direct) {
+      assert.equal(calls.length, 1);
+      assert.equal(JSON.parse(calls[0].payload.output).appointment.id, ten);
+      assert.match(sender.sent[0], /cancelé.*10:00/);
+    } else {
+      assert.ok(!calls.some(s => s.ok));
+      if (scenario === 'redirect') assert.equal(toolOutput(model.requests[1])[0].motivo_rechazo, 'not_a_yes');
+      if (scenario === 'replaced') assert.match(sender.sent[0], /no aparece activa/);
+    }
+    if (scenario !== 'redirect') assert.equal(model.requests.length, 0);
+    assert.equal(await statusOf(protectedId), direct ? 'cancelled' : 'scheduled');
+    assert.equal(await statusOf(eleven), 'scheduled');
+  });
+}
+
+test('an update at the same hour must not be reported as a missing appointment', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  await registerBot(c, '¿Confirmas que cancelo la de las 10:00?');
+  await query('UPDATE appointments SET updated_at = clock_timestamp() WHERE id = $1 AND tenant_id = $2', [id, c.s.tenantId]);
+  const { turnId } = await register(c, 'Sí');
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  const model = new ScriptedModel([]);
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.equal(await statusOf(id), 'scheduled');
+  assert.ok((await stepsOf(turnId)).some(s => s.name === 'cancelar_cita' && !s.ok));
+  assert.match(sender.sent[0], /No puedo confirmar la cancelación/);
+  assert.doesNotMatch(sender.sent[0], /no aparece activa|otra|\?/);
+});
+
+function localDelivery(c: ToolCtx) {
+  return {
+    sent: [] as string[],
+    async send({ text }: { text: string }): Promise<SendResult> {
+      this.sent.push(text);
+      return { ok: true, replyMessageId: await registerBot(c, text) };
+    },
+  };
+}
+
+test('one explicit request cancels exactly once even when repeated with another appointment left', async () => {
+  const c = await setup();
+  const ten = await book(c, '10:00');
+  const three = await book(c, '15:00');
+  const model = new ScriptedModel([]);
+  const sender = localDelivery(c);
+  const clock = new ManualClock(Date.now());
+  for (let i = 0; i < 2; i++) {
+    await register(c, 'Cancela mi cita del miércoles a las 10, porfa');
+    await runDue(runtime(c, clock, model, sender), clock);
+  }
+  assert.match(sender.sent[0], /cancelé.*10:00/);
+  assert.doesNotMatch(sender.sent[1], /\?|15:00|3:00/);
+  assert.equal(model.requests.length, 0);
+  assert.equal(await statusOf(ten), 'cancelled');
+  assert.equal(await statusOf(three), 'scheduled');
+});
+
+for (const variant of ['choice', 'ambiguous yes', 'replacement', 'interrupted'] as const) {
+  test('send mode, a request followed by a choice: ' + variant, async () => {
+    const c = await setup();
+    const eleven = await book(c, '11:00');
+    const three = await book(c, '15:00');
+    const sender = localDelivery(c);
+    const clock = new ManualClock(Date.now());
+    const model = new ScriptedModel(variant === 'interrupted' ? [
+      { text: 'De acuerdo, no hago cambios.' },
+      { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '15:00') }] },
+      { text: '¿Para qué necesitas esa hora?' },
+    ] : []);
+    const send = async (text: string) => {
+      const { turnId } = await register(c, text);
+      await runDue(runtime(c, clock, model, sender), clock);
+      return (await stepsOf(turnId)).filter(s => s.name === 'cancelar_cita');
+    };
+    assert.deepEqual(await send('Quiero cancelar una de mis citas'), []);
+    assert.match(sender.sent[0], /cuál.*cancelar/i);
+    assert.match(sender.sent[0], /11:00/);
+    assert.match(sender.sent[0], /3:00/);
+    assert.equal(await statusOf(three), 'scheduled');
+    if (variant === 'ambiguous yes') {
+      assert.deepEqual(await send('Sí'), []);
+      assert.equal(await statusOf(three), 'scheduled');
+      assert.match(sender.sent[1], /cuál.*cancelar/i);
+    }
+    if (variant === 'interrupted') assert.deepEqual(await send('No, mejor dejemos así'), []);
+    let replacement: string | undefined;
+    if (variant === 'replacement') {
+      const removed = await cancelAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF },
+        { appointmentId: three, body: {} });
+      assert.ok(removed.ok);
+      replacement = await book(c, '15:00');
+    }
+    const calls = await send('La de las 3');
+    assert.equal(await statusOf(eleven), 'scheduled');
+    if (variant === 'interrupted') {
+      assert.equal(calls[0]?.error_code, 'confirmation_required');
+      assert.equal(await statusOf(three), 'scheduled');
+      return;
+    }
+    if (replacement) {
+      assert.equal(calls.length, 0);
+      assert.equal(await statusOf(replacement), 'scheduled');
+      assert.match(sender.sent[1], /no aparece activa/);
+    } else {
+      assert.equal(calls.length, 1);
+      assert.equal(JSON.parse(calls[0].payload.output).appointment.id, three);
+      assert.match(sender.sent.at(-1)!, /cancelé.*3:00/);
+      assert.doesNotMatch(sender.sent.at(-1)!, /\?/);
+      assert.deepEqual(await send('Sí'), []);
+      assert.equal(await statusOf(eleven), 'scheduled');
+    }
+    assert.equal(await statusOf(three), 'cancelled');
+    assert.equal(model.requests.length, 0);
+    const events = await query("SELECT 1 FROM appointment_events WHERE tenant_id=$1 AND event_type='appointment_cancelled'", [c.s.tenantId]);
+    assert.equal(events.rowCount, 1);
+  });
+}
+
+test('a second yes in a later turn cannot cancel a second appointment', async () => {
+  const c = await setup();
+  const ten = await book(c, '10:00');
+  const eleven = await book(c, '11:00');
+  await registerBot(c, '¿Me confirmas que quieres cancelar tu cita del miércoles a las 10:00?');
+  const model = new ScriptedModel([]);
+  const sender = localDelivery(c);
+  const clock = new ManualClock(Date.now());
+  await register(c, 'Sí');
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.match(sender.sent[0], /cancelé.*10:00/);
+  const second = await register(c, 'Sí');
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.equal(sender.sent.length, 2);
+  assert.doesNotMatch(sender.sent[1], /\?|11:00/);
+  assert.ok(!(await stepsOf(second.turnId)).some(s => s.name === 'cancelar_cita'));
+  assert.equal(await statusOf(ten), 'cancelled');
+  assert.equal(await statusOf(eleven), 'scheduled');
+  const events = await query("SELECT 1 FROM appointment_events WHERE tenant_id=$1 AND event_type='appointment_cancelled'", [c.s.tenantId]);
+  assert.equal(events.rowCount, 1);
+});
+
+test('an intervening refusal makes an old confirmation question unusable', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  await registerBot(c, '¿Confirmas que cancelo la de las 10:00?');
+  const clock = new ManualClock(Date.now());
+  await register(c, 'No, espera');
+  await runDue(runtime(c, clock, new ScriptedModel([{ text: 'Entendido.' }])), clock);
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '10:00') }] },
+    { text: '¿Me confirmas la cita?' },
+  ]);
+  await register(c, 'Sí');
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal(toolOutput(model.requests[1])[0].motivo_rechazo, 'no_previous_question');
+  assert.equal(await statusOf(id), 'scheduled');
+});
+
+test('the tool still refuses an incorrect time or id even if a caller bypasses the direct answer', async () => {
+  const c = await setup();
+  const ten = await book(c, '10:00');
+  const eleven = await book(c, '11:00');
+  const previousBotText = '¿Confirmas que cancelo la del miércoles a las 10:00?';
+  await registerBot(c, previousBotText);
+  const { conversationId } = await register(c, 'Sí');
+  const tool = (time: string, expectedId?: string) => runEngineTool({
+    tenantId: c.s.tenantId, clientId: c.s.clientId, siteId: c.s.siteId,
+    workflowRef: WF, conversationId, conversationRef: WA, timeZone: 'America/Bogota',
+    lastWamid: null, writes: 'execute', sendEmail: engineEscalationMailer,
+    checkpoint: async () => { assert.fail('the guard must refuse before writing'); },
+    cancelCheck: { previousBotText, currentText: 'Sí', today: c.today, askedAt: new Date(), expectedId },
+  }, 'cancelar_cita', JSON.stringify(cancelArgs(c, time)));
+  assert.equal((await tool('11:00')).errorCode, 'confirmation_required');
+  assert.equal((await tool('10:00', eleven)).errorCode, 'appointment_not_found');
+  assert.equal(await statusOf(ten), 'scheduled');
+  assert.equal(await statusOf(eleven), 'scheduled');
+});
+
+// Same local start, different spellings of the hour. Exercise the actual write
+// path with PostgreSQL and a recording sender, including the agenda's 12-hour inputs.
+for (const hour of ['15:00', '3:00 pm', '3 p. m.']) {
+  for (const scenario of ['no_previous_question', 'not_a_yes', 'confirmed'] as const) {
+    test(`cancel guard: ${hour} with ${scenario} in send mode`, async () => {
+      const c = await setup();
+      const id = await book(c, '15:00');
+      const ask = `¿Confirmas que cancelo tu cita del miércoles a las ${hour}?`;
+      if (scenario !== 'no_previous_question') await registerBot(c, ask);
+      const model = new ScriptedModel([
+        { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, hour) }] },
+        { text: scenario === 'confirmed' ? 'Cancelada.' : ask },
+      ]);
+      const { turnId } = await register(c, scenario === 'confirmed' ? 'Sí' : scenario === 'not_a_yes' ? 'No, espera' : '¿Cómo puedo cancelar?');
+      const clock = new ManualClock(Date.now());
+      await runDue(runtime(c, clock, model, recordingSender()), clock);
+      if (scenario === 'confirmed') {
+        assert.equal(model.requests.length, 0);
+        const steps = (await stepsOf(turnId)).filter(s => s.name === 'cancelar_cita');
+        assert.equal(steps.length, 1);
+        assert.equal(JSON.parse(steps[0].payload.output).appointment.id, id);
+        assert.equal(await statusOf(id), 'cancelled');
+      } else {
+        const [out] = toolOutput(model.requests[1]);
+        assert.equal(await statusOf(id), 'scheduled');
+        assert.equal(out.error.code, 'confirmation_required');
+        assert.equal(out.motivo_rechazo, scenario);
+      }
+    });
+  }
+}
+
+test('cancel guard: a question for a different hour never authorizes the only remaining appointment', async () => {
+  const c = await setup();
+  const id = await book(c, '15:00');
+  await registerBot(c, '¿Confirmas que cancelo tu cita del miércoles a las 3:00 a. m.?');
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '15:00') }] },
+    { text: '¿Cuál cita quieres cancelar?' },
+  ]);
+  await register(c, 'Sí');
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.equal(await statusOf(id), 'scheduled');
+  assert.match(sender.sent[0], /no aparece activa/);
+  assert.doesNotMatch(sender.sent[0], /\?/);
+});
+
+test('cancel guard: even a yes cannot choose between two active appointments at the same time', async () => {
+  const c = await setup();
+  const first = await book(c, '15:00');
+  const second = await createAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, {
+    idempotencyKey: `setup-${randomUUID()}`,
+    body: { site_id: c.s.siteId, service: 'Haircut', day: day(c, 0), time: '15:00', staff: 'Beto',
+      channel: 'whatsapp', channel_user_id: WA, conversation_ref: WA, customer_name: 'Ana' },
+  });
+  assert.ok(second.ok);
+  await registerBot(c, '¿Confirmas que cancelo tu cita del miércoles a las 3:00 p. m.?');
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '3 pm') }] },
+    { text: '¿Cuál cita quieres cancelar?' },
+  ]);
+  await register(c, 'Sí');
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.match(sender.sent[0], /hora y el barbero/);
+  assert.equal(await statusOf(first), 'scheduled');
+  assert.equal(await statusOf((second.body.appointment as { id: string }).id), 'scheduled');
+});
+
+// A synthetic customer and a local-only sender. The appointment is on the fixture's
+// working Wednesday. Advance the turn clock to that date without touching the host clock.
+async function lateScenario(time = '10:00', grace: number | null = 10, core = 'core@2') {
+  const c = await setup({ profile: false });
+  const actor = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR };
+  const d = await saveDraft({ ...actor, payload: { ...GALLERY_V1_PAYLOAD, late_grace_minutes: grace ?? undefined },
+    versions: { core, pack: 'barberia@2' } });
+  assert.ok(d.ok);
+  assert.ok((await publishDraft({ ...actor, versions: { core, pack: 'barberia@2' } })).ok);
+  const id = await book(c, time);
+  const start = Date.parse(day(c, 0) + 'T' + time + ':00-05:00');
+  const model = new ScriptedModel([]);
+  const run = async (text: string, minutes: number, draft = false) => {
+    const msg = await register(c, text);
+    const instant = new Date(start + minutes * 60_000);
+    await query('UPDATE agent_turns SET first_inbound_at=$2,last_inbound_at=$2,due_at=$2 WHERE id=$1', [msg.turnId, instant]);
+    const clock = new ManualClock(instant.getTime());
+    const sender: ReplySender = { async send(input) {
+      const r = await query<{id: string}>(`INSERT INTO handoff_messages (tenant_id,conversation_id,sender,text,status,occurred_at)
+        VALUES ($1,$2,'bot',$3,'sent',now()) RETURNING id`, [c.s.tenantId,msg.conversationId,input.text]);
+      return { ok: true, replyMessageId: r.rows[0].id };
+    }};
+    await runDue(runtime(c, clock, model, draft ? null : sender), clock);
+    const row = await turnRow(msg.turnId);
+    const steps = await stepsOf(msg.turnId);
+    assert.equal(model.requests.length, 0);
+    assert.ok(['sent','drafted','escalated'].includes(row.status), row.status + ' ' + row.error_code);
+    return { steps, row, offer: steps.find(s => s.name === 'late_offer')?.payload, msg };
+  };
+  const state = async () => (await query<{start_at:Date,staff_id:string,service_id:string,version:number}>(
+    'SELECT start_at,staff_id,service_id,version FROM appointments WHERE id=$1', [id])).rows[0];
+  return { c, id, start, run, state };
+}
+
+for (const core of ['core@3', 'core@4', 'core@5']) test(core + ' preserves the late arrival policy before consulting the model', async () => {
+  const { run, start } = await lateScenario('10:00', 10, core);
+  const first = await run('Me demoro un poco, ¿todavía puedo ir?', 3);
+  assert.deepEqual(first.offer.starts, [start + 30*60_000, start + 60*60_000]);
+});
+
+test('late: active appointment, explicit choice moves the same appointment, duration and professional preserved', async () => {
+  const { c, start, run, state } = await lateScenario();
+  const initial = await state();
+  const first = await run('Me demoro un poco, ¿todavía puedo ir?', 3);
+  assert.deepEqual(first.offer.starts, [start + 30*60_000, start + 60*60_000]);
+  assert.deepEqual(await state(), initial);
+  const ambiguous = await run('Sí', 4);
+  assert.deepEqual(ambiguous.offer.starts, first.offer.starts);
+  assert.deepEqual(await state(), initial);
+  const accepted = await run('La primera', 5);
+  assert.equal(accepted.steps.filter(s => s.name === 'reprogramar_cita' && s.ok).length, 1);
+  const moved = await state();
+  assert.equal(moved.start_at.getTime(), start + 30*60_000);
+  assert.equal(moved.staff_id, initial.staff_id);
+  assert.equal(moved.service_id, initial.service_id);
+  assert.equal((await appointmentsOf(c)).length, 1);
+});
+
+test('late: a refusal leaves the original untouched even after the grace period', async () => {
+  const { run, state } = await lateScenario();
+  const initial = await state();
+  assert.ok((await run('Voy tarde', 12)).offer);
+  assert.equal((await run('No, gracias', 13)).offer, undefined);
+  assert.deepEqual(await state(), initial);
+});
+
+test('late: no openings today offers the next working day, drafts never write', async () => {
+  const { start, run, state } = await lateScenario('17:00');
+  const initial = await state();
+  const r = await run('Llego 11 minutos tarde', 2, true);
+  assert.equal(r.row.status, 'drafted');
+  assert.equal(r.offer.starts.length, 2);
+  assert.ok(r.offer.starts[0] >= start + 16*3_600_000);
+  assert.deepEqual(await state(), initial);
+});
+
+test('late: tolerance comes from this shop, no extra booking within it', async () => {
+  const { run, state } = await lateScenario('10:00', 15);
+  const before = await state();
+  const r = await run('Llego 11 minutos tarde', 2, true);
+  assert.match(r.steps.find(s => s.name === 'draft')?.payload.text, /10:15/);
+  assert.equal(r.offer, undefined);
+  assert.deepEqual(await state(), before);
+});
+
+test('late: if another customer takes an opening, offer fresh options and keep the original', async () => {
+  const { c, run, state } = await lateScenario();
+  const before = await state();
+  const first = await run('Voy tarde', 1);
+  const other = await createAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, {
+    idempotencyKey: randomUUID(), body: { site_id: c.s.siteId, service: 'Haircut', day: day(c, 0), time: '11:00',
+      staff: 'Ana', channel: 'whatsapp', channel_user_id: '573001110992', conversation_ref: '573001110992', customer_name: 'Test' },
+  });
+  assert.ok(other.ok);
+  const next = await run('2', 2);
+  assert.ok(next.offer.starts[0] > first.offer.starts[1]);
+  assert.deepEqual(await state(), before);
+});
+
+test('late: a finished appointment goes to the team, no reschedule', async () => {
+  const { run, state } = await lateScenario();
+  const before = await state();
+  const r = await run('Voy tarde', 65, true);
+  assert.ok(r.steps.some(s => s.name === 'escalar_a_humano' && s.payload.simulated));
+  assert.deepEqual(await state(), before);
+});
+
+test('late: no configured grace or no alternatives means handoff, never a guessed time', async () => {
+  for (const grace of [null, 10]) {
+    const { c, run, state } = await lateScenario('10:00', grace);
+    if (grace !== null) await query('UPDATE staff SET takes_bookings=false WHERE id=$1', [c.s.staffA]);
+    const before = await state();
+    const r = await run('Me demoro un poco', 1, true);
+    assert.ok(r.steps.some(s => s.name === 'escalar_a_humano' && s.payload.simulated));
+    assert.deepEqual(await state(), before);
+  }
+});
+
+test('late: cannot act on an offer after a change to the original appointment', async () => {
+  const { id, run, state } = await lateScenario();
+  await run('Voy tarde', 1);
+  await query('UPDATE appointments SET version=version+1 WHERE id=$1', [id]);
+  const before = await state();
+  const r = await run('1', 2, true);
+  assert.ok(r.steps.some(s => s.name === 'escalar_a_humano'));
+  assert.deepEqual(await state(), before);
+});
+
+test('late: an extra hour of travel rules out earlier openings', async () => {
+  const { run, start } = await lateScenario();
+  const r = await run('Llego 60 minutos tarde', 1, true);
+  assert.equal(r.offer.starts[0], start + 60*60_000);
+});
+
+test('late: multiple appointments on the same day must never be guessed', async () => {
+  const { c, run, state } = await lateScenario();
+  await book(c, '13:00');
+  const before = await state();
+  const r = await run('Voy a llegar tarde', 3, true);
+  assert.equal(r.offer, undefined);
+  assert.ok(r.steps.some(s => s.name === 'escalar_a_humano' && s.payload.simulated));
+  assert.deepEqual(await state(), before);
+});
+
+test('late: a vague yes cannot pick an opening or suggest one before the arrival estimate', async () => {
+  const { run, state } = await lateScenario();
+  const original = await state();
+  const first = await run('Llego 45 minutos tarde', 1);
+  const again = await run('sí', 2);
+  assert.deepEqual(again.offer.starts, first.offer.starts);
+  assert.deepEqual(await state(), original);
+});
+
+test('late: requests for an exception go to a human and leave the appointment intact', async () => {
+  const { run, state } = await lateScenario();
+  const before = await state();
+  const r = await run('Voy tarde, ¿pueden hacer una excepción?', 2);
+  assert.equal(r.row.status, 'escalated');
+  assert.equal((await lastTransition(r.msg.conversationId))?.reason_code, 'incidencia_llegada');
+  assert.deepEqual(await state(), before);
+});
+
+const nameBooking = (c: ToolCtx, name: string, time = '11:00') => ({
+  name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: time, nombre_cliente: name, barbero: 'Beto' },
+});
+
+test('first booking: a WhatsApp profile and a yes cannot authorize a name, even if the model tries to escalate', async () => {
+  const c = await setup({ crm: true });
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  const { turnId } = await register(c, 'Sí', { profileName: 'Sol Azul' });
+  const m = new ScriptedModel([{ calls: [nameBooking(c, 'Sol Azul'), { name: 'escalar_a_humano', args: {} }] }]);
+  await runDue(runtime(c, clock, m, sender), clock);
+  assert.deepEqual(await appointmentsOf(c), []);
+  const steps = await stepsOf(turnId);
+  assert.equal(steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
+  assert.equal(steps.some(s => s.name === 'escalar_a_humano'), false);
+  assert.equal(sender.sent.length, 1);
+  assert.match(sender.sent[0], /nombre/i);
+});
+
+test('returning contact: an earlier booking allows the same recorded name, without asking again', async () => {
+  const c = await setup({ crm: true });
+  await book(c);
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  const { turnId } = await register(c, 'Quiero otra cita con Beto a las 11');
+  await runDue(runtime(c, clock, new ScriptedModel([{ calls: [nameBooking(c, 'Ana')] }, { text: 'Reservada.' }]), sender), clock);
+  assert.equal((await appointmentsOf(c)).length, 2);
+  assert.equal((await stepsOf(turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
+  assert.deepEqual(sender.sent, ['Reservada.']);
+});
+
+test('returning contact: a third party cannot inherit the writer name', async () => {
+  const c = await setup({ crm: true });
+  await book(c);
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  await register(c, 'Reserva para mi hermano a las 11');
+  await runDue(runtime(c, clock, new ScriptedModel([{ calls: [nameBooking(c, 'Ana')] }]), sender), clock);
+  assert.equal((await appointmentsOf(c)).length, 1);
+  assert.match(sender.sent[0], /nombre.*asist/i);
+});
+
+test('a name in a separate message is valid, but never overrides the availability check', async () => {
+  const c = await setup({ crm: true });
+  await book(c);
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  await register(c, 'Agéndame a las 10 con Ana');
+  const { turnId } = await register(c, 'Mi nombre es Sol');
+  const call = nameBooking(c, 'Sol', '10:00');
+  call.args.barbero = 'Ana';
+  await runDue(runtime(c, clock, new ScriptedModel([{ calls: [call] }, { text: 'Esa hora está ocupada.' }]), sender), clock);
+  const step = (await stepsOf(turnId)).find(s => s.name === 'agendar_cita');
+  assert.equal(step?.error_code, 'unavailable');
+  assert.deepEqual(await namesOnAppointments(c), ['Ana']);
+});
+
+test('first booking: an explicit name after the prompt replaces the profile alias on the scheduled appointment', async () => {
+  const c = await setup({ crm: true });
+  const sender = recordingSender();
+  const first = await register(c, 'Quiero el corte a las once con Beto', { profileName: 'Sol Azul' });
+  const attempt = new ScriptedModel([{ calls: [nameBooking(c, 'Sol Azul')] }]);
+  const firstClock = new ManualClock(Date.now());
+  await runDue(runtime(c, firstClock, attempt, {
+    async send({ text }) { return { ok: true, replyMessageId: await registerBot(c, text) }; },
+  }), firstClock);
+  assert.equal((await stepsOf(first.turnId)).find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
+  assert.equal((await appointmentsOf(c)).length, 0);
+  await register(c, 'Sí');
+  const second = await register(c, 'Alicia');
+  const clock = new ManualClock(Date.now());
+  const model = new ScriptedModel([{ calls: [nameBooking(c, 'Alicia')] }, { text: 'Ya está reservada.' }]);
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal((await stepsOf(second.turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
+  assert.deepEqual(await namesOnAppointments(c), ['Alicia']);
+});
+
+test('third-party booking: only the named guest receives the appointment', async () => {
+  const c = await setup({ crm: true });
+  const original = await book(c);
+  const clock = new ManualClock(Date.now());
+  const call = nameBooking(c, 'Nico');
+  const guest = '3005558721';
+  await register(c, 'La cita es para mi hijo, se llama Nico. Su teléfono es ' + guest);
+  const model = new ScriptedModel([{ calls: [{ ...call, args: { ...call.args, telefono_de_la_persona: guest } }] }, { text: 'Listo.' }]);
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  const rows = await query(`SELECT ct.name, a.id=$2 AS original FROM appointments a JOIN contacts ct
+    ON ct.id=a.contact_id AND ct.tenant_id=a.tenant_id AND ct.client_id=a.client_id
+    WHERE a.tenant_id=$1 ORDER BY original DESC`, [c.s.tenantId, original]);
+  assert.deepEqual(rows.rows, [{ name: 'Ana', original: true }, { name: 'Nico', original: false }]);
+});
+
+test('first booking: no name can be borrowed from a different business', async () => {
+  const known = await setup({ crm: true });
+  await book(known);
+  const other = await setup({ crm: true });
+  const sender = recordingSender();
+  const clock = new ManualClock(Date.now());
+  await register(other, 'Quiero un corte a las 11 con Beto');
+  await runDue(runtime(other, clock, new ScriptedModel([{ calls: [nameBooking(other, 'Ana')] }]), sender), clock);
+  assert.equal((await appointmentsOf(other)).length, 0);
+  assert.match(sender.sent[0], /nombre/i);
+});
+
+async function namesOnAppointments(c: ToolCtx): Promise<string[]> {
+  const result = await query<{ name: string }>(
+    `SELECT ct.name FROM appointments a JOIN contacts ct ON ct.id=a.contact_id
+      AND ct.tenant_id=a.tenant_id AND ct.client_id=a.client_id
+      WHERE a.tenant_id=$1 AND a.client_id=$2 ORDER BY a.start_at`, [c.s.tenantId, c.s.clientId]);
+  return result.rows.map(r => r.name);
+}
+
+test('returning writer: successful correction changes the shared contact for both appointments', async () => {
+  const c = await setup({ crm: true });
+  await book(c);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana']);
+  const clock = new ManualClock(Date.now());
+  const { turnId } = await register(c, 'Mi nombre es Ángela, agéndame a las once');
+  const model = new ScriptedModel([{ calls: [nameBooking(c, 'Angela')] }, { text: 'Listo.' }]);
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal((await stepsOf(turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
+  assert.deepEqual(await namesOnAppointments(c), ['Ángela', 'Ángela']);
+});
+
+test('a correction cannot be supplied through the public appointment body, even on a successful booking', async () => {
+  const c = await setup({ crm: true });
+  const id = await book(c);
+  const contactId = (await query('SELECT contact_id FROM appointments WHERE id=$1', [id])).rows[0].contact_id;
+  const scope = { tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF, botValue: 'bot' as const };
+  const body = {
+    site_id: c.s.siteId, service: 'Haircut', day: day(c, 0), time: '11:00', staff: 'Beto', channel: 'whatsapp',
+    channel_user_id: WA, conversation_ref: WA, customer_name: 'Otra', verifiedSelfContactId: contactId,
+  };
+  const idempotencyKey = randomUUID();
+  const r = await createAppointmentTool(scope, { idempotencyKey, body });
+  assert.ok(r.ok);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana', 'Ana']);
+  const retry = await createAppointmentTool(scope, { idempotencyKey, body, verifiedSelfContactId: contactId });
+  assert.ok(retry.ok);
+  assert.deepEqual(await namesOnAppointments(c), ['Ana', 'Ana']);
 });

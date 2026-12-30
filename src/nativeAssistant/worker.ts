@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {query,withTransaction} from '../db/client.js';
 import {logger} from '../logger.js';
 import {decrypt} from '../crypto.js';
-import {readMetaConfiguration} from '../inboxChannels/meta.js';
+import {readMetaBaseConfiguration,readMetaConfiguration} from '../inboxChannels/meta.js';
 import {sendOfficialMetaText} from '../inboxChannels/sendText.js';
 import {processPendingCoexistenceEvents} from '../inboxChannels/coexistenceIngress.js';
 import {claimNativeAssistantDispatch,finishNativeAssistantDispatch,getNativeAssistantAttempt,markNativeConversationPending,nativeAssistantEvent,withCurrentNativeJob} from '../db/repositories/nativeAssistant.js';
@@ -10,6 +10,7 @@ import {recordNativeAssistantDeliveryUsage,recordNativeAssistantExecutionUsage} 
 import {readNativeAssistantConfiguration} from './config.js';
 import {issueNativeAssistantToken} from './security.js';
 import {identityForJob,type NativeAssistantJobRow} from './types.js';
+import {paceWhatsappSend} from '../connections/sendPace.js';
 
 /** Transport retries reuse the same nonce/attempt. n8n must claim before generation. */
 export async function dispatchNativeAssistantOnce(fetcher:typeof fetch=fetch):Promise<boolean>{
@@ -66,6 +67,7 @@ export async function sendNativeAssistantReplyOnce(fetcher:typeof fetch=fetch):P
       await db.query(`UPDATE handoff_messages SET status='failed',failure_code='window_or_channel_unavailable',failure_detail='La cuenta o la ventana de respuesta ya no permiten este envío.' WHERE id=$1`,[prepared.id]);
       await markNativeConversationPending(db,j.tenant_id,j.conversation_id,'window_or_channel_unavailable');return true;
     }
+    await paceWhatsappSend(a.external_account_id); // saas-ES 3d: under 20 messages per second per number
     const result=await sendOfficialMetaText({credentials:{phoneNumberId:a.external_account_id,accessToken:decrypt(a.access_token_encrypted),graphVersion:meta.graphVersion},recipient:a.recipient_address,messageId:prepared.id,text:j.response_text!,appSecret:meta.appSecret},fetcher);
     const state=result.kind==='sent'?'sent':result.kind==='unknown'?'send_unknown':'failed';
     await db.query(`UPDATE handoff_messages SET status=$2,external_message_id=$3,failure_code=$4,failure_detail=$5 WHERE id=$1`,[prepared.id,result.kind==='sent'?'sent':'failed',result.kind==='sent'?result.externalId:null,result.kind==='unknown'?'send_outcome_unknown':result.kind==='rejected'?result.code:null,result.kind==='sent'?null:result.error]);
@@ -119,7 +121,9 @@ export async function recoverNativeAssistantJobs():Promise<number>{
 }
 let timer:NodeJS.Timeout|null=null,cycle:Promise<void>|null=null;
 export async function runNativeAssistantOnce(fetcher:typeof fetch=fetch):Promise<void>{
-  if(readMetaConfiguration())await processPendingCoexistenceEvents(20);
+  // saas-ES: coexistence events (history, contacts, echoes) need only the base Meta variables — the
+  // Worker never runs Embedded Signup, so it must not wait for the signup switch (META_CHANNELS_ENABLED).
+  if(readMetaBaseConfiguration())await processPendingCoexistenceEvents(20);
   // Recovery continues while paused, so previously claimed sends cannot stay "sending" forever.
   await recoverNativeAssistantJobs();
   if(!readNativeAssistantConfiguration())return;

@@ -9,7 +9,8 @@
  * owns a conversation is decided only by src/conversations/owner.ts (saas-2.1 contract).
  *
  * Prose rules applied:
- *  - the business's conversations: owned by this client through an unambiguous workflow (owner.ts);
+ *  - the business's conversations: owned by this client without ambiguity — an unambiguous workflow
+ *    or (saas-C1) its own native WhatsApp account (owner.ts ownedUnambiguouslyBy);
  *    minus test conversations (the contact is named «TEST», or its first touch is a test ad);
  *  - a turn starts at a customer message whose previous message (whole history) is not the
  *    customer's; its reply is the first non-customer message before the next turn; 30-minute window;

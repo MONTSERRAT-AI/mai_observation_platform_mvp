@@ -1,0 +1,9 @@
+{"object":"whatsapp_business_account","entry":[{"id":"{{WABA}}","time":{{TS}},"changes":[{"field":"history","value":{
+ "messaging_product":"whatsapp","metadata":{"display_phone_number":"{{BUSINESS}}","phone_number_id":"{{PHONE_ID}}"},
+ "history":[{"metadata":{"phase":0,"chunk_order":1,"progress":40},"threads":[
+  {"id":"{{CUSTOMER}}","context":{"wa_id":"{{CUSTOMER}}"},"messages":[
+   {"from":"{{CUSTOMER}}","id":"wamid.hist.in.{{ID}}","timestamp":"{{TS_OLD}}","type":"text","text":{"body":"Hola, ¿tienen turno el sábado? (prueba)"},"history_context":{"status":"READ"}},
+   {"from":"{{BUSINESS}}","to":"{{CUSTOMER}}","id":"wamid.hist.out.{{ID}}","timestamp":"{{TS_OLD}}","type":"text","text":{"body":"Sí, a las 10 (prueba)"},"history_context":{"status":"DELIVERED"}},
+   {"from":"{{CUSTOMER}}","id":"wamid.hist.media.{{ID}}","timestamp":"{{TS_OLD}}","type":"media_placeholder","history_context":{"status":"READ"}}
+  ]}
+ ]}]}}]}]}

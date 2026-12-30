@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { AssistantMode } from "@worker/assistant/mode.js";
 import { useTrappedPanel } from "@/components/ui/Overlay";
 import { useSidebar } from "@/components/SidebarContext";
 import { useScope } from "@/components/ScopeProvider";
@@ -1014,6 +1015,8 @@ export function AppSidebar({
   permissions,
   staffBound,
   clientNames = {},
+  clientsWithoutWorkflows = [],
+  assistantStates = {},
   metaConfigured = false,
 }: {
   /** Display name for the account footer; falls back to the email when absent. */
@@ -1038,6 +1041,10 @@ export function AppSidebar({
   staffBound: boolean;
   /** clientId → name of the businesses this login can see (the rail's business chip). */
   clientNames?: Record<string, string>;
+  /** saas-C1: ids of the businesses with no n8n workflow (their rail hides the automations item). */
+  clientsWithoutWorkflows?: string[];
+  /** saas-5a: per business, who answers WhatsApp and whether the engine has turns (agency only; empty for members). */
+  assistantStates?: Record<string, { mode: AssistantMode; hasTurns: boolean }>;
   /** The base Meta variables are set on this server — only a boolean, never a value. */
   metaConfigured?: boolean;
 }) {
@@ -1108,6 +1115,9 @@ export function AppSidebar({
       defaultClientId,
       workflowScope: scopeFor(clientId),
       metaConfigured,
+      hasWorkflows: !clientsWithoutWorkflows.includes(decodeURIComponent(clientId)),
+      assistantMode: assistantStates[decodeURIComponent(clientId)]?.mode,
+      hasAssistantTurns: assistantStates[decodeURIComponent(clientId)]?.hasTurns,
     });
     const ads = adCounts[clientId] ?? 0;
     // ONE location per page: the section that lists the current page is the active one —

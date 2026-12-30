@@ -235,7 +235,7 @@ export function ReviewsScreen({ clientId, own, imported, canImport }: { clientId
           </div>
         ) : null}
         {rows.length === 0 ? (
-          <EmptyState title="Todavía no hay reseñas" body="Crea el enlace de reseña desde una cita completada (Agenda → cita → Reseña) o pídelo desde n8n. Nada se publica sin tu aprobación." />
+          <EmptyState title="Todavía no hay reseñas" body="Crea el enlace de reseña desde una cita completada (Agenda → cita → Reseña). Nada se publica sin tu aprobación." />
         ) : shown.length === 0 ? (
           <NoResults>
             {q ? <Button onClick={() => setQuery("")}>Borrar búsqueda</Button> : null}

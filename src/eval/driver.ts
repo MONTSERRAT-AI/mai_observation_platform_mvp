@@ -7,7 +7,6 @@ import { WhatsappReplySender } from '../engine/sender.js';
 import type { ModelProvider } from '../engine/provider.js';
 import type { EscalationMailer } from '../tools/handoff/escalationAlert.js';
 import { ingestMetaPayload } from '../inboxChannels/ingress.js';
-import { confirmFromN8nTool } from '../tools/scheduling/confirm.js';
 import { ENGINE_RULES } from '../engine/rules.js';
 import { scopeOf, type EvalBusiness, type SeededScenario } from './seed.js';
 import type { ToolTrace } from './toolTrace.js';
@@ -84,31 +83,15 @@ export class EvalDriver {
   }
 
   /**
-   * A reminder tap the way it arrives today, through the bridge: «Confirmo» first reaches /confirm
-   * (confirmFromN8nTool: with the client on mai it records the tap for the engine and confirms
-   * nothing), then its text is registered. «Necesito cambiarla» is a plain text the engine recognizes.
-   *
-   * saas-3.6: /confirm is called by n8n under ITS workflow namespace, which resolves to the client.
-   * This business has no n8n workflow (its namespace is the native channel's, which the bridge's
-   * routing read does not resolve), so the routing is the one n8n's namespace gives: this client, on
-   * mai, relayed. Without it the tap took the «n8n answers» path in 3.5: confirmed silently, the
-   * engine never saw it, and E17 looked like a missing confirmation text.
+   * saas-B — a reminder tap the way it arrives once the client's entry is MAI's (C2): a native
+   * `button` message with the payload MAI's reminder writes (`confirm:<id>` / `change:<id>`) and the
+   * button's label as its text. The registration records the tap for the engine and queues the turn.
+   * Returns whether a turn was queued. (The n8n bridge path keeps its own tests, #182.)
    */
-  async receiveTap(label: 'Confirmo' | 'Necesito cambiarla', appointmentId: string): Promise<{ deferred: boolean }> {
-    let deferred = false;
-    if (label === 'Confirmo') {
-      const routing = async () => ({ clientId: this.b.clientId, mode: 'mai' as const, relay: true as const });
-      const r = await confirmFromN8nTool(scopeOf(this.b), { appointmentId, bodyText: '{"source":"reminder"}' }, { routing });
-      deferred = r.ok && r.accepted === true;
-    }
-    await this.receiveText(label);
-    return { deferred };
-  }
-
-  /** The known gap (plan §1): the tap as a native `button` message. Returns whether a turn was queued. */
-  async receiveNativeButton(label: string, appointmentId: string): Promise<{ queued: boolean }> {
+  async receiveNativeButton(label: 'Confirmo' | 'Necesito cambiarla', appointmentId: string): Promise<{ queued: boolean }> {
     const before = await this.turnCount();
-    await ingestMetaPayload(this.payload({ type: 'button', button: { payload: `confirm:${appointmentId}`, text: label } }));
+    const payload = `${label === 'Confirmo' ? 'confirm' : 'change'}:${appointmentId}`;
+    await ingestMetaPayload(this.payload({ type: 'button', button: { payload, text: label } }));
     return { queued: (await this.turnCount()) > before };
   }
 

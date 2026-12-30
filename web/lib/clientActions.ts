@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import {
   assignWorkflowToClient,
   countMembersAssignedToClient,
-  createClient,
   deleteClient,
   getClientById,
   renameClient,
@@ -12,8 +11,10 @@ import {
   updateClientLogo,
 } from "@worker/db/repositories/clients.js";
 import { isChartColorSlot } from "@worker/analytics/chartColors.js";
+import { createNewBusiness, NewBusinessError } from "@worker/saas/newBusiness.js";
 import { getCurrentTenantId } from "./tenant";
 import { requireFullAccessForAction } from "./access";
+import { getServerSession } from "./session";
 import { deleteLogo, isR2Configured, uploadLogo } from "./r2";
 
 /**
@@ -26,20 +27,30 @@ import { deleteLogo, isR2Configured, uploadLogo } from "./r2";
  * They revalidate /clients so the server-rendered folder view reflects the change.
  */
 
-/** Create a new (non-default) client. Name is required; duplicates are allowed
- * (clients are id-keyed, like folders — two may share a display name). Returns
- * the new client id so the caller can attach a logo in a second step. */
+/**
+ * Create a new (non-default) business. Name is required; duplicates are allowed (clients are
+ * id-keyed, like folders). saas-C1: no n8n needed — createNewBusiness writes, in one transaction,
+ * the client, its modules (CRM, Inbox, Agenda), an INACTIVE site and the assistant's unpublished
+ * draft (núcleo@2 + barbería@2). Returns the new client id so the caller can attach a logo and
+ * invite the Dueño (createInvitationAction) in the next steps.
+ */
 export async function createClientAction(
   name: string,
-): Promise<{ ok: boolean; error?: string; clientId?: string }> {
+): Promise<{ ok: boolean; error?: string; clientId?: string; siteSlug?: string }> {
   const trimmed = name.trim();
   if (!trimmed) return { ok: false, error: "Escribe el nombre del negocio." };
   if (trimmed.length > 120) return { ok: false, error: "El nombre es muy largo (máximo 120)." };
-  await requireFullAccessForAction(); // owner/admin only — client management is not a member capability
+  const scope = await requireFullAccessForAction(); // owner/admin only — client management is not a member capability
   const tenantId = await getCurrentTenantId();
-  const client = await createClient(tenantId, trimmed);
-  revalidatePath("/");
-  return { ok: true, clientId: client.id };
+  const actorName = (await getServerSession())?.user?.name?.trim() || null;
+  try {
+    const created = await createNewBusiness({ tenantId, name: trimmed, actor: { userId: scope.userId, name: actorName } });
+    revalidatePath("/");
+    return { ok: true, clientId: created.client.id, siteSlug: created.site.slug };
+  } catch (err) {
+    if (err instanceof NewBusinessError) return { ok: false, error: err.message };
+    return { ok: false, error: "No se pudo crear el negocio. Inténtalo de nuevo." };
+  }
 }
 
 /**

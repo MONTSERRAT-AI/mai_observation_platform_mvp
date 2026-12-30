@@ -5,11 +5,14 @@ import { revalidatePath } from "next/cache";
 import { getAccessScope, can } from "./access";
 import { checkInboxAccess, isUuid } from "./inboxData";
 import { getConversationForClient } from "@worker/db/repositories/handoff.js";
+import { ensureReplyRoute } from "@worker/inboxChannels/replyRoute.js";
 import { getConversationChannel, getConversationRecipient, listChannelAccounts } from "@worker/db/repositories/inboxChannels.js";
 import { getChannelCredentials, getChannelCatalogCredentials } from "@worker/inboxChannels/credentials.js";
 import { readMetaConfiguration } from "@worker/inboxChannels/meta.js";
+import { metaRecipient } from "@worker/inboxChannels/recipient.js";
 import { getOfficialCatalog, replaceOfficialCatalog, recordOfficialCatalogError, getTemplateAttempt, claimTemplateAttempt, finishTemplateAttempt } from "@worker/db/repositories/inboxTemplates.js";
 import { fetchTemplateCatalog, fetchCurrentTemplate, sendOfficialTemplate } from "@worker/inboxTemplates/meta.js";
+import { paceWhatsappSend } from "@worker/connections/sendPace.js";
 import { renderTemplateText, sameTemplateDefinition, templateDisabledReason, templateMessagePayload, validateTemplateValues, type TemplateCatalog } from "@worker/inboxTemplates/model.js";
 
 /** Viewing the catalog never requests account administration or sends a message. */
@@ -47,7 +50,14 @@ export async function refreshTemplateCatalogAction(clientId: string, accountId: 
 export async function loadTemplateSelectorAction(clientId: string, conversationId: string, accountId?: string): Promise<{ ok: true; catalog: TemplateCatalog; recipient: string; contactName: string | null } | { ok: false; error: string }> {
   const scope = await getAccessScope();
   if (!isUuid(clientId) || !isUuid(conversationId) || (accountId !== undefined && !isUuid(accountId)) || await checkInboxAccess(scope, clientId, "inbox.view") !== "ok") return { ok: false, error: "No tienes acceso a esta conversación." };
-  const [conv, channel] = await Promise.all([getConversationForClient(scope.tenantId, clientId, conversationId), getConversationChannel(scope.tenantId, clientId, conversationId)]);
+  const [conv, linkedChannel] = await Promise.all([getConversationForClient(scope.tenantId, clientId, conversationId), getConversationChannel(scope.tenantId, clientId, conversationId)]);
+  let channel = linkedChannel;
+  // saas-4A-2: a thread the reply route links on send (client on «mai», Gallery-style workflow thread)
+  // is linked when someone who may reply opens the selector, so its templates can go out.
+  if (conv && !channel && await checkInboxAccess(scope, clientId, "inbox.reply") === "ok") {
+    const route = await ensureReplyRoute(scope.tenantId, clientId, conv);
+    if (route.ok && route.link) channel = await getConversationChannel(scope.tenantId, clientId, conversationId);
+  }
   if (!conv || !channel || channel.kind !== "whatsapp" || (accountId && accountId !== channel.accountId)) return { ok: false, error: "Las plantillas de WhatsApp solo están disponibles en conversaciones vinculadas a esa cuenta." };
   const recipient = await getConversationRecipient(scope.tenantId, clientId, conversationId, channel.accountId);
   if (!recipient) return { ok: false, error: "Esta conversación no tiene un destinatario de WhatsApp verificado." };
@@ -68,7 +78,7 @@ export async function sendTemplateAction(clientId: string, input: { conversation
   const previous = await getTemplateAttempt(key, conversationId, input.requestKey);
   if (previous) return previous.outcome === "rejected" ? { ok: false, error: "Meta rechazó este intento. No se volvió a enviar." } : { ok: true, kind: previous.outcome, messageId: previous.messageId };
   const [credentials, recipient] = await Promise.all([getChannelCredentials(scope.tenantId, clientId, accountId), getConversationRecipient(scope.tenantId, clientId, conversationId, accountId)]);
-  if (!credentials || credentials.kind !== "whatsapp" || credentials.state !== "connected" || !credentials.providerReady || !credentials.wabaId || !credentials.phoneNumberId || !credentials.accessToken || !recipient) return { ok: false, error: "La cuenta no tiene una conexión verificada para enviar. Tu borrador sigue guardado." };
+  if (!credentials || credentials.kind !== "whatsapp" || credentials.state !== "connected" || !credentials.providerReady || !credentials.wabaId || !credentials.phoneNumberId || !credentials.accessToken || !recipient || !metaRecipient(recipient)) return { ok: false, error: "La cuenta no tiene una conexión verificada para enviar. Tu borrador sigue guardado." };
   const remote = { ...credentials, wabaId: credentials.wabaId, phoneNumberId: credentials.phoneNumberId, accessToken: credentials.accessToken, appSecret: readMetaConfiguration()?.appSecret };
   const catalog = await getOfficialCatalog(key);
   const cached = catalog.templates.find(t => t.id === input.templateId);
@@ -88,6 +98,7 @@ export async function sendTemplateAction(clientId: string, input: { conversation
   try { claim = await claimTemplateAttempt({ ...key, conversationId, requestKey: input.requestKey, fingerprint, agentUserId: scope.userId, template, text: renderTemplateText(template, validated.values) }); }
   catch { return { ok: false, error: "No se pudo preparar el envío. La conversación o la cuenta pudo cambiar; revisa el hilo." }; }
   if (!claim.claimed) return claim.attempt.outcome === "rejected" ? { ok: false, error: "Meta rechazó este intento. No se volvió a enviar." } : { ok: true, kind: claim.attempt.outcome, messageId: claim.attempt.messageId };
+  await paceWhatsappSend(remote.phoneNumberId); // saas-ES 3d: under 20 messages per second per number
   const outcome = await sendOfficialTemplate(remote, { ...payload, biz_opaque_callback_data: claim.attempt.messageId });
   try { await finishTemplateAttempt(key, claim.attempt, outcome); }
   catch { return { ok: true, kind: "unknown", messageId: claim.attempt.messageId }; }

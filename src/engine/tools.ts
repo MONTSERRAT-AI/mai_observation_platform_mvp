@@ -1,5 +1,8 @@
 import { query } from '../db/client.js';
+import { findContactIdsByIdentity } from '../db/repositories/contactIdentities.js';
+import { verifiedName, type NameEvidence } from './bookingName.js';
 import { getAgentSummary } from '../db/repositories/handoff.js';
+import { parseClockTime } from '../scheduling/timezone.js';
 import { BOT_VALUE } from '../scheduling/botValues.js';
 import { localIsoWithOffset } from '../tools/lib/localTime.js';
 import { moduleDisabledMessage, toolModuleEnabled, type ToolModule } from '../tools/gate.js';
@@ -20,8 +23,10 @@ import {
   type ToolOutcome,
   type ToolScope,
 } from '../tools/index.js';
+import type { ShadowAgenda } from './shadowAgenda.js';
+import { resolveHandoffNotice, handoffNoticeContext } from './handoffNotice.js';
 import { escalateConversation } from './escalate.js';
-import { cancelGuard, confirmationRequiredBody, type GuardAppointment } from './cancelGuard.js';
+import { cancelGuard, confirmationRequiredBody, type CancellationRequest, type GuardAppointment } from './cancelGuard.js';
 import type { EscalationMailer } from '../tools/handoff/escalationAlert.js';
 
 /**
@@ -59,13 +64,17 @@ export interface EngineToolContext {
   /** The wamid of the turn's newest customer text (agendar_cita's idempotency key, qualify's message_ref). */
   lastWamid: string | null;
   writes: 'execute' | 'simulate';
+  /** Present only on a shadow turn. Other drafts keep their existing fail-safe output. */
+  shadowAgenda?: ShadowAgenda;
+  bookingName?: NameEvidence;
+  writerContactId?: string | null;
   checkpoint(): Promise<void>;
   sendEmail: EscalationMailer;
   /**
    * saas-3.6 — what the cancel rule reads (src/engine/cancelGuard.ts): the bot's previous message,
    * the customer's current one, today at the site. Absent → cancelar_cita never runs (fail closed).
    */
-  cancelCheck?: { previousBotText: string | null; currentText: string; today: string };
+  cancelCheck?: { request?: CancellationRequest; expectedId?: string; askedAt?: Date; previousBotText: string | null; currentText: string; today: string };
 }
 
 export interface ToolRunResult {
@@ -76,12 +85,16 @@ export interface ToolRunResult {
   simulated: boolean;
   /** escalar_a_humano moved the conversation bot → pending. */
   escalated: boolean;
+  shadowNotice?: string;
+  nameQuestion?: string;
 }
+
+type ConfirmedCancellation = { id: string; askedAt: Date };
 
 interface ToolDef {
   module: ToolModule;
   writes: boolean;
-  run(ctx: EngineToolContext, args: Record<string, unknown>): Promise<ToolOutcome | { escalation: true; outcome: ToolOutcome; changed: boolean }>;
+  run(ctx: EngineToolContext, args: Record<string, unknown>, confirmed?: ConfirmedCancellation): Promise<ToolOutcome | { escalation: true; outcome: ToolOutcome; changed: boolean }>;
 }
 
 /** n8n's $fromAI value: what the model wrote, or undefined when it left the key out. */
@@ -117,6 +130,24 @@ export function dayBound(day: string | undefined, clock: 'T00:00:00' | 'T23:59:5
 
 const scopeOf = (ctx: EngineToolContext): ToolScope => ({ tenantId: ctx.tenantId, clientId: ctx.clientId, workflowRef: ctx.workflowRef, botValue: BOT_VALUE });
 
+// The profile alone is not evidence. Reuse only a unique attendee with booking history
+// in this business. Do not trust the model's lookup result or the writer of a guest booking.
+async function previousAttendee(ctx: EngineToolContext): Promise<string | null> {
+  const { tenantId, clientId, conversationRef } = ctx;
+  const ids = await findContactIdsByIdentity({ tenantId, clientId, channelUserId: conversationRef });
+  if (ids.length !== 1) return null;
+  const r = await query<{ name: string | null }>(
+    `SELECT c.name FROM contacts c WHERE c.tenant_id=$1 AND c.client_id=$2 AND c.id=$3
+      AND EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id=c.tenant_id AND a.client_id=c.client_id
+        AND a.contact_id=c.id AND a.status <> 'cancelled')`, [tenantId, clientId, ids[0]]);
+  return r.rows[0]?.name ?? null;
+}
+
+async function activeList(ctx: EngineToolContext): Promise<ToolOutcome> {
+  const real = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
+  return ctx.shadowAgenda?.active(real) ?? real;
+}
+
 const TOOLS: Record<ToolName, ToolDef> = {
   buscar_cliente: {
     module: 'crm', writes: false,
@@ -149,6 +180,9 @@ const TOOLS: Record<ToolName, ToolDef> = {
       const tel = arg(a, 'telefono_de_la_persona');
       return createAppointmentTool(scopeOf(ctx), {
         idempotencyKey: ctx.lastWamid,
+        // Internal capability, never parsed from the model or from the public request body.
+        verifiedSelfContactId: ctx.bookingName?.writerDeclaration && ctx.bookingName.declared && !filled(tel)
+          ? ctx.writerContactId : undefined,
         body: {
           site_id: ctx.siteId, service: arg(a, 'servicio'), day: arg(a, 'dia'), time: arg(a, 'hora'),
           channel: 'whatsapp', channel_user_id: ctx.conversationRef, conversation_ref: ctx.conversationRef,
@@ -161,14 +195,14 @@ const TOOLS: Record<ToolName, ToolDef> = {
   },
   ver_mis_citas: {
     module: 'scheduling', writes: false,
-    run: (ctx) => listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) }),
+    run: activeList,
   },
   cancelar_cita: {
     module: 'scheduling', writes: true,
-    run: (ctx, a) => {
+    run: (ctx, a, confirmed) => {
       const motivo = arg(a, 'motivo');
       return cancelAppointmentTool(scopeOf(ctx), {
-        appointmentId: BY_TIME,
+        appointmentId: BY_TIME, confirmed,
         body: { ...who(ctx), current_day: arg(a, 'dia'), current_time: arg(a, 'hora'), ...(filled(motivo) ? { reason: motivo.trim() } : {}) },
       });
     },
@@ -277,44 +311,88 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
     const body = def.module === 'inbox' ? { error: 'module_disabled', module: 'inbox' } : { error: { code: 'module_disabled', message: moduleDisabledMessage(def.module) } };
     return { output: JSON.stringify(body), ok: false, errorCode: 'module_disabled', simulated: false, escalated: false };
   }
-  if (name === 'cancelar_cita') {
-    const refusal = await checkCancel(ctx, args);
-    if (refusal) return { output: JSON.stringify(refusal), ok: false, errorCode: 'confirmation_required', simulated: false, escalated: false };
+  if (name === 'agendar_cita') {
+    const evidence = ctx.bookingName;
+    const other = filled(arg(args, 'telefono_de_la_persona')) || evidence?.attendee === 'other';
+    const prior = evidence && !other && evidence.declared === undefined ? await previousAttendee(ctx) : null;
+    const verified = evidence && verifiedName(args.nombre_cliente, evidence, prior, other);
+    if (!verified) {
+      const nameQuestion = other ? '¿Me dices el nombre de la persona que va a asistir?' : '¿Me dices tu nombre para la reserva?';
+      const errorCode = 'booking_name_required';
+      return { output: JSON.stringify(toolError('unprocessable', errorCode, nameQuestion).body),
+        ok: false, errorCode, simulated: false, escalated: false, nameQuestion };
+    }
+    args.nombre_cliente = verified;
+  }
+  // The cancellation guard and the preview must operate on the very same active list.
+  const listed = name === 'cancelar_cita' ? await activeList(ctx) : undefined;
+  let confirmed: ConfirmedCancellation | undefined;
+  if (listed) {
+    const result = checkCancel(ctx, args, listed);
+    if (!result.ok) return { output: JSON.stringify(result.body), ok: false, errorCode: errorCodeOf(result.body), simulated: false, escalated: false };
+    confirmed = result.confirmed;
   }
   if (def.writes) {
     await ctx.checkpoint();
-    if (ctx.writes === 'simulate') return { output: JSON.stringify(SIMULATED_WRITE), ok: true, errorCode: null, simulated: true, escalated: false };
+    if (ctx.writes === 'simulate') {
+      const agenda = ctx.shadowAgenda;
+      if (agenda) {
+        if (name === 'escalar_a_humano') {
+          const context = await handoffNoticeContext(ctx.tenantId, ctx.conversationId);
+          const shadowNotice = await resolveHandoffNotice(ctx.tenantId, ctx.clientId,
+            { ...context, reasonCode: arg(args, 'reason_code') ?? null });
+          return { output: JSON.stringify({ conversation: { mode: 'pending' } }), ok: true,
+            errorCode: null, simulated: true, escalated: false, shadowNotice };
+        }
+        let preview: ToolOutcome | undefined;
+        if (name === 'agendar_cita') preview = await agenda.create(ctx.siteId, ctx.lastWamid, args);
+        if (name === 'reprogramar_cita') preview = await agenda.change('move', args, await activeList(ctx));
+        if (name === 'cancelar_cita' && listed) preview = await agenda.change('cancel', args, listed, confirmed?.askedAt);
+        if (preview) return { output: JSON.stringify(preview.body), ok: preview.ok,
+          errorCode: preview.ok ? null : errorCodeOf(preview.body), simulated: true, escalated: false };
+      }
+      return { output: JSON.stringify(SIMULATED_WRITE), ok: true, errorCode: null, simulated: true, escalated: false };
+    }
   }
-  const r = await def.run(ctx, args);
+  const r = await def.run(ctx, args, confirmed);
   const outcome = 'escalation' in r ? r.outcome : r;
   const escalated = 'escalation' in r ? r.changed : false;
   const errorCode = outcome.ok ? null : errorCodeOf(outcome.body);
   return { output: JSON.stringify(outcome.body), ok: outcome.ok, errorCode, simulated: false, escalated };
 }
 
-const hhmm = (v: string | undefined): string => {
-  const m = /^(\d{1,2}):(\d{2})/.exec((v ?? '').trim());
-  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : (v ?? '').trim();
-};
-
 /**
- * saas-3.6 — the cancel rule (src/engine/cancelGuard.ts), BEFORE the write and in draft too. Returns
- * the refusal body, or null when the cancellation may run. An appointment the args do not match is
- * left to the tool (it refuses with appointment_not_found and the active list: nothing is cancelled).
+ * A simulation and a live cancellation both require a unique, active match BEFORE
+ * checking consent. Use the same clock parser as resolveAppointmentTarget. Passing
+ * an unmatched time on to the by-time tool could otherwise cancel a different slot.
  */
-async function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-  const listed = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
-  const rows = (listed.ok && Array.isArray(listed.body.appointments) ? listed.body.appointments : []) as Array<GuardAppointment & { date_label?: string | null; start_label?: string | null; service_name?: string | null }>;
+function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>, listed: ToolOutcome) {
+  const refuse = (body: Record<string, unknown>) => ({ ok: false as const, body });
+  if (!listed.ok || !Array.isArray(listed.body.appointments)) return refuse(confirmationRequiredBody({}));
+  const rows = listed.body.appointments as Array<GuardAppointment & {
+    id: string; date_label?: string; start_label?: string; service_name?: string; staff_name?: string;
+  }>;
   const day = (arg(args, 'dia') ?? '').trim();
-  const time = hhmm(arg(args, 'hora'));
-  const target = rows.find((a) => a.day === day && hhmm(a.time) === time);
-  if (!target) return listed.ok ? null : confirmationRequiredBody({});
+  const time = parseClockTime(arg(args, 'hora'));
+  if (!day || !time) return toolError('bad_request', 'invalid_request', 'Indica el día y la hora exactos de la cita.');
+  const matches = rows.filter(a => a.day === day && a.time === time);
+  if (!matches.length) return toolError('not_found', 'appointment_not_found', 'No hay una cita activa a esa hora. Consulta ver_mis_citas.');
+  if (matches.length !== 1) return toolError('bad_request', 'ambiguous_match',
+    'Hay varias citas a esa hora. No se canceló ninguna. Aclara el día, la hora y el barbero antes de continuar.');
+  const [target] = matches;
   const check = ctx.cancelCheck;
-  const verdict = check
-    ? cancelGuard({ target: { day: target.day, time: hhmm(target.time) }, active: rows.map((a) => ({ day: a.day, time: hhmm(a.time) })),
-      previousBotText: check.previousBotText, currentText: check.currentText, today: check.today })
-    : { ok: false as const, reason: 'no_previous_question' as const };
-  return verdict.ok ? null : { ...confirmationRequiredBody(target), motivo_rechazo: verdict.reason };
+  // Only the engine can bind a request to an appointment. A model call
+  // without that binding may not choose a slot or claim it disappeared.
+  if (check?.request && !check.expectedId) return refuse(confirmationRequiredBody({}));
+  if (check?.expectedId && target.id !== check.expectedId) {
+    return toolError('not_found', 'appointment_not_found', 'La cita cambió. No se canceló ninguna.');
+  }
+  const verdict = check ? cancelGuard({ target, active: rows, ...check })
+    : { ok: false as const, reason: 'no_previous_question' };
+  if (!verdict.ok || !check?.askedAt || !target.id) {
+    return refuse({ ...confirmationRequiredBody(target), motivo_rechazo: verdict.ok ? 'not_this_appointment' : verdict.reason });
+  }
+  return { ok: true as const, confirmed: { id: target.id, askedAt: check.askedAt } };
 }
 
 function errorCodeOf(body: Record<string, unknown>): string {

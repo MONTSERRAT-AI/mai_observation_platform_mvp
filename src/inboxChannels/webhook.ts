@@ -82,14 +82,34 @@ export interface MetaDeliveryStatus extends Base {
   pricing?: { category: 'service' | 'utility' | 'marketing' | 'authentication' | null; billable: boolean | null; pricingModel: string | null; recipientMarket: null };
 }
 
-export type MetaRejectReason = 'invalid_id' | 'no_sender' | 'bad_timestamp' | 'invalid_update' | 'invalid_status';
+/**
+ * saas-B — Meta's `system` message saying a customer's business-scoped id changed
+ * (`user_changed_user_id`, or `user_changed_number`, which regenerates the BSUID too). Every id is
+ * inside `messages[].system`; usually there is no `from` and no `contacts[]` (business-scoped user
+ * ids, «System messages webhooks»). It carries no conversation of its own: the native entry attaches
+ * the new BSUID (and the new phone, when Meta shares it) to the contact that holds the previous one,
+ * so the person stays ONE contact. The thread rule is n8n's and does not change: the customer's next
+ * message keys its own thread by its own address.
+ */
+export interface MetaIdentityChange extends Base {
+  kind: 'identity_change';
+  externalId: string;
+  change: 'user_changed_user_id' | 'user_changed_number';
+  previousUserId: string;
+  userId: string;
+  /** system.wa_id as phone digits, when Meta could share it. */
+  phone: string | null;
+  occurredAt: Date;
+}
+
+export type MetaRejectReason = 'invalid_id' | 'no_sender' | 'bad_timestamp' | 'invalid_update' | 'invalid_status' | 'invalid_identity_change';
 export interface MetaRejectedItem extends Base {
   kind: 'rejected';
   item: 'message' | 'status';
   reason: MetaRejectReason;
 }
 
-export type MetaWebhookEvent = MetaInboundMessage | MetaMessageUpdate | MetaDeliveryStatus | MetaRejectedItem;
+export type MetaWebhookEvent = MetaInboundMessage | MetaMessageUpdate | MetaDeliveryStatus | MetaIdentityChange | MetaRejectedItem;
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -102,6 +122,10 @@ const isIdentifier = (v: string): boolean => (PHONE.test(v) || BSUID.test(v)) &&
 const MAX_TEXT = 16_000;
 /** Bounds the work one signed payload can cause (Meta batches far fewer). */
 export const MAX_ITEMS_PER_PAYLOAD = 1000;
+
+/** Meta 131060 (coexistence): the message can only be read in the WhatsApp Business app. */
+export const COEXISTENCE_ON_PHONE_ONLY = 131060;
+export const ON_PHONE_ONLY_TEXT = '[Este mensaje solo se ve en WhatsApp Business del celular]';
 
 /** The Inbox label of a message without text of its own. */
 export const TYPE_LABELS: Record<string, string> = {
@@ -226,6 +250,17 @@ export function parseMetaWebhookEvents(payload: unknown, now = new Date()): Meta
         if (typeof m.id !== 'string' || !m.id || m.id.length > 240 || typeof m.type !== 'string' || !m.type || m.type.length > 30) { reject('invalid_id'); continue; }
         const at = atOf(m.timestamp);
         if (!at) { reject('bad_timestamp'); continue; }
+        if (m.type === 'system') {
+          const sys = obj(m.system);
+          if (sys.type === 'user_changed_user_id' || sys.type === 'user_changed_number') {
+            const bsuid = (v: unknown) => (typeof v === 'string' && BSUID.test(v) && v.length <= 128 ? v : null);
+            const previousUserId = bsuid(sys.previous_user_id), userId = bsuid(sys.user_id);
+            if (!previousUserId || !userId || previousUserId === userId) { reject('invalid_identity_change'); continue; }
+            const phone = typeof sys.wa_id === 'string' && PHONE.test(sys.wa_id) ? sys.wa_id.replace(/^\+/, '') : null;
+            events.push({ ...base, kind: 'identity_change', externalId: m.id, change: sys.type, previousUserId, userId, phone, occurredAt: at });
+            continue;
+          }
+        }
         const sender = deriveMetaSender(m, contacts);
         if (!sender) { reject('no_sender'); continue; }
 
@@ -242,8 +277,13 @@ export function parseMetaWebhookEvents(payload: unknown, now = new Date()): Meta
         }
 
         const type = m.type;
+        // saas-ES coexistence: Meta's 131060 is an EXPECTED unsupported message on a WhatsApp Business
+        // app number (a first message from a new contact, or one from a companion device Meta cannot
+        // relay). The message itself is only on the business's phone, so the Inbox says where to read it.
+        const unsupportedErrors = type === 'unsupported' ? safeErrors(m.errors) : [];
+        const onPhoneOnly = unsupportedErrors.some((e) => e.code === COEXISTENCE_ON_PHONE_ONLY);
         const typed = type === 'unsupported'
-          ? { details: { unsupported: { type: str(obj(m.unsupported).type, 40), errors: safeErrors(m.errors) } } as Record<string, unknown>, text: null }
+          ? { details: { unsupported: { type: str(obj(m.unsupported).type, 40), errors: unsupportedErrors } } as Record<string, unknown>, text: onPhoneOnly ? ON_PHONE_ONLY_TEXT : null }
           : typeDetails(type, m[type]);
         const context = obj(m.context);
         if (context.forwarded === true || context.frequently_forwarded === true) {

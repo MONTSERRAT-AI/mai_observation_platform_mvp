@@ -57,6 +57,7 @@
     "conversation-owner:backfill": "tsx src/scripts/conversationOwnerBackfill.ts",
     "saas:test-message-cleanup": "tsx src/scripts/saasTestMessageCleanup.ts",
     "saas:meta-wizard-cleanup": "tsx src/scripts/saasMetaWizardCleanup.ts",
+    "saas:coex-test-cleanup": "tsx src/scripts/saasCoexTestCleanup.ts",
     "saas:engine-test-client": "tsx src/scripts/engineTestClient.ts",
     "saas:shadow-config": "tsx src/scripts/shadowConfig.ts",
     "saas:scenario-eval": "tsx src/scripts/scenarioEval.ts",

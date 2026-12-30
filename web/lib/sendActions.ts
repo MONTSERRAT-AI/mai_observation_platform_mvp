@@ -3,6 +3,8 @@
 import { getConversationChannel } from "@worker/db/repositories/inboxChannels.js";
 import { channelSendPolicy } from "@worker/inboxChannels/policy.js";
 import { sendChannelText } from "@worker/inboxChannels/sendText.js";
+import { countReply, ensureReplyRoute, type ReplyRoute, type ReplyRouteReason } from "@worker/inboxChannels/replyRoute.js";
+import { raiseAlertSafely } from "@worker/alerts/store.js";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, NO_PERMISSION } from "./access";
 import { checkInboxAccess } from "./inboxData";
@@ -29,6 +31,12 @@ import { getWebhookForWorkflow, setDeliveryResult } from "@worker/db/repositorie
  *   4. POST (signed, 10s) and reconcile status → sent | failed
  * There are NO automatic retries — double-sending to an end user is worse than an
  * agent clicking Retry.
+ *
+ * saas-4A-2: WHICH WAY the reply leaves is ONE rule (src/inboxChannels/replyRoute.ts): direct to Meta
+ * for the connection's own threads and for clients on «mai» with a connection (a Gallery-style
+ * workflow thread is linked on send), the n8n webhook otherwise — also for a linked thread while the
+ * client is on n8n/shadow. Each message records its route; a reply that ends «failed» (either route)
+ * raises `human_send_failed` for MAI.
  */
 
 const MAX_TEXT_BYTES = 64 * 1024;
@@ -66,14 +74,26 @@ export async function sendMessageAction(
     };
   }
 
+  const route = await ensureReplyRoute(scope.tenantId, clientId, conv);
+  if (!route.ok) {
+    await alertHumanSendFailed(scope.tenantId, clientId, { route: "direct", reason: route.reason, code: route.code, conversationId: conv.id, messageId: null });
+    return { ok: false, code: "disabled", error: route.error };
+  }
   const channel = await getConversationChannel(scope.tenantId,clientId,conv.id);
-  const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
-  if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
-  if (channel?.transport === "meta") {
-    const { message } = await insertMessage({tenantId:scope.tenantId,conversationId:conv.id,sender:"human_agent",agentUserId:scope.userId,text,status:"sending",occurredAt:new Date()});
-    const view = await deliverNativeMessage({tenantId:scope.tenantId,clientId,conversationId:conv.id,channelAccountId:channel.accountId,messageId:message.id,text,agentUserId:scope.userId});
+  if (route.route === "direct") {
+    const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
+    if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
+    if (!channel) return { ok: false, code: "disabled", error: "La cuenta de WhatsApp de esta conversación no está disponible. Tu borrador se conserva." };
+    const { message } = await insertMessage({tenantId:scope.tenantId,conversationId:conv.id,sender:"human_agent",agentUserId:scope.userId,text,status:"sending",occurredAt:new Date(),metadata:routeMetadata("direct",route.reason)});
+    const view = await deliverNativeMessage({tenantId:scope.tenantId,clientId,conversationId:conv.id,channelAccountId:channel.accountId,messageId:message.id,text,agentUserId:scope.userId,reason:route.reason});
     revalidateThread(clientId,conv.id);
     return {ok:true,message:view};
+  }
+  // The n8n route, exactly as before 4A-2. A non-Meta channel keeps its policy check; a Meta link does
+  // not apply here: n8n sends, and n8n has never checked the window.
+  if (channel && channel.transport !== "meta") {
+    const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
+    if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
   }
   const guard = await resolveEnabledWebhook(scope.tenantId, conv.n8n_workflow_id);
   if (!guard.ok) return guard.result;
@@ -87,13 +107,14 @@ export async function sendMessageAction(
     text,
     status: "sending",
     occurredAt: new Date(),
+    metadata: routeMetadata("workflow", route.reason),
   });
 
-  const view = await deliverMessage(scope.tenantId, conv, guard.webhook, {
+  const view = await deliverMessage(scope.tenantId, clientId, conv, guard.webhook, {
     id: message.id,
     text,
     agentUserId: scope.userId,
-  });
+  }, route.reason);
   revalidateThread(clientId, conversationId);
   return { ok: true, message: view };
 }
@@ -127,14 +148,24 @@ export async function retrySendAction(
 
   // The webhook first: claiming before it would strand the row in 'sending' when sending
   // is disabled.
+  const route = await ensureReplyRoute(scope.tenantId, clientId, conv);
+  if (!route.ok) {
+    await alertHumanSendFailed(scope.tenantId, clientId, { route: "direct", reason: route.reason, code: route.code, conversationId: conv.id, messageId });
+    return { ok: false, code: "disabled", error: route.error };
+  }
   const channel = await getConversationChannel(scope.tenantId,clientId,conv.id);
-  const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
-  if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
-  if (channel?.transport === "meta") {
+  if (route.route === "direct") {
+    const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
+    if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
+    if (!channel) return { ok: false, code: "disabled", error: "La cuenta de WhatsApp de esta conversación no está disponible. Tu borrador se conserva." };
     const msg = await claimFailedMessageForRetry(scope.tenantId,conv.id,messageId);
     if(!msg) return {ok:false,code:"not_found",error:"Este envío no se puede reintentar. Revisa su estado antes de enviar otra vez."};
-    const view = await deliverNativeMessage({tenantId:scope.tenantId,clientId,conversationId:conv.id,channelAccountId:channel.accountId,messageId:msg.id,text:msg.text??"",agentUserId:scope.userId});
+    const view = await deliverNativeMessage({tenantId:scope.tenantId,clientId,conversationId:conv.id,channelAccountId:channel.accountId,messageId:msg.id,text:msg.text??"",agentUserId:scope.userId,reason:route.reason});
     revalidateThread(clientId,conv.id);return {ok:true,message:view};
+  }
+  if (channel && channel.transport !== "meta") {
+    const policy = channelSendPolicy({channel,lastCustomerMessageAt:conv.last_user_message_at});
+    if (!policy.allowed) return {ok:false,code:"disabled",error:policy.reason!};
   }
   const guard = await resolveEnabledWebhook(scope.tenantId, conv.n8n_workflow_id);
   if (!guard.ok) return guard.result;
@@ -147,16 +178,16 @@ export async function retrySendAction(
   if (!msg) {
     return { ok: false, code: "not_found", error: "Ese mensaje no se puede reintentar." };
   }
-  const view = await deliverMessage(scope.tenantId, conv, guard.webhook, {
+  const view = await deliverMessage(scope.tenantId, clientId, conv, guard.webhook, {
     id: msg.id,
     text: msg.text ?? "",
     agentUserId: msg.agent_user_id ?? scope.userId,
-  });
+  }, route.reason);
   revalidateThread(clientId, conversationId);
   return { ok: true, message: view };
 }
 
-async function deliverNativeMessage(input:{tenantId:string;clientId:string;conversationId:string;channelAccountId:string;messageId:string;text:string;agentUserId:string}):Promise<InboxMessageView> {
+async function deliverNativeMessage(input:{tenantId:string;clientId:string;conversationId:string;channelAccountId:string;messageId:string;text:string;agentUserId:string;reason:ReplyRouteReason}):Promise<InboxMessageView> {
   let outcome:Awaited<ReturnType<typeof sendChannelText>>;
   try { outcome=await sendChannelText(input); }
   catch { outcome={kind:"unknown",error:"No pudimos confirmar el envío. Revisa el hilo antes de enviar otra vez."}; }
@@ -164,6 +195,9 @@ async function deliverNativeMessage(input:{tenantId:string;clientId:string;conve
   const failureCode=outcome.kind==="unknown"?"META_DELIVERY_UNKNOWN":outcome.kind==="rejected"?outcome.code:null;
   const failureDetail=outcome.kind==="sent"?null:outcome.error;
   const settled=await updateMessageDelivery({tenantId:input.tenantId,messageId:input.messageId,status,externalMessageId:outcome.kind==="sent"?outcome.externalId:null,failureCode,failureDetail,onlyIfSending:true})??await getHandoffMessage(input.tenantId,input.conversationId,input.messageId);
+  if ((settled?.status ?? status) === "failed") {
+    await alertHumanSendFailed(input.tenantId, input.clientId, { route: "direct", reason: input.reason, code: (settled ? settled.failure_code : failureCode) ?? "failed", conversationId: input.conversationId, messageId: input.messageId });
+  }
   const agent=await getAgentSummary(input.agentUserId);
   return {id:input.messageId,sender:"human_agent",agentName:agent?.name??null,agentUserId:input.agentUserId,text:input.text,contentType:"text",status:settled?.status??status,failureCode:settled?settled.failure_code:failureCode,failureDetail:settled?settled.failure_detail:failureDetail,occurredAt:(settled?.occurred_at??new Date()).toISOString(),payload:null};
 }
@@ -197,9 +231,11 @@ async function resolveEnabledWebhook(tenantId: string, n8nWorkflowId: string): P
  */
 async function deliverMessage(
   tenantId: string,
+  clientId: string,
   conv: InboxConversationDetail,
   webhook: { url: string; secret: string },
   msg: { id: string; text: string; agentUserId: string },
+  reason: ReplyRouteReason,
 ): Promise<InboxMessageView> {
   const agent = await getAgentSummary(msg.agentUserId);
   const outcome = await sendToWebhook({
@@ -246,6 +282,9 @@ async function deliverMessage(
     failureDetail,
   });
   await setDeliveryResult(tenantId, conv.n8n_workflow_id, deliveryResult);
+  if (status === "failed") {
+    await alertHumanSendFailed(tenantId, clientId, { route: "workflow", reason, code: failureCode ?? "failed", conversationId: conv.id, messageId: msg.id });
+  }
 
   return {
     id: msg.id,
@@ -261,6 +300,31 @@ async function deliverMessage(
     // written by the agent side, never here.
     payload: null,
   };
+}
+
+/** saas-4A-2: what each message records about its way out (the Inbox and MAI's checks read it). */
+function routeMetadata(route: ReplyRoute, reason: ReplyRouteReason): Record<string, string> {
+  return { reply_route: route, reply_route_reason: reason };
+}
+
+/**
+ * saas-4A-2: a reply written by the team did not go out → `human_send_failed` for MAI (one open alert
+ * per client, counted; the catalog's cooldown applies). Only ids and codes, never the text or the
+ * customer. Never throws.
+ */
+async function alertHumanSendFailed(
+  tenantId: string,
+  clientId: string,
+  f: { route: ReplyRoute; reason: ReplyRouteReason; code: string; conversationId: string; messageId: string | null },
+): Promise<void> {
+  countReply(f.route === "direct" ? "send_failed_direct" : "send_failed_workflow");
+  await raiseAlertSafely({
+    kind: "human_send_failed",
+    tenantId,
+    clientId,
+    subjectRef: "human_replies",
+    detail: { route: f.route, route_reason: f.reason, code: f.code, conversation_id: f.conversationId, message_id: f.messageId },
+  });
 }
 
 function revalidateThread(clientId: string, conversationId: string): void {

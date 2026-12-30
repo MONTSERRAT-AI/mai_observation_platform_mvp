@@ -1,4 +1,5 @@
 import { query } from '../client.js';
+import { countWorkflowsForClient } from './clients.js';
 import { VALUE_DASHBOARD_SQL } from './valueDashboardSql.js';
 import { appointmentOutcomes, type OutcomeRow } from './metrics.js';
 import { AUTOMATION_ORIGINS } from '../../metrics/sql.js';
@@ -222,7 +223,7 @@ export async function loadValueDashboard(
   const auto = { origins: AUTOMATION_ORIGINS, tz };
 
   const [
-    createdRows, createdPrevRows, datedRows, datedPrevRows, createdDaily, createdPrevDaily, datedDaily, q5h, q6, q7, q7s, q8w, q2d, q3, versions,
+    createdRows, createdPrevRows, datedRows, datedPrevRows, createdDaily, createdPrevDaily, datedDaily, q5h, q6, q7, q7s, q8w, q2d, q3, versions, workflowCount,
   ] = await Promise.all([
     appointmentOutcomes(tenant, client, curW, now, { basis: 'created', groupBy: [...byState] }),
     appointmentOutcomes(tenant, client, prevW, now, { basis: 'created', groupBy: [...byState] }),
@@ -239,6 +240,7 @@ export async function loadValueDashboard(
     runTagged('Q2d', conv),
     runTagged('Q3', conv),
     listAssumptionVersions(tenant, client),
+    countWorkflowsForClient(tenant, client),
   ]);
 
   /* conversations (data-4: always, from the messages MAI stores) */
@@ -328,6 +330,7 @@ export async function loadValueDashboard(
     executions: healthWf.reduce((s, w) => s + w.executions, 0),
     errors: healthWf.reduce((s, w) => s + w.errors, 0),
     workflows: healthWf,
+    usesN8n: workflowCount > 0,
   };
 
   /* comparison and coverage: the scheduling records start with the first site */

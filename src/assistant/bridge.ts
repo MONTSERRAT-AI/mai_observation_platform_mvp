@@ -2,7 +2,7 @@ import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { ownerJoin, resolveNamespaceOwner } from '../conversations/owner.js';
 import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, shadowAvailability, type AssistantMode } from './mode.js';
-import { claimN8nAnsweredTap, linkReminderTap, type LinkedReminderTap } from './reminderTaps.js';
+import { claimN8nAnsweredTap, linkReminderTap, recordNativeReminderTap, type LinkedReminderTap, type NativeReminderTap } from './reminderTaps.js';
 import { enqueueInbound } from '../engine/queue.js';
 import { inboundOpensTurn } from '../engine/rules.js';
 import { raiseAlertSafely } from '../alerts/store.js';
@@ -158,6 +158,9 @@ export interface InboundRegisteredEvent {
   routing: AssistantRouting;
   /** When the message was registered (the 7-second wait runs from here). Default: now. */
   registeredAt?: Date;
+  /** saas-B: a reminder button tap that came through the NATIVE entry (registered as its label text,
+   *  like n8n registers taps; the payload's action and appointment travel here). */
+  reminderTap?: NativeReminderTap | null;
 }
 
 export type EngineHookResult =
@@ -184,6 +187,9 @@ export type EngineHookResult =
  *   - a reminder «Confirmo» n8n already answered (answered_by_n8n) opens nothing;
  *   - a deferred reminder tap (reminderTap) opens the turn like any text; the engine (3.4b) confirms
  *     and answers per planReminderTap.
+ *   - saas-B: a reminder button tap from the NATIVE entry arrives registered as its label text (the
+ *     shape n8n registers taps in), with `event.reminderTap`; it is recorded already linked and opens
+ *     the turn the same way. «Reprogramar» (change) is handed over too, with its appointment.
  * Never throws: a failure to queue is logged and alerted (the customer would otherwise get no answer).
  *
  * saas-S — a client on 'shadow': the same R9/R10 rule opens a SHADOW turn (kind 'shadow', output
@@ -196,10 +202,14 @@ export async function afterInboundRegistered(event: InboundRegisteredEvent): Pro
   if (!event.routing.relay || !event.routing.clientId) return { triggered: false, reason: 'not_on_mai' };
   const opens = inboundOpensTurn(event);
   if (!opens.open) return { triggered: false, reason: opens.reason };
-  // The only other writes here (never throw): linking a deferred reminder tap to its registration,
-  // or — when there is none — claiming a «Confirmo» n8n already answered, so the engine stays silent.
-  const reminderTap = await linkReminderTap(event.tenantId, event.conversationId, event.messageId);
-  if (!reminderTap) {
+  // The only other writes here (never throw): a NATIVE reminder tap is recorded already linked to its
+  // message (saas-B: n8n never saw it, so nothing to claim); otherwise linking a deferred n8n tap to
+  // its registration, or — when there is none — claiming a «Confirmo» n8n already answered, so the
+  // engine stays silent.
+  const reminderTap = event.reminderTap
+    ? await recordNativeReminderTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId, event.reminderTap)
+    : await linkReminderTap(event.tenantId, event.conversationId, event.messageId);
+  if (!reminderTap && !event.reminderTap) {
     const answered = await claimN8nAnsweredTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId);
     if (answered) return { triggered: false, reason: 'answered_by_n8n', reminderTap: answered };
   }

@@ -41,7 +41,8 @@ test('durable history imports deduplicate concurrent delivery and isolate accoun
   const rows=(await query(`SELECT c.id,c.tenant_id,c.last_user_message_at,c.mode,m.text,m.metadata FROM conversations c JOIN handoff_messages m ON m.conversation_id=c.id
     WHERE c.tenant_id=ANY($1::uuid[]) AND m.external_message_id=$2`,[[a.tenantId,b.tenantId],id])).rows;
   assert.equal(rows.length,2);assert.notEqual(rows[0].id,rows[1].id);
-  for(const row of rows){assert.equal(row.last_user_message_at,null);assert.equal(row.mode,'pending');assert.equal(row.metadata.source,'history');}
+  // saas-ES PR 3a: an import never asks for a person (default mode), never opens the window.
+  for(const row of rows){assert.equal(row.last_user_message_at,null);assert.equal(row.mode,'bot');assert.equal(row.metadata.source,'history');}
   assert.equal((await getChannelAccount(a.tenantId,a.clientId,a.accountId))!.state,'verification_pending');
   assert.equal((await listChannelAccounts(a.tenantId,a.clientId))[0].coexistence!.historyState,'complete');
   assert.deepEqual(await listChannelAccounts(a.tenantId,b.clientId),[]);
@@ -75,23 +76,19 @@ test('contacts accept ordered add/remove without erasing contact history; denied
   await ingestMetaCoexistenceEvent(event(s,'history',{history:[{threads:[{context:{user_id:'unsupported@@'},messages:[{id:'unsupported'}]}]}]}));await processPendingCoexistenceEvents(100);
   assert.match((await listChannelAccounts(s.tenantId,s.clientId))[0].coexistence!.issue!,/identidades/);
 });
-test('sync requests are one-shot under concurrency and unknown acceptance never triggers another provider call',async()=>{
-  const s=await setup(),paths:string[]=[];
-  const config={appId:'123',appSecret:'test-only',configId:'789',graphVersion:'v99.0',webhookVerifyToken:'test-only'};
-  const input={tenantId:s.tenantId,clientId:s.clientId,accountId:s.accountId,phoneNumberId:s.phone,token:'test-only',config};
-  const fetcher=(async(_url:URL|RequestInfo,init?:RequestInit)=>{paths.push(JSON.parse(String(init?.body)).sync_type);return Response.json({request_id:`request-${paths.length}`});}) as typeof fetch;
-  await Promise.all([requestCoexistenceSync(input,fetcher),requestCoexistenceSync(input,fetcher)]);
-  assert.equal(paths.filter(p=>p==='smb_app_state_sync').length,1);assert.equal(paths.filter(p=>p==='history').length,1);
-  const unknown=await setup();let calls=0;
-  const timeout=(async()=>{calls++;throw new Error('simulated lost acceptance');}) as typeof fetch;
-  const other={...input,tenantId:unknown.tenantId,clientId:unknown.clientId,accountId:unknown.accountId,phoneNumberId:unknown.phone};
-  await requestCoexistenceSync(other,timeout);await requestCoexistenceSync(other,timeout);
-  assert.equal(calls,1);
-  assert.equal((await listChannelAccounts(unknown.tenantId,unknown.clientId))[0].coexistence!.contactsState,'unknown');
-  await query(`UPDATE inbox_channel_coexistence SET contacts_state='requesting',updated_at=now()-interval '3 minutes' WHERE account_id=$1`,[unknown.accountId]);
+// saas-ES PR 3a: the sync request contract (codes, once-only, independence) lives in
+// test/integration/coexistenceReceive.test.ts. Here: a restart reconciles a stale request without calling Meta.
+test('a sync request interrupted mid-call is reconciled to unknown and never sent again',async()=>{
+  const s=await setup();let calls=0;
+  const graph={post:async()=>{calls++;throw new Error('simulated lost acceptance');}};
+  const input={tenantId:s.tenantId,clientId:s.clientId,accountId:s.accountId,phoneNumberId:s.phone,graph};
+  await requestCoexistenceSync(input);await requestCoexistenceSync(input);
+  assert.equal(calls,2,'contacts and history: one call each, never repeated');
+  assert.equal((await listChannelAccounts(s.tenantId,s.clientId))[0].coexistence!.contactsState,'unknown');
+  await query(`UPDATE inbox_channel_coexistence SET contacts_state='requesting',updated_at=now()-interval '3 minutes' WHERE account_id=$1`,[s.accountId]);
   await processPendingCoexistenceEvents(0);
-  assert.equal((await listChannelAccounts(unknown.tenantId,unknown.clientId))[0].coexistence!.contactsState,'unknown','restart reconciles a stale request without calling Meta again');
-  assert.equal(calls,1);
+  assert.equal((await listChannelAccounts(s.tenantId,s.clientId))[0].coexistence!.contactsState,'unknown','restart reconciles a stale request without calling Meta again');
+  assert.equal(calls,2);
 });
 test('catalog authorization is independent of live reception; revocation immediately stops sending and catalog reads',async()=>{
   const s=await setup();

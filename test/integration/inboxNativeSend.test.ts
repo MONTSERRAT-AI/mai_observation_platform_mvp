@@ -8,6 +8,7 @@ import { query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { getOrCreateConversation } from '../../src/db/repositories/handoff.js';
 import { getChannelAccount } from '../../src/db/repositories/inboxChannels.js';
+import { STAGING_BLOCKED_CODE } from '../../src/egress.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow } from './fixtures.js';
 
 let CURRENT: { id: string; email: string } | null = null;
@@ -29,7 +30,7 @@ const tenants: string[] = [];
 const originalFetch = globalThis.fetch;
 type TransportMode = 'sent' | 'timeout' | 'rejected' | 'server-error' | 'malformed-success' | 'receipt-sent-timeout' | 'receipt-failed-success';
 let transportMode: TransportMode = 'sent';
-const posts: Array<{ messaging_product: string; to: string; type: string; text: { body: string }; biz_opaque_callback_data: string }> = [];
+const posts: Array<{ messaging_product: string; to?: string; recipient?: string; type: string; text: { body: string }; biz_opaque_callback_data: string }> = [];
 globalThis.fetch = async (url, init) => {
   const parsed = new URL(String(url));
   assert.equal(parsed.host, 'graph.facebook.com', 'all provider requests are intercepted, never sent');
@@ -62,6 +63,9 @@ async function fixture() {
   const accountId = (await query<{ id: string }>(`INSERT INTO inbox_channel_accounts(tenant_id,client_id,kind,transport,label,address,state,external_account_id,waba_id,access_token_encrypted,last_verified_at,webhook_verified_at)
     VALUES($1,$2,'whatsapp','meta','Cuenta nativa de prueba','+57 300 000 0000','connected',$3,'12345','fake-encrypted',now(),now()) RETURNING id`, [s.tenantId, s.clientId, `test-${randomUUID()}`])).rows[0].id;
   await query(`INSERT INTO inbox_channel_conversations(tenant_id,client_id,account_id,conversation_id,recipient_address) VALUES($1,$2,$3,$4,'573001234567')`, [s.tenantId, s.clientId, accountId, conv.id]);
+  // saas-4A-2: a linked workflow thread replies directly only when MAI answers this client; on n8n the
+  // same thread goes through the workflow's webhook (test/integration/humanReplyRoute.test.ts).
+  await query(`INSERT INTO client_assistant_settings (tenant_id, client_id, mode) VALUES ($1, $2, 'mai')`, [s.tenantId, s.clientId]);
   return { ...s, userId, accountId, conversationId: conv.id };
 }
 const messages = async (id: string) => (await query('SELECT * FROM handoff_messages WHERE conversation_id=$1 ORDER BY created_at', [id])).rows;
@@ -164,4 +168,48 @@ test('an explicitly associated automation account keeps its existing dismiss, ta
   assert.equal((await returnConversationToBotAction(s.clientId, s.conversationId)).ok, true);
   assert.equal((await query('SELECT mode FROM conversations WHERE id=$1', [s.conversationId])).rows[0].mode, 'bot');
   assert.equal(posts.length, 0);
+});
+
+test('saas-B: a person replies from the Inbox to a customer known only by a BSUID — `recipient`, no `to`', async () => {
+  const s = await fixture();
+  await query(`UPDATE inbox_channel_conversations SET recipient_address='CO.2405000000000002' WHERE conversation_id=$1`, [s.conversationId]);
+  const result = await sendMessageAction(s.clientId, s.conversationId, 'Hola, te escribe el equipo');
+  assert.ok(result.ok); if (result.ok) assert.equal(result.message.status, 'sent');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].recipient, 'CO.2405000000000002');
+  assert.equal('to' in posts[0], false);
+});
+test('saas-B: a thread address that is neither a phone nor a BSUID is refused before any send', async () => {
+  const s = await fixture();
+  await query(`UPDATE inbox_channel_conversations SET recipient_address='laura.prueba' WHERE conversation_id=$1`, [s.conversationId]);
+  const result = await sendMessageAction(s.clientId, s.conversationId, 'Hola');
+  // Same contract as before saas-B: the row is claimed, the send refuses it, the draft text is kept.
+  if (result.ok) { assert.equal(result.message.status, 'failed'); assert.equal(result.message.failureCode, 'channel_unavailable'); }
+  assert.equal(posts.length, 0);
+});
+
+test('saas-4A staging: the reply leaves only through an allowed connection to a test phone; otherwise a definite «not sent»', async () => {
+  const saved = { MAI_ENV: process.env.MAI_ENV, P: process.env.STAGING_META_PHONE_ALLOW, R: process.env.STAGING_ENGINE_RECIPIENT_ALLOW };
+  try {
+    process.env.MAI_ENV = 'staging';
+    process.env.STAGING_META_PHONE_ALLOW = '6789';
+    let s = await fixture();
+    const blocked = await sendMessageAction(s.clientId, s.conversationId, 'Respuesta bloqueada');
+    assert.equal(posts.length, 0, 'no request without the test recipient');
+    assert.ok(blocked.ok); if (blocked.ok) { assert.equal(blocked.message.status, 'failed'); assert.equal(blocked.message.failureCode, STAGING_BLOCKED_CODE); }
+    process.env.STAGING_ENGINE_RECIPIENT_ALLOW = '573001234567';
+    s = await fixture();
+    const sent = await sendMessageAction(s.clientId, s.conversationId, 'Respuesta de prueba');
+    assert.ok(sent.ok); if (sent.ok) assert.equal(sent.message.status, 'sent');
+    assert.equal(posts.length, 1); assert.equal(posts[0].to, '573001234567');
+    process.env.STAGING_META_PHONE_ALLOW = '1111';
+    s = await fixture();
+    const other = await sendMessageAction(s.clientId, s.conversationId, 'Otra conexión');
+    assert.equal(posts.length, 0, 'a connection not listed never calls Meta');
+    assert.ok(other.ok); if (other.ok) assert.equal(other.message.failureCode, STAGING_BLOCKED_CODE);
+  } finally {
+    for (const [k, v] of [['MAI_ENV', saved.MAI_ENV], ['STAGING_META_PHONE_ALLOW', saved.P], ['STAGING_ENGINE_RECIPIENT_ALLOW', saved.R]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
 });

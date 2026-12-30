@@ -14,7 +14,7 @@ import { WhatsappReplySender } from '../../src/engine/sender.js';
 import type { ModelProvider, ModelRequest, ModelResponse } from '../../src/engine/provider.js';
 import { POST as WebhookPOST } from '../../web/app/api/inbox-channels/meta/route.js';
 import { cleanupTenant, closeDb } from './fixtures.js';
-import { setupTools, WA, type ToolCtx } from './toolsContractHarness.js';
+import { BSUID, setupTools, WA, WF, type ToolCtx } from './toolsContractHarness.js';
 
 /**
  * saas-3.4c — THE WHOLE PATH of stop C, in-process against PostgreSQL: a customer text arrives
@@ -49,7 +49,7 @@ const digits = () => `9${Date.now().toString().slice(-8)}${String(++n).padStart(
 interface Ctx { c: ToolCtx; accountId: string; phoneId: string; waba: string }
 
 /** The test client: Gallery-free configuration, mode mai, a connected WhatsApp account; the barriers open for it. */
-async function setup(opts: { allowRecipient?: boolean; allowPhone?: boolean } = {}): Promise<Ctx> {
+async function setup(opts: { allowRecipient?: boolean; allowPhone?: boolean; recipient?: string; threadNamespace?: string } = {}): Promise<Ctx> {
   const c = await setupTools();
   tenants.push(c.s.tenantId);
   assert.ok((await saveDraft({ tenantId: c.s.tenantId, clientId: c.s.clientId, payload: TEST_CLIENT_V1_PAYLOAD, actor: ACTOR })).ok);
@@ -59,22 +59,27 @@ async function setup(opts: { allowRecipient?: boolean; allowPhone?: boolean } = 
   const phoneId = digits();
   const waba = digits();
   await query(
-    `INSERT INTO inbox_channel_accounts (id, tenant_id, client_id, kind, transport, label, state, external_account_id, waba_id, access_token_encrypted, last_verified_at, webhook_verified_at)
-     VALUES ($1, $2, $3, 'whatsapp', 'meta', 'Synthetic engine test', 'connected', $4, $5, $6, now(), now())`,
-    [accountId, c.s.tenantId, c.s.clientId, phoneId, waba, encrypt('synthetic-provider-token-not-live')]);
+    `INSERT INTO inbox_channel_accounts (id, tenant_id, client_id, kind, transport, label, state, external_account_id, waba_id, access_token_encrypted, last_verified_at, webhook_verified_at, thread_namespace)
+     VALUES ($1, $2, $3, 'whatsapp', 'meta', 'Synthetic engine test', 'connected', $4, $5, $6, now(), now(), $7)`,
+    [accountId, c.s.tenantId, c.s.clientId, phoneId, waba, encrypt('synthetic-provider-token-not-live'), opts.threadNamespace ?? null]);
   process.env.MAI_ENGINE_TEST_CLIENT_IDS = c.s.clientId;
   process.env.STAGING_META_PHONE_ALLOW = (opts.allowPhone ?? true) ? phoneId : '1';
-  process.env.STAGING_ENGINE_RECIPIENT_ALLOW = (opts.allowRecipient ?? true) ? WA : '573000000000';
+  process.env.STAGING_ENGINE_RECIPIENT_ALLOW = (opts.allowRecipient ?? true) ? (opts.recipient ?? WA) : '573000000000';
   return { c, accountId, phoneId, waba };
 }
 
 /** A customer text through the real Meta webhook route, signed with the app secret. */
-async function receive(x: Ctx, text: string): Promise<{ wamid: string; turnId: string; conversationId: string }> {
+async function receive(x: Ctx, text: string, sender: 'phone' | 'bsuid' = 'phone'): Promise<{ wamid: string; turnId: string; conversationId: string }> {
   const wamid = `wamid.engine-${randomUUID()}`;
+  // saas-B: a BSUID-only sender as Meta documents it — `from` and `wa_id` omitted, the BSUID in
+  // messages[].from_user_id and contacts[].user_id (business-scoped user ids, «Webhooks»).
+  const who = sender === 'phone'
+    ? { contact: { wa_id: WA, user_id: BSUID, profile: { name: 'Cliente Prueba' } }, from: { from: WA } }
+    : { contact: { user_id: BSUID, profile: { name: 'Cliente Prueba', username: 'cliente.prueba' } }, from: { from_user_id: BSUID } };
   const payload = { object: 'whatsapp_business_account', entry: [{ id: x.waba, changes: [{ field: 'messages', value: {
     messaging_product: 'whatsapp', metadata: { phone_number_id: x.phoneId },
-    contacts: [{ wa_id: WA, profile: { name: 'Cliente Prueba' } }],
-    messages: [{ id: wamid, from: WA, type: 'text', text: { body: text }, timestamp: String(Math.floor(Date.now() / 1000)) }],
+    contacts: [who.contact],
+    messages: [{ id: wamid, ...who.from, type: 'text', text: { body: text }, timestamp: String(Math.floor(Date.now() / 1000)) }],
   } }] }] };
   const body = JSON.stringify(payload);
   const res = await WebhookPOST(new Request('https://mai.example.test/api/inbox-channels/meta', {
@@ -297,4 +302,60 @@ test('R4 renewal: while the agent works, «escribiendo» is sent again every typ
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(graph.calls.filter((c) => c.body.status === 'read').length, reads, 'no renewal after the turn');
   assert.equal((await turnRow(turnId)).status, 'sent');
+});
+
+// ── saas-B: customers known only by a BSUID, and Gallery's namespace ─────────────────────────────
+
+test('saas-B: a BSUID-only customer gets the answer through `recipient` (no `to`), «visto» by message id', async () => {
+  const x = await setup({ recipient: BSUID });
+  const { wamid, turnId, conversationId } = await receive(x, 'hola', 'bsuid');
+  const conv = (await query<{ conversation_ref: string }>(`SELECT conversation_ref FROM conversations WHERE id = $1`, [conversationId])).rows[0];
+  assert.equal(conv.conversation_ref, BSUID, "the thread is keyed by the BSUID (n8n's rule)");
+  const graph = fakeGraph(() => new Response(JSON.stringify({ messaging_product: 'whatsapp', contacts: [{ input: BSUID, user_id: BSUID }], messages: [{ id: 'wamid.out-bsuid' }] }), { status: 200 }));
+  await runTurn(x, graph);
+
+  assert.equal((await turnRow(turnId)).status, 'sent');
+  const [read, send] = graph.calls;
+  assert.deepEqual(read.body, { messaging_product: 'whatsapp', status: 'read', message_id: wamid, typing_indicator: { type: 'text' } });
+  assert.equal(send.body.recipient, BSUID);
+  assert.equal('to' in send.body, false, 'Meta: with both, `to` wins — it must be absent');
+  assert.equal(send.body.recipient_type, 'individual');
+  const bot = await botMessages(conversationId);
+  assert.equal(bot[0].status, 'sent');
+  assert.equal(bot[0].external_message_id, 'wamid.out-bsuid');
+});
+
+test('saas-B: staging keeps a BSUID outside STAGING_ENGINE_RECIPIENT_ALLOW off the network', async () => {
+  const x = await setup({ recipient: 'CO.9999999999999999' });
+  const { turnId } = await receive(x, 'hola', 'bsuid');
+  const graph = fakeGraph(metaOk());
+  await runTurn(x, graph);
+  assert.equal(graph.calls.length, 0);
+  assert.equal((await turnRow(turnId)).error_code, 'recipient_not_allowed');
+});
+
+test('saas-B: Meta refusing the message for a BSUID (131062) → definite «not sent», recipient_unsupported', async () => {
+  const x = await setup({ recipient: BSUID });
+  const { turnId, conversationId } = await receive(x, 'hola', 'bsuid');
+  const graph = fakeGraph(() => new Response(JSON.stringify({ error: { code: 131062, message: 'Business-scoped User ID (BSUID) recipients are not supported for this message.' } }), { status: 400 }));
+  await runTurn(x, graph);
+  const t = await turnRow(turnId);
+  assert.equal(t.error_code, 'recipient_unsupported');
+  assert.equal((await botMessages(conversationId))[0].failure_code, 'recipient_unsupported');
+});
+
+test("saas-B: a connection threaded in its client's n8n workflow namespace (Gallery after C2) links the thread — the engine answers", async () => {
+  const x = await setup({ threadNamespace: WF });
+  const { turnId, conversationId } = await receive(x, 'hola');
+  const conv = (await query<{ n8n_workflow_id: string; client_id: string; channel_account_id: string | null }>(
+    `SELECT n8n_workflow_id, client_id, channel_account_id FROM conversations WHERE id = $1`, [conversationId])).rows[0];
+  assert.equal(conv.n8n_workflow_id, WF, 'the n8n thread continues');
+  assert.equal(conv.client_id, x.c.s.clientId);
+  const link = (await query<{ account_id: string; recipient_address: string }>(
+    `SELECT account_id, recipient_address FROM inbox_channel_conversations WHERE conversation_id = $1`, [conversationId])).rows[0];
+  assert.deepEqual(link, { account_id: x.accountId, recipient_address: WA });
+  const graph = fakeGraph(metaOk('wamid.out-wf'));
+  await runTurn(x, graph);
+  assert.equal((await turnRow(turnId)).status, 'sent');
+  assert.equal(graph.calls[1].body.to, WA);
 });

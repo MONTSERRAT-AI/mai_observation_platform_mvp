@@ -12,7 +12,7 @@ import { json, uuidParam, withOutboundAccess } from "@/lib/outboundApi";
  */
 export const dynamic = "force-dynamic";
 
-const STATUSES: readonly DeliveryStatus[] = ["pending", "sending", "succeeded", "failed", "expired", "cancelled"];
+const STATUSES: readonly DeliveryStatus[] = ["pending", "sending", "succeeded", "failed", "expired", "cancelled", "unconfirmed"];
 
 const CURSOR_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 

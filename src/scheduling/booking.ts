@@ -29,7 +29,7 @@ import {
   type AppointmentOrigin,
   type ActorType,
 } from '../db/repositories/scheduling/appointments.js';
-import { isBotValue } from './botValues.js';
+import { BOT_VALUE, isBotValue } from './botValues.js';
 import { recordSchedulingEvent } from '../db/repositories/scheduling/events.js';
 import { isImmediateStart } from './immediate.js';
 import { isOnGrid } from './availability.js';
@@ -110,6 +110,8 @@ export interface CreateAppointmentInput {
   channel?: string | null;
   channelUserId?: string | null;
   customerName?: string | null;
+  /** Contact from the engine's scoped conversation, only for a verified self-declaration. */
+  verifiedSelfContactId?: string | null;
   customerPhone?: string | null;
   customerEmail?: string | null;
   /** A walk-in the operator chose NOT to save as a contact: what they typed is kept on the
@@ -605,6 +607,17 @@ export async function createAppointment(
         guest: input.guest ?? null,
       });
 
+      // The agenda displays contacts.name. Correct the profile alias atomically with a NEW
+      // booking, never on a retry, explicit-contact booking, or for a third party.
+      if (input.origin === BOT_VALUE && input.verifiedSelfContactId && contactId === input.verifiedSelfContactId &&
+          !input.contactId && !normalizedCustomerPhone && contactOwnsConversation && input.customerName?.trim()) {
+        await client.query(
+          `UPDATE contacts SET name=$4, updated_at=now()
+            WHERE tenant_id=$1 AND client_id=$2 AND id=$3 AND name IS DISTINCT FROM $4`,
+          [input.tenantId, clientId, contactId, input.customerName.trim()],
+        );
+      }
+
       await recordAppointmentEvent(
         {
           tenantId: input.tenantId,
@@ -841,6 +854,8 @@ const OUTBOUND_FOR: Record<Exclude<AppointmentStatus, 'scheduled'>, 'appointment
 };
 
 export interface TransitionInput {
+  /** Engine cancellation only. Consent cannot follow a booking that changed after the question. */
+  unchangedSince?: Date;
   tenantId: string;
   appointmentId: string;
   actorType: ActorType;
@@ -889,6 +904,7 @@ export async function transitionStatus(
       const current = await getAppointmentForUpdate(client, input.tenantId, input.appointmentId);
       if (!current) return { kind: 'not_found' as const };
       if (current.client_id !== input.scopeClientId) return { kind: 'not_found' as const };
+      if (input.unchangedSince && current.updated_at > input.unchangedSince) return { kind: 'not_found' as const };
       // Transactional module gate (after scope): a disabled client can't be
       // mutated, even by a concurrent disable — no status/version/event change.
       if (!(await isSchedulingEnabledForUpdate(client, input.tenantId, current.client_id))) {
@@ -977,10 +993,10 @@ export interface RescheduleInput {
   /** REQUIRED: the appointment must belong to this client, else not-found. */
   scopeClientId: string;
   now?: Date;
-  /** Optional optimistic check (agenda UI): the time and professional the operator SAW.
+  /** Optional optimistic check for the agenda and the engine. A proposal can also pin the version.
    *  If the appointment moved meanwhile, nothing is written ('stale'). Checked under the
    *  row lock, so it cannot race with another reschedule. */
-  expected?: { startAt: Date; staffId: string } | null;
+  expected?: { startAt: Date; staffId: string; version?: number } | null;
 }
 
 /** Reschedule keeps the SAME appointment id, revalidates availability for the new
@@ -1002,7 +1018,8 @@ export async function rescheduleAppointment(input: RescheduleInput): Promise<Boo
       if (TERMINAL.includes(current.status)) return { kind: 'invalid' as const, from: current.status };
       if (
         input.expected &&
-        (new Date(current.start_at).getTime() !== input.expected.startAt.getTime() || current.staff_id !== input.expected.staffId)
+        (new Date(current.start_at).getTime() !== input.expected.startAt.getTime() || current.staff_id !== input.expected.staffId ||
+          (input.expected.version !== undefined && current.version !== input.expected.version))
       ) {
         return { kind: 'stale' as const };
       }

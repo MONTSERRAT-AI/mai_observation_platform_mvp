@@ -301,7 +301,10 @@ export function InboxThread({
   const win = windowState(header.lastUserMessageAt, now);
   const whatsapp = header.channelAccount?.kind === "whatsapp";
   const chip = whatsapp ? windowChip(win) : null;
-  const sendPolicy = channelSendPolicy({channel:header.channelAccount??null,lastCustomerMessageAt:header.lastUserMessageAt,now});
+  // saas-4A-2: a reply that goes through the n8n webhook is not held by the 24 h window (n8n sends it,
+  // as always); the window applies only when the reply goes direct to Meta.
+  const routedChannel = header.channelAccount?.replyRoute === "workflow" ? null : header.channelAccount ?? null;
+  const sendPolicy = channelSendPolicy({channel:routedChannel,lastCustomerMessageAt:header.lastUserMessageAt,now});
   const awaitingReply = whatsapp && serverMessages.some(m=>m.officialTemplate&&m.status==="sent"&&(!header.lastUserMessageAt||m.occurredAt>header.lastUserMessageAt));
   // After a template the window stays closed; the chip says what the team is waiting for.
   if (chip && awaitingReply && !chip.open) chip.label = "Plantilla enviada · esperando respuesta";
@@ -520,7 +523,7 @@ export function InboxThread({
           canReply={canReply}
           onOpenTemplate={whatsapp ? ()=>setTemplateOpen(true):undefined}
           channel={header.channelAccount?.kind ?? null}
-          windowNotice={whatsapp && !sendPolicy.allowed && sendPolicy.code === "window_closed" ? { kind: awaitingReply ? "awaiting" : "closed", contact: title.kind === "unknown" ? "el cliente" : title.text } : null}
+          windowNotice={routedChannel?.kind === "whatsapp" && !sendPolicy.allowed && sendPolicy.code === "window_closed" ? { kind: awaitingReply ? "awaiting" : "closed", contact: title.kind === "unknown" ? "el cliente" : title.text } : null}
           handoff={plan.primary && header.mode !== "human" ? <ThreadActions plan={plan} busy={busy} onRequest={setConfirm} /> : null}
           handoffBar={returnAction ? (
             <HandoffBar

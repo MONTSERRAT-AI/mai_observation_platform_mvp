@@ -67,8 +67,8 @@ export function renderReport(r: ReportInput): string {
 
   const taps = r.conversations.filter((c) => c.nativeButtonQueued !== null);
   if (taps.length) {
-    out.push('## Botones por la entrada directa (hueco conocido)', '');
-    out.push(`Toques enviados como mensaje \`button\` nativo: ${taps.length}; turnos creados: ${taps.filter((c) => c.nativeButtonQueued).length}. Bloqueante del cambio de Gallery (plan maestro, fase 7).`, '');
+    out.push('## Botones del recordatorio por la entrada directa', '');
+    out.push(`Toques enviados como mensaje \`button\` nativo: ${taps.length}; turnos creados: ${taps.filter((c) => c.nativeButtonQueued).length} (deben ser todos).`, '');
   }
 
   out.push('## Sugerencias del juez', '');

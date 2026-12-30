@@ -90,8 +90,10 @@ export async function recordConnectionCheck(
   return r.rows[0] ?? null;
 }
 
-export async function deleteConnection(c: Runner, tenantId: string, clientId: string): Promise<boolean> {
-  await c.query(`DELETE FROM whatsapp_meta_templates WHERE tenant_id = $1 AND client_id = $2`, [tenantId, clientId]);
+/** `keepTemplates`: saas-4A-3 — the cache is being read through the WhatsApp connection (same WABA),
+ *  so removing the WA-1 token must not empty it. */
+export async function deleteConnection(c: Runner, tenantId: string, clientId: string, opts: { keepTemplates?: boolean } = {}): Promise<boolean> {
+  if (!opts.keepTemplates) await c.query(`DELETE FROM whatsapp_meta_templates WHERE tenant_id = $1 AND client_id = $2`, [tenantId, clientId]);
   const r = await c.query(`DELETE FROM whatsapp_meta_connections WHERE tenant_id = $1 AND client_id = $2`, [tenantId, clientId]);
   return (r.rowCount ?? 0) > 0;
 }
@@ -123,9 +125,12 @@ export interface TemplateUpsert {
   structure_hash: string;
 }
 
+/** Where the catalog is read from (saas-4A-3): the WA-1 Integraciones token, or the WhatsApp connection. */
+export type CatalogSourceKind = 'integration' | 'connection';
+
 /** Replace the client's whole cached catalog with a fresh, COMPLETE fetch (a template no longer in
- *  Meta disappears — a linked trigger then reads «se eliminó»), and stamp the connection. */
-export async function replaceTemplates(c: Runner, tenantId: string, clientId: string, rows: TemplateUpsert[]): Promise<void> {
+ *  Meta disappears — a linked trigger then reads «se eliminó»), and stamp the source it came from. */
+export async function replaceTemplates(c: Runner, tenantId: string, clientId: string, rows: TemplateUpsert[], source: CatalogSourceKind = 'integration'): Promise<void> {
   await c.query(`DELETE FROM whatsapp_meta_templates WHERE tenant_id = $1 AND client_id = $2`, [tenantId, clientId]);
   if (rows.length) {
     await c.query(
@@ -138,7 +143,9 @@ export async function replaceTemplates(c: Runner, tenantId: string, clientId: st
     );
   }
   await c.query(
-    `UPDATE whatsapp_meta_connections SET templates_fetched_at = now(), templates_error = NULL, updated_at = now() WHERE tenant_id = $1 AND client_id = $2`,
+    source === 'connection'
+      ? `UPDATE whatsapp_template_catalog_state SET templates_fetched_at = now(), templates_error = NULL, updated_at = now() WHERE tenant_id = $1 AND client_id = $2`
+      : `UPDATE whatsapp_meta_connections SET templates_fetched_at = now(), templates_error = NULL, updated_at = now() WHERE tenant_id = $1 AND client_id = $2`,
     [tenantId, clientId],
   );
 }
@@ -181,10 +188,94 @@ export async function claimStaleConnections(staleMs: number, leaseMs: number, li
                WHERE (templates_fetched_at IS NULL OR templates_fetched_at < now() - ($1::bigint * interval '1 millisecond'))
                  AND (last_checked_at IS NULL OR last_checked_at < now() - ($1::bigint * interval '1 millisecond'))
                  AND (refresh_lease_until IS NULL OR refresh_lease_until < now())
+                 -- saas-4A-3: a client whose catalog is read through the WhatsApp connection is swept
+                 -- by claimStaleCatalogStates (its WA-1 row's stamps no longer move).
+                 AND NOT EXISTS (SELECT 1 FROM whatsapp_template_catalog_state s
+                                  WHERE s.tenant_id = whatsapp_meta_connections.tenant_id AND s.client_id = whatsapp_meta_connections.client_id
+                                    AND s.last_checked_at >= now() - ($1::bigint * interval '1 millisecond'))
                ORDER BY templates_fetched_at NULLS FIRST
                LIMIT $3
                FOR UPDATE SKIP LOCKED)
       RETURNING w.tenant_id, w.client_id`,
+    [staleMs, leaseMs, limit],
+  );
+  return r.rows;
+}
+
+// ── saas-4A-3: freshness of a catalog read through the WhatsApp connection ────
+
+export interface CatalogStateRow {
+  tenant_id: string;
+  client_id: string;
+  account_id: string | null;
+  waba_id: string | null;
+  status: ConnectionStatus;
+  last_checked_at: Date | null;
+  last_error: string | null;
+  templates_fetched_at: Date | null;
+  templates_error: string | null;
+}
+
+const STATE_COLS = `tenant_id, client_id, account_id, waba_id, status, last_checked_at, last_error, templates_fetched_at, templates_error`;
+
+export async function getCatalogState(tenantId: string, clientId: string, c?: Runner): Promise<CatalogStateRow | null> {
+  const r = await run<CatalogStateRow>(c, `SELECT ${STATE_COLS} FROM whatsapp_template_catalog_state WHERE tenant_id = $1 AND client_id = $2`, [tenantId, clientId]);
+  return r.rows[0] ?? null;
+}
+
+/**
+ * The state row for a catalog about to be read through `accountId` (WABA `wabaId`). A DIFFERENT WABA
+ * than the one the cache belongs to empties the cache first (those templates were another account's)
+ * and resets its freshness. Never touches WA-1's row.
+ */
+export async function ensureCatalogState(c: Runner, tenantId: string, clientId: string, accountId: string, wabaId: string): Promise<CatalogStateRow> {
+  const prev = await c.query<{ waba_id: string | null }>(`SELECT waba_id FROM whatsapp_template_catalog_state WHERE tenant_id = $1 AND client_id = $2 FOR UPDATE`, [tenantId, clientId]);
+  const changed = prev.rows[0] && prev.rows[0].waba_id !== null && prev.rows[0].waba_id !== wabaId;
+  if (changed) await c.query(`DELETE FROM whatsapp_meta_templates WHERE tenant_id = $1 AND client_id = $2`, [tenantId, clientId]);
+  const r = await c.query<CatalogStateRow>(
+    `INSERT INTO whatsapp_template_catalog_state (tenant_id, client_id, account_id, waba_id)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (tenant_id, client_id) DO UPDATE
+       SET account_id = EXCLUDED.account_id, waba_id = EXCLUDED.waba_id, updated_at = now(),
+           templates_fetched_at = CASE WHEN $5::boolean THEN NULL ELSE whatsapp_template_catalog_state.templates_fetched_at END
+     RETURNING ${STATE_COLS}`,
+    [tenantId, clientId, accountId, wabaId, Boolean(changed)],
+  );
+  return r.rows[0];
+}
+
+export async function recordCatalogStateCheck(tenantId: string, clientId: string, p: { status: ConnectionStatus; error: string | null }): Promise<void> {
+  await query(
+    `UPDATE whatsapp_template_catalog_state SET status = $3, last_error = $4, last_checked_at = now(), updated_at = now() WHERE tenant_id = $1 AND client_id = $2`,
+    [tenantId, clientId, p.status, p.error ? p.error.slice(0, 300) : null],
+  );
+}
+
+export async function recordCatalogStateTemplatesError(tenantId: string, clientId: string, error: string): Promise<void> {
+  await query(`UPDATE whatsapp_template_catalog_state SET templates_error = $3, updated_at = now() WHERE tenant_id = $1 AND client_id = $2`, [
+    tenantId,
+    clientId,
+    error.slice(0, 300),
+  ]);
+}
+
+/**
+ * The daily sweep for catalogs read through the connection: claim up to `limit` rows not checked
+ * within `staleMs`. The claim stamps `last_checked_at`, so a row whose refresh ends up going through
+ * WA-1 (or fails) is still claimed at most once per `staleMs` — never every lease.
+ */
+export async function claimStaleCatalogStates(staleMs: number, leaseMs: number, limit: number): Promise<{ tenant_id: string; client_id: string }[]> {
+  const r = await query<{ tenant_id: string; client_id: string }>(
+    `UPDATE whatsapp_template_catalog_state s
+        SET refresh_lease_until = now() + ($2::bigint * interval '1 millisecond'), last_checked_at = now()
+      WHERE (s.tenant_id, s.client_id) IN (
+              SELECT tenant_id, client_id FROM whatsapp_template_catalog_state
+               WHERE (last_checked_at IS NULL OR last_checked_at < now() - ($1::bigint * interval '1 millisecond'))
+                 AND (refresh_lease_until IS NULL OR refresh_lease_until < now())
+               ORDER BY last_checked_at NULLS FIRST
+               LIMIT $3
+               FOR UPDATE SKIP LOCKED)
+      RETURNING s.tenant_id, s.client_id`,
     [staleMs, leaseMs, limit],
   );
   return r.rows;

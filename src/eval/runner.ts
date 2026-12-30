@@ -142,9 +142,8 @@ export async function runConversation(c: ConversationCase, providers: EvalProvid
     let ended = false;
 
     if (c.scenario.inicio && s.customerAppointmentId) {
-      // The known gap (plan §1), measured without touching the outcome: a native `button` queues nothing.
+      // saas-B: the tap arrives through the native entry (the path after C2) and must open the turn.
       nativeButtonQueued = (await driver.receiveNativeButton(c.scenario.inicio.toque, s.customerAppointmentId)).queued;
-      await driver.receiveTap(c.scenario.inicio.toque, s.customerAppointmentId);
       lines.push({ de: 'cliente', texto: `[toca el botón «${c.scenario.inicio.toque}» del recordatorio]` });
       const d = await driver.runDueTurns();
       turns++;

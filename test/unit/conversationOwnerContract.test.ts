@@ -91,6 +91,7 @@ const CHANNEL_LINK_ALLOWED: Record<string, string> = {
   'src/nativeAssistant/worker.ts': 'native-assistant prototype: send routing per channel account',
   'src/staging/sanitize.ts': 'staging sanitizer: masks recipient addresses',
   'src/saas/metaWizardCleanup.ts': 'one-off cleanup: refuses if any link row points at the accounts it deletes (a count, no ownership)',
+  'src/saas/coexTestCleanup.ts': 'staging-only cleanup of one coexistence test line: deletes the line account\'s link rows (by account id, no ownership)',
 };
 
 test('no conversation-owner logic outside src/conversations/owner.ts', () => {
@@ -142,7 +143,7 @@ test('helpers compose the resolver and refuse unsafe aliases', () => {
   assert.match(ownerJoin('cv', 'o2'), /^JOIN LATERAL \([\s\S]+\) o2 ON true$/);
   assert.match(ownerJoin('cv', 'o2'), /cv\.n8n_workflow_id/);
   assert.equal(ownedBy('own', '$2'), 'own.client_id = $2');
-  assert.equal(ownedUnambiguouslyBy('own', '$2'), "(own.via = 'workflow' AND NOT own.ambiguous AND own.client_id = $2)");
+  assert.equal(ownedUnambiguouslyBy('own', '$2'), "(((own.via = 'workflow' AND NOT own.ambiguous) OR own.via = 'native') AND own.client_id = $2)");
   assert.match(ownerClientIdOf('sc'), /^\(SELECT own_x\.client_id FROM \([\s\S]+\) own_x\)$/);
   assert.throws(() => conversationOwnerLateral('c; DROP TABLE x'), /invalid SQL alias/);
   assert.throws(() => conversationOwnerLateral('own_w'), /invalid SQL alias/);

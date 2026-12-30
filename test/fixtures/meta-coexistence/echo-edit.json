@@ -1,0 +1,3 @@
+{"object":"whatsapp_business_account","entry":[{"id":"{{WABA}}","time":{{TS}},"changes":[{"field":"smb_message_echoes","value":{
+ "messaging_product":"whatsapp","metadata":{"display_phone_number":"{{BUSINESS}}","phone_number_id":"{{PHONE_ID}}"},
+ "message_echoes":[{"from":"{{BUSINESS}}","to":"{{CUSTOMER}}","id":"wamid.echo.edit.{{ID}}","timestamp":"{{TS}}","type":"edit","edit":{"original_message_id":"{{ORIGINAL}}","message":{"type":"text","text":{"body":"Te espero a las 11 (corregido, prueba)"}}}}]}}]}]}
