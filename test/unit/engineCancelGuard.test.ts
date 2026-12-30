@@ -59,6 +59,8 @@ test('day mentions: weekday, «4 de marzo», «el 4», hoy / mañana / pasado ma
 test('asked to cancel: a question about cancelling that points at THAT appointment', () => {
   const q = '¿Confirmas que cancelo tu cita del miércoles 4 de marzo a las 10:00 a. m.?';
   assert.equal(askedToCancel(q, WED10, [WED10, FRI10], TODAY), true);
+  assert.equal(askedToCancel('¿Confirmas la cancelación de tu cita del miércoles 4 a las 10?', WED10, [WED10, FRI10], TODAY), true);
+  assert.equal(askedToCancel('¿Confirmas la cancelación de tu cita del miércoles 5 a las 10?', WED10, [WED10, FRI10], TODAY), 'other');
   assert.equal(askedToCancel(q, FRI10, [WED10, FRI10], TODAY), 'other', 'the question was about another appointment');
   // Same day, the hour decides.
   assert.equal(askedToCancel('¿Cancelo la del miércoles a las 3 pm?', WED15, [WED10, WED15], TODAY), true);
@@ -96,4 +98,55 @@ test('the refusal says nothing was cancelled and gives the question with day and
   assert.equal(b.error.code, 'confirmation_required');
   assert.match(b.error.message, /NO se canceló/);
   assert.equal(b.error.pregunta_sugerida, '¿Confirmas que cancelo tu cita de Corte del miércoles 4 de marzo a las 10:00 a. m.?');
+});
+
+// No customer data. The question, not the list above it, grants a single choice.
+test('relative days: cancel today, keep tomorrow, regardless of order or proposed target', () => {
+  const today = { day: TODAY, time: '16:00' };
+  const tomorrow = { day: '2020-03-03', time: '13:00' };
+  assert.equal(askedToCancel('¿Cancelo la de mañana a las 2 p. m.?', { ...tomorrow, time: '14:00' },
+    [today, { ...tomorrow, time: '14:00' }], TODAY), true);
+  const q = 'Hoy 4:00 p. m. y mañana 1:00 p. m. ¿Quieres que cancele la de hoy y deje la de mañana?';
+  for (const active of [[today, tomorrow], [tomorrow, today]]) {
+    assert.equal(askedToCancel(q, today, active, TODAY), true);
+    assert.equal(askedToCancel(q, tomorrow, active, TODAY), 'other');
+  }
+  assert.equal(askedToCancel(q, today, [today], TODAY), 'other');
+  assert.equal(askedToCancel(q, today, [], TODAY), 'other');
+});
+
+test('neither a list nor an unrelated or contradictory question gives consent', () => {
+  for (const q of [
+    '10:00 y 15:00. ¿Cuál quieres cancelar?',
+    '¿Cancelo las dos citas de las 10:00?',
+    '¿Cancelo la de las 10:00 o la de las 15:00?',
+    '¿Cancelo la de las 10:00 y dejo la de las 10:00?',
+    '¿Cancelo la de las 10:00? ¿O prefieres moverla?',
+    '¿Cancelo la de las 10:00? Espera, es otra.',
+    '¿No quieres cancelar la de las 10:00?',
+    '¿Confirmas que no cancelo la de las 10:00?',
+    'Podemos cancelar la de las 10:00. ¿Prefieres la de las 15:00?',
+    '¿Cancelo la cita del viernes a las 10:00?',
+    '¿Cancelo la del miércoles 4 de abril a las 10:00?',
+    '¿Cancelo la de las 10:00 y la de las 3?',
+    '¿Cancelo la de las 10:00 o la de las 11?',
+    '¿Cancelo la del 04/03 a las 10:00?',
+  ]) assert.notEqual(askedToCancel(q, WED10, [WED10, WED15], TODAY), true, q);
+  assert.notEqual(askedToCancel('¿Cancelo la del viernes a las 10:00?', WED10, [WED10], TODAY), true);
+  assert.notEqual(askedToCancel('¿Cancelo la del miércoles a las 10:00?', WED10, [FRI10], TODAY), true);
+});
+
+test('a correction or a competing instruction vetoes consent across the entire burst', () => {
+  for (const s of ['Sí, pero la otra', 'Sí, la de las 3', 'Sí, no', 'Sí, reprograma', 'Sí, cámbiala',
+    'Sí\nMejor muévela', 'Sí, si hay cupo', 'Sí?', 'Sí 👎', 'No, por favor', 'La primera por favor']) {
+    assert.equal(isYes(s), false, s);
+  }
+  for (const s of ['Sí, confirmo que la canceles.', 'De una', 'Sí, gracias', 'Sí, no puedo asistir']) {
+    assert.equal(isYes(s), true, s);
+  }
+});
+
+test('the follow-up includes the verified day, time and professional', () => {
+  const body = confirmationRequiredBody({ date_label: 'miércoles', start_label: '10:00 a. m.', staff_name: 'Ana' });
+  assert.match((body.error as { pregunta_sugerida: string }).pregunta_sugerida, /miércoles a las 10:00 a. m. con Ana/);
 });

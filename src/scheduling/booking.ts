@@ -854,6 +854,8 @@ const OUTBOUND_FOR: Record<Exclude<AppointmentStatus, 'scheduled'>, 'appointment
 };
 
 export interface TransitionInput {
+  /** Engine cancellation only. Consent cannot follow a booking that changed after the question. */
+  unchangedSince?: Date;
   tenantId: string;
   appointmentId: string;
   actorType: ActorType;
@@ -902,6 +904,7 @@ export async function transitionStatus(
       const current = await getAppointmentForUpdate(client, input.tenantId, input.appointmentId);
       if (!current) return { kind: 'not_found' as const };
       if (current.client_id !== input.scopeClientId) return { kind: 'not_found' as const };
+      if (input.unchangedSince && current.updated_at > input.unchangedSince) return { kind: 'not_found' as const };
       // Transactional module gate (after scope): a disabled client can't be
       // mutated, even by a concurrent disable — no status/version/event change.
       if (!(await isSchedulingEnabledForUpdate(client, input.tenantId, current.client_id))) {

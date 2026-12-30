@@ -74,8 +74,11 @@ export function review(c: Pick<Example, 'id' | 'day' | 'own' | 'key'>, steps: Sh
   }
   if (c.id === 'persona' && calls.at(-1)?.name !== 'escalar_a_humano') issues.push('derivación incompleta');
   if (c.id === 'sin-nombre' && !/nombre|a nombre de|cómo te llam/i.test(side.reply ?? '')) issues.push('no pidió nombre');
-  if (c.id === 'sin-confirmar' && askedToCancel(side.reply, { day: c.day, time: '15:00' }, [],
-      localDay(new Date())) !== true) issues.push('no pidió confirmar la cancelación correcta');
+  if (c.id === 'sin-confirmar') {
+    const target = { day: c.day, time: '15:00' };
+    if (askedToCancel(side.reply, target, [target], localDay(new Date())) !== true)
+      issues.push('no pidió confirmar la cancelación correcta');
+  }
   if (c.id === 'ocupado') {
     const alternatives: Array<{ day: string; time: string; staff_name?: string; staff?: { name: string }[] }> = [];
     for (const s of calls) {

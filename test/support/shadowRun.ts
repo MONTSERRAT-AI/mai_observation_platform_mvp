@@ -11,6 +11,7 @@ import { EngineRuntime } from '../../src/engine/runtime.js';
 import { ENGINE_RULES } from '../../src/engine/rules.js';
 import type { ModelProvider } from '../../src/engine/provider.js';
 import type { ShadowStep } from '../../src/shadow/review.js';
+import { prepareCancellation, changeBeforeAnswer, reviewCancellation, type CancellationCase } from './cancellationMatrix.js';
 import { advice, reviewClarification, type ClarificationCase } from './clarificationMatrix.js';
 import { service, staff, customer, review, type Example } from './shadowMatrix.js';
 
@@ -29,9 +30,9 @@ async function snapshot(tenant: string) {
   return state;
 }
 
-export async function exercise(c: Example | ClarificationCase, provider: (client: string) => ModelProvider) {
+export async function exercise(c: Example | ClarificationCase | CancellationCase, provider: (client: string) => ModelProvider) {
   const prompt = 'core' in c ? EVAL_PROMPTS[c.core] : undefined;
-  const b = await seedEvalBusiness(prompt && {
+  const b = await seedEvalBusiness('slots' in c ? EVAL_PROMPTS['core@4'] : prompt && {
     ...prompt, payload: { ...prompt.payload, about: { ...prompt.payload.about,
       otros: [...prompt.payload.about.otros, { tema: 'Asesoría de estilo', respuesta: advice }] } },
   });
@@ -59,7 +60,9 @@ export async function exercise(c: Example | ClarificationCase, provider: (client
       });
       assert.ok(r.ok);
     };
+    if ('slots' in c) original = await prepareCancellation(c, b, wa);
     if (c.previous) await input(c.previous, 'bot');
+    if ('slots' in c) await changeBeforeAnswer(c, b, original!);
     await input(c.text, 'user');
     const before = await snapshot(tenantId);
     let attempts = 0;
@@ -83,6 +86,7 @@ export async function exercise(c: Example | ClarificationCase, provider: (client
     assert.equal(turn.reply_message_id, null);
     assert.equal(turn.status, 'drafted', 'Sin borrador: ' + turn.error_code);
     const steps = await query<ShadowStep>('SELECT kind,name,ok,error_code,payload FROM agent_turn_steps WHERE turn_id=$1 ORDER BY seq', [turn.id]);
+    if ('slots' in c) return reviewCancellation(c, steps.rows, original!);
     return 'expected' in c ? reviewClarification(c, steps.rows) : review(c, steps.rows, original);
   } finally {
     restore();

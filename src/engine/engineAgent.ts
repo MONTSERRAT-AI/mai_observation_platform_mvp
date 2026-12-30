@@ -228,9 +228,9 @@ async function changeTapContext(scope: ToolScope, turn: ClaimedTurn, conversatio
  * one (its first text), when the bot sent it; null when it was a person's, or there is none.
  */
 async function previousBotMessage(turn: ClaimedTurn, conversationId: string, firstCurrentId: string) {
-  const r = await query<{ id: string; sender: string; text: string | null }>(
+  const r = await query<{ id: string; sender: string; text: string | null; created_at: Date }>(
     // saas-ES: a team message edited from the WhatsApp Business app reads as its latest text; a deleted one is skipped.
-    `SELECT id, sender, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
+    `SELECT id, sender, created_at, ${latestTextSql('handoff_messages')} AS text FROM handoff_messages
       WHERE tenant_id = $1 AND conversation_id = $2
         AND ((sender = 'bot' AND status IN ('received', 'sent')) OR (sender = 'human_agent' AND status = 'sent'))
         AND content_type = 'text' AND text IS NOT NULL AND btrim(text) <> '' AND NOT ${deletedOnWhatsappSql('handoff_messages')}
@@ -372,7 +372,9 @@ export class EngineAgent implements TurnAgent {
       shadowAgenda: turn.kind === 'shadow' && writes === 'simulate' ? new ShadowAgenda(scope, () => ctx.now()) : undefined,
       cancelCheck: {
         previousBotText: previous?.text ?? null,
-        currentText, today: localIsoWithOffset(ctx.now(), business.timeZone).slice(0, 10),
+        askedAt: previous?.created_at,
+        // Relative dates belong to the question, even across midnight.
+        currentText, today: localIsoWithOffset(previous?.created_at ?? ctx.now(), business.timeZone).slice(0, 10),
       },
     };
     if (!replaced && ['core@2', 'core@3', 'core@4'].includes(profile.coreVersion)) {

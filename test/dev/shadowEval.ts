@@ -2,6 +2,7 @@
 // node --import tsx test/dev/shadowEval.ts --run
 // Add --clarify to run only the core@3 clarification cases. Review drafts manually as well.
 // Use --neutral instead for core@4 (eleven comparison cases and three new ones).
+// Use --cancel to evaluate the fourteen cancellation scenarios with core@4. Read each draft too.
 // All suites require the same explicit staging opt-in and budget. Never part of CI.
 import { assertStaging, assertEvalTarget, evalDatabaseUrl, evalApiKey, EVAL_DATABASE } from '../../src/eval/guard.js';
 import { resolveDay } from '../../src/eval/dates.js';
@@ -28,10 +29,12 @@ async function main() {
     const day = resolveDay('proximo_habil', new Date());
     const neutral = process.argv.includes('--neutral');
     const clarify = process.argv.includes('--clarify');
-    if (neutral && clarify) throw new Error('Elige una sola evaluación');
-    const cases = neutral || clarify
-      ? (await import('../support/clarificationMatrix.js')).clarificationCases(day, neutral ? 'core@4' : 'core@3')
-      : matrix(day);
+    const cancel = process.argv.includes('--cancel');
+    if ([neutral, clarify, cancel].filter(Boolean).length > 1) throw new Error('Elige una sola evaluación');
+    const cases = cancel ? (await import('../support/cancellationMatrix.js')).cancellationCases(day)
+      : neutral || clarify
+        ? (await import('../support/clarificationMatrix.js')).clarificationCases(day, neutral ? 'core@4' : 'core@3')
+        : matrix(day);
     let failed = 0;
     for (const c of cases) {
       const result = await exercise(c, clientId => new OpenAIResponsesProvider({

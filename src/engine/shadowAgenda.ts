@@ -92,7 +92,7 @@ export class ShadowAgenda {
     return this.place(site.id, start.value, staff.value, service.value, catalog.name, name, null);
   }
 
-  async change(action: 'cancel' | 'move', args: Args, listed: ToolOutcome): Promise<ToolOutcome> {
+  async change(action: 'cancel' | 'move', args: Args, listed: ToolOutcome, askedAt?: Date): Promise<ToolOutcome> {
     if (!listed.ok) return listed;
     const cancel = action === 'cancel';
     const day = field(args, cancel ? 'dia' : 'dia_actual');
@@ -111,6 +111,7 @@ export class ShadowAgenda {
     if (localDay(a.start_at, tz) !== day || localClock24(a.start_at, tz) !== time) return missing();
     const name = match.contact?.name ?? null;
     if (cancel) {
+      if (askedAt && a.updated_at > askedAt) return missing();
       return this.remember({ ...a, status: 'cancelled', version: a.version + 1, updated_at: this.now() }, tz, name);
     }
     const start = resolveStartParam(null, field(args, 'nuevo_dia'), field(args, 'nueva_hora'), tz);
