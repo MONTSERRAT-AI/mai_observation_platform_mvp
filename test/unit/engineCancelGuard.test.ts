@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { askedToCancel, cancelGuard, confirmationRequiredBody, isYes, mentionsDay, mentionsTime, normalizeForGuard } from '../../src/engine/cancelGuard.js';
+import { cancellationRequest, chooseCancellation, requestedTarget, askedToCancel, cancelGuard, confirmationRequiredBody, isYes, mentionsDay, mentionsTime, normalizeForGuard } from '../../src/engine/cancelGuard.js';
 
 /**
  * saas-3.6 — the cancel rule's pure parts (src/engine/cancelGuard.ts). Dates are in a PAST year on
@@ -166,4 +166,38 @@ test('a reformulation can authorize just the named booking, never a different pr
   assert.equal(isYes('Sí\nSí'), true);
   assert.equal(isYes('Sí\nNo, espera'), false);
   assert.equal(isYes('por favor'), false);
+});
+
+test('a clear instruction or an answer to a pending choice selects only its own appointment', () => {
+  const pending = 'Quiero cancelar una de mis citas';
+  const list = [WED10, WED15].map(s => ({ ...s, staff_name: 'Ana', service_name: 'Corte' }));
+  const [ten, three] = list;
+  for (const text of ['La de las 3', 'La de las tres', '3', '15:00', '3 p. m.', 'La de las 3 de la tarde, porfa']) {
+    assert.equal(cancellationRequest(text, null), null);
+    assert.equal(cancellationRequest(text, '¿Cuál quieres reservar?', pending), null);
+    assert.equal(cancellationRequest(text, chooseCancellation, 'Quiero agendar'), null);
+    const request = cancellationRequest(text, chooseCancellation, pending)!;
+    assert.equal(requestedTarget(request, list, TODAY), three, text);
+    const input = { request, active: list, previousBotText: chooseCancellation, today: TODAY, currentText: text };
+    assert.ok(cancelGuard({ ...input, target: three }).ok);
+    assert.ok(!cancelGuard({ ...input, target: ten }).ok);
+  }
+  const direct = (s: string) => requestedTarget(cancellationRequest(s, null)!, list, TODAY);
+  assert.equal(direct('Cancélame el corte del miércoles a las 3 pm con Ana'), three);
+  assert.equal(direct('Cancela mi cita del miércoles a las 10'), ten);
+  assert.equal(direct('Quiero cancelar mi cita'), 'ambiguous');
+  assert.equal(direct('Cancela mi cita de las 3 con Beto'), 'ambiguous');
+  assert.equal(direct('Cancela mi cita de las 3 am'), 'absent');
+  assert.equal(direct('Cancela mi cita de las 25:00'), 'ambiguous');
+  assert.equal(direct('Cancela mi cita de las 10 y las 3'), 'ambiguous');
+  assert.equal(requestedTarget({ clause: 'las 10', within: 'el viernes' }, [...list, FRI10], TODAY), FRI10);
+});
+
+test('a correction, question, quote or refusal is never a choice or direct authorization', () => {
+  for (const text of ['¿Puedo cancelar mi cita?', '¿Cuánto cuesta cancelar?', 'Cancelar mi cita tiene costo?',
+    'No canceles mi cita', 'Quiero cancelar mi cita\nNo, espera', 'Cancelé mi cita', 'Cancela el recordatorio de las 3',
+    'La de las 3 pero mejor cámbiala', 'La de las 3 si puedes moverla', 'La de las 3 o las 11', 'La de las 3?',
+    '«Cancela mi cita»', 'Sí', 'No', 'Quiero cancelar mi cita si hay otra hora', 'Cancela mi cita ❌']) {
+    assert.equal(cancellationRequest(text, chooseCancellation, 'Quiero cancelar una cita'), null, text);
+  }
 });

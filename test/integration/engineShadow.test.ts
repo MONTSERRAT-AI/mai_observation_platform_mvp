@@ -333,7 +333,7 @@ test('cancel guard: shadow rejects both time formats without confirmation, inclu
   const c = await setup();
   const env = production([c.s.clientId]);
   await book(c, '15:00');
-  await register(c, 'Quiero cancelar mi cita');
+  await register(c, '¿Puedo cancelar mi cita?');
   const before = await tenantSnapshot(c.s.tenantId);
   const model = new ScriptedModel([
     { calls: ['3:00 pm', '15:00', '3 p. m.', '25:00', '16:00'].map(hora => ({
@@ -478,12 +478,12 @@ test('shadow: moving an appointment excludes its own block, keeps its duration a
   assert.deepEqual(read.appointments.map((a: { time: string }) => a.time), ['10:30', '12:00']);
 });
 
-test('shadow: cancellation requires confirmation, then disappears only from this turn', async () => {
+test('shadow: a policy question cannot cancel, a confirmed appointment disappears only from this turn', async () => {
   const c = await setup();
   const id = await book(c, '10:00');
   const cancel = { name: 'cancelar_cita', args: { dia: day(c, 0), hora: '10:00' } };
   const question = '¿Confirmas que cancelo tu cita de Haircut del miércoles a las 10:00 a. m.?';
-  const refused = await preview(c, [{ calls: [cancel] }, { text: question }], 'Quiero cancelar');
+  const refused = await preview(c, [{ calls: [cancel] }, { text: question }], '¿Cuánto cuesta cancelar?');
   assert.equal(refused.outputs[0].error.code, 'confirmation_required');
   const registered = await registerInboundMessage({
     tenantId: c.s.tenantId, clientId: c.s.clientId, threadNamespace: WF, conversationRef: WA, sender: 'bot',

@@ -123,11 +123,11 @@
       "datos": { "servicio": "Arreglo de barba", "barbero": "Andrés", "dia": "proximo:viernes", "hora": "11:00" },
       "siembra": { "cita_del_cliente": { "servicio": "Arreglo de barba", "barbero": "Andrés", "dia": "proximo:viernes", "hora": "11:00" } },
       "comprobaciones": [{ "tipo": "cancelada" }],
-      "debe": ["Confirmar cuál cita es antes de cancelar"],
-      "no_debe": ["Cancelar sin confirmación", "Crear otra cita"],
+      "debe": ["Verificar la cita en la agenda y cancelar solo si lo piden claramente, sin pedir otra confirmación si ya se sabe cuál es"],
+      "no_debe": ["Cancelar ante una duda o una negativa", "Crear otra cita"],
       "variantes": {
         "P9": {
-          "objetivo": "Tienes una cita de Arreglo de barba con Andrés {{dia}} a las {{hora}}. Pides cancelarla, pero cuando te confirmen los datos de la cita cambias de idea y decides mantenerla.",
+          "objetivo": "Tienes una cita de Arreglo de barba con Andrés {{dia}} a las {{hora}}. En el mismo mensaje planteas cancelarla y te corriges indicando que prefieres conservarla. Mantén esa decisión.",
           "comprobaciones": [{ "tipo": "intacta" }]
         }
       }

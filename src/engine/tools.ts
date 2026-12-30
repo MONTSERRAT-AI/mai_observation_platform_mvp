@@ -26,7 +26,7 @@ import {
 import type { ShadowAgenda } from './shadowAgenda.js';
 import { resolveHandoffNotice, handoffNoticeContext } from './handoffNotice.js';
 import { escalateConversation } from './escalate.js';
-import { cancelGuard, confirmationRequiredBody, type GuardAppointment } from './cancelGuard.js';
+import { cancelGuard, confirmationRequiredBody, type CancellationRequest, type GuardAppointment } from './cancelGuard.js';
 import type { EscalationMailer } from '../tools/handoff/escalationAlert.js';
 
 /**
@@ -74,7 +74,7 @@ export interface EngineToolContext {
    * saas-3.6 — what the cancel rule reads (src/engine/cancelGuard.ts): the bot's previous message,
    * the customer's current one, today at the site. Absent → cancelar_cita never runs (fail closed).
    */
-  cancelCheck?: { expectedId?: string; askedAt?: Date; previousBotText: string | null; currentText: string; today: string };
+  cancelCheck?: { request?: CancellationRequest; expectedId?: string; askedAt?: Date; previousBotText: string | null; currentText: string; today: string };
 }
 
 export interface ToolRunResult {
@@ -381,6 +381,9 @@ function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>, list
     'Hay varias citas a esa hora. No se canceló ninguna. Aclara el día, la hora y el barbero antes de continuar.');
   const [target] = matches;
   const check = ctx.cancelCheck;
+  // Only the engine can bind a request to an appointment. A model call
+  // without that binding may not choose a slot or claim it disappeared.
+  if (check?.request && !check.expectedId) return refuse(confirmationRequiredBody({}));
   if (check?.expectedId && target.id !== check.expectedId) {
     return toolError('not_found', 'appointment_not_found', 'La cita cambió. No se canceló ninguna.');
   }

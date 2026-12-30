@@ -17,16 +17,15 @@ for (const c of matrix(day)) test('shadow evaluation: ' + c.key, async () => {
   const appointment = { servicio: service, dia: day, hora: '15:00', barbero: staff, nombre_cliente: customer };
   if (['reserva', 'consulta', 'ocupado'].includes(c.id)) plan.push(['agendar_cita', appointment]);
   if (c.id === 'consulta') plan.push(['ver_mis_citas', {}]);
-  if (c.own && c.id !== 'cambio' && c.id !== 'confirmada') plan.push(['cancelar_cita', { dia: day, hora: '3:00 pm' }]);
   if (c.id === 'cambio') plan.push(['reprogramar_cita', { dia_actual: day, hora_actual: '15:00', nuevo_dia: day, nueva_hora: '16:30' }]);
   if (c.id === 'persona') plan.push(['escalar_a_humano', { reason_code: 'persona_solicitada' }]);
   const model: ModelProvider = {
     id: 'openai', model: ENGINE_MODEL.model,
     async respond() {
-      assert.notEqual(c.id, 'confirmada', 'una cancelación confirmada debe omitir el modelo');
+      assert.ok(c.id !== 'confirmada' && c.id !== 'sin-confirmar', 'una cancelación confirmada debe omitir el modelo');
       const step = plan.shift();
       const calls = step ? [{ callId: 'call_' + plan.length, name: step[0], arguments: JSON.stringify(step[1]) }] : [];
-      const text = c.id === 'sin-nombre' ? '¿Me dices tu nombre?' : c.id === 'sin-confirmar' ? '¿Confirmas que la cancelo?' :
+      const text = c.id === 'sin-nombre' ? '¿Me dices tu nombre?' :
         c.id === 'ocupado' ? '¿Te sirve a las 4:00 p. m.?' : 'Listo.';
       return { text: step ? null : text, toolCalls: calls,
         items: calls.map(t => ({ type: 'function_call', call_id: t.callId, name: t.name, arguments: t.arguments })),
