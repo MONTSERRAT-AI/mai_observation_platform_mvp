@@ -1,6 +1,7 @@
 import { CORE_V1, type CoreDefinition } from './core/v1.js';
 import { CORE_V2 } from './core/v2.js';
 import { CORE_V3 } from './core/v3.js';
+import { CORE_V4 } from './core/v4.js';
 import { BARBERIA_V1, BARBERIA_V2, type VerticalPack } from './packs/barberia.js';
 import type { Vertical } from './schema.js';
 
@@ -11,7 +12,7 @@ import type { Vertical } from './schema.js';
  * here, is never edited or removed while a published configuration may point to it.
  */
 
-export const CORES: Readonly<Record<string, CoreDefinition>> = Object.freeze({ 'core@1': CORE_V1, 'core@2': CORE_V2, 'core@3': CORE_V3 });
+export const CORES: Readonly<Record<string, CoreDefinition>> = Object.freeze({ 'core@1': CORE_V1, 'core@2': CORE_V2, 'core@3': CORE_V3, 'core@4': CORE_V4 });
 export const PACKS: Readonly<Record<string, VerticalPack>> = Object.freeze({ 'barberia@1': BARBERIA_V1, 'barberia@2': BARBERIA_V2 });
 
 /**

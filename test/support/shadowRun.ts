@@ -30,12 +30,11 @@ async function snapshot(tenant: string) {
 }
 
 export async function exercise(c: Example | ClarificationCase, provider: (client: string) => ModelProvider) {
-  const prompt = EVAL_PROMPTS['core@3'];
-  const { payload } = prompt;
-  const b = await seedEvalBusiness('expected' in c ? {
-    ...prompt, payload: { ...payload, about: { ...payload.about,
-      otros: [...payload.about.otros, { tema: 'Asesoría de estilo', respuesta: advice }] } },
-  } : undefined);
+  const prompt = 'core' in c ? EVAL_PROMPTS[c.core] : undefined;
+  const b = await seedEvalBusiness(prompt && {
+    ...prompt, payload: { ...prompt.payload, about: { ...prompt.payload.about,
+      otros: [...prompt.payload.about.otros, { tema: 'Asesoría de estilo', respuesta: advice }] } },
+  });
   const { tenantId, clientId } = b;
   const restore = allowEngineClient(clientId);
   try {

@@ -731,8 +731,8 @@ async function lateScenario(time = '10:00', grace: number | null = 10, core = 'c
   return { c, id, start, run, state };
 }
 
-test('core@3 preserves the late arrival policy before consulting the model', async () => {
-  const { run, start } = await lateScenario('10:00', 10, 'core@3');
+for (const core of ['core@3', 'core@4']) test(core + ' preserves the late arrival policy before consulting the model', async () => {
+  const { run, start } = await lateScenario('10:00', 10, core);
   const first = await run('Me demoro un poco, ¿todavía puedo ir?', 3);
   assert.deepEqual(first.offer.starts, [start + 30*60_000, start + 60*60_000]);
 });
