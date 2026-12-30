@@ -385,3 +385,15 @@ test('staging: only an allowed phone id and a test recipient — otherwise a def
   assert.equal(g.metaCalls.length, 1, 'the test phone through the allowed number: sent');
   assert.equal((await deliveries(t.trigger))[0].status, 'succeeded');
 });
+
+test('pending shared entry: a reminder uses the existing destination exactly once', async () => {
+  const c = await fixture();
+  await query("UPDATE inbox_channel_accounts SET state='verification_pending', send_verified_at=now(), webhook_verified_at=NULL WHERE id=$1", [c.accountId]);
+  await customer(c, { phone: '+573000001106', channelUserId: '573000001106' }, mins(46));
+  await runSchedulerOnce({ tenantId: c.s.tenantId });
+  const f = fakes(() => SENT('wamid.should-not-send'));
+  await runDispatchOnce(f.deps, { tenantId: c.s.tenantId });
+  assert.equal(f.metaCalls.length, 0);
+  assert.equal(f.webhookCalls.length, 1);
+  assert.equal((await deliveries(c.trigger))[0].status, 'succeeded');
+});

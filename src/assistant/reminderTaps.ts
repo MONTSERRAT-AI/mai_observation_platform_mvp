@@ -197,13 +197,14 @@ export async function linkReminderTap(tenantId: string, conversationId: string, 
  * engine not to answer. Never throws (a failure is logged; the caller then treats the text as a
  * normal one — the same as before this check existed).
  *
- * Called only after linkReminderTap found no deferred tap, and only while the bridge is active.
+ * Also covers a workflow confirmation during the move. A native button must match the exact appointment.
  */
 export async function claimN8nAnsweredTap(
   tenantId: string,
   clientId: string,
   conversationId: string,
   messageId: string,
+  appointmentId?: string,
 ): Promise<LinkedReminderTap | null> {
   try {
     const r = await query<{ id: string; appointment_id: string }>(
@@ -219,6 +220,7 @@ export async function claimN8nAnsweredTap(
                WHERE e.event_type = 'appointment_confirmed'
                  AND e.actor_type = $6
                  AND e.detail->>'reason' = $7
+                 AND ($8::uuid IS NULL OR a.id = $8)
                  AND NOT EXISTS (
                    SELECT 1 FROM assistant_reminder_taps t
                     WHERE t.tenant_id = $1 AND t.appointment_id = a.id
@@ -230,7 +232,7 @@ export async function claimN8nAnsweredTap(
        SELECT $1, cand.client_id, 'confirm', 'n8n_bridge', 'answered_by_n8n', c.n8n_workflow_id, cand.appointment_id, cand.contact_id, cand.source_conversation_id, $4, now()
          FROM cand, conv c
        RETURNING id, appointment_id`,
-      [tenantId, conversationId, clientId, messageId, TAP_LINK_WINDOW_MINUTES, LEGACY_BOT_VALUE, REMINDER_CONFIRM_REASON]);
+      [tenantId, conversationId, clientId, messageId, TAP_LINK_WINDOW_MINUTES, LEGACY_BOT_VALUE, REMINDER_CONFIRM_REASON, appointmentId ?? null]);
     const row = r.rows[0];
     if (!row) return null;
     counters.answeredByN8n += 1;

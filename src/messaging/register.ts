@@ -15,7 +15,7 @@ import { withTransaction } from '../db/client.js';
 import type { PoolClient } from 'pg';
 import { associateChannelConversation } from '../db/repositories/inboxChannels.js';
 import { stampConversationOwner } from '../conversations/owner.js';
-import { afterInboundRegistered, assistantRoutingFor, type AssistantRouting, type EngineHookResult } from '../assistant/bridge.js';
+import { afterInboundRegistered, assistantRoutingFor, registrationMetadata, type AssistantRouting, type EngineHookResult } from '../assistant/bridge.js';
 import type { NativeReminderTap } from '../assistant/reminderTaps.js';
 
 /**
@@ -114,6 +114,8 @@ export interface RegisterInboundMessageInput {
    * fatal — the message is registered all the same.
    */
   channelLink?: { accountId: string; recipientAddress: string };
+  /** Trusted signed ingress only. Runs in the message transaction, including for a retry. */
+  onStored?: (tx: PoolClient) => Promise<void>;
   /** saas-B: a native reminder button tap (src/assistant/reminderTaps.ts parseNativeReminderTap). */
   reminderTap?: NativeReminderTap | null;
 }
@@ -201,6 +203,8 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
   const { tenantId, clientId } = input;
   let conv = await getOrCreateConversation(tenantId, input.threadNamespace, input.conversationRef);
   if (input.channelLink) conv = await linkChannelConversation(input, conv, input.channelLink);
+  const metadata = await registrationMetadata(input);
+  const waiting = metadata?.mai_waiting_for_entry === true;
   const { message, deduped } = await insertMessage({
     tenantId,
     conversationId: conv.id,
@@ -211,7 +215,8 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
     externalMessageId: input.externalMessageId,
     status: 'received',
     occurredAt: input.occurredAt,
-    metadata: input.metadata,
+    metadata,
+    ...(input.onStored ? { onStored: input.onStored } : {}),
   });
 
   const effects: RegistrationEffects = {
@@ -224,7 +229,7 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
   if (deduped) {
     duplicateCount += 1;
     effects.crmSkipped = 'duplicate';
-    return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped) };
+    return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped, waiting) };
   }
 
   // D-2: a real person who writes must exist in the CRM. Only for an inbound USER message, and only
@@ -243,14 +248,17 @@ export async function registerInboundMessage(input: RegisterInboundMessageInput)
     await runCrmEffects(input, conv, message.id, referral, hasIdentities, effects);
   }
 
-  return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped) };
+  return { ok: true, conversation: conv, message, deduped, effects, assistant: await whoAnswers(input, conv, message.id, deduped, waiting) };
 }
 
 /** saas-2.6 — the owner's switch (never throws) and the engine hook (saas-3.4a: queues the engine's turn when the client is on mai). */
-async function whoAnswers(input: RegisterInboundMessageInput, conv: ConversationRow, messageId: string, deduped: boolean) {
-  const routing = await assistantRoutingFor(input.tenantId, input.threadNamespace, input.conversationRef);
+async function whoAnswers(input: RegisterInboundMessageInput, conv: ConversationRow, messageId: string, deduped: boolean, waiting: boolean) {
+  const routing = await assistantRoutingFor(input.tenantId, input.threadNamespace, input.conversationRef, {
+    waiting,
+    duplicateUser: deduped && input.sender === 'user',
+  });
   const engine = await afterInboundRegistered({
-    tenantId: input.tenantId, conversationId: conv.id, messageId, sender: input.sender, contentType: input.contentType, deduped, routing,
+    tenantId: input.tenantId, conversationId: conv.id, messageId, sender: input.sender, contentType: input.contentType, deduped, routing, waiting,
     ...(input.reminderTap ? { reminderTap: input.reminderTap } : {}),
   });
   return { routing, engine };
