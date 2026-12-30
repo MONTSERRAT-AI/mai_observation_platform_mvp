@@ -232,6 +232,8 @@ export interface InsertMessageInput {
   failureDetail?: string | null;
   occurredAt: Date;
   metadata?: unknown;
+  /** A signed delivery can prove the channel even when its message was already stored by n8n. */
+  onStored?: (tx: PoolClient) => Promise<void>;
 }
 
 /**
@@ -283,6 +285,7 @@ export async function insertMessage(
       ],
     );
 
+    if (input.onStored) await input.onStored(tx);
     if (inserted.rows[0]) {
       // GREATEST ignores NULLs, so the first message sets last_message_at and later
       // (possibly out-of-order) ones only advance it. last_user_message_at advances the

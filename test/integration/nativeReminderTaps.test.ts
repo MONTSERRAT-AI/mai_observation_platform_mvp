@@ -258,3 +258,125 @@ test('«Reprogramar» as plain text (how n8n registers the tap): the label comes
   model = await runTurns(x, fakeGraph(metaOk), new ScriptedModel(['¿Para qué día te queda mejor?']));
   assert.match(JSON.parse(String(model.requests[0].input[0].content)).mensaje_actual.text, /^El cliente tocó "Reprogramar" en el recordatorio de su cita de Haircut con Ana/);
 });
+
+
+// Shared workflow and native entry, with the real database, routes and engine. Only external sends are faked.
+async function waitingEntry() {
+  const x = await setup();
+  await query(`UPDATE inbox_channel_accounts SET thread_namespace=$2, state='verification_pending',
+    last_verified_at=now()-interval '1 minute', send_verified_at=now(), webhook_verified_at=NULL
+    WHERE id=$1`, [x.accountId, WF]);
+  return x;
+}
+
+async function relayMessage(x: Ctx, id: string) {
+  const { POST } = await import('../../web/app/api/handoff/v1/messages/route.js');
+  const r = await POST(new Request('https://mai.example.test/api/handoff/v1/messages', {
+    method: 'POST', headers: { authorization: `Bearer ${x.c.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ workflow_ref: WF, conversation_ref: WA, sender: 'user', text: 'Hola', external_message_id: id }),
+  }));
+  assert.ok([200, 201].includes(r.status), String(r.status));
+  return (await r.json()).conversation.mode;
+}
+
+const connectionState = async (x: Ctx) =>
+  (await query<{ state: string }>('SELECT state FROM inbox_channel_accounts WHERE id=$1', [x.accountId])).rows[0].state;
+
+test('first signed text after a workflow message: one reply on the existing thread with a verified connection', async () => {
+  const x = await waitingEntry();
+  const before = 'wamid.prior-' + randomUUID();
+  assert.equal(await relayMessage(x, before), 'bot');
+  assert.equal(await lastTurn(x), undefined);
+  const direct = await deliver(x, { type: 'text', text: { body: 'Hola' } });
+  assert.equal(await connectionState(x), 'connected');
+  assert.equal((await messageOf(x, before)).conversation_id, (await messageOf(x, direct)).conversation_id);
+  const graph = fakeGraph(metaOk);
+  await runTurns(x, graph, new ScriptedModel(['Hola, ¿en qué te ayudo?']));
+  assert.equal(graph.sends.length, 1);
+  assert.equal((await lastTurn(x)).status, 'sent');
+});
+
+for (const order of ['workflow first', 'direct first', 'simultaneous'] as const) {
+  test(`first signed delivery shared by both paths (${order}): one owner and at most one send`, async () => {
+    const x = await waitingEntry();
+    const id = 'wamid.shared-' + randomUUID();
+    const direct = () => deliver(x, { id, type: 'text', text: { body: 'Hola' } });
+    let mode: string;
+    if (order === 'workflow first') {
+      mode = await relayMessage(x, id);
+      assert.equal(mode, 'bot');
+      await direct();
+    } else if (order === 'direct first') {
+      await direct();
+      mode = await relayMessage(x, id);
+      assert.equal(mode, 'human');
+    } else {
+      [mode] = await Promise.all([relayMessage(x, id), direct()]);
+    }
+    await direct();
+    assert.equal(await relayMessage(x, id), 'human', 'n8n must ignore a repeat');
+    assert.equal(await connectionState(x), 'connected');
+    const { assistantRoutingFor } = await import('../../src/assistant/bridge.js');
+    const recheck = await assistantRoutingFor(x.c.s.tenantId, WF, WA);
+    assert.equal(recheck.relay, mode !== 'bot', 'the original gate still owns the reply');
+    const graph = fakeGraph(metaOk);
+    await runTurns(x, graph, new ScriptedModel(['Hola, ¿en qué te ayudo?']));
+    assert.equal(Number(mode === 'bot') + graph.sends.length, 1);
+    assert.equal((await query("SELECT 1 FROM handoff_messages WHERE tenant_id=$1 AND sender='user'", [x.c.s.tenantId])).rowCount, 1);
+  });
+}
+
+test('a pending first button can confirm and send once after verification', async () => {
+  const x = await waitingEntry();
+  const appointmentId = await book(x);
+  await tap(x, `confirm:${appointmentId}`, 'Confirmar');
+  const graph = fakeGraph(metaOk);
+  await runTurns(x, graph);
+  assert.equal(await connectionState(x), 'connected');
+  assert.equal(graph.sends.length, 1);
+  assert.equal(await confirmEvents(appointmentId), 1);
+});
+
+test('a late old message does not prove the entry, nor does a fresh one without confirmed send', async () => {
+  const x = await waitingEntry();
+  await deliver(x, { type: 'text', text: { body: 'Hola' }, timestamp: String(Math.floor(Date.now()/1000) - 600) });
+  assert.equal(await connectionState(x), 'verification_pending');
+  await query('UPDATE inbox_channel_accounts SET send_verified_at=NULL WHERE id=$1', [x.accountId]);
+  await deliver(x, { type: 'text', text: { body: 'Hola' } });
+  assert.equal(await connectionState(x), 'verification_pending');
+  assert.equal(await lastTurn(x), undefined);
+});
+
+test('person takes the existing conversation before the first direct text: no automatic send', async () => {
+  const x = await waitingEntry();
+  const id = 'wamid.person-' + randomUUID();
+  await relayMessage(x, id);
+  const conv = (await messageOf(x, id)).conversation_id;
+  await escalateConversation({ tenantId: x.c.s.tenantId, clientId: x.c.s.clientId, conversationId: conv,
+    reasonCode: null, detail: null, source: 'workflow' }, { sendEmail: engineEscalationMailer });
+  assert.equal(await relayMessage(x, 'wamid.person2-' + randomUUID()), 'pending');
+  await deliver(x, { type: 'text', text: { body: 'Hola' } });
+  const graph = fakeGraph(metaOk);
+  await runTurns(x, graph);
+  assert.equal(await connectionState(x), 'connected');
+  assert.equal(graph.sends.length, 0);
+});
+
+test('a direct confirmation between the workflow confirmation and its push does not answer twice', async () => {
+  const x = await waitingEntry();
+  await relayMessage(x, 'wamid.start-' + randomUUID());
+  const appointmentId = await book(x);
+  const { confirmFromN8nTool } = await import('../../src/tools/scheduling/confirm.js');
+  const r = await confirmFromN8nTool({ tenantId: x.c.s.tenantId, clientId: x.c.s.clientId, workflowRef: WF },
+    { appointmentId, bodyText: '{"source":"reminder"}' });
+  assert.ok(r.ok && !r.accepted);
+  const id = await tap(x, `confirm:${appointmentId}`, 'Confirmar');
+  assert.equal(await relayMessage(x, id), 'human');
+  assert.equal(await connectionState(x), 'connected');
+  assert.equal(await confirmEvents(appointmentId), 1);
+  assert.equal(await lastTurn(x), undefined);
+  await deliver(x, { type: 'text', text: { body: 'Hola' } });
+  const graph = fakeGraph(metaOk);
+  await runTurns(x, graph, new ScriptedModel(['Hola, ¿en qué te ayudo?']));
+  assert.equal(graph.sends.length, 1, 'the next unrelated message gets its own answer');
+});

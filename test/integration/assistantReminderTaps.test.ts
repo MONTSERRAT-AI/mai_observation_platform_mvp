@@ -451,3 +451,22 @@ test('an n8n reminder confirmation older than the window, another customer, or a
   assert.deepEqual((await register(n, '573009990004', 'wamid.n8n.fs', 'Confirmo')).assistant.engine, { triggered: false, reason: 'not_on_mai' });
   assert.deepEqual(await taps(n), []);
 });
+
+test('pending shared connection keeps /confirm and the corresponding n8n response together', async () => {
+  const c = await setup();
+  const ref = '573000001105';
+  const b = await bookedCustomer(c, ref);
+  await putOnMai(c);
+  await query('UPDATE inbox_channel_accounts SET thread_namespace=$1 WHERE tenant_id=$2', [c.wfRef, c.tenantId]);
+  const r = await tapRun(c, ref, 'wamid.pending.confirm', b.appointmentId);
+  assert.equal(r.confirmOutput.statusCode, 200);
+  assert.equal(r.fixedTextSent, true);
+  assert.equal(await apptStatus(c, b.appointmentId), 'confirmed');
+  const recorded = await taps(c);
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].linked_message_id, r.registered.message_id);
+  assert.equal((await query('SELECT 1 FROM agent_turns WHERE tenant_id=$1', [c.tenantId])).rowCount, 0);
+  await query("UPDATE inbox_channel_accounts SET thread_namespace=NULL WHERE tenant_id=$1", [c.tenantId]);
+  const next = await register(c, ref, 'wamid.after.pending', 'Hola');
+  assert.equal(next.assistant.engine.triggered, true, 'the pending tap cannot consume the next text');
+});
