@@ -14,7 +14,7 @@ import { EngineAgent, FALLBACK_REPLY } from '../../src/engine/engineAgent.js';
 import { engineEscalationMailer, escalateConversation } from '../../src/engine/escalate.js';
 import { ModelCallError, type ModelProvider, type ModelRequest, type ModelResponse } from '../../src/engine/provider.js';
 import type { ReplySender, SendResult } from '../../src/engine/agent.js';
-import { createAppointmentTool } from '../../src/tools/index.js';
+import { cancelAppointmentTool, createAppointmentTool } from '../../src/tools/index.js';
 import { cleanupTenant, closeDb } from './fixtures.js';
 import { day, setupTools, WA, WF, type ToolCtx } from './toolsContractHarness.js';
 
@@ -630,6 +630,35 @@ test('saas-3.6 cancel refused when the question was about another appointment, o
   assert.equal(toolOutput(m2.requests[1])[0].motivo_rechazo, 'not_a_yes');
   assert.equal(await statusOf(eleven), 'scheduled');
 });
+
+for (const scenario of ['confirmed', 'other', 'redirect', 'replaced'] as const) {
+  test('multiple appointments in send mode: ' + scenario, async () => {
+    const c = await setup();
+    const ten = await book(c, '10:00');
+    const eleven = await book(c, '11:00');
+    await registerBot(c, 'El miércoles tienes 10:00 y 11:00. ¿Confirmas que cancelo la de las 10:00?');
+    let protectedId = ten;
+    if (scenario === 'replaced') {
+      const cancelled = await cancelAppointmentTool({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF },
+        { appointmentId: ten, body: {} });
+      assert.ok(cancelled.ok);
+      protectedId = await book(c, '10:00');
+      assert.notEqual(protectedId, ten);
+    }
+    const model = new ScriptedModel([
+      { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, scenario === 'other' ? '11:00' : '10:00') }] },
+      { text: scenario === 'confirmed' ? 'Cancelada.' : '¿Cuál deseas cancelar?' },
+    ]);
+    await register(c, scenario === 'redirect' ? 'Sí, pero la otra' : 'Sí');
+    const clock = new ManualClock(Date.now());
+    await runDue(runtime(c, clock, model, recordingSender()), clock);
+    const [result] = toolOutput(model.requests[1]);
+    if (scenario === 'confirmed') assert.equal(result.appointment.id, ten);
+    else assert.ok(result.error);
+    assert.equal(await statusOf(protectedId), scenario === 'confirmed' ? 'cancelled' : 'scheduled');
+    assert.equal(await statusOf(eleven), 'scheduled');
+  });
+}
 
 // Same local start, different spellings from the model. Exercise the actual write
 // path with PostgreSQL and a recording sender, including the agenda's 12-hour inputs.

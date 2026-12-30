@@ -57,11 +57,14 @@ const addDays = (day: string, n: number): string => {
 
 // An explicit clock overrides the fuzzy spoken forms, even for a single active
 // appointment. A different or invalid time must never count as an unspecified one.
-function explicitTimes(text: string): Array<string | null> {
-  const normalized = text.replace(/\b(\d{1,2}(?::\d{2})?) de la (manana|tarde|noche)\b/g,
+const CLOCK = /\b(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)\b/g;
+function clockText(text: string): string {
+  return text.replace(/\b(\d{1,2}(?::\d{2})?) de la (manana|tarde|noche)\b/g,
     (_, hour, period) => hour + (period === 'manana' ? ' am' : ' pm'));
-  const clocks = normalized.match(/\b(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)\b/g) ?? [];
-  return clocks.map(parseClockTime);
+}
+
+function explicitTimes(text: string): Array<string | null> {
+  return (clockText(text).match(CLOCK) ?? []).map(parseClockTime);
 }
 
 /** Does the (normalized) text point at this time? «15:00», «3:00 pm», «3 pm», «a las 3», «3 de la tarde», «3 y media». */
@@ -98,22 +101,66 @@ export function mentionsDay(t: string, day: string, today: string): boolean {
   return false;
 }
 
+// A list before the question is context. Never infer consent from a choice,
+// a negative question, multiple questions, or multiple cancellation requests.
+function cancellationQuestion(message: string) {
+  const parts = /^([^¿?]*)¿([^¿?]+)\?[^\p{L}\d¿?]*$/u.exec(message);
+  const q = (parts?.[2] ?? (/^[^¿?]+\?$/.test(message) ? message.slice(0, -1) : '')).trim();
+  const action = /^(?:(?:me )?(?:confirmas?|quieres?|deseas?|te gustaria|autorizas?|procedo a|puedo|debo) (?:que )?(?:te )?(?:la )?)?(?:cancel|anul)(?:o|ar|arla|arlo|e|emos)\b/;
+  const ambiguous = /\b(?:no|o|cual|cuales|ambas|ambos|todas|todos|dos citas|las dos|ninguna|si|pero|excepto|menos|sin|citas|reservas)\b|\b(?:cambi|mov|reprogram|reagend)/;
+  const noun = /^(?:me )?(?:confirmas?|autorizas?) la (?:cancelacion|anulacion) de\b/;
+  if ((!action.test(q) && !noun.test(q)) || ambiguous.test(q) || /\b(?:cancelar|cancelo|anular|anulo) las 2\b/.test(q)) return null;
+  const [cancel, keep, ...rest] = q.split(/\s+(?:y|e)\s+(?:mantener|mantengo|mantenga|conservar|conservo|conserve|dejar|dejo|deje)\s+/);
+  if (rest.length || (keep && /\b(?:cancel|anul)/.test(keep))) return null;
+  return { cancel, keep, hasContext: Boolean(parts?.[1].trim()) };
+}
+
+// Intersect all the references in one clause. A correct time cannot override
+// a contradictory date. An unparsed number must never fall back to «tu cita».
+function candidates(clause: string, active: GuardAppointment[], today: string): GuardAppointment[] | null {
+  if (/\b(?:otra|otro|primera|segunda|ultima|anterior|siguiente|ayer|y(?! media\b))\b|\d[/-]\d/.test(clause)) return [];
+  const clocks = explicitTimes(clause);
+  let rest = clockText(clause).replace(CLOCK, ' ');
+  const spoken = rest.match(/\b(?:las? \d{1,2}(?: y media)?|mediodia)\b/g) ?? [];
+  for (const hour of spoken) rest = rest.replace(hour, ' ');
+
+  const dates = rest.match(/\b\d{1,2} de [a-z]+\b/g) ?? [];
+  for (const date of dates) rest = rest.replace(date, ' ');
+  const dayWords = /\b(?:pasado manana|hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|(?:del|el) \d{1,2})\b/g;
+  rest = rest.replace(/\b(?:de la|por la|en la|esta) manana\b/g, ' ');
+  // A shortened «miércoles 4» still supplies BOTH weekday and calendar day.
+  rest = rest.replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo) (\d{1,2})\b/g, '$1 el $2');
+  const days = [...dates, ...(rest.match(dayWords) ?? [])];
+  if (/\d/.test(rest.replace(dayWords, ' '))) return [];
+  if (!days.length && !clocks.length && !spoken.length) return null;
+
+  return active.filter(a =>
+    days.every(d => mentionsDay(d.replace(/^del /, 'el '), a.day, today))
+    && clocks.every(t => t === a.time)
+    && spoken.every(t => (!t.endsWith(' y media') || a.time.endsWith(':30')) && mentionsTime(t, a.time)));
+}
+
 /** Condition 1: the bot's previous message asked to confirm cancelling exactly this appointment. */
 export function askedToCancel(previousBotText: string | null, target: GuardAppointment, active: GuardAppointment[], today: string): boolean | 'other' {
   if (!previousBotText) return false;
   const t = normalizeForGuard(previousBotText);
   if (!t.includes('?') || !/\b(cancel|anul)/.test(t)) return false;
-  const clocks = explicitTimes(t);
-  if (clocks.some(time => time !== target.time)) return 'other';
+  const q = cancellationQuestion(t);
+  if (!q) return 'other';
   const same = (a: GuardAppointment) => a.day === target.day && a.time === target.time;
-  const list = active.some(same) ? active : [...active, target];
-  // Score each appointment: its time counts more than its day (two the same day differ by time).
-  const scored = list.map((a) => ({ a, s: (mentionsTime(t, a.time) ? 2 : 0) + (mentionsDay(t, a.day, today) ? 1 : 0) }));
-  const best = Math.max(...scored.map((x) => x.s));
-  if (best === 0) return list.length === 1; // «¿Confirmas que cancelo tu cita?» with a single active appointment
-  const top = scored.filter((x) => x.s === best);
-  if (top.length !== 1) return 'other';
-  return same(top[0].a) ? true : 'other';
+  if (!active.some(same)) return 'other';
+  const matches = candidates(q.cancel, active, today);
+  if (!matches) {
+    // No inferred choice from the list, even if only one booking remains.
+    if (q.keep || q.hasContext || /\d/.test(q.cancel)) return 'other';
+    return active.length === 1;
+  }
+  if (matches.length !== 1 || !same(matches[0])) return 'other';
+  if (q.keep) {
+    const kept = /^(?:la )?otra$/.test(q.keep) ? active.filter(a => !same(a)) : candidates(q.keep, active, today);
+    if (kept?.length !== 1 || same(kept[0])) return 'other';
+  }
+  return true;
 }
 
 const AFFIRM = new Set([
@@ -123,19 +170,17 @@ const AFFIRM = new Set([
   // request («cancela mi cita del…» must be asked first).
   'cancelala', 'cancelalo', 'cancelela', 'cancelarla',
 ]);
-const AFFIRM_PHRASES = [/\bde una\b/, /\basi es\b/, /\bpor favor\b/, /👍|✅|👌/];
-const NEGATIVE = [/\bno\b/, /\bnop\b/, /\bnel\b/, /\bespera\b/, /\bespere\b/, /\bmejor no\b/, /\btodavia no\b/, /\baun no\b/, /\bno la cancel/, /\bno cancel/];
-const STRONG_NEGATIVE = [/\bespera\b/, /\bespere\b/, /\bmejor no\b/, /\btodavia no\b/, /\baun no\b/, /\bno la cancel/, /\bno cancel/, /\bno,? gracias\b/];
 
-/** Condition 2: the customer's current message is a yes. «Sí, no puedo ir» is a yes (the reason); «no, la otra» is not. */
+/** A yes must stand on its own. Do not strip a correction, condition or
+ * request to move the booking just because the reply starts with «sí». */
 export function isYes(currentText: string): boolean {
   const t = normalizeForGuard(currentText);
-  const tokens = t.split(/[^a-z0-9ñ]+/).filter(Boolean);
-  const hasAffirm = tokens.some((w) => AFFIRM.has(w)) || AFFIRM_PHRASES.some((p) => p.test(currentText) || p.test(t));
-  if (!hasAffirm) return false;
-  if (STRONG_NEGATIVE.some((p) => p.test(t))) return false;
-  const startsYes = tokens.length > 0 && AFFIRM.has(tokens[0]);
-  return startsYes || !NEGATIVE.some((p) => p.test(t));
+  if (/[¿?👎❌✋🚫]/u.test(t)) return false;
+  const words = t.replace(/👍|✅|👌/gu, ' si ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    .replace(/\b(?:de una|asi es|por favor)\b/g, 'porfa')
+    .replace(/\bconfirmo que (?:la )?cancel(?:es|en)\b/g, 'confirmo')
+    .replace(/\bno puedo (?:ir|asistir|llegar)\b$/, '').trim().split(/\s+/);
+  return words.some(w => AFFIRM.has(w)) && words.every(w => AFFIRM.has(w) || w === 'gracias');
 }
 
 export function cancelGuard(input: CancelGuardInput): CancelGuardResult {
@@ -147,13 +192,13 @@ export function cancelGuard(input: CancelGuardInput): CancelGuardResult {
 }
 
 /** What the model reads when the engine refuses: the exact question to ask, no cancellation claimed. */
-export function confirmationRequiredBody(appt: { date_label?: string | null; start_label?: string | null; service_name?: string | null }): Record<string, unknown> {
+export function confirmationRequiredBody(appt: { date_label?: string | null; start_label?: string | null; service_name?: string | null; staff_name?: string | null }): Record<string, unknown> {
   const when = [appt.date_label, appt.start_label ? `a las ${appt.start_label}` : null].filter(Boolean).join(' ');
-  const pregunta = `¿Confirmas que cancelo tu cita${appt.service_name ? ` de ${appt.service_name}` : ''}${when ? ` del ${when}` : ''}?`;
+  const pregunta = `¿Confirmas que cancelo tu cita${appt.service_name ? ` de ${appt.service_name}` : ''}${when ? ` del ${when}` : ''}${appt.staff_name ? ` con ${appt.staff_name}` : ''}?`;
   return {
     error: {
       code: 'confirmation_required',
-      message: 'La cita NO se canceló. Solo se cancela cuando tu mensaje anterior pidió confirmar esa cita concreta y el cliente respondió que sí. Pregúntale ahora, con el día y la hora de la cita, y espera su respuesta. No digas que se canceló.',
+      message: 'La cita NO se canceló. Solo se cancela cuando tu mensaje anterior pidió confirmar esa cita concreta y el cliente respondió que sí. Si quiere cancelar, pregunta solo por esa cita con día, hora y barbero. Espera su respuesta. No digas que se canceló.',
       pregunta_sugerida: pregunta,
     },
   };

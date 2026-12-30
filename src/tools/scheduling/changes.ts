@@ -24,6 +24,8 @@ import { getAppointmentById } from "../../db/repositories/scheduling/appointment
  */
 
 export interface CancelAppointmentInput {
+  /** Internal engine evidence only. Never read from a request body or the model. */
+  confirmed?: { id: string; askedAt: Date };
   /** The path segment: a UUID or `by-time`. */
   appointmentId: string;
   /** Optional on the UUID path; no / invalid JSON is tolerated (treated as `{}`). */
@@ -48,11 +50,15 @@ export async function cancelAppointmentTool(scope: ToolScope, input: CancelAppoi
     phone: b.phone, email: b.email, externalId: b.external_id, currentDay: b.current_day, currentTime: b.current_time,
   });
   if (!target.ok) return target;
+  if (input.confirmed && input.confirmed.id !== target.value) {
+    return schedulingFailure("not_found", "appointment_not_found", "La cita cambió. Consulta la agenda y vuelve a confirmar.");
+  }
   const reason = typeof b.reason === "string" ? b.reason : null;
 
   const result = await transitionStatus("cancelled", {
     tenantId: scope.tenantId,
     appointmentId: target.value,
+    unchangedSince: input.confirmed?.askedAt,
     actorType: writerValue(scope),
     reason,
     scopeClientId: scope.clientId,
