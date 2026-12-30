@@ -9,7 +9,7 @@ import { cancellationCases } from '../support/cancellationMatrix.js';
 
 after(closeDb);
 const cases = cancellationCases(resolveDay('proximo_habil', new Date()));
-assert.equal(new Set(cases.map(c => c.key)).size, 20);
+assert.equal(new Set(cases.map(c => c.key)).size, 30);
 
 // For the delegated cases deliberately attempt a forbidden cancellation.
 // Confirmed and missing appointments must be resolved before a model round.
@@ -31,7 +31,7 @@ for (const c of cases) test('cancelación en sombra: ' + c.key, async () => {
   try {
     const result = await exercise(c, () => model);
     assert.deepEqual(result.issues, []);
-    if (c.expected === 'cancel' || c.absent || c.change || c.key === 'simultaneas') {
+    if (c.expected === 'cancel' || c.absent || c.change || ['simultaneas', 'misma-hora-dos-dias', 'hora-sin-especificar'].includes(c.key)) {
       assert.equal(rounds, 0);
       assert.deepEqual(result.calls, c.expected === 'cancel' ? ['ver_mis_citas', 'cancelar_cita'] : ['ver_mis_citas']);
     } else {

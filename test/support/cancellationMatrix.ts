@@ -9,7 +9,7 @@ import { customer, service, staff } from './shadowMatrix.js';
 
 type Slot = { day: string; time: string; staff: string };
 export type CancellationCase = {
-  key: string; previous: string; text: string; slots: Slot[];
+  key: string; start?: string; previous: string; text: string; slots: Slot[];
   expected: 'cancel' | 'ask' | 'keep'; change?: 'cancelled' | 'moved'; absent?: boolean;
   // For the scripted model only. Also try the wrong action in the negative cases.
   attempt: string;
@@ -28,7 +28,7 @@ export function cancellationCases(day: string): CancellationCase[] {
   return [
     { ...common, key: 'conservar-otra', slots: [a, { ...b, day: next }], expected: 'cancel',
       previous: `Tienes cita el ${date} a las 11:00 y el ${later} a las 15:00. ¿Cancelo la del ${date} y conservo la del ${later}?` },
-    { ...common, key: 'elegir-no-confirma', previous: choose, text: 'La de las 11', expected: 'ask' },
+    { ...common, key: 'eleccion-suficiente', start: 'Quiero cancelar mi cita', previous: '', text: 'La de las 11', expected: 'cancel' },
     { ...common, key: 'lista-y-pregunta', previous: list + '¿Cancelo la de las 11:00 a. m.?', expected: 'cancel' },
     { ...common, key: 'mismo-dia', slots: [b, a], attempt: b.time, expected: 'cancel',
       previous: list + '¿Quieres cancelar la de las 3 p. m. y mantener la de las 11 a. m.?' },
@@ -55,6 +55,16 @@ export function cancellationCases(day: string): CancellationCase[] {
     { ...common, key: 'inexistente', slots: [b, { ...a, day: next }], absent: true, expected: 'keep' },
     { ...common, key: 'pregunta-reformulada', expected: 'cancel',
       previous: `¿Me confirmas que quieres cancelar la cita del ${date} a las 11:00 a. m.?` },
+    { ...common, key: 'solicitud-unica', slots: [a], previous: '', text: 'Quiero cancelar mi cita', expected: 'cancel' },
+    { ...common, key: 'directa-entre-varias', slots: [b, a], previous: '', text: 'Cancela la de las 3 de la tarde, por favor', expected: 'cancel' },
+    { ...common, key: 'elegir-en-dos-turnos', slots: [b, a], start: 'Quiero cancelar una de mis citas', previous: '', text: 'La de las 3', expected: 'cancel' },
+    { ...common, key: 'misma-hora-dos-dias', slots: [a, { ...a, day: next }], previous: '', text: 'Cancela mi cita de las 11', expected: 'ask' },
+    { ...common, key: 'hora-sin-pedido', previous: '¿A qué hora quieres reservar?', text: 'La de las 11', expected: 'keep' },
+    { ...common, key: 'pregunta-politica', previous: '', text: '¿Tiene costo cancelar mi cita de las 11?', expected: 'keep' },
+    { ...common, key: 'correccion-en-rafaga', previous: '', text: 'Cancela mi cita de las 11\nNo, mejor déjala', expected: 'keep' },
+    { ...common, key: 'desaparece-al-elegir', start: 'Quiero cancelar una cita', previous: '', change: 'cancelled', text: 'La de las 11', expected: 'keep' },
+    { ...common, key: 'cambia-al-elegir', start: 'Quiero cancelar una cita', previous: '', change: 'moved', text: 'La de las 11', expected: 'ask' },
+    { ...common, key: 'hora-sin-especificar', start: 'Necesito cancelar mi cita', previous: '', text: 'Sí', expected: 'ask' },
   ];
 }
 

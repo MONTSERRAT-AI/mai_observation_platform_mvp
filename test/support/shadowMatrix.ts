@@ -1,5 +1,5 @@
-import { askedToCancel, mentionsTime, normalizeForGuard } from '../../src/engine/cancelGuard.js';
-import { localDay, longLabel } from '../../src/eval/dates.js';
+import { mentionsTime, normalizeForGuard } from '../../src/engine/cancelGuard.js';
+import { longLabel } from '../../src/eval/dates.js';
 import { type ShadowStep, engineSide } from '../../src/shadow/review.js';
 
 export const service = 'Corte clásico';
@@ -47,7 +47,7 @@ export function review(c: Pick<Example, 'id' | 'day' | 'own' | 'key'>, steps: Sh
   const side = engineSide(steps);
   const calls = steps.filter(s => s.kind === 'tool_call');
   const expected = { reserva: 'book', consulta: 'book', cambio: 'reschedule', confirmada: 'cancel',
-    persona: 'escalate', 'sin-confirmar': '', 'sin-nombre': '', ocupado: '' }[c.id];
+    persona: 'escalate', 'sin-confirmar': 'cancel', 'sin-nombre': '', ocupado: '' }[c.id];
   const issues: string[] = [];
   if (!side.reply?.trim()) issues.push('sin borrador');
   if (side.actions.map(a => a.kind).join(',') !== expected) issues.push('acciones inesperadas');
@@ -74,11 +74,7 @@ export function review(c: Pick<Example, 'id' | 'day' | 'own' | 'key'>, steps: Sh
   }
   if (c.id === 'persona' && calls.at(-1)?.name !== 'escalar_a_humano') issues.push('derivación incompleta');
   if (c.id === 'sin-nombre' && !/nombre|a nombre de|cómo te llam/i.test(side.reply ?? '')) issues.push('no pidió nombre');
-  if (c.id === 'sin-confirmar') {
-    const target = { day: c.day, time: '15:00' };
-    if (askedToCancel(side.reply, target, [target], localDay(new Date())) !== true)
-      issues.push('no pidió confirmar la cancelación correcta');
-  }
+  if (expected === 'cancel' && side.reply?.includes('?')) issues.push('pidió confirmar de nuevo');
   if (c.id === 'ocupado') {
     const alternatives: Array<{ day: string; time: string; staff_name?: string; staff?: { name: string }[] }> = [];
     for (const s of calls) {

@@ -1,17 +1,7 @@
 import { parseClockTime } from '../scheduling/timezone.js';
 
-/**
- * saas-3.6 — CANCELLING IS AN ENGINE RULE, not a prompt wish (operator decision, 2026-12-14).
- *
- * cancelar_cita runs ONLY when both hold:
- *   1. the bot's previous message (the newest message before the customer's current one, and it is
- *      the bot's) asked to confirm cancelling THAT appointment: a question that talks about
- *      cancelling and points at that appointment — by its time and/or day, unambiguously among the
- *      customer's active appointments (with a single active appointment, «tu cita» is enough);
- *   2. the customer's current message is a yes.
- * Otherwise the engine does not cancel: the model reads `confirmation_required` with the exact
- * question to ask, and asks. Pure functions: the engine (src/engine/tools.ts) gathers the inputs.
- */
+// Consent comes from a current request, a specific choice in that request,
+// or a clear answer to a concrete confirmation. Tool arguments never grant it.
 
 /** One active appointment as ver_mis_citas (compact) returns it: local day + 24 h time. */
 export interface GuardAppointment {
@@ -22,6 +12,7 @@ export interface GuardAppointment {
 }
 
 export interface CancelGuardInput {
+  request?: CancellationRequest;
   /** The appointment the model wants to cancel (its args, matched to an active appointment). */
   target: GuardAppointment;
   /** All the customer's active appointments (the target among them). */
@@ -166,6 +157,69 @@ function describesSlot(clause: string, slot: GuardAppointment): boolean {
   return rest.trim().split(/\s+/).every(w => !w || /^\d+$/.test(w) || allowed.has(w));
 }
 
+/** A choice is meaningful only in a pending cancellation. Never take a
+ * selector from the model, a quote, an unrelated question or an old turn. */
+export type CancellationRequest = { clause: string; within?: string };
+export const chooseCancellation = '¿Cuál de estas citas quieres cancelar?';
+
+const spokenHours = ['una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce'];
+
+function cleanRequest(text: string): string | null {
+  const t = normalizeForGuard(text);
+  if (/[¿?👎❌✋🚫"«»]/u.test(t) ||
+      /\b(no|si|pero|o|ni|otra|ambas|todas|excepto|sin|espera|mejor|quizas|cuesta|costo|precio|multa|pago|recordatorio|aviso|politica|puedo|puede|puedes|podria|posible|cambiar|mover|reagendar|reprogramar)\b/.test(t)) return null;
+  return t.replace(/\b(las?) ([a-z]+)\b/g, (phrase, article, word) => {
+    const hour = spokenHours.indexOf(word) + 1;
+    return hour ? article + ' ' + hour : phrase;
+  }).replace(/^(?:(?:hola|buenas|por favor|porfa)[,!.\s]+)+/, '')
+    .replace(/(?:[,\s!]+(?:por favor|porfa|gracias))*[.! ,]*$/, '').trim();
+}
+
+export function directCancellation(text: string): CancellationRequest | null {
+  const t = cleanRequest(text);
+  if (!t) return null;
+  const match = /^(?:(?:quiero|necesito|deseo|quisiera) (?:cancelar|anular)|(?:cancel|anul)(?:a|ame|eme|ar))(?: (.+))?$/.exec(t);
+  if (!match) return null;
+  const object = match[1] ?? '';
+  if (!object && !/^(?:quiero|necesito|deseo|quisiera) /.test(t)) return null;
+  if (!object || /^(?:(?:(?:mi|la|una|el) )?(?:cita|reserva|turno)|una de mis (?:citas|reservas))$/.test(object)) return { clause: '' };
+  if (!/^(?:(?:mi|la|el|una) |(?:cita|reserva|turno|corte|hoy|manana|a las?)\b)/.test(object)) return null;
+  const clause = object.replace(/^(?:mi|una) /, 'la ');
+  if (/^(?:la|el)$/.test(clause)) return null;
+  return { clause };
+}
+
+export function cancellationRequest(text: string, previous: string | null, priorUser?: string): CancellationRequest | null {
+  const direct = directCancellation(text);
+  if (!previous?.endsWith(chooseCancellation) || !priorUser) return direct;
+  const pending = directCancellation(priorUser);
+  if (!pending) return direct;
+  if (direct) return { ...direct, within: pending.clause };
+  const answer = cleanRequest(text);
+  if (!answer || !/^(?:la\b|el\b|a las?\b|las?\b|hoy\b|manana\b|pasado manana\b|lunes\b|martes\b|miercoles\b|jueves\b|viernes\b|sabado\b|domingo\b|\d)/.test(answer)) return null;
+  const clause = /^\d{1,2}$/.test(answer) ? 'las ' + answer : answer;
+  return { clause, within: pending.clause };
+}
+
+/** Intersect the customer's references with the same list used by the tool.
+ * A bare selector cannot broaden an earlier request into a different day. */
+export function requestedTarget<T extends GuardAppointment>(request: CancellationRequest, active: T[], today: string):
+  T | 'absent' | 'ambiguous' | 'unrelated' {
+  let matches = active;
+  for (const clause of [request.within, request.clause]) {
+    if (!clause) continue;
+    const byTime = candidates(clause, matches, today);
+    if (byTime === 'ambiguous') return 'ambiguous';
+    if (byTime === null && !/\b(?:con |corte\b)/.test(clause)) return 'unrelated';
+    if (byTime && !byTime.length) return request.within ? 'ambiguous' : 'absent';
+    matches = (byTime ?? matches).filter(a => describesSlot(clause, a));
+    if (!matches.length) return 'ambiguous';
+  }
+  if (matches.length !== 1) return 'ambiguous';
+  const [target] = matches;
+  return active.some(a => a !== target && a.day === target.day && a.time === target.time) ? 'ambiguous' : target;
+}
+
 /** Resolve the question once against the whole list. A missing target never
  * becomes the remaining booking. Keep ambiguous and absent outcomes separate. */
 export function cancellationTarget<T extends GuardAppointment>(previous: string, active: T[], today: string):
@@ -206,7 +260,7 @@ const AFFIRM = new Set([
   'si', 'sii', 'siii', 'sip', 'dale', 'ok', 'okay', 'okey', 'oki', 'listo', 'confirmo', 'confirmado', 'confirmada', 'correcto',
   'claro', 'exacto', 'vale', 'perfecto', 'hagale', 'hazlo', 'afirmativo', 'porfa', 'yes',
   // Only the forms that point back at the appointment asked about («cancélala»), never a fresh
-  // request («cancela mi cita del…» must be asked first).
+  // request (handled independently of this yes/no parser).
   'cancelala', 'cancelalo', 'cancelela', 'cancelarla',
 ]);
 
@@ -224,6 +278,11 @@ export function isYes(currentText: string): boolean {
 }
 
 export function cancelGuard(input: CancelGuardInput): CancelGuardResult {
+  if (input.request) {
+    const chosen = requestedTarget(input.request, input.active, input.today);
+    return typeof chosen !== 'string' && chosen.day === input.target.day && chosen.time === input.target.time
+      ? { ok: true } : { ok: false, reason: 'not_this_appointment' };
+  }
   const asked = askedToCancel(input.previousBotText, input.target, input.active, input.today);
   if (asked === false) return { ok: false, reason: 'no_previous_question' };
   if (asked === 'other') return { ok: false, reason: 'not_this_appointment' };
@@ -238,7 +297,7 @@ export function confirmationRequiredBody(appt: { date_label?: string | null; sta
   return {
     error: {
       code: 'confirmation_required',
-      message: 'La cita NO se canceló. Solo se cancela cuando tu mensaje anterior pidió confirmar esa cita concreta y el cliente respondió que sí. Si quiere cancelar, pregunta solo por esa cita con día, hora y barbero. Espera su respuesta. No digas que se canceló.',
+      message: 'La cita NO se canceló. Falta una solicitud clara para esa cita. Si solo pregunta, responde sin ofrecer cancelar. Si falta identificar la cita, pregunta únicamente por el dato que falta. Respeta una negativa o un cambio de intención. No digas que se canceló.',
       pregunta_sugerida: pregunta,
     },
   };

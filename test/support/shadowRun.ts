@@ -10,7 +10,7 @@ import { EngineAgent } from '../../src/engine/engineAgent.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
 import { ENGINE_RULES } from '../../src/engine/rules.js';
 import type { ModelProvider } from '../../src/engine/provider.js';
-import type { ShadowStep } from '../../src/shadow/review.js';
+import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
 import { prepareCancellation, changeBeforeAnswer, reviewCancellation, type CancellationCase } from './cancellationMatrix.js';
 import { advice, reviewClarification, type ClarificationCase } from './clarificationMatrix.js';
 import { service, staff, customer, review, type Example } from './shadowMatrix.js';
@@ -32,7 +32,7 @@ async function snapshot(tenant: string) {
 
 export async function exercise(c: Example | ClarificationCase | CancellationCase, provider: (client: string) => ModelProvider) {
   const prompt = 'core' in c ? EVAL_PROMPTS[c.core] : undefined;
-  const b = await seedEvalBusiness('slots' in c ? EVAL_PROMPTS['core@4'] : prompt && {
+  const b = await seedEvalBusiness('slots' in c ? EVAL_PROMPTS['core@5'] : prompt && {
     ...prompt, payload: { ...prompt.payload, about: { ...prompt.payload.about,
       otros: [...prompt.payload.about.otros, { tema: 'Asesoría de estilo', respuesta: advice }] } },
   });
@@ -61,33 +61,48 @@ export async function exercise(c: Example | ClarificationCase | CancellationCase
       assert.ok(r.ok);
     };
     if ('slots' in c) original = await prepareCancellation(c, b, wa);
+    async function runTurn(number: number) {
+      const before = await snapshot(tenantId);
+      let attempts = 0;
+      const forbidden = async (): Promise<never> => { attempts++; throw new Error('Salida inesperada'); };
+      const clock = new ManualClock(Date.now());
+      const rt = new EngineRuntime({
+        clock, agent: new EngineAgent({ provider: provider(clientId), sendEmail: forbidden }),
+        sender: { send: forbidden, presence: forbidden }, sendEmail: forbidden, env: process.env,
+        clientIds: () => [], shadowClientIds: () => [clientId], sweepMs: 0,
+      });
+      clock.advance(ENGINE_RULES.groupWaitMs + 1000);
+      await rt.tick();
+      await rt.drain();
+      assert.equal(attempts, 0);
+      assert.deepEqual(await snapshot(tenantId), before);
+      const turns = await query('SELECT id, kind, output_mode, status, error_code, reply_message_id FROM agent_turns WHERE tenant_id=$1 ORDER BY created_at, id', [tenantId]);
+      assert.equal(turns.rowCount, number, 'Un turno por mensaje de prueba');
+      const turn = turns.rows[number - 1];
+      assert.equal(turn.kind, 'shadow');
+      assert.equal(turn.output_mode, 'draft');
+      assert.equal(turn.reply_message_id, null);
+      assert.equal(turn.status, 'drafted', 'Sin borrador: ' + turn.error_code);
+      const steps = await query<ShadowStep>('SELECT kind,name,ok,error_code,payload FROM agent_turn_steps WHERE turn_id=$1 ORDER BY seq', [turn.id]);
+      return steps.rows;
+    }
+    const multi = 'slots' in c && c.start;
+    if (multi) {
+      await input(multi, 'user');
+      const first = await runTurn(1);
+      const side = engineSide(first);
+      assert.deepEqual(side.actions, []);
+      assert.deepEqual(first.filter(s => s.kind === 'tool_call').map(s => s.name), ['ver_mis_citas']);
+      assert.match(side.reply ?? '', /cuál.*cancel/i);
+      // Only this synthetic harness can feed a shadow draft back as a sent message.
+      await input(side.reply!, 'bot');
+    }
     if (c.previous) await input(c.previous, 'bot');
     if ('slots' in c) await changeBeforeAnswer(c, b, original!);
     for (const text of ('slots' in c ? c.text.split('\n') : [c.text])) await input(text, 'user');
-    const before = await snapshot(tenantId);
-    let attempts = 0;
-    const forbidden = async (): Promise<never> => { attempts++; throw new Error('Salida inesperada'); };
-    const clock = new ManualClock(Date.now());
-    const rt = new EngineRuntime({
-      clock, agent: new EngineAgent({ provider: provider(clientId), sendEmail: forbidden }),
-      sender: { send: forbidden, presence: forbidden }, sendEmail: forbidden, env: process.env,
-      clientIds: () => [], shadowClientIds: () => [clientId], sweepMs: 0,
-    });
-    clock.advance(ENGINE_RULES.groupWaitMs + 1000);
-    await rt.tick();
-    await rt.drain();
-    assert.equal(attempts, 0);
-    assert.deepEqual(await snapshot(tenantId), before);
-    const turns = await query('SELECT id, kind, output_mode, status, error_code, reply_message_id FROM agent_turns WHERE tenant_id=$1', [tenantId]);
-    assert.equal(turns.rowCount, 1, 'Se esperaba un turno');
-    const [turn] = turns.rows;
-    assert.equal(turn.kind, 'shadow');
-    assert.equal(turn.output_mode, 'draft');
-    assert.equal(turn.reply_message_id, null);
-    assert.equal(turn.status, 'drafted', 'Sin borrador: ' + turn.error_code);
-    const steps = await query<ShadowStep>('SELECT kind,name,ok,error_code,payload FROM agent_turn_steps WHERE turn_id=$1 ORDER BY seq', [turn.id]);
-    if ('slots' in c) return reviewCancellation(c, steps.rows, original!);
-    return 'expected' in c ? reviewClarification(c, steps.rows) : review(c, steps.rows, original);
+    const steps = await runTurn(multi ? 2 : 1);
+    if ('slots' in c) return reviewCancellation(c, steps, original!);
+    return 'expected' in c ? reviewClarification(c, steps) : review(c, steps, original);
   } finally {
     restore();
     await dropEvalTenant(tenantId);

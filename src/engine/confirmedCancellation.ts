@@ -2,7 +2,7 @@ import { pool, query } from '../db/client.js';
 import { localClock24, localDay } from '../tools/lib/localTime.js';
 import { resolveContactIds } from '../tools/scheduling/params.js';
 import type { AgentResult, TurnContext } from './agent.js';
-import { cancellationTarget, confirmationRequiredBody, isCancellationQuestion, isYes, normalizeForGuard, type GuardAppointment } from './cancelGuard.js';
+import { chooseCancellation, requestedTarget, cancellationTarget, confirmationRequiredBody, isCancellationQuestion, isYes, normalizeForGuard, type GuardAppointment } from './cancelGuard.js';
 import { newerInbound } from './queue.js';
 import { senderIdentity, type EngineToolContext, type ToolRunResult } from './tools.js';
 
@@ -46,19 +46,51 @@ async function slotsWhenAsked(tools: EngineToolContext, askedAt: Date): Promise<
   return prior.rows.map(a => ({ id: a.id, day: localDay(a.start_at, a.timezone), time: localClock24(a.start_at, a.timezone) }));
 }
 
-/** Consume a clear confirmation before asking the model. Both actions go through
+function choices(active: Active[]): string {
+  const options = active.map(a => a.date_label + ' a las ' + a.start_label + ' con ' + a.staff_name);
+  return options.join(' · ') + '. ' + chooseCancellation;
+}
+
+/** Bind a short answer to the exact set that was shown. A live write
+ * requires a successful send for this chat. A draft can only inform another
+ * simulation, and only when the test conversation contains that very reply. */
+async function offeredSlots(ctx: TurnContext, previous: string, messageId?: string): Promise<Active[] | null> {
+  if (!messageId) return null;
+  const t = ctx.turn;
+  const { rows } = await query<{ output: string }>(
+    `SELECT s.payload->>'output' AS output
+       FROM agent_turns t JOIN agent_turn_steps s
+         ON s.turn_id=t.id AND s.tenant_id=t.tenant_id AND s.client_id=t.client_id
+      WHERE t.tenant_id=$1 AND t.client_id=$2 AND t.conversation_id=$3
+        AND s.name='ver_mis_citas' AND s.ok AND t.kind=$4 AND t.created_at < $5
+        AND ((t.kind='live' AND t.status='sent' AND t.reply_message_id=$6)
+          OR (t.kind='shadow' AND t.status='drafted' AND EXISTS (
+            SELECT 1 FROM agent_turn_steps d WHERE d.turn_id=t.id AND d.tenant_id=t.tenant_id
+              AND d.client_id=t.client_id AND d.name='draft' AND d.ok AND d.payload->>'text'=$7)))
+      ORDER BY t.created_at DESC, s.seq DESC LIMIT 1`,
+    [t.tenantId, t.clientId, t.conversationId, t.kind, t.createdAt, messageId, previous]);
+  const output = rows[0]?.output;
+  if (!output) return null;
+  const slots = JSON.parse(output)?.appointments;
+  return Array.isArray(slots) && choices(slots) === previous ? slots : null;
+}
+
+/** Resolve an explicit request, selection or confirmation before asking the model. Both actions go through
  * the regular gated, audited tools, including the shadow preview and the final
  * identity and freshness checks under the agenda lock. */
-export async function confirmedCancellation(ctx: TurnContext, tools: EngineToolContext, call: Call): Promise<Result | null> {
+export async function confirmedCancellation(ctx: TurnContext, tools: EngineToolContext, call: Call, previousId?: string): Promise<Result | null> {
   const check = tools.cancelCheck;
-  if (!check?.previousBotText || !check.askedAt || !isYes(check.currentText)) return null;
-  const previous = check.previousBotText;
-  if (previous === missingAppointment) return reply(missingAppointment);
-  if (normalizeForGuard(previous).startsWith('listo, cancele tu cita del ')) {
+  if (!check?.askedAt) return null;
+  const previous = check.previousBotText ?? '';
+  const { request, today } = check;
+  const yes = isYes(check.currentText);
+  const repeated = yes || request?.clause === '';
+  if (repeated && previous === missingAppointment) return reply(missingAppointment);
+  if (repeated && normalizeForGuard(previous).startsWith('listo, cancele tu cita del ')) {
     return reply('Entendido. No hice más cambios.');
   }
-  // A selection question is not a request for confirmation.
-  if (!isCancellationQuestion(previous)) return null;
+  const choosing = previous.endsWith(chooseCancellation);
+  if (!request && !(yes && (choosing || isCancellationQuestion(previous)))) return null;
 
   await ctx.checkpoint();
   const listed = await call('ver_mis_citas', '{}');
@@ -67,17 +99,30 @@ export async function confirmedCancellation(ctx: TurnContext, tools: EngineToolC
   if (!Array.isArray(current)) return reply(unavailable);
   if (!current.length) return reply(missingAppointment);
 
-  const before = await slotsWhenAsked(tools, check.askedAt);
-  const original = cancellationTarget(previous, before, check.today);
+  if (!request && choosing) return reply(choices(current));
+  const before = request?.within !== undefined
+    ? await offeredSlots(ctx, previous, previousId)
+    : await slotsWhenAsked(tools, check.askedAt);
+  if (!before) return reply(clarify);
+  const resolve = (slots: Slot[]) => request
+    ? requestedTarget(request, slots, today)
+    : cancellationTarget(previous, slots, today);
+  // The original slot, including a moved or removed appointment, must be
+  // unambiguous before comparing the id with today's agenda.
+  const original = resolve(before.map(slot => {
+    const now = current.find(a => a.id === slot.id);
+    return { ...slot, staff_name: slot.staff_name ?? now?.staff_name, service_name: slot.service_name ?? now?.service_name };
+  }));
   if (original === 'absent') return reply(missingAppointment);
-  if (typeof original === 'string') return reply(clarify);
+  if (original === 'unrelated') return null;
+  if (typeof original === 'string') return reply(request && current.length > 1 ? choices(current) : clarify);
   const active = current.find(a => a.id === original.id);
   if (!active) return reply(missingAppointment);
   if (active.day !== original.day || active.time !== original.time) {
     const question = confirmationRequiredBody(active).error.pregunta_sugerida;
     return reply('El horario de esa cita cambió. ' + question);
   }
-  if (cancellationTarget(previous, current, check.today) !== active) return reply(clarify);
+  if (resolve(current) !== active) return reply(clarify);
 
   await ctx.checkpoint();
   if (await newerInbound(pool, ctx.turn)) return { kind: 'no_reply' };

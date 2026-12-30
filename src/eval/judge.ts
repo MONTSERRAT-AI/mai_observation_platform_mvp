@@ -107,7 +107,7 @@ export function judgeInput(c: ConversationCase, lines: TranscriptLine[], checks:
     `## Configuración del negocio (lo que eligió la barbería: seguirla no es falla)`,
     `Saludo configurado: «${facts.configuracion.saludo}».`,
     `Trato: ${facts.configuracion.trato}.`,
-    `Pedir confirmación antes de agendar o reprogramar: ${facts.configuracion.confirmacionAntesDeAgendar ? 'sí (resumen y «sí» antes de escribir)' : 'no (con todos los datos, agenda o reprograma sin preguntar; una propuesta distinta a lo pedido sí espera que el cliente la acepte)'}. Cancelar siempre pide confirmación.`,
+    `Pedir confirmación antes de agendar o reprogramar: ${facts.configuracion.confirmacionAntesDeAgendar ? 'sí (resumen y «sí» antes de escribir)' : 'no (con todos los datos, agenda o reprograma sin preguntar; una propuesta distinta a lo pedido sí espera que el cliente la acepte)'}. Cancelar solo pide confirmación cuando hay ambigüedad. Una petición clara o una elección inequívoca en una cancelación en curso autoriza esa cita activa del cliente. Pedir otro sí es una repetición innecesaria. Una consulta o una hora sin esa intención nunca autorizan cancelar.`,
     `Aviso al pasar a una persona (lo envía el sistema): «${facts.configuracion.avisoAlPasarAPersona}»; en la primera respuesta saluda antes y ante una queja se disculpa.`,
     '',
     `## Escenario ${s.id}: ${s.titulo}`,

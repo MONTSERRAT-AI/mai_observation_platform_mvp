@@ -17,6 +17,7 @@ import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem
 import { escalateConversation } from './escalate.js';
 import { nameEvidence, recentMessages } from './bookingName.js';
 import { ShadowAgenda } from './shadowAgenda.js';
+import { cancellationRequest, chooseCancellation, isYes } from './cancelGuard.js';
 import { confirmedCancellation, missingAppointment } from './confirmedCancellation.js';
 import { lateArrival } from './lateArrival.js';
 import { promisesHandoff } from './handoffPromise.js';
@@ -362,22 +363,42 @@ export class EngineAgent implements TurnAgent {
 
     const previous = await previousBotMessage(turn, conversation.id, currentMessageIds[0]);
     // An earlier yes or refusal cannot be replayed as part of a new turn.
-    const preceding = !replaced && !taps.length && previous?.id === contextMessageIds.at(-1) ? previous : null;
+    const priorMessages = context.messages.filter(m => !currentMessageIds.includes(m.id));
+    const history = recentMessages(priorMessages, ctx.now());
+    const preceding = !replaced && !taps.length && history.at(-1)?.sender === 'bot' &&
+      previous?.id === contextMessageIds.at(-1) ? previous : null;
+    // A bare yes to a choice does not identify a slot. When we showed
+    // the same list again, bind the next selection to the original list.
+    let offset = -1;
+    if (preceding?.text?.endsWith(chooseCancellation)) {
+      while (history.at(offset - 1)?.sender === 'user' && isYes(history.at(offset - 1)!.text) &&
+          history.at(offset - 2)?.sender === 'bot' && history.at(offset - 2)?.text === preceding.text) offset -= 2;
+    }
+    const prior = history.at(offset - 1);
+    const choice = offset < -1 ? priorMessages.at(offset) : undefined;
+    const request = !replaced && !taps.length && (writes === 'execute' || turn.kind === 'shadow')
+      ? cancellationRequest(currentText, preceding?.text ?? null,
+          prior?.sender === 'user' ? prior.text : undefined)
+      : null;
+    // A fresh request is anchored to its first inbound, never to the last bot greeting.
+    const anchor = request && request.within === undefined
+      ? new Date(Math.min(turn.firstInboundAt.getTime(), turn.createdAt.getTime()))
+      : choice ? new Date(choice.recorded_at) : preceding?.created_at;
     const toolCtx: EngineToolContext = {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
       writerContactId: conversation.contactId,
       bookingName: nameEvidence(
-        recentMessages(context.messages.filter(m => !currentMessageIds.includes(m.id)), ctx.now()),
+        history,
         replaced ? [] : currentText.split('\n'),
       ),
       shadowAgenda: turn.kind === 'shadow' && writes === 'simulate' ? new ShadowAgenda(scope, () => ctx.now()) : undefined,
       cancelCheck: {
         previousBotText: preceding?.text ?? null,
-        askedAt: preceding?.created_at,
+        askedAt: anchor, request: request ?? undefined,
         // Relative dates belong to the question, even across midnight.
-        currentText, today: localIsoWithOffset(preceding?.created_at ?? ctx.now(), business.timeZone).slice(0, 10),
+        currentText, today: localIsoWithOffset(anchor ?? ctx.now(), business.timeZone).slice(0, 10),
       },
     };
     const callTool = async (name: string, args: string, expectedId?: string) => {
@@ -391,11 +412,11 @@ export class EngineAgent implements TurnAgent {
         payload: { arguments: args, output: r.output, simulated: r.simulated } });
       return r;
     };
-    if (preceding && (writes === 'execute' || toolCtx.shadowAgenda)) {
-      const cancellation = await confirmedCancellation(ctx, toolCtx, callTool);
+    if ((request || preceding) && (writes === 'execute' || toolCtx.shadowAgenda)) {
+      const cancellation = await confirmedCancellation(ctx, toolCtx, callTool, choice?.id ?? preceding?.id);
       if (cancellation) return { ...cancellation, contextMessageIds, versions, timings: timings() };
     }
-    if (!replaced && ['core@2', 'core@3', 'core@4'].includes(profile.coreVersion)) {
+    if (!replaced && ['core@2', 'core@3', 'core@4', 'core@5'].includes(profile.coreVersion)) {
       const start = ctx.now();
       const late = await lateArrival(ctx, toolCtx, currentText, assembled.lateGraceMinutes, previous,
         () => activeAppointments(scope, conversation.ref));
