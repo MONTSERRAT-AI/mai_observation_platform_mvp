@@ -2,7 +2,7 @@
 // node --import tsx test/dev/shadowEval.ts --run
 // Add --clarify to run only the core@3 clarification cases. Review drafts manually as well.
 // Use --neutral instead for core@4 (eleven comparison cases and three new ones).
-// Use --cancel to evaluate the fourteen cancellation scenarios with core@4. Read each draft too.
+// Use --cancel to evaluate the twenty cancellation scenarios with core@4. Read each draft too.
 // All suites require the same explicit staging opt-in and budget. Never part of CI.
 import { assertStaging, assertEvalTarget, evalDatabaseUrl, evalApiKey, EVAL_DATABASE } from '../../src/eval/guard.js';
 import { resolveDay } from '../../src/eval/dates.js';

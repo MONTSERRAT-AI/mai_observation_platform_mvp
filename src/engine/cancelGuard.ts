@@ -17,6 +17,8 @@ import { parseClockTime } from '../scheduling/timezone.js';
 export interface GuardAppointment {
   day: string;   // YYYY-MM-DD, the site's local day
   time: string;  // HH:MM, 24 h
+  staff_name?: string | null;
+  service_name?: string | null;
 }
 
 export interface CancelGuardInput {
@@ -106,20 +108,26 @@ export function mentionsDay(t: string, day: string, today: string): boolean {
 function cancellationQuestion(message: string) {
   const parts = /^([^¿?]*)¿([^¿?]+)\?[^\p{L}\d¿?]*$/u.exec(message);
   const q = (parts?.[2] ?? (/^[^¿?]+\?$/.test(message) ? message.slice(0, -1) : '')).trim();
-  const action = /^(?:(?:me )?(?:confirmas?|quieres?|deseas?|te gustaria|autorizas?|procedo a|puedo|debo) (?:que )?(?:te )?(?:la )?)?(?:cancel|anul)(?:o|ar|arla|arlo|e|emos)\b/;
-  const ambiguous = /\b(?:no|o|cual|cuales|ambas|ambos|todas|todos|dos citas|las dos|ninguna|si|pero|excepto|menos|sin|citas|reservas)\b|\b(?:cambi|mov|reprogram|reagend)/;
+  const action = /^(?:(?:me )?(?:confirmas?|quieres?|deseas?|te gustaria|autorizas?|procedo a|puedo|debo) (?:que )?(?:quieres )?(?:te )?(?:la )?)?(?:cancel|anul)(?:o|ar|arla|arlo|e|emos)\b/;
+  const ambiguous = /\b(?:no|o|cual|cuales|ambas|ambos|todas|todos|dos citas|las dos|ninguna|si|pero|excepto|menos|sin|citas|reservas|recordatorio|aviso|costo|cuesta|precio|cobro|penalidad|cargo|posible|gratis|multa)\b|\b(?:cambi|mov|reprogram|reagend)/;
   const noun = /^(?:me )?(?:confirmas?|autorizas?) la (?:cancelacion|anulacion) de\b/;
   if ((!action.test(q) && !noun.test(q)) || ambiguous.test(q) || /\b(?:cancelar|cancelo|anular|anulo) las 2\b/.test(q)) return null;
   const [cancel, keep, ...rest] = q.split(/\s+(?:y|e)\s+(?:mantener|mantengo|mantenga|conservar|conservo|conserve|dejar|dejo|deje)\s+/);
   if (rest.length || (keep && /\b(?:cancel|anul)/.test(keep))) return null;
-  return { cancel, keep, hasContext: Boolean(parts?.[1].trim()) };
+  const generic = /\b(?:tu cita|tu reserva|la cancelo|la anulo|cancelarla|anularla)\b/.test(cancel);
+  return { cancel: cancel.replace(action, '').replace(noun, '').trim(), keep, generic, hasContext: Boolean(parts?.[1].trim()) };
+}
+
+export function isCancellationQuestion(text: string): boolean {
+  return cancellationQuestion(normalizeForGuard(text)) !== null;
 }
 
 // Intersect all the references in one clause. A correct time cannot override
 // a contradictory date. An unparsed number must never fall back to «tu cita».
-function candidates(clause: string, active: GuardAppointment[], today: string): GuardAppointment[] | null {
-  if (/\b(?:otra|otro|primera|segunda|ultima|anterior|siguiente|ayer|y(?! media\b))\b|\d[/-]\d/.test(clause)) return [];
+function candidates<T extends GuardAppointment>(clause: string, active: T[], today: string): T[] | null | 'ambiguous' {
+  if (/\b(?:otra|otro|primera|segunda|ultima|anterior|siguiente|ayer|y(?! media\b))\b|\d[/-]\d/.test(clause)) return 'ambiguous';
   const clocks = explicitTimes(clause);
+  if (clocks.includes(null)) return 'ambiguous';
   let rest = clockText(clause).replace(CLOCK, ' ');
   const spoken = rest.match(/\b(?:las? \d{1,2}(?: y media)?|mediodia)\b/g) ?? [];
   for (const hour of spoken) rest = rest.replace(hour, ' ');
@@ -131,7 +139,7 @@ function candidates(clause: string, active: GuardAppointment[], today: string): 
   // A shortened «miércoles 4» still supplies BOTH weekday and calendar day.
   rest = rest.replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo) (\d{1,2})\b/g, '$1 el $2');
   const days = [...dates, ...(rest.match(dayWords) ?? [])];
-  if (/\d/.test(rest.replace(dayWords, ' '))) return [];
+  if (/\d/.test(rest.replace(dayWords, ' '))) return 'ambiguous';
   if (!days.length && !clocks.length && !spoken.length) return null;
 
   return active.filter(a =>
@@ -140,27 +148,58 @@ function candidates(clause: string, active: GuardAppointment[], today: string): 
     && spoken.every(t => (!t.endsWith(' y media') || a.time.endsWith(':30')) && mentionsTime(t, a.time)));
 }
 
+// Resolve labels only against the verified booking. An unrelated object
+// («cancelar el recordatorio») or an unknown professional cannot grant consent.
+function describesSlot(clause: string, slot: GuardAppointment): boolean {
+  if (!slot.service_name && !slot.staff_name) return true; // historical day/time only
+  const words = (s: string) => normalizeForGuard(s).replace(/[^\p{L}\d]+/gu, ' ').trim();
+  let rest = ' ' + words(clause) + ' ';
+  if (slot.staff_name) rest = rest.replace(' con ' + words(slot.staff_name) + ' ', ' ');
+  if (slot.service_name) {
+    const service = words(slot.service_name);
+    rest = rest.replace(' ' + service + ' ', ' ');
+    if (service.startsWith('corte ')) rest = rest.replace(' corte ', ' ');
+  }
+  const allowed = new Set(['tu', 'cita', 'reserva', 'turno', 'de', 'del', 'el', 'la', 'las', 'a', 'al',
+    'para', 'hoy', 'manana', 'pasado', 'am', 'pm', 'tarde', 'noche', 'mediodia', 'en', 'por', 'y', 'media',
+    ...WEEKDAYS, ...MONTHS]);
+  return rest.trim().split(/\s+/).every(w => !w || /^\d+$/.test(w) || allowed.has(w));
+}
+
+/** Resolve the question once against the whole list. A missing target never
+ * becomes the remaining booking. Keep ambiguous and absent outcomes separate. */
+export function cancellationTarget<T extends GuardAppointment>(previous: string, active: T[], today: string):
+  T | 'ambiguous' | 'absent' | 'unspecified' | 'unrelated' {
+  const message = normalizeForGuard(previous);
+  if (!message.includes('?') || !/\b(cancel|anul)/.test(message)) return 'unrelated';
+  const q = cancellationQuestion(message);
+  if (!q) return 'ambiguous';
+  let matches = candidates(q.cancel, active, today);
+  if (matches === 'ambiguous') return 'ambiguous';
+  if (!matches) {
+    if (q.keep || q.hasContext || !q.generic)
+      return 'ambiguous';
+    if (active.length > 1) return 'unspecified';
+    matches = active;
+  }
+  if (!matches.length) return 'absent';
+  if (matches.length !== 1) return 'ambiguous';
+  const [chosen] = matches;
+  if (!describesSlot(q.cancel, chosen)) return 'ambiguous';
+  if (q.keep) {
+    const other = /^(?:la )?otra$/.test(q.keep);
+    const kept = other ? active.filter(a => a !== chosen) : candidates(q.keep, active, today);
+    if (kept === 'ambiguous' || kept?.length !== 1 || kept[0] === chosen || (!other && !describesSlot(q.keep, kept[0]))) return 'ambiguous';
+  }
+  return chosen;
+}
+
 /** Condition 1: the bot's previous message asked to confirm cancelling exactly this appointment. */
 export function askedToCancel(previousBotText: string | null, target: GuardAppointment, active: GuardAppointment[], today: string): boolean | 'other' {
   if (!previousBotText) return false;
-  const t = normalizeForGuard(previousBotText);
-  if (!t.includes('?') || !/\b(cancel|anul)/.test(t)) return false;
-  const q = cancellationQuestion(t);
-  if (!q) return 'other';
-  const same = (a: GuardAppointment) => a.day === target.day && a.time === target.time;
-  if (!active.some(same)) return 'other';
-  const matches = candidates(q.cancel, active, today);
-  if (!matches) {
-    // No inferred choice from the list, even if only one booking remains.
-    if (q.keep || q.hasContext || /\d/.test(q.cancel)) return 'other';
-    return active.length === 1;
-  }
-  if (matches.length !== 1 || !same(matches[0])) return 'other';
-  if (q.keep) {
-    const kept = /^(?:la )?otra$/.test(q.keep) ? active.filter(a => !same(a)) : candidates(q.keep, active, today);
-    if (kept?.length !== 1 || same(kept[0])) return 'other';
-  }
-  return true;
+  const result = cancellationTarget(previousBotText, active, today);
+  if (result === 'unrelated' || result === 'unspecified') return false;
+  return typeof result !== 'string' && result.day === target.day && result.time === target.time ? true : 'other';
 }
 
 const AFFIRM = new Set([
@@ -177,10 +216,11 @@ export function isYes(currentText: string): boolean {
   const t = normalizeForGuard(currentText);
   if (/[¿?👎❌✋🚫]/u.test(t)) return false;
   const words = t.replace(/👍|✅|👌/gu, ' si ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-    .replace(/\b(?:de una|asi es|por favor)\b/g, 'porfa')
+    .replace(/\b(?:de una|asi es)\b/g, 'si')
+    .replace(/\bpor favor\b/g, 'porfa')
     .replace(/\bconfirmo que (?:la )?cancel(?:es|en)\b/g, 'confirmo')
     .replace(/\bno puedo (?:ir|asistir|llegar)\b$/, '').trim().split(/\s+/);
-  return words.some(w => AFFIRM.has(w)) && words.every(w => AFFIRM.has(w) || w === 'gracias');
+  return words.some(w => AFFIRM.has(w) && w !== 'porfa') && words.every(w => AFFIRM.has(w) || w === 'gracias');
 }
 
 export function cancelGuard(input: CancelGuardInput): CancelGuardResult {
@@ -192,7 +232,7 @@ export function cancelGuard(input: CancelGuardInput): CancelGuardResult {
 }
 
 /** What the model reads when the engine refuses: the exact question to ask, no cancellation claimed. */
-export function confirmationRequiredBody(appt: { date_label?: string | null; start_label?: string | null; service_name?: string | null; staff_name?: string | null }): Record<string, unknown> {
+export function confirmationRequiredBody(appt: { date_label?: string | null; start_label?: string | null; service_name?: string | null; staff_name?: string | null }) {
   const when = [appt.date_label, appt.start_label ? `a las ${appt.start_label}` : null].filter(Boolean).join(' ');
   const pregunta = `¿Confirmas que cancelo tu cita${appt.service_name ? ` de ${appt.service_name}` : ''}${when ? ` del ${when}` : ''}${appt.staff_name ? ` con ${appt.staff_name}` : ''}?`;
   return {

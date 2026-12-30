@@ -9,6 +9,7 @@ import { publishDraft, saveDraft } from '../../src/agentProfile/versions.js';
 import { readConversationContext, readEngineConversationContext } from '../../src/db/repositories/handoffContext.js';
 import { registerInboundMessage } from '../../src/messaging/register.js';
 import { ManualClock } from '../../src/engine/clock.js';
+import { runEngineTool } from '../../src/engine/tools.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
 import { EngineAgent, FALLBACK_REPLY } from '../../src/engine/engineAgent.js';
 import { engineEscalationMailer, escalateConversation } from '../../src/engine/escalate.js';
@@ -649,38 +650,135 @@ for (const scenario of ['confirmed', 'other', 'redirect', 'replaced'] as const) 
       { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, scenario === 'other' ? '11:00' : '10:00') }] },
       { text: scenario === 'confirmed' ? 'Cancelada.' : '¿Cuál deseas cancelar?' },
     ]);
-    await register(c, scenario === 'redirect' ? 'Sí, pero la otra' : 'Sí');
+    const { turnId } = await register(c, scenario === 'redirect' ? 'Sí, pero la otra' : 'Sí');
     const clock = new ManualClock(Date.now());
-    await runDue(runtime(c, clock, model, recordingSender()), clock);
-    const [result] = toolOutput(model.requests[1]);
-    if (scenario === 'confirmed') assert.equal(result.appointment.id, ten);
-    else assert.ok(result.error);
-    assert.equal(await statusOf(protectedId), scenario === 'confirmed' ? 'cancelled' : 'scheduled');
+    const sender = recordingSender();
+    await runDue(runtime(c, clock, model, sender), clock);
+    // Even a model scripted to target eleven never runs on an explicit yes.
+    const direct = scenario === 'confirmed' || scenario === 'other';
+    const calls = (await stepsOf(turnId)).filter(s => s.name === 'cancelar_cita');
+    if (direct) {
+      assert.equal(calls.length, 1);
+      assert.equal(JSON.parse(calls[0].payload.output).appointment.id, ten);
+      assert.match(sender.sent[0], /cancelé.*10:00/);
+    } else {
+      assert.ok(!calls.some(s => s.ok));
+      if (scenario === 'redirect') assert.equal(toolOutput(model.requests[1])[0].motivo_rechazo, 'not_a_yes');
+      if (scenario === 'replaced') assert.match(sender.sent[0], /no aparece activa/);
+    }
+    if (scenario !== 'redirect') assert.equal(model.requests.length, 0);
+    assert.equal(await statusOf(protectedId), direct ? 'cancelled' : 'scheduled');
     assert.equal(await statusOf(eleven), 'scheduled');
   });
 }
 
-// Same local start, different spellings from the model. Exercise the actual write
+test('an update at the same hour must not be reported as a missing appointment', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  await registerBot(c, '¿Confirmas que cancelo la de las 10:00?');
+  await query('UPDATE appointments SET updated_at = clock_timestamp() WHERE id = $1 AND tenant_id = $2', [id, c.s.tenantId]);
+  const { turnId } = await register(c, 'Sí');
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  const model = new ScriptedModel([]);
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.equal(await statusOf(id), 'scheduled');
+  assert.ok((await stepsOf(turnId)).some(s => s.name === 'cancelar_cita' && !s.ok));
+  assert.match(sender.sent[0], /No puedo confirmar la cancelación/);
+  assert.doesNotMatch(sender.sent[0], /no aparece activa|otra|\?/);
+});
+
+test('a second yes in a later turn cannot cancel a second appointment', async () => {
+  const c = await setup();
+  const ten = await book(c, '10:00');
+  const eleven = await book(c, '11:00');
+  await registerBot(c, '¿Me confirmas que quieres cancelar tu cita del miércoles a las 10:00?');
+  const model = new ScriptedModel([]);
+  const sender = {
+    sent: [] as string[],
+    async send({ text }: { text: string }): Promise<SendResult> {
+      this.sent.push(text);
+      return { ok: true, replyMessageId: await registerBot(c, text) };
+    },
+  };
+  const clock = new ManualClock(Date.now());
+  await register(c, 'Sí');
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.match(sender.sent[0], /cancelé.*10:00/);
+  const second = await register(c, 'Sí');
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.equal(sender.sent.length, 2);
+  assert.doesNotMatch(sender.sent[1], /\?|11:00/);
+  assert.ok(!(await stepsOf(second.turnId)).some(s => s.name === 'cancelar_cita'));
+  assert.equal(await statusOf(ten), 'cancelled');
+  assert.equal(await statusOf(eleven), 'scheduled');
+  const events = await query("SELECT 1 FROM appointment_events WHERE tenant_id=$1 AND event_type='appointment_cancelled'", [c.s.tenantId]);
+  assert.equal(events.rowCount, 1);
+});
+
+test('an intervening refusal makes an old confirmation question unusable', async () => {
+  const c = await setup();
+  const id = await book(c, '10:00');
+  await registerBot(c, '¿Confirmas que cancelo la de las 10:00?');
+  const clock = new ManualClock(Date.now());
+  await register(c, 'No, espera');
+  await runDue(runtime(c, clock, new ScriptedModel([{ text: 'Entendido.' }])), clock);
+  const model = new ScriptedModel([
+    { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, '10:00') }] },
+    { text: '¿Me confirmas la cita?' },
+  ]);
+  await register(c, 'Sí');
+  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  assert.equal(toolOutput(model.requests[1])[0].motivo_rechazo, 'no_previous_question');
+  assert.equal(await statusOf(id), 'scheduled');
+});
+
+test('the tool still refuses an incorrect time or id even if a caller bypasses the direct answer', async () => {
+  const c = await setup();
+  const ten = await book(c, '10:00');
+  const eleven = await book(c, '11:00');
+  const previousBotText = '¿Confirmas que cancelo la del miércoles a las 10:00?';
+  await registerBot(c, previousBotText);
+  const { conversationId } = await register(c, 'Sí');
+  const tool = (time: string, expectedId?: string) => runEngineTool({
+    tenantId: c.s.tenantId, clientId: c.s.clientId, siteId: c.s.siteId,
+    workflowRef: WF, conversationId, conversationRef: WA, timeZone: 'America/Bogota',
+    lastWamid: null, writes: 'execute', sendEmail: engineEscalationMailer,
+    checkpoint: async () => { assert.fail('the guard must refuse before writing'); },
+    cancelCheck: { previousBotText, currentText: 'Sí', today: c.today, askedAt: new Date(), expectedId },
+  }, 'cancelar_cita', JSON.stringify(cancelArgs(c, time)));
+  assert.equal((await tool('11:00')).errorCode, 'confirmation_required');
+  assert.equal((await tool('10:00', eleven)).errorCode, 'appointment_not_found');
+  assert.equal(await statusOf(ten), 'scheduled');
+  assert.equal(await statusOf(eleven), 'scheduled');
+});
+
+// Same local start, different spellings of the hour. Exercise the actual write
 // path with PostgreSQL and a recording sender, including the agenda's 12-hour inputs.
 for (const hour of ['15:00', '3:00 pm', '3 p. m.']) {
   for (const scenario of ['no_previous_question', 'not_a_yes', 'confirmed'] as const) {
     test(`cancel guard: ${hour} with ${scenario} in send mode`, async () => {
       const c = await setup();
       const id = await book(c, '15:00');
-      const ask = '¿Confirmas que cancelo tu cita del miércoles a las 3:00 p. m.?';
+      const ask = `¿Confirmas que cancelo tu cita del miércoles a las ${hour}?`;
       if (scenario !== 'no_previous_question') await registerBot(c, ask);
       const model = new ScriptedModel([
         { calls: [{ name: 'cancelar_cita', args: cancelArgs(c, hour) }] },
         { text: scenario === 'confirmed' ? 'Cancelada.' : ask },
       ]);
-      await register(c, scenario === 'confirmed' ? 'Sí' : scenario === 'not_a_yes' ? 'No, espera' : 'Quiero cancelar');
+      const { turnId } = await register(c, scenario === 'confirmed' ? 'Sí' : scenario === 'not_a_yes' ? 'No, espera' : 'Quiero cancelar');
       const clock = new ManualClock(Date.now());
       await runDue(runtime(c, clock, model, recordingSender()), clock);
-      const [out] = toolOutput(model.requests[1]);
       if (scenario === 'confirmed') {
-        assert.equal(out.appointment.id, id);
+        assert.equal(model.requests.length, 0);
+        const steps = (await stepsOf(turnId)).filter(s => s.name === 'cancelar_cita');
+        assert.equal(steps.length, 1);
+        assert.equal(JSON.parse(steps[0].payload.output).appointment.id, id);
         assert.equal(await statusOf(id), 'cancelled');
       } else {
+        const [out] = toolOutput(model.requests[1]);
         assert.equal(await statusOf(id), 'scheduled');
         assert.equal(out.error.code, 'confirmation_required');
         assert.equal(out.motivo_rechazo, scenario);
@@ -699,9 +797,12 @@ test('cancel guard: a question for a different hour never authorizes the only re
   ]);
   await register(c, 'Sí');
   const clock = new ManualClock(Date.now());
-  await runDue(runtime(c, clock, model, recordingSender()), clock);
+  const sender = recordingSender();
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
   assert.equal(await statusOf(id), 'scheduled');
-  assert.equal(toolOutput(model.requests[1])[0].motivo_rechazo, 'not_this_appointment');
+  assert.match(sender.sent[0], /no aparece activa/);
+  assert.doesNotMatch(sender.sent[0], /\?/);
 });
 
 test('cancel guard: even a yes cannot choose between two active appointments at the same time', async () => {
@@ -720,8 +821,10 @@ test('cancel guard: even a yes cannot choose between two active appointments at 
   ]);
   await register(c, 'Sí');
   const clock = new ManualClock(Date.now());
-  await runDue(runtime(c, clock, model, recordingSender()), clock);
-  assert.equal(toolOutput(model.requests[1])[0].error.code, 'ambiguous_match');
+  const sender = recordingSender();
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.match(sender.sent[0], /hora y el barbero/);
   assert.equal(await statusOf(first), 'scheduled');
   assert.equal(await statusOf((second.body.appointment as { id: string }).id), 'scheduled');
 });
