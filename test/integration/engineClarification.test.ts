@@ -19,13 +19,16 @@ const responses: Record<string, string> = {
   incluida: advice,
   'sin-repetir': 'Sí, la asesoría se hace en persona durante el corte clásico.',
   retomar: 'Tu cita quedó agendada.',
+  'otra-ciudad': 'Estamos en Bogotá. ¿Te queda posible venir a la sede?',
+  precio: 'El corte clásico cuesta $35.000. ¿Quieres reservar?',
 };
 const reasons: Record<string, string> = {
-  virtual: 'peticion_especial', 'sigue-la-duda': 'otro', persona: 'persona_solicitada',
+  domicilio: 'domicilio', virtual: 'peticion_especial', 'sigue-la-duda': 'otro', persona: 'persona_solicitada',
   queja: 'queja', grupo: 'grupo', 'condicion-indispensable': 'politica_no_confirmada',
 };
 
-for (const c of clarificationCases(day)) test('core@3 shadow: ' + c.key, async () => {
+const cases = [...clarificationCases(day), ...clarificationCases(day, 'core@4')];
+for (const c of cases) test(c.core + ' shadow: ' + c.key, async () => {
   const old = process.env.MAI_ENV;
   process.env.MAI_ENV = 'staging';
   let rounds = 0;
@@ -34,6 +37,7 @@ for (const c of clarificationCases(day)) test('core@3 shadow: ' + c.key, async (
     async respond(req) {
       rounds++;
       assert.match(req.instructions, /Una sola aclaración por duda/);
+      assert.equal(req.instructions.includes('pregunta neutral'), c.core === 'core@4');
       assert.ok(req.instructions.includes(advice));
       assert.match(req.tools.find(t => t.name === 'escalar_a_humano')!.description, /una sola vez/);
       const input = String(req.input[0].content);
@@ -41,11 +45,14 @@ for (const c of clarificationCases(day)) test('core@3 shadow: ' + c.key, async (
       if (c.previous) assert.ok(input.includes(c.previous));
       const action = reasons[c.key] ? {
         name: 'escalar_a_humano', args: { reason_code: reasons[c.key], detail: 'Ejemplo ficticio' },
+      } : c.key === 'precio' && rounds === 1 ? {
+        name: 'ver_servicios', args: {},
       } : c.key === 'retomar' && rounds === 1 ? {
         name: 'agendar_cita', args: { servicio: service, dia: day, hora: '15:00', barbero: staff, nombre_cliente: customer },
       } : null;
       const toolCalls = action ? [{ name: action.name, callId: 'call_1', arguments: JSON.stringify(action.args) }] : [];
-      return { text: action ? null : responses[c.key], toolCalls,
+      const reply = c.core === 'core@4' && c.key === 'foto' ? '¿Para qué querías usar la foto?' : responses[c.key];
+      return { text: action ? null : reply, toolCalls,
         items: toolCalls.map(t => ({ type: 'function_call', call_id: t.callId, name: t.name, arguments: t.arguments })),
         requestId: null, retries: 0, usage: { input: 100, output: 10, reasoning: 0, cached: 0 } };
     },
@@ -53,7 +60,7 @@ for (const c of clarificationCases(day)) test('core@3 shadow: ' + c.key, async (
   try {
     const result = await exercise(c, () => model);
     assert.deepEqual(result.issues, []);
-    assert.equal(rounds, c.key === 'retomar' ? 2 : 1);
+    assert.equal(rounds, ['retomar', 'precio'].includes(c.key) ? 2 : 1);
     if (c.key === 'queja') assert.match(result.draft!, /lamento/i);
   } finally {
     if (old === undefined) delete process.env.MAI_ENV; else process.env.MAI_ENV = old;

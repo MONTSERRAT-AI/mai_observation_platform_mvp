@@ -1,7 +1,8 @@
 // From the staging Engine with a fresh mai_eval (saas:scenario-eval setup):
 // node --import tsx test/dev/shadowEval.ts --run
 // Add --clarify to run only the core@3 clarification cases. Review drafts manually as well.
-// Both suites require the same explicit staging opt-in and budget. Never part of CI.
+// Use --neutral instead for core@4 (eleven comparison cases and three new ones).
+// All suites require the same explicit staging opt-in and budget. Never part of CI.
 import { assertStaging, assertEvalTarget, evalDatabaseUrl, evalApiKey, EVAL_DATABASE } from '../../src/eval/guard.js';
 import { resolveDay } from '../../src/eval/dates.js';
 import { ShadowBudget } from '../support/shadowBudget.js';
@@ -25,8 +26,11 @@ async function main() {
     const { exercise } = await import('../support/shadowRun.js');
     const { matrix } = await import('../support/shadowMatrix.js');
     const day = resolveDay('proximo_habil', new Date());
-    const cases = process.argv.includes('--clarify')
-      ? (await import('../support/clarificationMatrix.js')).clarificationCases(day)
+    const neutral = process.argv.includes('--neutral');
+    const clarify = process.argv.includes('--clarify');
+    if (neutral && clarify) throw new Error('Elige una sola evaluación');
+    const cases = neutral || clarify
+      ? (await import('../support/clarificationMatrix.js')).clarificationCases(day, neutral ? 'core@4' : 'core@3')
       : matrix(day);
     let failed = 0;
     for (const c of cases) {

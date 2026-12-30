@@ -9,7 +9,7 @@ import { assertEvalTarget, assertStaging, evalApiKey, evalDatabaseUrl, EvalRefus
  *   npm run saas:scenario-eval -- estimate               # matrix size and cost estimate (no model calls)
  *   npm run saas:scenario-eval -- pilot                  # the 5 pilot conversations (stop B)
  *   npm run saas:scenario-eval -- calibrate              # planted flaws on the latest pilot (stop B)
- *   npm run saas:scenario-eval -- run [--only E01,E02:P5] [--parallel 3] [--core core@1|core@2|core@3]   # the matrix (default core@2)
+ *   npm run saas:scenario-eval -- run [--only E01,E02:P5] [--parallel 3] [--core core@1|core@2|core@3|core@4]   # the matrix (default core@2)
  *   npm run saas:scenario-eval -- report [--run <id>] [--calibration <id>] [--conversations]
  *   npm run saas:scenario-eval -- report --compare [--runs <id1>,<id2>]   # repeated vs one-off errors
  *   npm run saas:scenario-eval -- report --before <id1>,<id2> --after <id3>,<id4>   # a prompt change (3.6)
@@ -171,7 +171,7 @@ async function main(): Promise<void> {
       if (!cases.length) throw new EvalRefused('Ninguna conversación seleccionada.');
       const { DEFAULT_EVAL_PROMPT, isEvalPromptName } = await import('../eval/seed.js');
       const prompt = arg('core') ?? DEFAULT_EVAL_PROMPT;
-      if (!isEvalPromptName(prompt)) throw new EvalRefused('--core debe ser core@1, core@2 o core@3.');
+      if (!isEvalPromptName(prompt)) throw new EvalRefused('--core debe ser core@1, core@2, core@3 o core@4.');
       const providers = {
         engine: new OpenAIResponsesProvider({ apiKey }), // the engine's own model and settings
         customer: new OpenAIResponsesProvider({ apiKey, ...EVAL_MODELS.customer }),
