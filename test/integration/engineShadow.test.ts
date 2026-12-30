@@ -10,6 +10,7 @@ import { changeAssistantMode } from '../../src/assistant/switch.js';
 import { engineClientIds, engineShadowClientIds } from '../../src/assistant/mode.js';
 import { enqueueInbound } from '../../src/engine/queue.js';
 import { ManualClock } from '../../src/engine/clock.js';
+import { ShadowAgenda } from '../../src/engine/shadowAgenda.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
 import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
 import { EngineAgent } from '../../src/engine/engineAgent.js';
@@ -406,7 +407,7 @@ async function preview(c: ToolCtx, script: Script[], text = 'Soy Alex, quiero re
   assert.deepEqual(sender.sent, []);
   assert.deepEqual(await tenantSnapshot(c.s.tenantId), before);
   const steps = await stepsOf(turn.id);
-  const outputs = model.requests.at(-1)!.input.filter(i => i.type === 'function_call_output')
+  const outputs = (model.requests.at(-1)?.input ?? []).filter(i => i.type === 'function_call_output')
     .map(i => JSON.parse((i as { output: string }).output));
   return { steps, outputs, rounds: model.requests.length };
 }
@@ -489,10 +490,18 @@ test('shadow: cancellation requires confirmation, then disappears only from this
     text: question, contentType: 'text', contentDetail: null, externalMessageId: `wamid.${randomUUID()}`, occurredAt: new Date(), metadata: null,
   });
   assert.ok(registered.ok);
-  const { outputs } = await preview(c, [{ calls: [cancel, list] }, { text: 'Cancelada.' }], 'Sí');
-  assert.equal(outputs[0].appointment.id, id);
-  assert.equal(outputs[0].appointment.status, 'cancelled');
-  assert.deepEqual(outputs[1].appointments, []);
+  const { steps, rounds } = await preview(c, [], 'Sí');
+  assert.equal(rounds, 0);
+  const read = steps.find(s => s.name === 'ver_mis_citas')!;
+  const write = steps.find(s => s.name === 'cancelar_cita')!;
+  const result = JSON.parse(write.payload!.output);
+  assert.equal(result.appointment.id, id);
+  assert.equal(result.appointment.status, 'cancelled');
+  // The direct path ends after the write. Check the preview list independently.
+  const agenda = new ShadowAgenda({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, () => new Date());
+  const listed = { ok: true as const, body: JSON.parse(read.payload!.output) };
+  assert.ok((await agenda.change('cancel', cancel.args, listed)).ok);
+  assert.deepEqual(agenda.active(listed).body.appointments, []);
 });
 
 test('shadow: a requested handoff ends the turn before more calls and drafts the configured notice', async () => {

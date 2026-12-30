@@ -74,7 +74,7 @@ export interface EngineToolContext {
    * saas-3.6 — what the cancel rule reads (src/engine/cancelGuard.ts): the bot's previous message,
    * the customer's current one, today at the site. Absent → cancelar_cita never runs (fail closed).
    */
-  cancelCheck?: { askedAt?: Date; previousBotText: string | null; currentText: string; today: string };
+  cancelCheck?: { expectedId?: string; askedAt?: Date; previousBotText: string | null; currentText: string; today: string };
 }
 
 export interface ToolRunResult {
@@ -381,6 +381,9 @@ function checkCancel(ctx: EngineToolContext, args: Record<string, unknown>, list
     'Hay varias citas a esa hora. No se canceló ninguna. Aclara el día, la hora y el barbero antes de continuar.');
   const [target] = matches;
   const check = ctx.cancelCheck;
+  if (check?.expectedId && target.id !== check.expectedId) {
+    return toolError('not_found', 'appointment_not_found', 'La cita cambió. No se canceló ninguna.');
+  }
   const verdict = check ? cancelGuard({ target, active: rows, ...check })
     : { ok: false as const, reason: 'no_previous_question' };
   if (!verdict.ok || !check?.askedAt || !target.id) {

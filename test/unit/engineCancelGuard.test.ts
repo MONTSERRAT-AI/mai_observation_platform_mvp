@@ -150,3 +150,20 @@ test('the follow-up includes the verified day, time and professional', () => {
   const body = confirmationRequiredBody({ date_label: 'miércoles', start_label: '10:00 a. m.', staff_name: 'Ana' });
   assert.match((body.error as { pregunta_sugerida: string }).pregunta_sugerida, /miércoles a las 10:00 a. m. con Ana/);
 });
+
+test('a reformulation can authorize just the named booking, never a different professional or a reminder', () => {
+  const slot = { ...WED10, staff_name: 'Ana', service_name: 'Corte clásico' };
+  const ask = (q: string) => askedToCancel(q, slot, [slot], TODAY);
+  assert.equal(ask('¿Me confirmas que quieres cancelar el corte del miércoles a las 10:00 con Ana?'), true);
+  for (const text of [
+    '¿Me confirmas que quieres cancelar el corte del miércoles a las 10:00 con Beto?',
+    '¿Confirmas que cancelo tu cita de barba del miércoles a las 10:00 con Ana?',
+    '¿Cancelar tu cita del miércoles a las 10:00 tiene costo?',
+    '¿Quieres cancelar el recordatorio de tu cita de las 10:00?',
+    '¿Quieres cancelar el pago de tu cita del miércoles a las 10:00?',
+    '¿Quieres cancelar tu cita o mantenerla?',
+  ]) assert.notEqual(ask(text), true, text);
+  assert.equal(isYes('Sí\nSí'), true);
+  assert.equal(isYes('Sí\nNo, espera'), false);
+  assert.equal(isYes('por favor'), false);
+});

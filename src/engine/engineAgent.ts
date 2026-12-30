@@ -17,6 +17,7 @@ import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem
 import { escalateConversation } from './escalate.js';
 import { nameEvidence, recentMessages } from './bookingName.js';
 import { ShadowAgenda } from './shadowAgenda.js';
+import { confirmedCancellation, missingAppointment } from './confirmedCancellation.js';
 import { lateArrival } from './lateArrival.js';
 import { promisesHandoff } from './handoffPromise.js';
 import { ENGINE_RULES } from './rules.js';
@@ -360,6 +361,8 @@ export class EngineAgent implements TurnAgent {
     const versions: TurnVersions = { core: assembled.coreVersion, pack: assembled.packVersion, configVersionId: assembled.configVersionId ?? undefined, promptHash: assembled.promptHash };
 
     const previous = await previousBotMessage(turn, conversation.id, currentMessageIds[0]);
+    // An earlier yes or refusal cannot be replayed as part of a new turn.
+    const preceding = !replaced && !taps.length && previous?.id === contextMessageIds.at(-1) ? previous : null;
     const toolCtx: EngineToolContext = {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
@@ -371,12 +374,27 @@ export class EngineAgent implements TurnAgent {
       ),
       shadowAgenda: turn.kind === 'shadow' && writes === 'simulate' ? new ShadowAgenda(scope, () => ctx.now()) : undefined,
       cancelCheck: {
-        previousBotText: previous?.text ?? null,
-        askedAt: previous?.created_at,
+        previousBotText: preceding?.text ?? null,
+        askedAt: preceding?.created_at,
         // Relative dates belong to the question, even across midnight.
-        currentText, today: localIsoWithOffset(previous?.created_at ?? ctx.now(), business.timeZone).slice(0, 10),
+        currentText, today: localIsoWithOffset(preceding?.created_at ?? ctx.now(), business.timeZone).slice(0, 10),
       },
     };
+    const callTool = async (name: string, args: string, expectedId?: string) => {
+      const tStart = ctx.now();
+      const scope = expectedId && toolCtx.cancelCheck
+        ? { ...toolCtx, cancelCheck: { ...toolCtx.cancelCheck, expectedId } } : toolCtx;
+      const r = await runEngineTool(scope, name, args);
+      const tMs = ctx.now().getTime() - tStart.getTime();
+      toolsMs += tMs;
+      await ctx.step({ kind: 'tool_call', name, startedAt: tStart, durationMs: tMs, ok: r.ok, errorCode: r.errorCode,
+        payload: { arguments: args, output: r.output, simulated: r.simulated } });
+      return r;
+    };
+    if (preceding && (writes === 'execute' || toolCtx.shadowAgenda)) {
+      const cancellation = await confirmedCancellation(ctx, toolCtx, callTool);
+      if (cancellation) return { ...cancellation, contextMessageIds, versions, timings: timings() };
+    }
     if (!replaced && ['core@2', 'core@3', 'core@4'].includes(profile.coreVersion)) {
       const start = ctx.now();
       const late = await lateArrival(ctx, toolCtx, currentText, assembled.lateGraceMinutes, previous,
@@ -435,12 +453,10 @@ export class EngineAgent implements TurnAgent {
       input.push(...resp.items);
       for (const call of resp.toolCalls) {
         if (call.name === 'escalar_a_humano') escalationCalled = true;
-        const tStart = ctx.now();
-        const r = await runEngineTool(toolCtx, call.name, call.arguments);
-        const tMs = ctx.now().getTime() - tStart.getTime();
-        toolsMs += tMs;
-        await ctx.step({ kind: 'tool_call', name: call.name, startedAt: tStart, durationMs: tMs, ok: r.ok, errorCode: r.errorCode,
-          payload: { arguments: call.arguments, output: r.output, simulated: r.simulated } });
+        const r = await callTool(call.name, call.arguments);
+        if (call.name === 'cancelar_cita' && r.errorCode === 'appointment_not_found') {
+          return { kind: 'reply', text: missingAppointment, contextMessageIds, versions, timings: timings() };
+        }
         // Never let a refused booking turn into a confirmation, retry or handoff in the same batch.
         if (r.nameQuestion) return { kind: 'reply', text: r.nameQuestion, contextMessageIds, versions, timings: timings() };
         // A real handoff ends the turn. In shadow, draft the configured notice through

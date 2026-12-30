@@ -9,9 +9,10 @@ import { cancellationCases } from '../support/cancellationMatrix.js';
 
 after(closeDb);
 const cases = cancellationCases(resolveDay('proximo_habil', new Date()));
-assert.equal(new Set(cases.map(c => c.key)).size, 14);
+assert.equal(new Set(cases.map(c => c.key)).size, 20);
 
-// Force a cancel attempt even on refusals. The guard, not the model, must prevent it.
+// For the delegated cases deliberately attempt a forbidden cancellation.
+// Confirmed and missing appointments must be resolved before a model round.
 for (const c of cases) test('cancelación en sombra: ' + c.key, async () => {
   const old = process.env.MAI_ENV;
   process.env.MAI_ENV = 'staging';
@@ -30,8 +31,13 @@ for (const c of cases) test('cancelación en sombra: ' + c.key, async () => {
   try {
     const result = await exercise(c, () => model);
     assert.deepEqual(result.issues, []);
-    assert.deepEqual(result.calls, [c.expected === 'cancel' ? 'cancelar_cita' : c.refusal ?? 'confirmation_required']);
-    assert.equal(rounds, 2);
+    if (c.expected === 'cancel' || c.absent || c.change || c.key === 'simultaneas') {
+      assert.equal(rounds, 0);
+      assert.deepEqual(result.calls, c.expected === 'cancel' ? ['ver_mis_citas', 'cancelar_cita'] : ['ver_mis_citas']);
+    } else {
+      assert.deepEqual(result.calls, ['confirmation_required']);
+      assert.equal(rounds, 2);
+    }
   } finally {
     if (old === undefined) delete process.env.MAI_ENV; else process.env.MAI_ENV = old;
   }

@@ -63,7 +63,7 @@ export async function exercise(c: Example | ClarificationCase | CancellationCase
     if ('slots' in c) original = await prepareCancellation(c, b, wa);
     if (c.previous) await input(c.previous, 'bot');
     if ('slots' in c) await changeBeforeAnswer(c, b, original!);
-    await input(c.text, 'user');
+    for (const text of ('slots' in c ? c.text.split('\n') : [c.text])) await input(text, 'user');
     const before = await snapshot(tenantId);
     let attempts = 0;
     const forbidden = async (): Promise<never> => { attempts++; throw new Error('Salida inesperada'); };
