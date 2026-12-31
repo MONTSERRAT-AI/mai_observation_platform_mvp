@@ -2,7 +2,8 @@ import './utcProcess.js';
 import { after, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { closeDb } from './fixtures.js';
-import { resolveDay } from '../../src/eval/dates.js';
+import { openingCases } from '../support/openingMatrix.js';
+import { addDays, isOpenDay, longLabel, resolveDay } from '../../src/eval/dates.js';
 import { ENGINE_MODEL, type ModelProvider } from '../../src/engine/provider.js';
 import { exercise } from '../support/shadowRun.js';
 import { customer, matrix, review, service, staff } from '../support/shadowMatrix.js';
@@ -49,4 +50,42 @@ test('shadow: a promise cannot replace a missing booking, and an unexpected hand
     { name: 'escalar_a_humano', kind: 'tool_call', ok: true, error_code: null, payload: { simulated: true } },
   ], null);
   assert.deepEqual(verdict.issues, ['acciones inesperadas', 'cita incorrecta o ausente']);
+});
+
+for (const c of openingCases(day)) test('shadow openings: ' + c.key, async () => {
+  const old = process.env.MAI_ENV;
+  process.env.MAI_ENV = 'staging';
+  let consulted = false;
+  let next = addDays(day, 1);
+  if (!isOpenDay(next)) next = addDays(next, 1);
+  const answers = {
+    'sin-fecha': '¿Para qué día te gustaría?',
+    dos: 'Tomás y Andrés están libres a las 3. ¿Con cuál prefieres?',
+    uno: 'A esa hora está Andrés. ¿Te sirve?',
+    lleno: 'No quedan cupos. Puedo ofrecerte el ' + longLabel(next) + ' a las 9:00 a. m.',
+    elegido: 'Tomás tiene el ' + longLabel(next) + ' a las 9:00 a. m. También hay con Andrés el día que pediste.',
+    cualquiera: 'Sí, hay cupo a las 3:00 p. m.',
+  };
+  const model: ModelProvider = {
+    id: 'openai', model: ENGINE_MODEL.model,
+    async respond(req) {
+      assert.match(req.instructions, /staff_options/);
+      const named = c.key === 'elegido';
+      const calls = consulted || c.key === 'sin-fecha' ? [] : [{
+        callId: 'call_openings', name: named ? 'ver_disponibilidad_barbero' : 'ver_disponibilidad',
+        arguments: JSON.stringify({ servicio: service, fecha_desde: day, fecha_hasta: day, ...(named ? { barbero: staff } : {}) }),
+      }];
+      consulted = true;
+      return { text: calls.length ? null : answers[c.key], toolCalls: calls,
+        items: calls.map(t => ({ type: 'function_call', call_id: t.callId, name: t.name, arguments: t.arguments })),
+        requestId: null, retries: 0, usage: { input: 100, output: 10, reasoning: 0, cached: 0 } };
+    },
+  };
+  try {
+    const result = await exercise(c, () => model);
+    assert.deepEqual(result.issues, [], JSON.stringify(result));
+  } finally {
+    if (old === undefined) delete process.env.MAI_ENV;
+    else process.env.MAI_ENV = old;
+  }
 });
