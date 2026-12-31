@@ -94,8 +94,8 @@ Cada paso empieza solo cuando el anterior terminó bien. Los pasos 2 a 5 siguen 
 
 1. **Informe de la sombra revisado.** El operador aprobó el 2026-12-30 acortar la observación de esta transición. El criterio habitual ante un problema grave sigue siendo corregir y repetir la sombra.
 2. **Publicado en sombra** mediante la #277 con las diez migraciones previstas. Ver el Registro del 2026-12-30.
-3. **Encender Meta en producción** (procedimiento 2) y **crear la conexión de Gallery** (procedimiento 3), el mismo día y uno detrás del otro. `META_CHANNELS_ENABLED` sigue apagado en producción.
-4. **Cambio de Gallery** (procedimiento 4, **bloqueado antes de C1** hasta resolver y probar el intervalo sin respuesta descrito en el Registro): el interruptor a «mai» y después «Mover entrada a MAI». Gallery cambia con la configuración publicada para la sombra: núcleo@2 + barbería@2, «Siempre tú» y la confirmación antes de agendar apagada (operador).
+3. **Meta configurado en producción y conexión de Gallery lista para enviar** (procedimientos 2 y 3, el mismo día). La entrada sigue en n8n. `META_CHANNELS_ENABLED` sigue apagado en producción.
+4. **Cambio de Gallery** (procedimiento 4, corrección del intervalo publicada en la #281, pendiente de comprobaciones y aprobación del operador antes de C1): el interruptor a «mai» y después «Mover entrada a MAI». Gallery cambia con la configuración publicada para la sombra: núcleo@2 + barbería@2, «Siempre tú» y la confirmación antes de agendar apagada (operador).
 5. **Una semana estable** (vuelve a empezar después de un incidente serio) y **apagado de n8n** (procedimiento 5).
 6. **Abrir «Conectar WhatsApp» a barberías nuevas**, solo con las condiciones de abajo.
 7. **Personalización del agente:** la pantalla de configuración del asistente para el dueño.
@@ -383,6 +383,11 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - **Bloqueo del procedimiento 4 antes de C1.** El interruptor admite «Lista para enviar» y el puente puede silenciar n8n. El enlace de hilos y el envío del motor exigen «Conectada». Con la regla actual esa conexión requiere recibir un mensaje directo verificado, previsto después de C2. Ver `src/assistant/switch.ts`, `src/assistant/bridge.ts`, `src/db/repositories/inboxChannels.ts`, `src/engine/sender.ts` y `src/connections/connectedRule.ts`. No ejecutar C1 ni C2 hasta resolver y probar la transición sin silencios ni duplicados. La publicación #277 no autoriza mover la entrada.
 
 - 2026-12-30. Corrección del intervalo entre C1 y C2, aprobada para desarrollo y pruebas. Para los hilos compartidos con una conexión pendiente, n8n sigue respondiendo a los mensajes que recibe. La primera entrega directa válida y la prueba de envío permiten que MAI responda. Una entrega repetida no debe iniciar otra respuesta. La conexión conserva sus requisitos de verificación. Sin migraciones. Sigue bloqueado el cambio de atención hasta validar en staging, publicar la corrección y recibir la aprobación del operador.
+
+- 2026-12-30. **Transición de mensajes (#280) y publicación en sombra (#281, `bdbe4bd`).** El operador autorizó adelantar esta publicación durante la hora pico. La excepción se limita a esta publicación. Sin migraciones ni cambio de atención.
+  - En staging pasaron las pruebas unitarias, la compilación y la integración. Por WhatsApp se comprobó el envío directo, la atención humana y la devolución del chat al asistente. La primera entrega firmada y las entregas simultáneas por ambas rutas se ensayaron de forma aislada. Se mantiene la precaución de la #245 sobre la entrada de la línea de prueba.
+  - El operador preparó la conexión manual, confirmó la prueba de envío y enlazó los hilos existentes. En producción se verificaron la misma versión en los tres servicios, la salud del motor y de Web, la asignación de conversaciones y la coincidencia del tablero. El vigía confirmó la suscripción de la app y de la cuenta y la ausencia de desvío en el número.
+  - La conexión queda «Lista para enviar», con verificación de entrada pendiente. La atención sigue en n8n. Antes de C1 queda comprobar que n8n responde y permite volver atrás, revisar los requisitos del procedimiento 4 y obtener el OK específico del operador. La primera respuesta real por la entrada directa se comprobará después de C2.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
