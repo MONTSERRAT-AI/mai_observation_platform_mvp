@@ -25,3 +25,16 @@ test('barberia@3 accepts dates before preference only for the new version', () =
 test('empty search without a verified later opening has no suggested time', () => {
   assert.equal(firstNextOpening([]), null);
 });
+
+test('barberia@4 preserves profile compatibility and leaves v3 rules untouched', () => {
+  const prev = packOf('barberia@3');
+  const next = packOf('barberia@4');
+  assert.equal(next.defaultSteps, prev.defaultSteps);
+  assert.equal(next.availabilityFirst, true);
+  assert.equal(next.concreteAlternatives, true);
+  assert.equal(prev.concreteAlternatives, undefined);
+  assert.doesNotMatch(prev.sections.eleccion_profesional, /verified_times/);
+  assert.match(next.sections.eleccion_profesional, /Si ya acepta cualquiera/);
+  assert.match(next.sections.eleccion_profesional, /exclusivamente a su barbero/);
+  assert.match(next.sections.eleccion_profesional, /Nunca cambies de barbero, día u hora sin aceptación/);
+});

@@ -411,6 +411,9 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - Con dos profesionales libres a la misma hora, informó ambos nombres pero faltó preguntar la preferencia. Con el elegido ausente, respetó la elección y ofreció su siguiente hora. El control pasó aunque dejó pendiente concretar la alternativa con otro profesional para el día solicitado.
   - Recomendación antes de actualizar un perfil real. Cerrar la elección con una pregunta breve si hay varios disponibles y ofrecer una alternativa concreta cuando ya está verificada. Repetir la evaluación y revisar cada borrador. La publicación de un perfil queda pendiente de autorización.
 
+- 2026-12-31. **Elección y alternativas concretas**. El operador aprobó corregir los dos casos de la #288. Se prepara `barberia@4` sin cambiar los perfiles publicados. Si hay varios barberos libres y falta la preferencia, MAI debe cerrar la respuesta preguntando con quién reservar. Si el elegido no tiene cupo, debe indicar su próxima hora y ofrecer una opción concreta ese día cuando exista y sea aceptable. No se sustituye a nadie sin consentimiento.
+  - Para una fecha, la consulta por profesional incluye los inicios válidos de cada alternativa, calculados por la agenda. Las pruebas comprueban bloqueos, duración, ausencia de alternativas y compatibilidad con la versión anterior. El evaluador de los seis chats exige una pregunta de elección y, en el caso del profesional ausente, el nombre y la hora del otro. Pendiente repetir con el modelo real en staging y revisar los borradores antes de cambiar un perfil.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).

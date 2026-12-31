@@ -1221,10 +1221,10 @@ test('a correction cannot be supplied through the public appointment body, even 
 
 // A scripted model asks for real scoped availability. Assert what the engine returns to it,
 // not the quality of a prerecorded reply.
-async function setupAvailabilityFirst() {
+async function setupAvailabilityFirst(version = BARBERIA_V3.version) {
   const c = await setup({ profile: false });
   const scope = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR,
-    versions: { core: 'core@5', pack: 'barberia@3' } };
+    versions: { core: 'core@5', pack: version } };
   const d = await saveDraft({ ...scope,
     payload: { ...TEST_CLIENT_V2_PAYLOAD, steps: [...BARBERIA_V3.defaultSteps] } });
   assert.ok(d.ok, JSON.stringify(d));
@@ -1232,7 +1232,7 @@ async function setupAvailabilityFirst() {
   return c;
 }
 
-async function checkDay(c: ToolCtx, offset: number, staff?: string, service = 'Haircut') {
+async function checkDay(c: ToolCtx, offset: number, staff?: string, service = 'Haircut', version = BARBERIA_V3.version) {
   const date = day(c, offset);
   const name = staff ? 'ver_disponibilidad_barbero' : 'ver_disponibilidad';
   const args = { servicio: service, fecha_desde: date, fecha_hasta: date, ...(staff ? { barbero: staff } : {}) };
@@ -1240,7 +1240,7 @@ async function checkDay(c: ToolCtx, offset: number, staff?: string, service = 'H
   const { turnId } = await register(c, '¿Hay ' + service + ' el ' + date + (staff ? ' con ' + staff : '') + '?');
   const clock = new ManualClock(Date.now());
   await runDue(runtime(c, clock, model), clock);
-  assert.equal((await turnRow(turnId)).pack_version, 'barberia@3');
+  assert.equal((await turnRow(turnId)).pack_version, version);
   assert.match(model.requests[0].instructions, /ANTES de preguntar por barbero/);
   assert.doesNotMatch(model.requests[0].instructions, /ANTES de que busques horarios/);
   const step = (await stepsOf(turnId)).find(s => s.name === name);
@@ -1343,5 +1343,30 @@ test('availability first: no openings on a working day, compare actual return ti
   assert.deepEqual(named.first_next.staff_options, ['Ana']);
   assert.equal(named.explanation.alternatives[0].staff_name, 'Beto');
   assert.equal(named.explanation.alternatives[0].first_slot.day, day(c, 1));
+  assert.ok(!('verified_times' in named.explanation.alternatives[0]), 'the v3 projection is unchanged');
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
+test('availability first: v4 can offer a verified afternoon alternative, never a busy start', async () => {
+  const version = 'barberia@4';
+  const c = await setupAvailabilityFirst(version);
+  await createException({ tenantId: c.s.tenantId, siteId: c.s.siteId, staffId: c.s.staffA,
+    startsAt: at(c, 0, '00:00'), endsAt: at(c, 1, '00:00'), reason: 'prueba', publicReason: 'vacation' });
+  await createException({ tenantId: c.s.tenantId, siteId: c.s.siteId, staffId: c.s.staffB,
+    startsAt: at(c, 0, '14:00'), endsAt: at(c, 0, '15:00'), reason: 'prueba' });
+  const result = await checkDay(c, 0, 'Ana', 'Haircut', version);
+  assert.deepEqual(result.slots, []);
+  assert.deepEqual(result.first_next.staff_options, ['Ana']);
+  assert.equal(result.first_next.day, day(c, 1));
+  const [other] = result.explanation.alternatives;
+  assert.equal(other.staff_name, 'Beto');
+  assert.equal(other.first_slot.time, '09:00');
+  assert.ok(other.verified_times.includes('15:00'));
+  assert.ok(!other.verified_times.includes('14:00'));
+  assert.ok(!other.verified_times.includes('13:30'), 'the whole service must fit');
+  const real = await checkDay(c, 0, 'Beto', 'Haircut', version);
+  assert.deepEqual(other.verified_times, real.slots.map((s: CheckedSlot) => s.time));
+  const noOther = await checkDay(c, 0, 'Ana', 'Color', version);
+  assert.deepEqual(noOther.explanation.alternatives, []);
   assert.deepEqual(await appointmentsOf(c), []);
 });
