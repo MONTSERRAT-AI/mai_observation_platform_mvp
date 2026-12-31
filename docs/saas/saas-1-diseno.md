@@ -649,6 +649,8 @@ Hay además reglas internas que **no** son pasos y que el cliente no puede mover
 - En `barberia@4`, si hay varios barberos disponibles y la persona aún no eligió ni aceptó cualquiera, el mensaje termina con una sola pregunta para elegir. Si el elegido no tiene cupo, se indica su siguiente hora verificada y, si hay otra opción ese día, se ofrece con nombre, día y hora, priorizando la hora solicitada. Si pidió exclusivamente al elegido, se respeta. Para consultar alternativas de una fecha, el motor recibe únicamente horas de inicio válidas para el servicio.
 - Antes de reservar se comprueba de nuevo el cupo. Cambiar de hora, día o barbero requiere aceptación. Una falla de consulta no demuestra que el día esté lleno.
 - El servicio va antes que el día y la hora.
+- En una reserva nueva, tanto en vivo como en sombra, el motor comprueba la elección del cliente contra el catálogo de la sede antes de consultar cupos o crear una cita. Una propuesta del modelo, una cita anterior o un anuncio por sí solos no eligen el servicio. Si falta o hay duda, se pregunta por el servicio y se conserva la fecha que ya dio el cliente.
+- Al ofrecer opciones, se muestra «Tenemos» y una línea por servicio con el formato `* Nombre | duración min | precio`. Se usan los valores efectivos de la sede y la etiqueta en pesos. Se ofrecen hasta tres opciones en el orden del catálogo y se muestra la lista completa cuando se pide el menú.
 - El nombre va antes de reservar. Puede ir en cualquier punto antes de la confirmación.
 - La confirmación va después del día y la hora y del nombre.
 
