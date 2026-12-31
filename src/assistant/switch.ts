@@ -1,9 +1,7 @@
 import type { PoolClient } from 'pg';
 import { pool, query, withTransaction } from '../db/client.js';
-import type { ConnectionRow } from '../db/repositories/whatsappConnections.js';
-import { connectionStatus } from '../connections/whatsapp.js';
 import {
-  ASSISTANT_MODES, assistantEnvironment, engineAvailability, getAssistantSettings, isAssistantMode, shadowAvailability, type AssistantMode,
+  ASSISTANT_MODES, assistantEnvironment, engineAvailability, liveEngineAvailable, whatsappReadiness, getAssistantSettings, isAssistantMode, shadowAvailability, type AssistantMode,
 } from './mode.js';
 import {
   ASSISTANT_MODE_LABEL, ASSISTANT_MODE_SUMMARY, assistantModeConsequence, NO_N8N_MODE_LABEL, NO_N8N_MODE_SUMMARY, noN8nModeConsequence,
@@ -19,7 +17,7 @@ import { countWorkflowsForClient } from '../db/repositories/clients.js';
  *     shadowAvailability — production: MAI_ENGINE_SHADOW_CLIENT_IDS only). No connection needed:
  *     shadow never sends;
  *   - 'mai': needs a connection «lista para enviar» or «conectada» AND the engine available for the
- *     client (src/assistant/mode.ts: production → MAI_ENGINE_LIVE_CLIENT_IDS; staging → MAI's test client).
+ *     client (src/assistant/mode.ts: verified production environment or designated staging test client).
  * Every attempt that would change the mode is audited — applied or refused, with each check's result.
  * Setting the mode it already has changes nothing and writes nothing.
  */
@@ -28,14 +26,6 @@ type Env = NodeJS.ProcessEnv | Record<string, string | undefined>;
 type Runner = Pick<PoolClient, 'query'>;
 
 const MAX_REASON = 500;
-
-/** The manual (2.4) connections of the client — the same set the connection page lists. */
-async function clientConnections(db: Runner, tenantId: string, clientId: string): Promise<Pick<ConnectionRow, 'state' | 'send_verified_at'>[]> {
-  return (await db.query<Pick<ConnectionRow, 'state' | 'send_verified_at'>>(
-    `SELECT state, send_verified_at FROM inbox_channel_accounts
-      WHERE tenant_id=$1 AND client_id=$2 AND kind='whatsapp' AND transport='meta' AND origin IS NOT NULL`,
-    [tenantId, clientId])).rows;
-}
 
 export async function evaluatePrerequisites(
   tenantId: string, clientId: string, to: AssistantMode, env: Env = process.env, db: Runner = pool,
@@ -47,15 +37,14 @@ export async function evaluatePrerequisites(
     const shadow = shadowAvailability(clientId, env);
     return [{ key: 'engine_shadow', ok: shadow.available, detail: shadow.detail }];
   }
-  const statuses = (await clientConnections(db, tenantId, clientId)).map(connectionStatus);
-  const ready = statuses.some((s) => s === 'ready_to_send' || s === 'connected');
+  const { ready, configured } = await whatsappReadiness(tenantId, clientId, db);
   const engine = engineAvailability(clientId, env);
   return [
     {
       key: 'connection_ready', ok: ready,
       detail: ready
         ? 'La conexión del cliente está lista para enviar.'
-        : statuses.length ? 'La conexión del cliente no está «Lista para enviar» ni «Conectada».' : 'El cliente no tiene una conexión de WhatsApp en MAI.',
+        : configured ? 'La conexión del cliente no está «Lista para enviar» ni «Conectada».' : 'El cliente no tiene una conexión de WhatsApp en MAI.',
     },
     { key: 'engine', ok: engine.available, detail: engine.detail },
   ];
@@ -145,7 +134,7 @@ export async function listAssistantModeAudit(tenantId: string, clientId: string,
  */
 export async function whoAnswers(tenantId: string, clientId: string, env: Env = process.env): Promise<AnsweredBy> {
   const [settings, workflowCount] = await Promise.all([getAssistantSettings(tenantId, clientId), countWorkflowsForClient(tenantId, clientId)]);
-  if (settings?.mode === 'mai' && engineAvailability(clientId, env).available) return 'bot';
+  if (settings?.mode === 'mai' && await liveEngineAvailable(tenantId, clientId, env)) return 'bot';
   return workflowCount > 0 ? 'bot' : 'team';
 }
 

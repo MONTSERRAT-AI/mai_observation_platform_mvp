@@ -1,7 +1,7 @@
 import { query } from '../db/client.js';
 import { logger } from '../logger.js';
 import { ownerJoin, resolveNamespaceOwner } from '../conversations/owner.js';
-import { DEFAULT_ASSISTANT_MODE, engineAvailability, isAssistantMode, shadowAvailability, type AssistantMode } from './mode.js';
+import { DEFAULT_ASSISTANT_MODE, engineAvailability, liveEngineAvailable, isAssistantMode, shadowAvailability, type AssistantMode } from './mode.js';
 import { claimN8nAnsweredTap, linkReminderTap, recordNativeReminderTap, type LinkedReminderTap, type NativeReminderTap } from './reminderTaps.js';
 import { enqueueInbound } from '../engine/queue.js';
 import { inboundOpensTurn } from '../engine/rules.js';
@@ -37,7 +37,7 @@ import { raiseAlertSafely } from '../alerts/store.js';
  *   - the shared workflow is not waiting for verified entry and this run was not
  *     accepted by n8n while it was still waiting;
  *   - the engine is available for that client (src/assistant/mode.ts). A stored 'mai' without an
- *     engine — only possible by writing the table by hand — is logged and ignored, so n8n answers.
+ *     working engine or ready production connection is logged and ignored, so n8n answers.
  * Fail-safe: if the routing cannot be read, n8n answers (the engine of piece 3.4 must cancel its turn
  * when it cannot read the switch — rule R5 — so exactly one of them answers).
  */
@@ -175,9 +175,8 @@ async function decide(tenantId: string, namespace: string,
     return N8N_ANSWERS(row.client_id, mode);
   }
   if (mode !== 'mai') return N8N_ANSWERS(row.client_id, mode);
-  const engine = engineAvailability(row.client_id);
-  if (!engine.available) {
-    logger.error({ event: 'assistant_mode_mai_without_engine', tenantId, clientId: row.client_id, code: engine.code },
+  if (!(await liveEngineAvailable(tenantId, row.client_id))) {
+    logger.error({ event: 'assistant_mode_mai_without_engine', tenantId, clientId: row.client_id },
       'client stored on mai but no engine can answer it — n8n keeps answering');
     return N8N_ANSWERS(row.client_id, mode);
   }

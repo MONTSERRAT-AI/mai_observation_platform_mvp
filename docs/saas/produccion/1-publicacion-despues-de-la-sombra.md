@@ -4,7 +4,7 @@
 
 **Qué cambia para Gallery: nada.** Todo lo que sale queda detrás de una de estas tres puertas, y las tres siguen cerradas en producción:
 
-- el interruptor del cliente en «mai». En producción solo se puede para los clientes listados en `MAI_ENGINE_LIVE_CLIENT_IDS` (pieza 3, PR #242), y esa variable no existe hasta el procedimiento 4: `engineAvailability` responde `not_live_client` para todos;
+- el interruptor del negocio en «mai». La publicación conserva el modo actual. El cambio se hace por separado en el procedimiento 4.
 - la entrada directa de Meta, por la que hoy no llega ningún número;
 - la configuración base de Meta en producción, que no existe hasta el procedimiento 2. Tampoco se encienden `META_CHANNELS_ENABLED` ni `META_SIGNUP_CONFIG_ID`: «Conectar WhatsApp» y la coexistencia siguen apagados.
 
@@ -29,7 +29,7 @@ Todo lo que está en `staging` y no en `main`. Al 2026-12-21 son las PR #218 a #
 | **C1** | #231 | Crear un negocio sin n8n | Se usa solo al dar de alta un negocio nuevo |
 | **Pantalla de turnos** | #234, #235 | «Turnos del asistente», costos del motor en «Costos de IA», enlaces desde alertas e Inbox | Solo la ve el equipo de MAI; el costo de la sombra solo aparece en la vista de agencia |
 | **Herramientas del cambio (procedimientos 3 y 4)** | #239 (migración `1852700000000`), #240, #241, #245 | «Hilos de n8n», «Desactivar / Reactivar conexión», «Mover / Devolver / Restaurar entrada» | Solo el equipo de MAI; Gallery no tiene conexión en producción |
-| | #242 | «mai» en producción solo para `MAI_ENGINE_LIVE_CLIENT_IDS` | La variable no existe hasta el procedimiento 4 |
+| | #242 | Restricción original de «mai» por lista en producción | Sustituida el 2026-12-30 por el interruptor individual con WhatsApp verificado |
 | **«Conectar WhatsApp» (Embedded Signup)** | #237 (migración `1852600000000`), #238 | Capacidad de envío leída de Meta y avisos del método de pago | Sin variables de Meta en producción, no hace nada |
 | | #244 | Staging anota los ids cuando frena un alta | Solo en staging |
 | | #246 (migración `1852800000000`) | La cuenta oficial de Meta no es un cliente; «Conectada» exige la prueba de envío; textos del dueño según quién responde | Solo en la entrada directa y en conexiones «en verificación»: hoy ninguna |

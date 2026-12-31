@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { query, withTransaction } from '../db/client.js';
-import { assistantEnvironment, engineClientIds } from '../assistant/mode.js';
+import { assistantEnvironment, engineTestClientIds } from '../assistant/mode.js';
 import { listProfileVersions, publishDraft, saveDraft } from '../agentProfile/versions.js';
 import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_CLIENT_VERSIONS } from '../agentProfile/testClientV1.js';
 
@@ -23,7 +23,7 @@ import { TEST_CLIENT_SERVICES, TEST_CLIENT_STAFF, TEST_CLIENT_V2_PAYLOAD, TEST_C
  * Refuses, changing nothing, unless ALL of these hold:
  *   - the process is staging (src/assistant/mode.ts assistantEnvironment: MAI_ENV=staging and not
  *     Railway production);
- *   - the client is listed in MAI_ENGINE_TEST_CLIENT_IDS (engineClientIds);
+ *   - the client is listed in MAI_ENGINE_TEST_CLIENT_IDS (engineTestClientIds);
  *   - the client exists, is not a default client, and has exactly one active site (core@1);
  *   - its published configuration, if any, was published by this script (never overwrites a
  *     configuration somebody else published).
@@ -70,7 +70,7 @@ async function readState(tenantId: string, clientId: string) {
 
 function guard(clientId: string, env: Env): void {
   if (assistantEnvironment(env) !== 'staging') throw new EngineTestClientRefused('Solo corre en staging (MAI_ENV=staging, fuera de Railway production).');
-  if (!engineClientIds(env).includes(clientId.toLowerCase())) {
+  if (!engineTestClientIds(env).includes(clientId.toLowerCase())) {
     throw new EngineTestClientRefused('El cliente no está en MAI_ENGINE_TEST_CLIENT_IDS: solo se prepara el cliente de prueba.');
   }
 }

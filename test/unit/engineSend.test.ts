@@ -120,7 +120,7 @@ test('the engine sends through the WhatsApp connection door, checks the recipien
 test('the test-client script refuses outside staging and outside MAI_ENGINE_TEST_CLIENT_IDS, and never touches the switch', () => {
   const mod = read('src/saas/engineTestClient.ts');
   assert.match(mod, /assistantEnvironment\(env\) !== 'staging'/);
-  assert.match(mod, /engineClientIds\(env\)\.includes\(/);
+  assert.match(mod, /engineTestClientIds\(env\)\.includes\(/);
   assert.doesNotMatch(mod, /(INSERT INTO|UPDATE|DELETE FROM)\s+(client_assistant_settings|inbox_channel_accounts|sites|clients)\b/);
   const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
   assert.equal(pkg.scripts['saas:engine-test-client'], 'tsx src/scripts/engineTestClient.ts');

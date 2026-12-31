@@ -19,7 +19,7 @@ import { readMetaBaseConfiguration } from './inboxChannels/meta.js';
  *
  *   - Staging kill switch (src/egress.ts) before anything else, as in the worker.
  *   - Sentry with the same scrubbing as Web and Worker, tagged service=engine (off without SENTRY_DSN).
- *   - The loop (src/engine/runtime.ts) serves ONLY src/assistant/mode.ts engineClientIds(): none in
+ *   - The loop (src/engine/runtime.ts) serves ONLY src/assistant/mode.ts engineClientIds(): switched businesses in
  *     production, MAI_ENGINE_TEST_CLIENT_IDS in staging — plus, saas-S, the SHADOW turns (drafts,
  *     never sent, writes simulated) of MAI_ENGINE_SHADOW_CLIENT_IDS, in any environment.
  *   - The agent (saas-3.4b, src/engine/engineAgent.ts) exists only when ENGINE_OPENAI_API_KEY is
@@ -61,7 +61,7 @@ const runtime = new EngineRuntime({
 
 const server = startHealthServer({ port, health: () => runtime.health() });
 runtime.start();
-logger.info({ port, clients: engineClientIds().length, shadowClients: engineShadowClientIds().length, agent: agent !== null, sender: sender !== null }, 'engine started');
+logger.info({ port, shadowClients: engineShadowClientIds().length, agent: agent !== null, sender: sender !== null }, 'engine started');
 
 let shuttingDown = false;
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
