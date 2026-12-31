@@ -2,12 +2,13 @@
 
 **Qué es:** que el asistente de MAI conteste por Gallery. Se hace en dos movimientos separados y reversibles (diseño `saas-1-diseno.md` §5.3):
 
-1. **Quién contesta:** el interruptor de Gallery pasa a «mai». n8n sigue recibiendo los mensajes, los registra en MAI y calla, porque el puente le responde `human`. El motor contesta por la conexión de MAI.
+1. **Quién contesta.** Al pasar el interruptor a «mai», si la conexión de los hilos compartidos está «Lista para enviar», n8n sigue respondiendo a lo que recibe. El primer mensaje directo válido verifica la entrada. Una vez «Conectada», MAI contesta y n8n solo registra los mensajes nuevos que aún le lleguen.
 2. **Por dónde entran los mensajes:** el número de Gallery se desvía en Meta a la entrada directa de MAI, y MAI lo registra en la base (`webhook_route = 'phone_override'`).
 
 **Cuándo:**
 - con los procedimientos 1, 2 y 3 hechos y la conexión de Gallery «lista para enviar»;
-- con la sombra cerrada sin problemas graves;
+- con la revisión de la sombra aprobada y la corrección del intervalo entre C1 y C2 probada en staging y publicada en producción;
+- con n8n operativo para el tránsito y el regreso. Si ya no está disponible, detenerse y revisar la contingencia antes de mover la entrada;
 - en una hora tranquila: los datos dicen que de 2 a 5 a. m. (Colombia) casi no hay mensajes;
 - con Juan Pablo y Claude disponibles la hora siguiente y localizables el resto del día.
 
@@ -58,12 +59,12 @@ No se usa un script contra producción para mover la entrada.
 | # | Qué se hace | Quién | Se comprueba después | Tarda |
 |---|---|---|---|---|
 | C0 | Repasar la tabla de «Antes» y decir «sigo» | Juan Pablo | — | 5 min |
-| C1 | **Interruptor de Gallery → «mai»** (Ajustes del asistente, vista de agencia) | Juan Pablo | `assistant-mode`: Gallery en «mai». El siguiente mensaje de cliente: n8n lo registra y calla (su ejecución termina en la comprobación ①); aparece un turno **real** en «Turnos del asistente»; la respuesta sale por la conexión (envío de Meta con 2xx); **una sola** respuesta en la conversación | Inmediato |
+| C1 | **Interruptor de Gallery → «mai»** en Ajustes del asistente, vista de agencia | Juan Pablo | Con «Lista para enviar», escribir desde un teléfono de prueba y comprobar una respuesta de n8n y ningún turno real del motor. Si ya figura «Conectada», comprobar una sola respuesta del motor. Ante silencio o doble respuesta, detenerse y volver a n8n. | Inmediato |
 | C2 | **«Mover entrada a MAI»** en la conexión de Gallery | Juan Pablo | El botón confirma el desvío leído de vuelta; la base dice `webhook_route = phone_override` con su fecha; en el log de Web, un GET de verificación de Meta respondido 200; el vigía, en su siguiente vuelta, dice número `ok` con desvío propio | 1 min + propagación (en staging, menos de 10 min) |
 | C3 | Escribir «hola» al número de Gallery desde el teléfono de Santiago | Santiago | El mensaje llega firmado a la entrada directa (no a n8n); la conexión pasa a «conectada»; el motor responde; el hilo es el mismo de siempre (espacio `QgFYQ30VWaup56zH`, sin hilo nuevo) | 2 min |
 | C4 | Vigilancia de la primera hora (abajo) | Claude, con Juan Pablo | — | 60 min |
 
-Durante la propagación de C2, algunos mensajes llegan todavía a n8n (puente) y otros ya a MAI. Ninguno queda sin respuesta y ninguno se responde dos veces: el mismo `wamid` se descarta en el registro, venga por donde venga. Un «Confirmar» que llega por n8n tampoco se duplica: `/confirm` responde 202 y n8n no envía (opción C).
+Durante la propagación de C2 comprobar que cada mensaje se registre una sola vez, incluso cuando llegue por ambas entradas. Un mensaje aceptado por n8n durante la espera conserva su autorización en las comprobaciones posteriores. El primer mensaje directo válido debe dejar la conexión «Conectada» antes de abrir el turno. Si ese mensaje es una entrega repetida, probar también con un mensaje nuevo. Revisar los botones y el envío humano sin duplicados.
 
 ## Qué vigilar la primera hora
 
@@ -98,7 +99,7 @@ Cada 10 minutos, solo lectura:
 
 | # | Qué se hace | Quién | Qué pasa con los mensajes | Tarda |
 |---|---|---|---|---|
-| V1 | **«Devolver entrada a n8n»**: MAI quita el desvío, lo confirma leyendo y guarda `webhook_route = app` | Juan Pablo | Vuelven a llegar a n8n. n8n los registra y, como el interruptor sigue en «mai», el motor sigue respondiendo (puente) | 1 min + propagación |
+| V1 | **«Devolver entrada a n8n»** y comprobar que la ruta vuelve a la app | Juan Pablo | Si la conexión sigue pendiente, n8n ya responde. Si está conectada, MAI sigue respondiendo a través del puente hasta V2. | 1 min más propagación |
 | V2 | **Interruptor de Gallery → «n8n»** | Juan Pablo | n8n vuelve a contestar. Los turnos del motor en curso comprueban el interruptor justo antes de enviar y se cancelan | Inmediato |
 | V3 | Comprobar: el siguiente mensaje lo contesta n8n, una sola respuesta, y el vigía dice número `ok` sin desvío | Claude | — | 10 min |
 

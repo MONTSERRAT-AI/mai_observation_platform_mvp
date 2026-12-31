@@ -10,7 +10,9 @@ import { raiseAlertSafely } from '../alerts/store.js';
 /**
  * saas-2.6 — THE N8N BRIDGE («retransmisor mudo», design saas-1 §5.3).
  *
- * While a client is on 'mai' but its messages still arrive through n8n, n8n keeps registering every
+ * During the move, a workflow with a pending direct connection keeps answering until the first
+ * verified delivery AND the test send. A registration accepted by n8n keeps its later mode checks.
+ * Once ready, while messages still arrive through n8n, n8n keeps registering every
  * message in MAI exactly as today, and every answer MAI gives to n8n's «who is answering?» questions
  * says the conversation is not the bot's. Gallery's workflow asks four times, and each one treats
  * any value other than 'bot' as «do not reply»:
@@ -32,6 +34,8 @@ import { raiseAlertSafely } from '../alerts/store.js';
  * It is active only when ALL hold — otherwise MAI answers n8n exactly as before:
  *   - the conversation's owner (src/conversations/owner.ts) is one client, unambiguously;
  *   - that client's stored switch is 'mai';
+ *   - the shared workflow is not waiting for verified entry and this run was not
+ *     accepted by n8n while it was still waiting;
  *   - the engine is available for that client (src/assistant/mode.ts). A stored 'mai' without an
  *     engine — only possible by writing the table by hand — is logged and ignored, so n8n answers.
  * Fail-safe: if the routing cannot be read, n8n answers (the engine of piece 3.4 must cancel its turn
@@ -67,17 +71,63 @@ export function getBridgeCounters(): { relayed: number; readFailures: number } {
   return { ...counters };
 }
 
-/** Who answers the conversation (tenant, thread namespace, ref). Never throws. */
-export async function assistantRoutingFor(tenantId: string, threadNamespace: string, conversationRef: string): Promise<AssistantRouting> {
+// Match only the resolved business and the configured namespace. Never change the
+// decision for unrelated workflows, other tenants or a native inbox-channel namespace.
+async function pendingEntry(tenantId: string, clientId: string, namespace: string): Promise<boolean> {
+  const r = await query(
+    `SELECT 1 FROM inbox_channel_accounts a
+      JOIN client_assistant_settings s ON s.tenant_id=a.tenant_id AND s.client_id=a.client_id
+      WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.thread_namespace=$3 AND s.mode='mai'
+        AND a.transport='meta' AND a.kind='whatsapp' AND a.state='verification_pending' LIMIT 1`,
+    [tenantId, clientId, namespace],
+  );
+  return !!r.rowCount;
+}
+
+// Reserved server-only marker, set before inserting the message. A direct delivery (even a
+// duplicate of this same wamid) can complete verification between the push and n8n's final GET.
+// Only the latest inbound matters, as in the existing burst checks. No customer text is read.
+export async function registrationMetadata(input: {
+  tenantId: string; clientId: string; threadNamespace: string; sender: string;
+  metadata: Record<string, unknown> | null; channelLink?: unknown;
+}): Promise<Record<string, unknown> | null> {
+  const metadata = input.metadata ? { ...input.metadata } : null;
+  if (metadata) delete metadata.mai_waiting_for_entry;
+  if (input.channelLink || input.sender !== 'user' || !engineAvailability(input.clientId).available) return metadata;
   try {
-    const r = await query<{ client_id: string | null; ambiguous: boolean; mode: string | null }>(
-      `SELECT own.client_id, own.ambiguous, s.mode
+    if (!await pendingEntry(input.tenantId, input.clientId, input.threadNamespace)) return metadata;
+  } catch (err) {
+    // Registration must still succeed when the switch cannot be read. Keep n8n's
+    // decision for the later checks, even if the database recovers immediately.
+    readFailed(input.tenantId, err);
+  }
+  return { ...metadata, mai_waiting_for_entry: true };
+}
+
+async function waitingOnLastPush(tenantId: string, conversationId: string): Promise<boolean> {
+  const r = await query<{ waiting: boolean }>(
+    `SELECT metadata->'mai_waiting_for_entry' = 'true'::jsonb AS waiting
+       FROM handoff_messages WHERE tenant_id=$1 AND conversation_id=$2 AND sender='user'
+      ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [tenantId, conversationId],
+  );
+  return r.rows[0]?.waiting === true;
+}
+
+type Delivery = { waiting: boolean; duplicateUser: boolean };
+
+/** Who answers the conversation (tenant, thread namespace, ref). Never throws. */
+export async function assistantRoutingFor(tenantId: string, threadNamespace: string, conversationRef: string,
+  delivery?: Delivery): Promise<AssistantRouting> {
+  try {
+    const r = await query<{ id: string; client_id: string | null; ambiguous: boolean; mode: string | null }>(
+      `SELECT c.id, own.client_id, own.ambiguous, s.mode
          FROM conversations c ${ownerJoin('c')}
          LEFT JOIN client_assistant_settings s ON s.tenant_id = c.tenant_id AND s.client_id = own.client_id
         WHERE c.tenant_id = $1 AND c.n8n_workflow_id = $2 AND c.conversation_ref = $3`,
       [tenantId, threadNamespace, conversationRef]);
     // No conversation yet (e.g. a mode check before the first push): the client that WOULD own it.
-    return decide(tenantId, r.rows[0] ?? await namespaceRow(tenantId, threadNamespace));
+    return await decide(tenantId, threadNamespace, r.rows[0] ?? await namespaceRow(tenantId, threadNamespace), delivery);
   } catch (err) {
     return readFailed(tenantId, err);
   }
@@ -92,7 +142,7 @@ export async function assistantRoutingFor(tenantId: string, threadNamespace: str
  */
 export async function assistantRoutingForNamespace(tenantId: string, threadNamespace: string): Promise<AssistantRouting> {
   try {
-    return decide(tenantId, await namespaceRow(tenantId, threadNamespace));
+    return await decide(tenantId, threadNamespace, await namespaceRow(tenantId, threadNamespace));
   } catch (err) {
     return readFailed(tenantId, err);
   }
@@ -112,7 +162,9 @@ function readFailed(tenantId: string, err: unknown): AssistantRouting {
   return N8N_ANSWERS(null);
 }
 
-function decide(tenantId: string, row: { client_id: string | null; ambiguous: boolean; mode: string | null }): AssistantRouting {
+async function decide(tenantId: string, namespace: string,
+  row: { id?: string; client_id: string | null; ambiguous: boolean; mode: string | null },
+  delivery?: Delivery): Promise<AssistantRouting> {
   const mode: AssistantMode = isAssistantMode(row.mode) ? row.mode : DEFAULT_ASSISTANT_MODE;
   if (!row.client_id || row.ambiguous) return N8N_ANSWERS(row.client_id, mode);
   if (mode === 'shadow') {
@@ -128,6 +180,14 @@ function decide(tenantId: string, row: { client_id: string | null; ambiguous: bo
     logger.error({ event: 'assistant_mode_mai_without_engine', tenantId, clientId: row.client_id, code: engine.code },
       'client stored on mai but no engine can answer it — n8n keeps answering');
     return N8N_ANSWERS(row.client_id, mode);
+  }
+  // A repeat must never authorize a second workflow execution. The original delivery alone
+  // owns the answer. For a button without a conversation, use the same connection gate.
+  if (!delivery?.duplicateUser) {
+    const waiting = delivery?.waiting || await pendingEntry(tenantId, row.client_id, namespace);
+    if (waiting || (!delivery && row.id && await waitingOnLastPush(tenantId, row.id))) {
+      return N8N_ANSWERS(row.client_id, mode);
+    }
   }
   counters.relayed += 1;
   return { clientId: row.client_id, mode, relay: true };
@@ -156,6 +216,7 @@ export interface InboundRegisteredEvent {
   contentType: string;
   deduped: boolean;
   routing: AssistantRouting;
+  waiting?: boolean;
   /** When the message was registered (the 7-second wait runs from here). Default: now. */
   registeredAt?: Date;
   /** saas-B: a reminder button tap that came through the NATIVE entry (registered as its label text,
@@ -199,13 +260,23 @@ export type EngineHookResult =
  */
 export async function afterInboundRegistered(event: InboundRegisteredEvent): Promise<EngineHookResult> {
   if (event.routing.shadow && event.routing.clientId && !event.routing.relay) return queueShadow(event, event.routing.clientId);
-  if (!event.routing.relay || !event.routing.clientId) return { triggered: false, reason: 'not_on_mai' };
+  if (!event.routing.relay || !event.routing.clientId) {
+    // A pending workflow can have answered a confirmation immediately before verification.
+    // Account for that tap here so it cannot swallow the first unrelated direct text.
+    if (event.routing.mode === 'mai' && event.routing.clientId && event.waiting && inboundOpensTurn(event).open) {
+      const answered = await claimN8nAnsweredTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId);
+      if (answered) return { triggered: false, reason: 'answered_by_n8n', reminderTap: answered };
+    }
+    return { triggered: false, reason: 'not_on_mai' };
+  }
   const opens = inboundOpensTurn(event);
   if (!opens.open) return { triggered: false, reason: opens.reason };
-  // The only other writes here (never throw): a NATIVE reminder tap is recorded already linked to its
-  // message (saas-B: n8n never saw it, so nothing to claim); otherwise linking a deferred n8n tap to
-  // its registration, or — when there is none — claiming a «Confirmo» n8n already answered, so the
-  // engine stays silent.
+  // During propagation the native button can arrive after n8n confirmed but before
+  // its push. Only match a previous answer for this exact appointment.
+  if (event.reminderTap?.action === 'confirm') {
+    const answered = await claimN8nAnsweredTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId, event.reminderTap.appointmentId);
+    if (answered) return { triggered: false, reason: 'answered_by_n8n', reminderTap: answered };
+  }
   const reminderTap = event.reminderTap
     ? await recordNativeReminderTap(event.tenantId, event.routing.clientId, event.conversationId, event.messageId, event.reminderTap)
     : await linkReminderTap(event.tenantId, event.conversationId, event.messageId);

@@ -178,11 +178,12 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
     // saas-B: every thread this connection receives is linked to it (native or its workflow
     // namespace): the senders find the connection and the recipient through the link.
     channelLink: { accountId: account.id, recipientAddress: e.sender.conversationRef },
+    // Commit proof and message together, before the registration hook decides who answers.
+    onStored: account.state === 'verification_pending' ? (tx) => markWebhookVerified(tx, account, e.occurredAt) : undefined,
     ...(reminderTap ? { reminderTap } : {}),
   });
   if (!result.ok) { recordNativeEntry('rejected_item', { ...ctx(e, account, 'message'), reason: result.refusal }); return 'ignored'; }
   await recordEvent(account, `message:${e.externalId}`, 'message', e.occurredAt);
-  await markWebhookVerified(account, e.occurredAt);
   return result.deduped ? 'duplicate' : 'processed';
 }
 
@@ -192,15 +193,15 @@ async function ingestMessage(e: MetaInboundMessage): Promise<IngestOutcome> {
  * saas-ES: it no longer makes the connection «Conectada» on its own — the test send must be confirmed
  * too (src/connections/connectedRule.ts, either order). Atomic.
  */
-async function markWebhookVerified(account: AccountRow, occurredAt: Date): Promise<void> {
+async function markWebhookVerified(db: import('pg').PoolClient, account: AccountRow, occurredAt: Date): Promise<void> {
   if (account.state !== 'verification_pending') return;
-  const r = await query(
+  const r = await db.query(
     `UPDATE inbox_channel_accounts SET webhook_verified_at = now(), updated_at = now()
       WHERE id = $1 AND state = 'verification_pending' AND last_verified_at IS NOT NULL
         AND $2::timestamptz >= date_trunc('second', last_verified_at)`,
     [account.id, occurredAt],
   );
-  if (r.rowCount) await promoteToConnected({ query }, account.id);
+  if (r.rowCount) await promoteToConnected(db, account.id);
 }
 
 async function ingestUpdate(e: MetaMessageUpdate): Promise<IngestOutcome> {

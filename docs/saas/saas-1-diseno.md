@@ -351,15 +351,15 @@ Entre los dos hay un **puente**: mientras el interruptor está en MAI y los mens
 
 **Requisitos previos:**
 - Una conexión de Gallery «lista para enviar».
-- La repetición aprobada y dos semanas de modo sombra sin diferencias graves.
+- La revisión de la sombra y los plazos aprobados en el plan maestro. La corrección de la transición debe estar probada y publicada.
 - Las respuestas humanas y los recordatorios funcionando desde MAI en la barbería de prueba.
 - Una hora tranquila elegida. Los datos dicen que de 2 a 5 a. m. de Bogotá casi no hay mensajes.
 
 | Paso | Qué se hace | Quién | Cuánto tarda | Mensajes que llegan durante el paso |
 |---|---|---|---|---|
 | C0 | Revisar el tablero: conexión verde, vigía verde, cola vacía, sombra en verde las últimas 48 h | Agencia (operador) | 5 min | Los atiende n8n, como siempre |
-| C1 | **Interruptor de Gallery → MAI** | Agencia, en MAI | Inmediato | Llegan a n8n → n8n los registra en MAI y calla → **el motor responde** por la conexión de MAI |
-| C2 | **«Mover entrada a MAI»**: MAI pone el desvío en el número de Gallery con el token de la conexión, y lee de vuelta la configuración para confirmarla | Agencia, con un botón en MAI | ~1 min, más la propagación de Meta (NO CONFIRMADO; el botón espera la confirmación) | Durante la propagación, algunos llegan todavía a n8n (puente) y otros ya a MAI. Ningún mensaje queda sin respuesta, y **ninguno se responde dos veces**: el mismo wamid se descarta en el registro, venga por donde venga. Un «Confirmo» que llega por n8n tampoco: `/confirm` responde 202 y n8n no envía (corrección de la 3.4-0). Uno que llega por la entrada directa es un mensaje `button`, y el motor de la 3.4 debe atenderlo (§9.1): hoy el gancho solo atiende texto. |
+| C1 | **Interruptor de Gallery → MAI** | Agencia, en MAI | Inmediato | Mientras la conexión asociada a los hilos esté «Lista para enviar», n8n conserva las respuestas. Si ya está «Conectada», el motor responde. |
+| C2 | **Mover entrada a MAI** y leer de vuelta el desvío del número | Agencia, con un botón | Depende de la propagación | La prueba de envío y el primer mensaje directo firmado y vigente habilitan el envío del motor. El mensaje se registra y verifica antes de decidir quién responde. Los reintentos comparten el mismo identificador. Las comprobaciones de n8n respetan al responsable del último mensaje del cliente, incluidos los botones. |
 | C3 | Desde un teléfono de la agencia, escribir al número de Gallery | Agencia | 1 min | El mensaje llega firmado a MAI → la conexión pasa a «conectada» → queda confirmado que la entrada directa funciona |
 | C4 | Vigilar 60 minutos: respuestas, tiempos, alertas | Agencia | 60 min | Normal |
 
@@ -369,7 +369,7 @@ Duración total: unos 15 minutos de trabajo, más una hora de vigilancia. **Gall
 
 | Paso | Qué se hace | Quién | Cuánto tarda | Mensajes que llegan durante el paso |
 |---|---|---|---|---|
-| V1 | **«Devolver entrada a n8n»**: MAI quita el desvío y lo confirma leyendo | Agencia, con un botón | ~1 min + propagación | Vuelven a llegar a n8n → n8n los registra → como el interruptor sigue en MAI, **el motor sigue respondiendo** (puente) |
+| V1 | **Devolver entrada a n8n** y confirmar la ruta | Agencia, con un botón | Depende de la propagación | Con la conexión pendiente contesta n8n. Si ya se verificó, el motor responde por el puente hasta V2. |
 | V2 | **Interruptor de Gallery → n8n** | Agencia | Inmediato | n8n vuelve a contestar. Los turnos del motor en curso comprueban el interruptor justo antes de enviar y se cancelan. |
 
 Si no hay tiempo para nada, **basta con V2 para que vuelva a contestar n8n** en los mensajes que lleguen por n8n. Los que lleguen todavía por el desvío quedan registrados en el Inbox sin respuesta del bot hasta completar V1. Por eso V1 va primero.

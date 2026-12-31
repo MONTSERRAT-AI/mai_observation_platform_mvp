@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { query } from '../../src/db/client.js';
+import { encrypt } from '../../src/crypto.js';
 import { issueToken } from '../../src/db/repositories/handoffTokens.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { changeAssistantMode } from '../../src/assistant/switch.js';
@@ -382,4 +383,52 @@ test('fail-safe: if the switch cannot be read, n8n answers and the message still
     await query(`ALTER TABLE client_assistant_settings_hidden RENAME TO client_assistant_settings`);
   }
   assert.ok(getBridgeCounters().readFailures > failures);
+});
+
+async function prepareHandover(c: Ctx) {
+  await putOnMai(c);
+  await query(`UPDATE inbox_channel_accounts SET thread_namespace=$1, last_verified_at=now(), waba_id=$4, access_token_encrypted=$5
+    WHERE tenant_id=$2 AND client_id=$3`, [c.wfRef, c.tenantId, c.clientId, '1000000000088', encrypt('synthetic-not-usable')]);
+}
+
+test('pending shared entry: all four n8n gates keep answering, no engine turn, including a new thread', async () => {
+  const c = await setup();
+  await prepareHandover(c);
+  const ref = '573000001100';
+  assert.equal((await mode(c, ref)).mode, 'bot');
+  assert.deepEqual((await run(c, ref, 'wamid.pending.1')).verdicts, all(true));
+  assert.equal((await push(c, ref, 'wamid.pending.1')).json.conversation.mode, 'human', 'retry cannot authorize another answer');
+  assert.equal((await query('SELECT 1 FROM agent_turns WHERE tenant_id=$1', [c.tenantId])).rowCount, 0);
+});
+
+test('an in-flight n8n run finishes across verification, the next user message switches and rollback restores n8n', async () => {
+  const c = await setup();
+  await prepareHandover(c);
+  const ref = '573000001101';
+  const r = await run(c, ref, 'wamid.pending.2', {
+    afterPush: async () => {
+      await query(`UPDATE inbox_channel_accounts SET state='connected', webhook_verified_at=now(), connected_at=now()
+        WHERE tenant_id=$1`, [c.tenantId]);
+    },
+  });
+  assert.deepEqual(r.verdicts, all(true));
+  assert.deepEqual((await run(c, ref, 'wamid.pending.3')).verdicts, all(false));
+  await backToN8n(c);
+  assert.deepEqual((await run(c, ref, 'wamid.pending.4')).verdicts, all(true));
+});
+
+test('a pending account in another workflow never changes this bridge and callers cannot forge its marker', async () => {
+  const c = await setup();
+  await prepareHandover(c);
+  await query("UPDATE inbox_channel_accounts SET thread_namespace=$1 WHERE tenant_id=$2", [randomUUID(), c.tenantId]);
+  const ref = '573000001102';
+  const r = await registerInboundMessage({
+    tenantId: c.tenantId, clientId: c.clientId, threadNamespace: c.wfRef, conversationRef: ref, sender: 'user',
+    contentType: 'text', contentDetail: null, text: 'Hola', occurredAt: new Date(), externalMessageId: 'wamid.pending.5',
+    metadata: { mai_waiting_for_entry: true, retained: true },
+  });
+  assert.ok(r.ok);
+  assert.deepEqual(r.message.metadata, { retained: true });
+  assert.equal(r.assistant.routing.relay, true);
+  assert.equal((await mode(c, ref)).mode, 'human');
 });
