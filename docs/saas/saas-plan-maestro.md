@@ -419,6 +419,11 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - Sin fecha, pidió el día. Con una única opción, ofreció ese profesional. Con el día completo, propuso el primer cupo del siguiente. Al aceptar cualquiera, indicó la asignación sin repetir la pregunta.
   - La evaluación se hizo con datos ficticios y no publicó perfiles. Antes de activar la combinación nueva, comprobar el orden de pasos, la conservación de los ajustes del negocio y el recorrido completo en staging. El cambio de núcleo incluye aclaraciones y cancelaciones. La publicación en producción y la actualización del perfil requieren autorización.
 
+- 2026-12-31. **Cupos antes de elegir profesional en producción (#292, `1b2827e`).** El operador aprobó la publicación de `4b56785` en hora pico y, como excepción limitada a esta operación, guardar y publicar el perfil del negocio activo mediante el gestor de versiones de MAI. Sin migraciones.
+  - En staging se publicó `core@5` con `barberia@4` para la línea de prueba. En tres turnos de WhatsApp, MAI consultó la agenda, ofreció ambos profesionales y volvió a comprobar el cupo tras la elección. Creó una sola cita y canceló esa misma en el turno de solicitud, sin confirmación adicional. El horario volvió a estar disponible para ambos. Las tres respuestas se entregaron.
+  - La publicación pasó los controles de GitHub. Los tres servicios desplegaron el mismo commit. Web y motor respondieron 200. Antes y después coincidieron las 24 comparaciones de reportes y no hubo diferencias de asignación de conversaciones.
+  - Con los servicios verificados y sin turnos en curso, se publicó una versión del perfil de producción con `core@5` y `barberia@4`. Se comprobó que el motor la carga. La fecha y hora pasan antes de la elección de profesional. Se verificó que todos los demás ajustes eran idénticos. La versión anterior (`core@2` y `barberia@2`) quedó disponible en el historial. No se modificaron conexiones ni se enviaron mensajes de prueba en producción.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
