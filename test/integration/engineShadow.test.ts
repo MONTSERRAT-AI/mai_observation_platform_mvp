@@ -179,7 +179,7 @@ test('a shadow turn tries every write and changes nothing: no appointment, conta
   const clock = new ManualClock(Date.now());
   const sender = recordingSender();
 
-  const r = await register(c, 'hola, cancela mi cita y agéndame otra, soy Ana');
+  const r = await register(c, 'hola, cancela mi cita y agéndame otra de Haircut, soy Ana');
   // n8n keeps answering: the routing it reads is the real one, never the bridge's «human».
   assert.equal(r.ok && r.assistant.routing.relay, false);
   assert.equal(r.ok && r.assistant.routing.shadow, true);
@@ -398,7 +398,7 @@ const move = (c: ToolCtx, time: string) => ({
   name: 'reprogramar_cita', args: { dia_actual: day(c, 0), hora_actual: '10:00', nuevo_dia: day(c, 0), nueva_hora: time },
 });
 
-async function preview(c: ToolCtx, script: Script[], text = 'Soy Alex, quiero reservar para el miércoles') {
+async function preview(c: ToolCtx, script: Script[], text = 'Soy Alex, quiero reservar Haircut para el miércoles') {
   const env = production([c.s.clientId]);
   const model = new ScriptedModel(script);
   const sender = recordingSender();
@@ -526,7 +526,7 @@ test('shadow refuses a fabricated attendee without counting a booking or a hando
   const c = await setup();
   const { steps, rounds } = await preview(c, [
     { calls: [booking(c), { name: 'escalar_a_humano', args: {} }] },
-  ], 'Sí, quiero el corte a las once');
+  ], 'Sí, quiero Haircut a las once');
   assert.equal(rounds, 1);
   assert.equal(steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
   assert.match(engineSide(steps).reply ?? '', /nombre/i);
@@ -537,7 +537,7 @@ test('shadow: blank name stops before the simulated write and asks the customer 
   const c = await setup();
   const { steps } = await preview(c, [{ calls: [
     { name: 'agendar_cita', args: { ...booking(c).args, nombre_cliente: ' ' } },
-  ] }], 'Quisiera reservar para mañana');
+  ] }], 'Quisiera reservar Haircut para mañana');
   assert.equal(steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
   assert.deepEqual(engineSide(steps).actions, []);
   assert.match(engineSide(steps).reply ?? '', /nombre/i);
@@ -545,6 +545,7 @@ test('shadow: blank name stops before the simulated write and asks the customer 
 
 test('shadow: even after a yes, the profile alone is insufficient. The next reply supplies the attendee', async () => {
   const c = await setup();
+  await register(c, 'Quiero Haircut');
   const first = await preview(c, [{ calls: [booking(c)] }], 'sí, a las once');
   assert.equal(first.steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_name_required');
   const question = engineSide(first.steps).reply;
@@ -557,4 +558,15 @@ test('shadow: even after a yes, the profile alone is insufficient. The next repl
   const second = await preview(c, [{ calls: [booking(c), list] }, { text: 'Agendada.' }], 'Álex');
   assert.equal(second.outputs[1].appointments[0].contact.name, 'Álex');
   assert.deepEqual(engineSide(second.steps).actions.map(a => a.kind), ['book']);
+});
+
+test('shadow: a model-supplied service cannot create a simulated appointment or handoff', async () => {
+  const c = await setup();
+  const { steps, rounds } = await preview(c, [
+    { calls: [booking(c), { name: 'escalar_a_humano', args: {} }] },
+  ], 'Soy Alex. Quiero una cita mañana a las once');
+  assert.equal(rounds, 1);
+  assert.equal(steps.find(s => s.name === 'agendar_cita')?.error_code, 'booking_service_required');
+  assert.deepEqual(engineSide(steps).actions, []);
+  assert.match(engineSide(steps).reply ?? '', /\* Haircut \| 60 min \| \$30/);
 });

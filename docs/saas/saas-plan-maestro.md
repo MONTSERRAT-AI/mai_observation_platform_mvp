@@ -424,6 +424,9 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - La publicación pasó los controles de GitHub. Los tres servicios desplegaron el mismo commit. Web y motor respondieron 200. Antes y después coincidieron las 24 comparaciones de reportes y no hubo diferencias de asignación de conversaciones.
   - Con los servicios verificados y sin turnos en curso, se publicó una versión del perfil de producción con `core@5` y `barberia@4`. Se comprobó que el motor la carga. La fecha y hora pasan antes de la elección de profesional. Se verificó que todos los demás ajustes eran idénticos. La versión anterior (`core@2` y `barberia@2`) quedó disponible en el historial. No se modificaron conexiones ni se enviaron mensajes de prueba en producción.
 
+- 2026-12-31. **Elección de servicio y menú de WhatsApp.** El operador aprobó impedir que el motor consulte horarios o reserve un servicio supuesto y pidió mostrar nombre, duración y precio por línea. Se prepara la protección compartida por las consultas generales, por profesional y por la creación de citas. En un cambio de horario se puede consultar el servicio de una única cita activa sin usarlo para crear otra.
+  - Comprobación local con datos ficticios, PostgreSQL temporal, modelo programado y envío simulado. Pasaron 326 pruebas y la compilación. Se verificaron el formato, las tarifas específicas de la sede, las respuestas en varios turnos, los rechazos sin cambios de agenda y la simulación en sombra. Pendientes de aprobación la unión a staging y la publicación posterior. Sin migraciones ni cambios de perfiles.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).

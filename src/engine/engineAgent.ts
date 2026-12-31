@@ -16,6 +16,7 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
+import { asksForMenu, offersServices, serviceMenu } from './bookingService.js';
 import { nameEvidence, recentMessages } from './bookingName.js';
 import { ShadowAgenda } from './shadowAgenda.js';
 import { cancellationRequest, chooseCancellation, isYes } from './cancelGuard.js';
@@ -392,6 +393,7 @@ export class EngineAgent implements TurnAgent {
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
       availabilityFirst: pack.availabilityFirst, concreteAlternatives: pack.concreteAlternatives,
       writerContactId: conversation.contactId,
+      serviceRequest: { history, current: replaced ? '' : currentText, reminderChange: replaced },
       bookingName: nameEvidence(
         history,
         replaced ? [] : currentText.split('\n'),
@@ -434,6 +436,7 @@ export class EngineAgent implements TurnAgent {
 
     // ── rounds of model + tools ─────────────────────────────────────────────────────────────────
     let escalationCalled = false;
+    let agendaChanged = false;
     for (let round = 1; round <= this.maxRounds; round++) {
       await ctx.checkpoint();
       const left = deadline - ctx.now().getTime();
@@ -471,6 +474,12 @@ export class EngineAgent implements TurnAgent {
           const escalated = await this.keepHandoffPromise(ctx, conversation.id, text, writes);
           return { kind: 'reply', text, escalated, contextMessageIds, versions, timings: timings() };
         }
+        const fullMenu = asksForMenu(currentText);
+        if (!escalationCalled && !agendaChanged && !replaced && (fullMenu || offersServices(text, toolCtx.catalog))) {
+          if (!toolCtx.catalog) await callTool('ver_servicios', '{}');
+          if (toolCtx.catalog) return { kind: 'reply', text: serviceMenu(toolCtx.catalog, fullMenu, text),
+            contextMessageIds, versions, timings: timings() };
+        }
         return { kind: 'reply', text, contextMessageIds, versions, timings: timings() };
       }
 
@@ -478,10 +487,12 @@ export class EngineAgent implements TurnAgent {
       for (const call of resp.toolCalls) {
         if (call.name === 'escalar_a_humano') escalationCalled = true;
         const r = await callTool(call.name, call.arguments);
+        if (r.ok && ['agendar_cita', 'reprogramar_cita', 'cancelar_cita'].includes(call.name)) agendaChanged = true;
         if (call.name === 'cancelar_cita' && r.errorCode === 'appointment_not_found') {
           return { kind: 'reply', text: missingAppointment, contextMessageIds, versions, timings: timings() };
         }
         // Never let a refused booking turn into a confirmation, retry or handoff in the same batch.
+        if (r.serviceQuestion) return { kind: 'reply', text: r.serviceQuestion, contextMessageIds, versions, timings: timings() };
         if (r.nameQuestion) return { kind: 'reply', text: r.nameQuestion, contextMessageIds, versions, timings: timings() };
         // A real handoff ends the turn. In shadow, draft the configured notice through
         // the normal confirmation point, preserving both the draft and the escalation flag.

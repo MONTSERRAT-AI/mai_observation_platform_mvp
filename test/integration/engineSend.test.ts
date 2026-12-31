@@ -162,7 +162,13 @@ test('stop C, in-process: native entry → turn → «visto» + «escribiendo» 
   assert.equal(send.url.searchParams.get('appsecret_proof'), createHmac('sha256', APP_SECRET).update('synthetic-provider-token-not-live').digest('hex'));
   assert.equal(send.body.to, WA);
   assert.equal(send.body.type, 'text');
-  assert.equal(send.body.text.body, '¡Hola! Soy Mai. ¿Qué servicio te gustaría?');
+  assert.equal(send.body.text.body, [
+    '¡Hola! Soy Mai.', '', 'Tenemos:',
+    '* Beard trim | 30 min | $15',
+    '* Color | 90 min | $80',
+    '* Haircut | 60 min | $30',
+    '', '¿Qué servicio quieres reservar?',
+  ].join('\n'));
 
   const bot = await botMessages(conversationId);
   assert.equal(bot.length, 1);
