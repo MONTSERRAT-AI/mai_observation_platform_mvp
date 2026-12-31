@@ -1377,11 +1377,44 @@ test('availability first: v4 can offer a verified afternoon alternative, never a
   assert.deepEqual(await appointmentsOf(c), []);
 });
 
+async function addMenuOptions(c: ToolCtx, count: number) {
+  // Include a featured service, one without staff and one disabled at this site.
+  const { tenantId, clientId, siteId, staffA } = c.s;
+  await query(
+    `WITH options AS (
+       INSERT INTO services (tenant_id, client_id, name, duration_min, price, featured)
+       SELECT $1, $2, 'Opción ' || n, 30, 25000, n = $5 FROM generate_series(1, $5::int + 2) n
+       RETURNING id, name
+     ), links AS (
+       INSERT INTO site_services (tenant_id, site_id, service_id, active)
+       SELECT $1, $3, id, name <> 'Opción ' || ($5::int + 2) FROM options
+     )
+     INSERT INTO staff_services (tenant_id, staff_id, service_id)
+     SELECT $1, $4, id FROM options WHERE name <> 'Opción ' || ($5::int + 1)`,
+    [tenantId, clientId, siteId, staffA, count]);
+}
+
+test('service guard: a long menu can be continued without a model call or a booking', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  await addMenuOptions(c, 180);
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  const model = new ScriptedModel([]);
+  const { turnId } = await register(c, 'Servicios página 2');
+  await runDue(runtime(c, clock, model, sender), clock);
+  assert.equal(model.requests.length, 0);
+  assert.deepEqual((await stepsOf(turnId)).filter(s => s.kind === 'tool_call').map(s => s.name), ['ver_servicios']);
+  assert.match(sender.sent[0], /^Servicios \(página 2\):\n\* Opción /);
+  assert.ok(sender.sent[0].length <= 4096);
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
 for (const name of ['ver_disponibilidad', 'ver_disponibilidad_barbero', 'agendar_cita']) {
   test('service guard: ' + name + ' cannot assume the service or continue the batch', async () => {
     const c = await setupAvailabilityFirst('barberia@4');
     const clock = new ManualClock(Date.now());
     const sender = recordingSender();
+    await addMenuOptions(c, 8);
     const model = new ScriptedModel([{ calls: [
       { name, args: { ...nameBooking(c, 'Lina').args, fecha_desde: day(c, 0), fecha_hasta: day(c, 0) } },
       nameBooking(c, 'Lina'), { name: 'escalar_a_humano', args: {} },
@@ -1393,7 +1426,9 @@ for (const name of ['ver_disponibilidad', 'ver_disponibilidad_barbero', 'agendar
     assert.ok(!JSON.parse(calls[0].payload.output).slots);
     assert.equal(model.requests.length, 1);
     assert.equal(sender.sent.length, 1);
-    assert.match(sender.sent[0], /^Tenemos:\n\* Beard trim \| 30 min \| \$15\n/);
+    assert.match(sender.sent[0], /^Tenemos:\n\* Opción 8 \| 30 min \| \$25\.000\n\* Beard trim \| 30 min \| \$15\n/);
+    assert.equal(sender.sent[0].split('\n').filter(line => line.startsWith('* ')).length, 11);
+    assert.doesNotMatch(sender.sent[0], /Opción (9|10) /);
     assert.deepEqual(await appointmentsOf(c), []);
   });
 }
@@ -1402,6 +1437,7 @@ test('service guard: vague generated offer without a tool becomes a real menu, t
   const c = await setupAvailabilityFirst('barberia@4');
   const clock = new ManualClock(Date.now());
   const sender = recordingSender();
+  await addMenuOptions(c, 8);
   await register(c, 'Necesito una cita mañana');
   await runDue(runtime(c, clock, new ScriptedModel([{ text: 'Tenemos corte, barba y otros servicios.' }]), {
     async send({ text }) {
@@ -1410,7 +1446,9 @@ test('service guard: vague generated offer without a tool becomes a real menu, t
     },
   }), clock);
   assert.match(sender.sent[0], /\* Haircut \| 60 min \| \$30/);
-  assert.doesNotMatch(sender.sent[0], /otros servicios/);
+  assert.doesNotMatch(sender.sent[0], /otros servicios|Opción (9|10) /);
+  assert.equal(sender.sent[0].split('\n').filter(line => line.startsWith('* ')).length, 11);
+  assert.match(sender.sent[0], /\* Opción 7 \| 30 min \| \$25\.000/);
   const { turnId } = await register(c, 'Haircut a las 11 con Beto, soy Lina');
   const next = new ManualClock(Date.now());
   await runDue(runtime(c, next, new ScriptedModel([{ calls: [nameBooking(c, 'Lina')] }, { text: 'Listo.' }]), sender), next);

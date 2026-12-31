@@ -16,7 +16,7 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
-import { asksForMenu, offersServices, serviceMenu } from './bookingService.js';
+import { asksForMenu, offersServices, requestedServicePage, serviceMenu } from './bookingService.js';
 import { nameEvidence, recentMessages } from './bookingName.js';
 import { ShadowAgenda } from './shadowAgenda.js';
 import { cancellationRequest, chooseCancellation, isYes } from './cancelGuard.js';
@@ -430,6 +430,11 @@ export class EngineAgent implements TurnAgent {
         return { ...late, contextMessageIds, versions, timings: timings() };
       }
     }
+    const page = !replaced && !taps.length ? requestedServicePage(currentText) : undefined;
+    if (page !== undefined) {
+      await callTool('ver_servicios', '{}');
+      return { kind: 'reply', text: serviceMenu(toolCtx.catalog ?? [], '', page), contextMessageIds, versions, timings: timings() };
+    }
     const provider = this.o.provider;
     const tariff = modelTariff(provider.model);
     const input: ModelItem[] = [{ role: 'user', content: assembled.user }];
@@ -474,10 +479,9 @@ export class EngineAgent implements TurnAgent {
           const escalated = await this.keepHandoffPromise(ctx, conversation.id, text, writes);
           return { kind: 'reply', text, escalated, contextMessageIds, versions, timings: timings() };
         }
-        const fullMenu = asksForMenu(currentText);
-        if (!escalationCalled && !agendaChanged && !replaced && (fullMenu || offersServices(text, toolCtx.catalog))) {
+        if (!escalationCalled && !agendaChanged && !replaced && (asksForMenu(currentText) || offersServices(text, toolCtx.catalog))) {
           if (!toolCtx.catalog) await callTool('ver_servicios', '{}');
-          if (toolCtx.catalog) return { kind: 'reply', text: serviceMenu(toolCtx.catalog, fullMenu, text),
+          if (toolCtx.catalog) return { kind: 'reply', text: serviceMenu(toolCtx.catalog, text),
             contextMessageIds, versions, timings: timings() };
         }
         return { kind: 'reply', text, contextMessageIds, versions, timings: timings() };

@@ -9,23 +9,49 @@ export interface ServiceRequest {
 
 export type Service = { name: string; duration_min: number; price_label: string | null };
 
-export function serviceMenu(services: Service[], full = false, reply = ''): string {
+const messageLimit = 4096; // Same limit as the WhatsApp sender.
+const question = '¿Qué servicio quieres reservar?';
+
+export function serviceMenu(services: Service[], reply = '', page = 1): string {
   if (!services.length) return 'No pude verificar los servicios de esta sede. ¿Quieres que lo intente de nuevo?';
-  const items = full ? services : services.slice(0, 3);
-  const lines = items.map(s => '* ' + s.name.replace(/\s+/gu, ' ').trim()
+  const lines = services.map(s => '* ' + s.name.replace(/\s+/gu, ' ').trim()
     + ' | ' + s.duration_min + ' min | ' + (s.price_label ?? 'Precio por confirmar'));
   // Keep a greeting or introduction, without retaining the model's list.
   const greeting = reply.match(/^(?:¡?hola\b|buen(?:os días|as tardes|as noches)\b)[^¿?\n]*?(?=¿)/iu)?.[0].trim();
   const intro = greeting && !/\b(tenemos|ofrecemos|servicios|precios)\b|\$/iu.test(greeting) ? [greeting, ''] : [];
-  return [...intro, 'Tenemos:', ...lines, '', '¿Qué servicio quieres reservar?'].join('\n');
+  const menu = ['Tenemos:', ...lines, '', question].join('\n');
+  const greeted = [...intro, menu].join('\n');
+  if (greeted.length <= messageLimit) return greeted;
+  if (menu.length <= messageLimit) return menu;
+
+  // One reply per turn. Never cut a row or silently drop the rest of a long catalog.
+  const pages: string[] = [];
+  let body = 'Tenemos:';
+  for (const line of lines) {
+    const next = pages.length + 2;
+    const footer = '\n\nPara ver más, escribe «Servicios página ' + next + '».\n' + question;
+    if ((body + '\n' + line + footer).length > messageLimit) {
+      pages.push(body + footer);
+      body = 'Servicios (página ' + next + '):';
+    }
+    body += '\n' + line;
+  }
+  pages.push(body + '\n\n' + question);
+  return pages[page - 1] ?? pages[0];
 }
 
 const words = (s: string) => normalizeName(s).replace(/\+/g, ' y ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (s: string, term: string) => !!term && (' ' + s + ' ').includes(' ' + term + ' ');
 
+export function requestedServicePage(text: string): number | undefined {
+  const match = /^servicios pagina ([1-9]\d{0,5})$/.exec(words(text));
+  return match ? Number(match[1]) : undefined;
+}
+
 export function asksForMenu(text: string): boolean {
   const value = words(text);
-  return /^(?:servicios|precios|ver servicios)$/.test(value)
+  return requestedServicePage(value) !== undefined
+    || /^(?:servicios|precios|ver servicios)$/.test(value)
     || /\b(?:menu|catalogo|lista de (?:servicios|precios)|todos los servicios|que servicios (?:hay|ofrecen|tienen|manejan)|cuales (?:son )?(?:sus |los )?servicios)\b/.test(value);
 }
 
@@ -33,6 +59,7 @@ export function asksForMenu(text: string): boolean {
 // Preserve unrelated answers (e.g. price of one specific service, a cancellation or a complaint).
 export function offersServices(text: string, catalog: Service[] = []): boolean {
   const value = words(text);
+  if (text.split('\n').filter(line => /\|\s*\d+\s*min\s*\|/iu.test(line)).length >= 2) return true;
   if (/^(?:tenemos|ofrecemos|contamos con|manejamos|puedes elegir)\b/.test(value)
       && catalog.some(item => contains(value, words(item.name)))) return true;
   return /^(?:para )?(?:que|cual) servicio$/.test(value)

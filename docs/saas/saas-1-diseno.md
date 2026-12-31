@@ -650,7 +650,7 @@ Hay además reglas internas que **no** son pasos y que el cliente no puede mover
 - Antes de reservar se comprueba de nuevo el cupo. Cambiar de hora, día o barbero requiere aceptación. Una falla de consulta no demuestra que el día esté lleno.
 - El servicio va antes que el día y la hora.
 - En una reserva nueva, tanto en vivo como en sombra, el motor comprueba la elección del cliente contra el catálogo de la sede antes de consultar cupos o crear una cita. Una propuesta del modelo, una cita anterior o un anuncio por sí solos no eligen el servicio. Si falta o hay duda, se pregunta por el servicio y se conserva la fecha que ya dio el cliente.
-- Al ofrecer opciones, se muestra «Tenemos» y una línea por servicio con el formato `* Nombre | duración min | precio`. Se usan los valores efectivos de la sede y la etiqueta en pesos. Se ofrecen hasta tres opciones en el orden del catálogo y se muestra la lista completa cuando se pide el menú.
+- Al ofrecer opciones, se muestra «Tenemos» y una línea por servicio con el formato `* Nombre | duración min | precio`. Se usan los valores efectivos de la sede y la etiqueta en pesos. Desde la primera oferta se muestran todos los servicios reservables de la sede, con los destacados primero. Si la lista supera los 4096 caracteres, se divide entre servicios y se indica cómo pedir la página siguiente. Si ya eligió, se sigue con la reserva.
 - El nombre va antes de reservar. Puede ir en cualquier punto antes de la confirmación.
 - La confirmación va después del día y la hora y del nombre.
 
@@ -718,7 +718,7 @@ Se aplican en la **versión 2**, después del cambio, y cada una vuelve a pasar 
 |---|---|---|
 | 1 | Elegir una hora es aceptar, pero también dice que una confirmación del historial no autoriza | Elegir una hora **dentro del mismo intento de reserva** (desde la última vez que el bot ofreció horarios) es aceptar. Lo que viene de antes de una intervención humana, o de otra conversación, no lo es. |
 | 2 | Nombrar al equipo «en una línea» frente a «máximo cuatro» | Si el cliente pregunta «¿quiénes son?», se nombran todos en una línea. Al preguntar la preferencia, máximo cuatro. |
-| 3 | «Hasta tres servicios» frente a «mostrar los disponibles» | Al preguntar qué servicio quiere, hasta tres. Si no hubo coincidencia o pidió el menú, se muestra la lista completa. |
+| 3 | Oferta de servicios | El motor muestra el catálogo reservable completo de la sede desde la primera pregunta, incluso si un perfil anterior sugiere solo tres ejemplos. |
 | 4 | El respaldo usa 🙈 aunque los emojis están prohibidos | Quitar el emoji del texto de respaldo |
 | 5 | Escalar «si pide cancelar y no hay herramienta» | Quitar esa frase: las herramientas existen |
 | 6 | Ante una oferta no escrita: ¿escalar o solo decir que el equipo confirma? | Decir que el equipo lo confirma, y escalar (`politica_no_confirmada`) solo si el cliente lo necesita para decidir |

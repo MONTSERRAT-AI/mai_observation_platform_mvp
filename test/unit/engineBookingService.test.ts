@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { asksForMenu, offersServices, serviceChoice, serviceMenu, type ServiceRequest } from '../../src/engine/bookingService.js';
+import { asksForMenu, offersServices, requestedServicePage, serviceChoice, serviceMenu, type ServiceRequest } from '../../src/engine/bookingService.js';
 import { priceLabelCOP } from '../../src/tools/lib/money.js';
 
 const catalog = [
@@ -27,10 +27,9 @@ test('WhatsApp: each option carries the site duration and complete COP price', (
   ].join('\n'));
 });
 
-test('preserve catalog order, offer up to three, list all on request, never invent a price', () => {
+test('preserve catalog order, include the fourth service without inventing its price', () => {
   const more = [...catalog, { name: 'Perfilado', duration_min: 20, price_label: null }];
-  assert.equal(serviceMenu(more), serviceMenu(catalog));
-  assert.match(serviceMenu(more, true), /\* Perfilado \| 20 min \| Precio por confirmar/);
+  assert.match(serviceMenu(more), /\* Perfilado \| 20 min \| Precio por confirmar/);
   assert.doesNotMatch(serviceMenu([]), /Tenemos|\$/);
   assert.ok(asksForMenu('¿Qué servicios tienen?'));
   assert.ok(asksForMenu('Muéstrame el menú'));
@@ -42,6 +41,37 @@ test('preserve catalog order, offer up to three, list all on request, never inve
   assert.ok(asksForMenu('Servicios'));
   assert.ok(offersServices('Ofrecemos Corte clásico y más.', catalog));
   assert.ok(!offersServices('¿Qué día te sirve para el corte?'));
+});
+
+test('all eleven bookable services appear once in order even if the model suggests three', () => {
+  const list = Array.from({ length: 11 }, (_, n) => ({ ...catalog[0], name: 'Servicio ' + (n + 1) }));
+  const menu = serviceMenu(list, 'Hola, ¿qué te gustaría hacerte? Tenemos tres opciones.');
+  assert.deepEqual(menu.split('\n').filter(x => x.startsWith('* ')),
+    list.map(s => '* ' + s.name + ' | 45 min | $35.000'));
+  assert.doesNotMatch(menu, /tres opciones|página/);
+  assert.ok(offersServices('Hola\n* Uno | 45 min | $35.000\n* Dos | 20 min | $20.000'));
+  assert.ok(!offersServices('Tu cita\n* Uno | 45 min | $35.000'));
+});
+
+test('oversize catalogs page by whole rows without omissions or repeated services', () => {
+  const list = Array.from({ length: 280 }, (_, n) => ({ ...catalog[0], name: 'Servicio de prueba ' + n }));
+  const rows: string[] = [];
+  let page = 1;
+  for (;;) {
+    const text = serviceMenu(list, '', page);
+    assert.ok(text.length <= 4096);
+    rows.push(...text.split('\n').filter(x => x.startsWith('* ')));
+    const more = /«([^»]+)»/.exec(text);
+    if (!more) break;
+    assert.ok(asksForMenu(more[1]));
+    assert.equal(requestedServicePage(more[1]), ++page);
+    assert.ok(page < 10);
+  }
+  assert.ok(page > 2);
+  assert.deepEqual(rows, list.map(s => '* ' + s.name + ' | 45 min | $35.000'));
+  assert.equal(requestedServicePage('Reservar servicio 2'), undefined);
+  assert.equal(requestedServicePage('Servicios pagina 2'), 2);
+  assert.equal(serviceMenu(list, '', 999), serviceMenu(list));
 });
 
 test('short forms require a single standalone service, even with a combo on the menu', () => {
