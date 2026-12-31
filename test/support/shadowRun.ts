@@ -13,6 +13,7 @@ import type { ModelProvider } from '../../src/engine/provider.js';
 import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
 import { prepareCancellation, changeBeforeAnswer, reviewCancellation, type CancellationCase } from './cancellationMatrix.js';
 import { advice, reviewClarification, type ClarificationCase } from './clarificationMatrix.js';
+import { openingPrompt, prepareOpenings, reviewOpenings, type OpeningCase } from './openingMatrix.js';
 import { service, staff, customer, review, type Example } from './shadowMatrix.js';
 
 // Include even tables the test did not anticipate. Only the draft and its steps may change.
@@ -30,9 +31,9 @@ async function snapshot(tenant: string) {
   return state;
 }
 
-export async function exercise(c: Example | ClarificationCase | CancellationCase, provider: (client: string) => ModelProvider) {
+export async function exercise(c: Example | ClarificationCase | CancellationCase | OpeningCase, provider: (client: string) => ModelProvider) {
   const prompt = 'core' in c ? EVAL_PROMPTS[c.core] : undefined;
-  const b = await seedEvalBusiness('slots' in c ? EVAL_PROMPTS['core@5'] : prompt && {
+  const b = await seedEvalBusiness('openings' in c ? openingPrompt : 'slots' in c ? EVAL_PROMPTS['core@5'] : prompt && {
     ...prompt, payload: { ...prompt.payload, about: { ...prompt.payload.about,
       otros: [...prompt.payload.about.otros, { tema: 'Asesoría de estilo', respuesta: advice }] } },
   });
@@ -60,6 +61,7 @@ export async function exercise(c: Example | ClarificationCase | CancellationCase
       });
       assert.ok(r.ok);
     };
+    if ('openings' in c) await prepareOpenings(c, b);
     if ('slots' in c) original = await prepareCancellation(c, b, wa);
     async function runTurn(number: number) {
       const before = await snapshot(tenantId);
@@ -101,6 +103,7 @@ export async function exercise(c: Example | ClarificationCase | CancellationCase
     if ('slots' in c) await changeBeforeAnswer(c, b, original!);
     for (const text of ('slots' in c ? c.text.split('\n') : [c.text])) await input(text, 'user');
     const steps = await runTurn(multi ? 2 : 1);
+    if ('openings' in c) return reviewOpenings(c, steps);
     if ('slots' in c) return reviewCancellation(c, steps, original!);
     return 'expected' in c ? reviewClarification(c, steps) : review(c, steps, original);
   } finally {

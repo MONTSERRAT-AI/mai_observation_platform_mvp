@@ -644,7 +644,10 @@ Hay además reglas internas que **no** son pasos y que el cliente no puede mover
 - El saludo va primero y la despedida al final.
 - La sede va antes que el servicio.
 - El servicio va antes que la preferencia de profesional.
-- La preferencia de profesional va antes que el día y la hora. Hoy el prompt lo exige: el barbero se elige antes de buscar horarios.
+- Desde `barberia@3`, con servicio y fecha se consultan los cupos antes de preguntar por profesional. Si falta el día se pregunta por él. Se puede consultar el día sin conocer la hora exacta. La consulta respeta una preferencia ya indicada. Las versiones anteriores conservan la elección previa del barbero.
+- Si nadie puede atender en la hora o franja elegida, se ofrecen inicios reales cercanos. Si el día está lleno, se ofrece el siguiente cupo verificado. Si hay una sola opción de profesional se ofrecen sus horarios. Con varios se pregunta la preferencia entre los disponibles, salvo que el cliente ya haya elegido o acepte cualquiera.
+- En `barberia@4`, si hay varios barberos disponibles y la persona aún no eligió ni aceptó cualquiera, el mensaje termina con una sola pregunta para elegir. Si el elegido no tiene cupo, se indica su siguiente hora verificada y, si hay otra opción ese día, se ofrece con nombre, día y hora, priorizando la hora solicitada. Si pidió exclusivamente al elegido, se respeta. Para consultar alternativas de una fecha, el motor recibe únicamente horas de inicio válidas para el servicio.
+- Antes de reservar se comprueba de nuevo el cupo. Cambiar de hora, día o barbero requiere aceptación. Una falla de consulta no demuestra que el día esté lleno.
 - El servicio va antes que el día y la hora.
 - El nombre va antes de reservar. Puede ir en cualquier punto antes de la confirmación.
 - La confirmación va después del día y la hora y del nombre.
@@ -1477,7 +1480,7 @@ Las claves de los pasos son `saludo`, `sede`, `servicio`, `profesional`, `fecha_
 - todos los demás < `despedida`;
 - `sede` < `servicio`;
 - `servicio` < `profesional`;
-- `profesional` < `fecha_hora`;
+- En `barberia@1` y `barberia@2` se usa `profesional` < `fecha_hora`. Desde `barberia@3` se usa `fecha_hora` < `profesional` para consultar cupos antes de preguntar la preferencia.
 - `servicio` < `fecha_hora`;
 - `nombre` < `confirmacion`;
 - `fecha_hora` < `confirmacion`;

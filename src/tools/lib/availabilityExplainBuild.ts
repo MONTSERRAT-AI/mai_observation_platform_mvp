@@ -54,10 +54,12 @@ export interface ExplanationJson {
   version: number;
   staff: StaffExplanationJson[];
   /** slots_checked: true — each alternative comes WITH a real engine slot (first_slot). */
-  alternatives: Array<{ staff_id: string; staff_name: string | null; slot_count: number; first_slot: SlotRef; slots_checked: true }>;
+  alternatives: Array<{ staff_id: string; staff_name: string | null; slot_count: number; first_slot: SlotRef; slots_checked: true; verified_times?: string[] }>;
 }
 
 export async function buildExplanation(input: {
+  /** Engine-only, for one local day. No calendar detail beyond bookable starts. */
+  includeVerifiedTimes?: boolean;
   tenantId: string;
   siteId: string;
   serviceId: string;
@@ -130,7 +132,11 @@ export async function buildExplanation(input: {
       }
     }
     for (const [id, list] of [...per.entries()].sort((a, b) => a[1][0].start_at.getTime() - b[1][0].start_at.getTime())) {
-      alternatives.push({ staff_id: id, staff_name: nameById.get(id) ?? null, slot_count: list.length, first_slot: slotRef(list[0], tz, locale), slots_checked: true });
+      alternatives.push({
+        staff_id: id, staff_name: nameById.get(id) ?? null, slot_count: list.length,
+        first_slot: slotRef(list[0], tz, locale), slots_checked: true,
+        ...(input.includeVerifiedTimes ? { verified_times: list.map(s => localClock24(s.start_at, tz)) } : {}),
+      });
     }
   }
   return { version: EXPLANATION_VERSION, staff, alternatives };

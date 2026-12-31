@@ -3,6 +3,8 @@ import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { query } from '../../src/db/client.js';
+import { BARBERIA_V3 } from '../../src/agentProfile/packs/barberia.js';
+import { TEST_CLIENT_V2_PAYLOAD } from '../../src/agentProfile/testClientV1.js';
 import { GALLERY_V1_PAYLOAD } from '../../src/agentProfile/galleryV1.js';
 import { DEFAULT_HANDOFF_NOTICE } from '../../src/agentProfile/core/v1.js';
 import { publishDraft, saveDraft } from '../../src/agentProfile/versions.js';
@@ -17,7 +19,8 @@ import { ModelCallError, type ModelProvider, type ModelRequest, type ModelRespon
 import type { ReplySender, SendResult } from '../../src/engine/agent.js';
 import { cancelAppointmentTool, createAppointmentTool } from '../../src/tools/index.js';
 import { cleanupTenant, closeDb } from './fixtures.js';
-import { day, setupTools, WA, WF, type ToolCtx } from './toolsContractHarness.js';
+import { createException } from '../../src/db/repositories/scheduling/exceptions.js';
+import { at, day, setupTools, WA, WF, type ToolCtx } from './toolsContractHarness.js';
 
 /**
  * saas-3.4b — THE AGENT (src/engine/engineAgent.ts) inside the real runtime, against PostgreSQL:
@@ -1214,4 +1217,156 @@ test('a correction cannot be supplied through the public appointment body, even 
   const retry = await createAppointmentTool(scope, { idempotencyKey, body, verifiedSelfContactId: contactId });
   assert.ok(retry.ok);
   assert.deepEqual(await namesOnAppointments(c), ['Ana', 'Ana']);
+});
+
+// A scripted model asks for real scoped availability. Assert what the engine returns to it,
+// not the quality of a prerecorded reply.
+async function setupAvailabilityFirst(version = BARBERIA_V3.version) {
+  const c = await setup({ profile: false });
+  const scope = { tenantId: c.s.tenantId, clientId: c.s.clientId, actor: ACTOR,
+    versions: { core: 'core@5', pack: version } };
+  const d = await saveDraft({ ...scope,
+    payload: { ...TEST_CLIENT_V2_PAYLOAD, steps: [...BARBERIA_V3.defaultSteps] } });
+  assert.ok(d.ok, JSON.stringify(d));
+  assert.ok((await publishDraft(scope)).ok);
+  return c;
+}
+
+async function checkDay(c: ToolCtx, offset: number, staff?: string, service = 'Haircut', version = BARBERIA_V3.version) {
+  const date = day(c, offset);
+  const name = staff ? 'ver_disponibilidad_barbero' : 'ver_disponibilidad';
+  const args = { servicio: service, fecha_desde: date, fecha_hasta: date, ...(staff ? { barbero: staff } : {}) };
+  const model = new ScriptedModel([{ calls: [{ name, args }] }, { text: 'Revisé la agenda.' }]);
+  const { turnId } = await register(c, '¿Hay ' + service + ' el ' + date + (staff ? ' con ' + staff : '') + '?');
+  const clock = new ManualClock(Date.now());
+  await runDue(runtime(c, clock, model), clock);
+  assert.equal((await turnRow(turnId)).pack_version, version);
+  assert.match(model.requests[0].instructions, /ANTES de preguntar por barbero/);
+  assert.doesNotMatch(model.requests[0].instructions, /ANTES de que busques horarios/);
+  const step = (await stepsOf(turnId)).find(s => s.name === name);
+  assert.ok(step);
+  const out = JSON.parse(step.payload.output);
+  assert.equal(step.ok, !out.error);
+  return out;
+}
+
+type CheckedSlot = { time: string; staff_options: string[] };
+const atTime = (slots: CheckedSlot[], time: string) => slots.find(s => s.time === time)?.staff_options;
+
+test('availability first: both professionals at the same start, only one during a booking', async () => {
+  const c = await setupAvailabilityFirst();
+  await book(c);
+  const { slots } = await checkDay(c, 0);
+  assert.deepEqual(atTime(slots, '10:00'), ['Beto']);
+  assert.deepEqual(atTime(slots, '11:00')?.sort(), ['Ana', 'Beto']);
+  assert.equal((await appointmentsOf(c)).length, 1);
+});
+
+test('availability first: only professionals qualified for that service can be offered', async () => {
+  const c = await setupAvailabilityFirst();
+  const result = await checkDay(c, 0, undefined, 'Color');
+  assert.ok(result.slots.length > 0);
+  for (const slot of result.slots) assert.deepEqual(slot.staff_options, ['Ana']);
+});
+
+test('availability first: closed Sunday, both tie on Monday and a date change refreshes slots', async () => {
+  const c = await setupAvailabilityFirst();
+  const closed = await checkDay(c, 4);
+  assert.deepEqual(closed.slots, []);
+  assert.equal(closed.first_next.day, day(c, 5));
+  assert.equal(closed.first_next.time, '09:00');
+  assert.deepEqual(closed.first_next.staff_options.sort(), ['Ana', 'Beto']);
+  const open = await checkDay(c, 5);
+  assert.deepEqual(atTime(open.slots, '09:00')?.sort(), ['Ana', 'Beto']);
+  assert.ok(!('first_next' in open));
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
+test('availability first: named professional stays selected and a mismatch is not a full day', async () => {
+  const c = await setupAvailabilityFirst();
+  const named = await checkDay(c, 0, 'Beto');
+  assert.deepEqual(atTime(named.slots, '10:00'), ['Beto']);
+  const closed = await checkDay(c, 4, 'Beto');
+  assert.deepEqual(closed.first_next.staff_options, ['Beto']);
+  const refused = await checkDay(c, 0, 'Beto', 'Color');
+  assert.equal(refused.error.code, 'staff_service_mismatch');
+  assert.ok(!('first_next' in refused));
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
+test('availability first: a slot taken after the offer cannot be booked or silently reassigned', async () => {
+  const c = await setupAvailabilityFirst();
+  const offered = await checkDay(c, 0);
+  assert.ok(atTime(offered.slots, '10:00')?.includes('Ana'));
+  const original = await book(c);
+  const clock = new ManualClock(Date.now());
+  const args = { servicio: 'Haircut', dia: day(c, 0), hora: '10:00', nombre_cliente: 'Lina', barbero: 'Ana', telefono_de_la_persona: '' };
+  const { turnId } = await register(c, 'Soy Lina. Reserva Haircut con Ana el ' + day(c, 0) + ' a las 10:00');
+  await runDue(runtime(c, clock, new ScriptedModel([{ calls: [{ name: 'agendar_cita', args }] },
+    { calls: [{ name: 'ver_disponibilidad', args: { servicio: 'Haircut', fecha_desde: day(c, 0), fecha_hasta: day(c, 0) } }] },
+    { text: 'Ese horario se ocupó.' }]), recordingSender()), clock);
+  const attempt = (await stepsOf(turnId)).find(s => s.name === 'agendar_cita');
+  assert.equal(attempt?.ok, false);
+  assert.equal(attempt.error_code, 'unavailable');
+  assert.deepEqual((await appointmentsOf(c)).map(a => a.id), [original]);
+  const retry = (await stepsOf(turnId)).find(s => s.name === 'ver_disponibilidad');
+  assert.ok(retry?.ok);
+  const refreshed = JSON.parse(retry.payload.output);
+  assert.deepEqual(atTime(refreshed.slots, '10:00'), ['Beto']);
+});
+
+test('availability first: no day given, preserve the instruction to ask for the missing date', async () => {
+  const c = await setupAvailabilityFirst();
+  const clock = new ManualClock(Date.now());
+  const model = new ScriptedModel([{ text: '¿Para qué día?' }]);
+  const { turnId } = await register(c, 'Quiero un corte');
+  await runDue(runtime(c, clock, model), clock);
+  assert.match(model.requests[0].instructions, /Si falta servicio o día, pregunta solo lo que falte/);
+  assert.equal((await turnRow(turnId)).status, 'drafted');
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
+test('availability first: no openings on a working day, compare actual return times across staff', async () => {
+  const c = await setupAvailabilityFirst();
+  const block = (staffId: string, until: number) => createException({
+    tenantId: c.s.tenantId, siteId: c.s.siteId, staffId, reason: 'prueba',
+    startsAt: at(c, 0, '00:00'), endsAt: at(c, until, '00:00'), publicReason: 'vacation',
+  });
+  await block(c.s.staffA, 2);
+  await block(c.s.staffB, 1);
+  const closed = await checkDay(c, 0);
+  assert.deepEqual(closed.slots, []);
+  assert.equal(closed.first_next.day, day(c, 1));
+  assert.deepEqual(closed.first_next.staff_options, ['Beto']);
+  const named = await checkDay(c, 1, 'Ana');
+  assert.equal(named.first_next.day, day(c, 2));
+  assert.deepEqual(named.first_next.staff_options, ['Ana']);
+  assert.equal(named.explanation.alternatives[0].staff_name, 'Beto');
+  assert.equal(named.explanation.alternatives[0].first_slot.day, day(c, 1));
+  assert.ok(!('verified_times' in named.explanation.alternatives[0]), 'the v3 projection is unchanged');
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
+test('availability first: v4 can offer a verified afternoon alternative, never a busy start', async () => {
+  const version = 'barberia@4';
+  const c = await setupAvailabilityFirst(version);
+  await createException({ tenantId: c.s.tenantId, siteId: c.s.siteId, staffId: c.s.staffA,
+    startsAt: at(c, 0, '00:00'), endsAt: at(c, 1, '00:00'), reason: 'prueba', publicReason: 'vacation' });
+  await createException({ tenantId: c.s.tenantId, siteId: c.s.siteId, staffId: c.s.staffB,
+    startsAt: at(c, 0, '14:00'), endsAt: at(c, 0, '15:00'), reason: 'prueba' });
+  const result = await checkDay(c, 0, 'Ana', 'Haircut', version);
+  assert.deepEqual(result.slots, []);
+  assert.deepEqual(result.first_next.staff_options, ['Ana']);
+  assert.equal(result.first_next.day, day(c, 1));
+  const [other] = result.explanation.alternatives;
+  assert.equal(other.staff_name, 'Beto');
+  assert.equal(other.first_slot.time, '09:00');
+  assert.ok(other.verified_times.includes('15:00'));
+  assert.ok(!other.verified_times.includes('14:00'));
+  assert.ok(!other.verified_times.includes('13:30'), 'the whole service must fit');
+  const real = await checkDay(c, 0, 'Beto', 'Haircut', version);
+  assert.deepEqual(other.verified_times, real.slots.map((s: CheckedSlot) => s.time));
+  const noOther = await checkDay(c, 0, 'Ana', 'Color', version);
+  assert.deepEqual(noOther.explanation.alternatives, []);
+  assert.deepEqual(await appointmentsOf(c), []);
 });

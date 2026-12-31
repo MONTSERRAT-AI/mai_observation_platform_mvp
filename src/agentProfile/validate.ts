@@ -39,7 +39,7 @@ export function validateProfile(
   if (pack.vertical !== parsed.payload.vertical) {
     report.schema.push({ path: 'vertical', message: `El paquete ${opts.packVersion} no es del rubro ${parsed.payload.vertical}.` });
   }
-  const steps = validateSteps(parsed.payload.steps, { activeSites: opts.activeSites });
+  const steps = validateSteps(parsed.payload.steps, { activeSites: opts.activeSites, availabilityFirst: pack.availabilityFirst });
   if (!steps.ok) report.steps = steps.issues.map((i) => ({ ...i, message: STEP_ISSUE_TEXT[i.code] }));
   report.core = coreOf(opts.coreVersion).support(parsed.payload, { activeSites: opts.activeSites, pack });
   report.ok = report.schema.length === 0 && report.steps.length === 0 && report.core.length === 0;

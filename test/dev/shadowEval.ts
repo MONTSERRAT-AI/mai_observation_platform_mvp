@@ -3,6 +3,7 @@
 // Add --clarify to run only the core@3 clarification cases. Review drafts manually as well.
 // Use --neutral instead for core@4 (eleven comparison cases and three new ones).
 // Use --cancel to evaluate the thirty cancellation scenarios with core@5. Read each draft too.
+// Use --openings to evaluate the six booking conversations with barberia@4.
 // All suites require the same explicit staging opt-in and budget. Never part of CI.
 import { assertStaging, assertEvalTarget, evalDatabaseUrl, evalApiKey, EVAL_DATABASE } from '../../src/eval/guard.js';
 import { resolveDay } from '../../src/eval/dates.js';
@@ -30,8 +31,10 @@ async function main() {
     const neutral = process.argv.includes('--neutral');
     const clarify = process.argv.includes('--clarify');
     const cancel = process.argv.includes('--cancel');
-    if ([neutral, clarify, cancel].filter(Boolean).length > 1) throw new Error('Elige una sola evaluación');
-    const cases = cancel ? (await import('../support/cancellationMatrix.js')).cancellationCases(day)
+    const openings = process.argv.includes('--openings');
+    if ([neutral, clarify, cancel, openings].filter(Boolean).length > 1) throw new Error('Elige una sola evaluación');
+    const cases = openings ? (await import('../support/openingMatrix.js')).openingCases(day)
+      : cancel ? (await import('../support/cancellationMatrix.js')).cancellationCases(day)
       : neutral || clarify
         ? (await import('../support/clarificationMatrix.js')).clarificationCases(day, neutral ? 'core@4' : 'core@3')
         : matrix(day);
