@@ -393,6 +393,10 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 - 2026-12-30. **Disponibilidad del motor para todos los negocios.** El operador aprueba implementar, probar en staging y publicar con los controles en verde. El motor vuelve a consultar los negocios activos en cada ciclo y comprueba el interruptor y la conexión antes de responder. Los turnos pendientes al volver a n8n se descartan al comprobar el modo. La publicación conserva la atención actual y la ruta de entrada de cada negocio.
   - Pruebas locales con negocios ficticios sobre el cambio de modo sin reiniciar, aislamiento entre negocios, conexión sin verificar, entrega duplicada, vuelta atrás y entornos mal configurados. Sin migraciones. El paso a atención real sigue el procedimiento 4.
 
+- 2026-12-30. **Motor para todos los negocios (#284) y publicación (#285, `0d15056`).** El operador aprobó el paso por staging y la publicación en verde. La #286 sincronizó los archivos de las dos ramas sin diferencias. Sin migraciones, variables nuevas ni cambios automáticos de atención.
+  - Pasaron las pruebas unitarias, la compilación y la integración. En staging el motor reconoció únicamente al negocio de prueba y rechazó un identificador ficticio. En producción se verificó la disponibilidad general sin lista de negocios. Cada activación sigue exigiendo la conexión y el interruptor de ese negocio.
+  - Web, Worker y motor desplegaron la misma versión. Salud de Web y motor en 200, cola vacía, sin diferencias de asignación ni de tablero y sin alertas nuevas. La publicación conservó la sombra y la entrada por n8n. El procedimiento 4 requiere comprobar una respuesta única antes de mover la entrada y otra tras la primera entrega directa.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
