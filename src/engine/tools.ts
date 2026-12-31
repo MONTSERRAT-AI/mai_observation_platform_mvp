@@ -1,6 +1,6 @@
 import { query } from '../db/client.js';
 import { findContactIdsByIdentity } from '../db/repositories/contactIdentities.js';
-import { serviceChoice, serviceMenu, asksForMenu, type Service, type ServiceRequest } from './bookingService.js';
+import { serviceChoice, serviceMenu, type Service, type ServiceRequest } from './bookingService.js';
 import { normalizeName } from '../scheduling/nameMatch.js';
 import { verifiedName, type NameEvidence } from './bookingName.js';
 import { getAgentSummary } from '../db/repositories/handoff.js';
@@ -172,7 +172,7 @@ async function serviceGuard(ctx: EngineToolContext, candidate: unknown, booking:
     }
   }
   if (selected && typeof candidate === 'string' && normalizeName(candidate) === normalizeName(selected)) return null;
-  return serviceMenu(ctx.catalog, asksForMenu(request?.current ?? ''));
+  return serviceMenu(ctx.catalog);
 }
 
 const TOOLS: Record<ToolName, ToolDef> = {
