@@ -36,6 +36,7 @@ test('preserve catalog order, offer up to three, list all on request, never inve
   assert.ok(asksForMenu('Muéstrame el menú'));
   assert.ok(offersServices('Tenemos corte, barba y otros servicios.'));
   assert.ok(offersServices('¿Qué te quieres hacer?'));
+  assert.ok(offersServices('¿Para qué servicio?'));
   assert.ok(offersServices('¿Qué te gustaría hacerte?'));
   assert.ok(offersServices('Tenemos corte, barba y más opciones.'));
   assert.ok(asksForMenu('Servicios'));

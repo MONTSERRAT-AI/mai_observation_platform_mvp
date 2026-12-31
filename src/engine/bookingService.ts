@@ -35,7 +35,8 @@ export function offersServices(text: string, catalog: Service[] = []): boolean {
   const value = words(text);
   if (/^(?:tenemos|ofrecemos|contamos con|manejamos|puedes elegir)\b/.test(value)
       && catalog.some(item => contains(value, words(item.name)))) return true;
-  return /\b(?:que|cual) (?:de estos )?servicio (?:quieres|quiere|deseas|desea|prefieres|prefiere|te gustaria|le gustaria|te interesa|le interesa|buscas|necesitas)\b/.test(value)
+  return /^(?:para )?(?:que|cual) servicio$/.test(value)
+    || /\b(?:que|cual) (?:de estos )?servicio (?:quieres|quiere|deseas|desea|prefieres|prefiere|te gustaria|le gustaria|te interesa|le interesa|buscas|necesitas)\b/.test(value)
     || /\bque (?:te |se )?(?:quieres|quiere|deseas|desea|gustaria) (?:hacer|hacerte|realizarte)\b/.test(value)
     || /\b(?:tenemos|ofrecemos|contamos con|manejamos)\b.*\b(?:servicios|corte y barba|corte barba)\b/.test(value);
 }

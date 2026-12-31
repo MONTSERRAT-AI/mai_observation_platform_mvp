@@ -202,7 +202,7 @@ test('a shadow turn drafted by the real runtime: its timeline, and its cost coun
   process.env.MAI_ENGINE_SHADOW_CLIENT_IDS = c.s.clientId;
   const env = { RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_SHADOW_CLIENT_IDS: c.s.clientId } as NodeJS.ProcessEnv;
 
-  assert.ok((await push(c, '573001110301', 'user', '¿hay cupo hoy a las 11?')).ok);
+  assert.ok((await push(c, '573001110301', 'user', '¿hay cupo para Haircut hoy a las 11?')).ok);
   const clock = new ManualClock(Date.now());
   const script = [{ calls: [{ name: 'ver_disponibilidad', args: { servicio: 'Haircut', fecha_desde: day(c, 0), fecha_hasta: day(c, 0) } }] }, { text: 'Sí, a las 11 hay cupo.' }];
   const rt = new EngineRuntime({ clock, agent: new EngineAgent({ provider: new ScriptedModel(script), sendEmail: engineEscalationMailer }), sender: null,
