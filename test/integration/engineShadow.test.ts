@@ -22,8 +22,8 @@ import { cleanupTenant, closeDb } from './fixtures.js';
 import { day, setupTools, WA, WF, type ToolCtx } from './toolsContractHarness.js';
 
 /**
- * saas-S — SHADOW MODE in the real runtime, against PostgreSQL, with the PRODUCTION rules: no engine
- * client, the client listed in MAI_ENGINE_SHADOW_CLIENT_IDS, on «sombra». The scripted model tries
+ * saas-S — SHADOW MODE in the real runtime, against PostgreSQL, with the PRODUCTION rules.
+ * The client is listed in MAI_ENGINE_SHADOW_CLIENT_IDS, on «sombra». The scripted model tries
  * every write the bot has; the turn must change nothing outside its own log — no appointment, no
  * contact, no opportunity, no escalation, no alert, no message — and never send, even with a sender.
  */
@@ -100,7 +100,7 @@ function recordingSender(): ReplySender & { sent: string[]; presences: number } 
   return s;
 }
 
-/** The production engine: no engine client, only the shadow list — wired as src/engineMain.ts does. */
+/** The production engine: dynamic clients plus the separate shadow list — wired as src/engineMain.ts does. */
 function prodRuntime(env: NodeJS.ProcessEnv, model: ModelProvider, clock: ManualClock, sender: ReplySender | null = null) {
   return new EngineRuntime({
     clock, agent: new EngineAgent({ provider: model, sendEmail: engineEscalationMailer }), sender, sendEmail: engineEscalationMailer,
@@ -148,7 +148,7 @@ async function book(c: ToolCtx, time: string): Promise<string> {
 
 // ── the switch ──────────────────────────────────────────────────────────────────────────────────
 
-test('production: «sombra» only for a client on MAI_ENGINE_SHADOW_CLIENT_IDS; «MAI responde» never, even when listed; back to n8n always', async () => {
+test('production: «sombra» only for a client on MAI_ENGINE_SHADOW_CLIENT_IDS; «MAI responde» requires its own ready connection; back to n8n always', async () => {
   const c = await setup('n8n');
   const actorUserId = randomUUID();
   const input = { tenantId: c.s.tenantId, clientId: c.s.clientId, actorUserId, reason: 'sombra de una semana' };
@@ -164,7 +164,7 @@ test('production: «sombra» only for a client on MAI_ENGINE_SHADOW_CLIENT_IDS; 
 
   const mai = await changeAssistantMode({ ...input, to: 'mai' }, env);
   assert.equal(!mai.ok && mai.code === 'refused' && mai.refusal, 'connection_ready');
-  assert.ok(!mai.ok && mai.code === 'refused' && mai.checks.some((x) => x.key === 'engine' && !x.ok));
+  assert.ok(!mai.ok && mai.code === 'refused' && mai.checks.some((x) => x.key === 'engine' && x.ok));
 
   const back = await changeAssistantMode({ ...input, to: 'n8n', reason: null }, env);
   assert.ok(back.ok && back.changed);
@@ -270,7 +270,7 @@ test('the conversation mode counts only when the turn is taken: a person already
   assert.equal((await stepsOf(drafted.id)).find((s) => s.name === 'draft')?.payload?.conversation_mode, 'pending');
 });
 
-test('production isolation: a shadow-listed client never gets a live turn taken; a client not listed drafts nothing; back to n8n stops a waiting draft', async () => {
+test('production isolation: a shadow listing never authorizes a live reply; a client not listed drafts nothing; back to n8n stops a waiting draft', async () => {
   const c = await setup();
   const env = production([c.s.clientId]);
   const clock = new ManualClock(Date.now());
@@ -283,13 +283,19 @@ test('production isolation: a shadow-listed client never gets a live turn taken;
   assert.equal((await turnsOf(c))[0].status, 'skipped_mode');
   assert.equal((await turnsOf(c))[0].error_code, 'switch_off');
 
-  // A live turn (only possible by writing the queue by hand) is never taken in production.
+  // A forged live job without a ready connection must close without any model call or send.
   const msg = (await query<{ id: string }>(`SELECT id FROM handoff_messages WHERE conversation_id = $1 AND sender = 'user' ORDER BY created_at DESC LIMIT 1`, [conversationId])).rows[0];
   await query(`UPDATE client_assistant_settings SET mode = 'mai' WHERE client_id = $1`, [c.s.clientId]);
   const live = await enqueueInbound({ tenantId: c.s.tenantId, clientId: c.s.clientId, conversationId, messageId: msg.id, registeredAt: new Date(clock.now().getTime()), kind: 'live', outputMode: 'send' });
   assert.ok(live.ok);
-  await runDue(prodRuntime(env, new ScriptedModel([]), clock), clock);
-  assert.equal((await query<{ status: string }>(`SELECT status FROM agent_turns WHERE id = $1`, [live.ok ? live.turnId : '']).then((x) => x.rows[0])).status, 'waiting');
+  const blocked = new ScriptedModel([]);
+  const sender = recordingSender();
+  await runDue(prodRuntime(env, blocked, clock, sender), clock);
+  const result = (await turnsOf(c)).find(t => t.id === (live.ok ? live.turnId : ''));
+  assert.equal(result?.status, 'skipped_mode');
+  assert.equal(result?.error_code, 'engine_unavailable');
+  assert.equal(blocked.requests.length, 0);
+  assert.deepEqual(sender.sent, []);
   assert.notEqual(shadowTurn.id, live.ok ? live.turnId : '');
 
   // Stored on shadow but not on the list: n8n answers, nothing is queued.

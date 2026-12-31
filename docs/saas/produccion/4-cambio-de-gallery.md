@@ -25,10 +25,10 @@
 
 Sin estas piezas en producción, el cambio **no se puede hacer**, a propósito:
 
-1. **«mai» en producción solo para los clientes listados** (PR #242). La variable es **`MAI_ENGINE_LIVE_CLIENT_IDS`**: ids de cliente separados por comas, en **Web service, Worker y Engine**, y solo se lee en producción.
-   - Sin la variable, `engineAvailability` responde `not_live_client` para todos y nada cambia.
-   - Staging la ignora y sigue con `MAI_ENGINE_TEST_CLIENT_IDS`.
-   - Ponerla con el id de Gallery es un paso de «Antes». La escriben Juan Pablo o Santiago; Claude nunca escribe variables de Railway.
+1. **«MAI responde» está disponible para todos los negocios en producción**. Cada negocio necesita su propia conexión «Lista para enviar» o «Conectada» y el cambio explícito de su interruptor. El motor detecta los cambios sin reinicio.
+   - Web, Worker y Engine deben estar en el entorno de producción de Railway, sin una configuración de MAI que indique otro entorno. No se agrega ninguna variable por negocio.
+   - Staging conserva `MAI_ENGINE_TEST_CLIENT_IDS`. La lista de sombra sigue siendo independiente.
+   - Antes de volver a una versión que requiera la lista de la #242, completar la vuelta atrás de los negocios activos que dependan de este cambio.
 2. **«Mover entrada a MAI», «Devolver entrada a n8n» y «Restaurar entrada»** (PR #241), en la sección «Entrada de mensajes» de la vista del equipo de la conexión:
    - leen la configuración del número en Meta antes de cambiar nada;
    - ponen o quitan solo el desvío **del número**, y solo hacia la entrada propia de MAI (nunca el de la cuenta ni el de la app);
@@ -37,7 +37,7 @@ Sin estas piezas en producción, el cambio **no se puede hacer**, a propósito:
    Sin ese registro, el vigía ve un desvío que MAI no registró y abre «cambió la entrada».
 
    «Mover» se niega si el interruptor no está en «mai», si faltan los «Hilos de n8n» o si el número tiene un desvío ajeno. «Devolver» es un clic (es la vuelta atrás). «Restaurar» aparece cuando el vigía avisa que el desvío cambió.
-3. **Comprobado en staging antes de producción:** el ciclo entero con el cliente de prueba (interruptor, mover, mensaje, devolver, interruptor) y un toque de «Confirmar» de un recordatorio que llega por la entrada directa (#220).
+3. **Comprobado antes de producción** con el cliente de prueba en staging y el ciclo de mover y devolver en un entorno aislado. Incluir el interruptor, un mensaje y el botón «Confirmar» de un recordatorio por la entrada directa (#220). No devolver desde staging a la ruta de n8n de producción (#245).
 
 No se usa un script contra producción para mover la entrada.
 
@@ -50,7 +50,7 @@ No se usa un script contra producción para mover la entrada.
 | Turnos de la sombra de las últimas 48 h: sin fallos nuevos ni lentos fuera de lo normal; costo del día por debajo del tope (2 USD por día) | Claude | 10 min |
 | Cola del motor vacía; Engine en SUCCESS, health 200 y con la configuración de Meta (procedimiento 2) | Claude | 2 min |
 | Piezas 3 y 4 (#242, #241) en producción; la sección «Entrada de mensajes» dice «Los mensajes llegan a n8n» | Claude | 2 min |
-| `MAI_ENGINE_LIVE_CLIENT_IDS` con el id de Gallery (`6790e355-9048-47d0-99c2-7822419aa526`) en Web service, Worker y Engine, desplegados. Con eso, el interruptor de Gallery ofrece «MAI responde»; el de los demás clientes, no | Juan Pablo o Santiago escriben; Claude comprueba el interruptor | 10 min |
+| Web, Worker y Engine en la misma versión de producción y con el entorno verificado. La conexión ofrece «MAI responde» para el negocio y el modo actual sigue intacto | Equipo de MAI | 2 min |
 | Destinatarios de las alertas de la plataforma en producción: Juan Pablo y Santiago | Juan Pablo | 2 min |
 | Hora tranquila: mensajes de Gallery de los últimos 15 minutos y citas en la hora siguiente | Claude | 2 min |
 

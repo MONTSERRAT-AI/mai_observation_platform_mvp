@@ -36,7 +36,7 @@ Las cuatro primeras las aprobó Juan Pablo el 2026-12-16: una PR por pieza, cons
 |---|---|---|---|
 | «Hilos de n8n»: poner el espacio de nombres (`thread_namespace`) desde la página, solo el equipo de MAI | Que la entrada directa escriba en los hilos de n8n | 3 | #239 (migración `1852700000000`) |
 | «Desactivar conexión» sin borrarla, y «Reactivar» | Volver atrás del 3 | 3 | #240 (sobre #239) |
-| «mai» en producción solo para los clientes de `MAI_ENGINE_LIVE_CLIENT_IDS` (Web, Worker y Engine) | El interruptor de Gallery | 4 | #242 |
+| «MAI responde» disponible para todos los negocios en producción con WhatsApp listo y activación individual | El interruptor de cada negocio | 4 | Decisión del 2026-12-30 que sustituye la lista de la #242 |
 | «Mover entrada a MAI», «Devolver entrada a n8n» y «Restaurar entrada», que registran `webhook_route` y cada cambio en el historial | Los movimientos C2 y V1, y la reparación | 4 | #241 (sobre #240) |
 | Que la entrada responda 200 a avisos de plantillas y de cuenta (comprobar; arreglar si hace falta) | Pasar la URL general a MAI | 5 | — |
 

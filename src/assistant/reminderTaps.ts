@@ -19,9 +19,8 @@ import { buttonAgentTurn, confirmationReply, confirmRefusalReason, reminderTapAc
  * (linkReminderTap, from afterInboundRegistered), and the engine (piece 3.4) confirms through the
  * shared confirmAppointmentTool and answers according to planReminderTap below.
  *
- * Production: the bridge is active only for the clients on MAI_ENGINE_LIVE_CLIENT_IDS that are on
- * «mai» (engineAvailability, saas-C2-3); for every other client none of this runs and /confirm
- * behaves exactly as before.
+ * Production: the bridge needs the per-business switch and a ready connection. Until the
+ * direct route is verified, n8n keeps answering on the shared workflow.
  */
 
 /** The history entry of a confirmation from the reminder (written by confirmAppointmentTool with

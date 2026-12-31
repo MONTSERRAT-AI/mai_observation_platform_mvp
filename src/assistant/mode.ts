@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { isStagingEnv } from '../egress.js';
 import { query } from '../db/client.js';
 
 /**
@@ -51,9 +52,7 @@ type Env = NodeJS.ProcessEnv | Record<string, string | undefined>;
 
 /**
  * 'staging' only when MAI_ENV says exactly «staging» and Railway does not say «production». Anything
- * else — production, a missing variable, a typo, local dev — counts as 'production' for the engine
- * guard, so a misconfigured server can only ever be stricter. (src/egress.ts decides the opposite
- * way on purpose: there, unknown means «block outbound traffic».)
+ * else is labelled production for the audit. Live work additionally requires productionEngine().
  */
 export function assistantEnvironment(env: Env = process.env): 'production' | 'staging' {
   const mai = (env.MAI_ENV ?? '').trim().toLowerCase();
@@ -64,54 +63,69 @@ export function assistantEnvironment(env: Env = process.env): 'production' | 'st
 /** Comma-separated client ids allowed to use the engine in staging (MAI's test client). */
 export const ENGINE_TEST_CLIENTS_VAR = 'MAI_ENGINE_TEST_CLIENT_IDS';
 
-/**
- * saas-C2-3 — comma-separated client ids allowed on «mai» in PRODUCTION (the Gallery switch,
- * docs/saas/produccion/4-cambio-de-gallery.md). Set on Web service, Worker and Engine. Empty or
- * absent = no client, exactly as before this piece. Read only in production: staging keeps its own
- * list (MAI_ENGINE_TEST_CLIENT_IDS), so a sanitized copy of a real client can never go live there.
- */
-export const ENGINE_LIVE_CLIENTS_VAR = 'MAI_ENGINE_LIVE_CLIENT_IDS';
+/** A missing, misspelled or contradictory environment must not unlock real businesses. */
+function productionEngine(env: Env): boolean {
+  return env.RAILWAY_ENVIRONMENT_NAME?.trim().toLowerCase() === 'production' && !isStagingEnv(env);
+}
 
 export type EngineAvailability =
   | { available: true; code: 'staging_test_client' | 'live_client'; detail: string }
   | { available: false; code: 'not_live_client' | 'not_test_client'; detail: string };
 
-/**
- * Is there an engine that may answer this client's messages?
- *  - production: only the client ids listed in MAI_ENGINE_LIVE_CLIENT_IDS (none by default);
- *  - staging: only the client ids listed in MAI_ENGINE_TEST_CLIENT_IDS (MAI's test client).
- * The switch (src/assistant/switch.ts), the bridge (src/assistant/bridge.ts), the queue
- * (src/engine/queue.ts) and the Engine's claim list (engineClientIds) all read this one rule, so
- * removing a client from the list makes n8n answer again even if the table still says «mai».
- */
+/** Eligibility only. The per-business switch and its WhatsApp checks still control activation. */
 export function engineAvailability(clientId: string, env: Env = process.env): EngineAvailability {
   if (assistantEnvironment(env) === 'production') {
-    if (engineLiveClientIds(env).includes(clientId.toLowerCase())) {
-      return { available: true, code: 'live_client', detail: 'El equipo de MAI habilitó a este negocio para que MAI responda en producción.' };
+    if (productionEngine(env) && UUID_RE.test(clientId.toLowerCase())) {
+      return { available: true, code: 'live_client', detail: 'El motor está disponible para este negocio en producción.' };
     }
-    return { available: false, code: 'not_live_client', detail: 'En producción, MAI solo responde por los negocios que el equipo de MAI habilitó en el servidor. Mientras tanto, solo n8n puede responder.' };
+    return { available: false, code: 'not_live_client', detail: 'No se pudo verificar el entorno de producción o el negocio.' };
   }
-  const allowed = (env[ENGINE_TEST_CLIENTS_VAR] ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.includes(clientId.toLowerCase())) {
-    return { available: false, code: 'not_test_client', detail: 'En staging, MAI solo puede responder por el cliente de prueba de MAI.' };
+  if (!engineTestClientIds(env).includes(clientId.toLowerCase())) {
+    return { available: false, code: 'not_test_client', detail: 'En staging, MAI solo puede responder por el cliente de prueba.' };
   }
   return { available: true, code: 'staging_test_client', detail: 'Cliente de prueba de MAI en staging.' };
 }
 
-/** saas-C2-3 — production's live list (uuid-shaped, lower-cased). Never read in staging. */
-export function engineLiveClientIds(env: Env = process.env): string[] {
-  return assistantEnvironment(env) === 'production' ? uuidList(env[ENGINE_LIVE_CLIENTS_VAR]) : [];
+export function engineTestClientIds(env: Env = process.env): string[] {
+  return assistantEnvironment(env) === 'staging' ? uuidList(env[ENGINE_TEST_CLIENTS_VAR]) : [];
+}
+
+/** One predicate for the switch, the bridge and live turns. Never use another tenant's connection. */
+const META_ACCOUNT = "a.kind='whatsapp' AND a.transport='meta' AND a.origin IS NOT NULL";
+const READY = "(a.state='connected' OR (a.state='verification_pending' AND a.send_verified_at IS NOT NULL))";
+
+export async function whatsappReadiness(tenantId: string, clientId: string, db?: Runner) {
+  const sql = `SELECT count(*) > 0 AS configured, COALESCE(bool_or(${READY}), false) AS ready
+                 FROM inbox_channel_accounts a
+                WHERE a.tenant_id=$1 AND a.client_id=$2 AND ${META_ACCOUNT}`;
+  type Status = { configured: boolean; ready: boolean };
+  const args = [tenantId, clientId];
+  return (db ? await db.query<Status>(sql, args) : await query<Status>(sql, args)).rows[0];
+}
+
+/** Also protect stored modes if a production connection becomes unavailable. */
+export async function liveEngineAvailable(tenantId: string, clientId: string, env: Env = process.env, db?: Runner): Promise<boolean> {
+  if (!engineAvailability(clientId, env).available) return false;
+  return assistantEnvironment(env) === 'staging' || (await whatsappReadiness(tenantId, clientId, db)).ready;
 }
 
 /**
- * saas-3.4a — the ONLY clients whose turns an engine process may take (src/engine/runtime.ts passes
- * this list to every claim and sweep). The same rule as engineAvailability, as a list: production →
- * MAI_ENGINE_LIVE_CLIENT_IDS (none by default); staging → MAI_ENGINE_TEST_CLIENT_IDS, lower-cased,
- * uuid-shaped only.
+ * Refresh on each pass. Include unfinished live work after rollback so the queue can close it
+ * through the existing switch/ownership checks instead of leaving a stale job for reactivation.
+ * Staging never discovers clients from a copy of the production database.
  */
-export function engineClientIds(env: Env = process.env): string[] {
-  if (assistantEnvironment(env) === 'production') return engineLiveClientIds(env);
-  return uuidList(env[ENGINE_TEST_CLIENTS_VAR]);
+export async function engineClientIds(env: Env = process.env): Promise<string[]> {
+  if (!productionEngine(env)) return engineTestClientIds(env);
+  const r = await query<{ client_id: string }>(
+    `SELECT s.client_id FROM client_assistant_settings s
+      JOIN clients c ON c.tenant_id=s.tenant_id AND c.id=s.client_id AND NOT c.is_default
+      WHERE s.mode='mai' AND EXISTS (
+        SELECT 1 FROM inbox_channel_accounts a
+         WHERE a.tenant_id=s.tenant_id AND a.client_id=s.client_id AND ${META_ACCOUNT} AND ${READY})
+      UNION
+      SELECT t.client_id FROM agent_turns t
+       WHERE t.kind='live' AND t.status IN ('waiting','running','sending')`);
+  return r.rows.map((row) => row.client_id);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -130,7 +144,7 @@ export const ENGINE_SHADOW_CLIENTS_VAR = 'MAI_ENGINE_SHADOW_CLIENT_IDS';
 /**
  * The clients whose SHADOW turns an engine process may take, on top of engineClientIds() (which may
  * take every kind). The claim restricts these to kind 'shadow' + output 'draft' (src/engine/queue.ts),
- * so a client listed here can never get a live turn from this list (only from MAI_ENGINE_LIVE_CLIENT_IDS).
+ * so a client listed here can never get a live turn from this list.
  */
 export function engineShadowClientIds(env: Env = process.env): string[] {
   return uuidList(env[ENGINE_SHADOW_CLIENTS_VAR]);
@@ -142,15 +156,14 @@ export type ShadowAvailability =
 
 /**
  * May this client be on «sombra»? Listed in MAI_ENGINE_SHADOW_CLIENT_IDS (any environment), or — in
- * staging only — MAI's test client (MAI_ENGINE_TEST_CLIENT_IDS). «MAI responde» keeps its own,
- * stricter rule (engineAvailability: never in production).
+ * staging only — MAI's test client (MAI_ENGINE_TEST_CLIENT_IDS). Independent of live eligibility.
  */
 export function shadowAvailability(clientId: string, env: Env = process.env): ShadowAvailability {
   const id = clientId.toLowerCase();
   if (engineShadowClientIds(env).includes(id)) {
     return { available: true, code: 'shadow_client', detail: 'El cliente está en la lista de sombra: MAI redacta sin enviar.' };
   }
-  if (engineClientIds(env).includes(id)) {
+  if (engineTestClientIds(env).includes(id)) {
     return { available: true, code: 'staging_test_client', detail: 'Cliente de prueba de MAI en staging.' };
   }
   return {

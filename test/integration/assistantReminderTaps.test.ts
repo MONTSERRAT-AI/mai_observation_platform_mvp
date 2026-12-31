@@ -212,7 +212,7 @@ test('client on n8n: /confirm confirms (200) and n8n sends its fixed text — no
   assert.deepEqual(await taps(c), []);
 });
 
-test('production: a stored «mai» without an engine changes nothing — 200 and the fixed text, as today', async () => {
+test('production: a stored «mai» without a ready connection changes nothing — 200 and the fixed text, as today', async () => {
   const c = await setup();
   const b = await bookedCustomer(c, '573004440002');
   production();

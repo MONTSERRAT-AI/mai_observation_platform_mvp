@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { isUniqueViolation, query, withTransaction } from '../db/client.js';
 import { isConversationOwnedBy } from '../conversations/owner.js';
 import { appendStep, finishTurn, type FinishTurnInput, type TurnKind } from '../agentTurns/repository.js';
-import { DEFAULT_ASSISTANT_MODE, engineAvailability, getAssistantSettings, shadowAvailability } from '../assistant/mode.js';
+import { DEFAULT_ASSISTANT_MODE, liveEngineAvailable, getAssistantSettings, shadowAvailability } from '../assistant/mode.js';
 import { confirmGate, dueAtAfter, ENGINE_RULES, whoAnswersGate, type ConfirmDecision, type WhoAnswers } from './rules.js';
 
 /**
@@ -133,7 +133,7 @@ export interface ClaimOptions {
   clientIds: string[];
   /**
    * saas-S: clients whose SHADOW turns only (kind 'shadow', output 'draft') this process may take
-   * (src/assistant/mode.ts engineShadowClientIds). In production this is the only engine work.
+   * (src/assistant/mode.ts engineShadowClientIds).
    */
   shadowClientIds?: string[];
   now: Date;
@@ -237,7 +237,7 @@ export async function whoAnswersNow(turn: Pick<ClaimedTurn, 'tenantId' | 'client
     if (turn.kind !== 'replay') {
       switchMode = (await getAssistantSettings(turn.tenantId, turn.clientId, db))?.mode ?? DEFAULT_ASSISTANT_MODE;
       // saas-S: a shadow turn needs the client on the shadow list; a live one, the engine itself.
-      engineAvailable = turn.kind === 'shadow' ? shadowAvailability(turn.clientId, env).available : engineAvailability(turn.clientId, env).available;
+      engineAvailable = turn.kind === 'shadow' ? shadowAvailability(turn.clientId, env).available : await liveEngineAvailable(turn.tenantId, turn.clientId, env, db);
     }
   } catch {
     return { ok: false, code: 'unreadable' };

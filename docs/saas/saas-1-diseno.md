@@ -1122,7 +1122,7 @@ Hasta la fase 7, y después según lo que se decida:
 Cada cliente tiene **un interruptor de quién atiende WhatsApp**, que solo la agencia puede cambiar y que queda auditado (quién y cuándo):
 - **n8n**: lo de hoy, y el valor por defecto;
 - **sombra**: n8n responde y MAI redacta sin enviar;
-- **MAI**: el motor responde, envía las respuestas humanas y los recordatorios, y n8n queda como retransmisor mudo hasta que se mueve la entrada.
+- **MAI**. En producción todos los negocios pueden elegirlo con WhatsApp «Lista para enviar» o «Conectada». El interruptor se cambia por negocio. El motor detecta los cambios sin reinicio. Si comparte hilos con n8n y la entrada directa está pendiente, n8n sigue respondiendo a lo que recibe. Desde la primera entrega directa verificada, MAI atiende en el mismo hilo y evita duplicar la respuesta. En staging sigue restringido al cliente de prueba.
 
 Además hay dos interruptores de archivos (sección 9.6).
 

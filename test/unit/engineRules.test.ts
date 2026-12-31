@@ -122,13 +122,13 @@ test('D12: 30 turns an hour per conversation, a daily budget per client (2 USD b
   assert.equal(budgetDayStart(new Date(Date.UTC(2001, 4, 2, 23, 59))).toISOString(), '2001-05-02T00:00:00.000Z');
 });
 
-test('the engine serves no client in production, whatever the variable says; in staging only the listed test client', () => {
+test('missing Railway context cannot serve live clients; staging serves only the designated test client', async () => {
   const prod = { MAI_ENV: 'production', MAI_ENGINE_TEST_CLIENT_IDS: C };
-  assert.deepEqual(engineClientIds(prod), []);
-  assert.deepEqual(engineClientIds({ MAI_ENGINE_TEST_CLIENT_IDS: C }), []); // unset MAI_ENV = production for the engine
-  assert.deepEqual(engineClientIds({ MAI_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_TEST_CLIENT_IDS: C }), []);
-  assert.deepEqual(engineClientIds({ MAI_ENV: 'staging', MAI_ENGINE_TEST_CLIENT_IDS: ` ${C.toUpperCase()}, not-a-uuid,` }), [C]);
-  assert.deepEqual(engineClientIds({ MAI_ENV: 'staging' }), []);
+  assert.deepEqual(await engineClientIds(prod), []);
+  assert.deepEqual(await engineClientIds({ MAI_ENGINE_TEST_CLIENT_IDS: C }), []); // unset MAI_ENV = production for the engine
+  assert.deepEqual(await engineClientIds({ MAI_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_TEST_CLIENT_IDS: C }), []);
+  assert.deepEqual(await engineClientIds({ MAI_ENV: 'staging', MAI_ENGINE_TEST_CLIENT_IDS: ` ${C.toUpperCase()}, not-a-uuid,` }), [C]);
+  assert.deepEqual(await engineClientIds({ MAI_ENV: 'staging' }), []);
   // Same answer as the switch's guard.
   assert.equal(engineAvailability(C, prod).available, false);
   assert.equal(engineAvailability(C, { MAI_ENV: 'staging', MAI_ENGINE_TEST_CLIENT_IDS: C }).available, true);
@@ -203,13 +203,13 @@ test('saas-3.6 R5 for the handoff notice: only an escalated conversation nobody 
 
 // ── saas-S: shadow ──────────────────────────────────────────────────────────────────────────────
 
-test('saas-S: shadow is allowed by MAI_ENGINE_SHADOW_CLIENT_IDS in production and staging; the staging test client too; never live work in production', () => {
+test('saas-S: shadow is allowed by MAI_ENGINE_SHADOW_CLIENT_IDS in production and staging; the staging test client too; production eligibility does not grant shadow access', () => {
   const C = '22222222-2222-4222-8222-222222222222';
   const prod = { RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_SHADOW_CLIENT_IDS: ` ${C.toUpperCase()} , not-a-uuid`, MAI_ENGINE_TEST_CLIENT_IDS: C };
   assert.deepEqual(engineShadowClientIds(prod), [C]);
   assert.equal(shadowAvailability(C, prod).available, true);
-  assert.deepEqual(engineClientIds(prod), [], 'production: no client gets live turns, whatever the variables say');
-  assert.equal(engineAvailability(C, prod).available, false);
+  assert.equal(engineAvailability(C, prod).available, true);
+  assert.equal(shadowAvailability(C, { RAILWAY_ENVIRONMENT_NAME: 'production' }).available, false);
   assert.equal(shadowAvailability(C, { RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_TEST_CLIENT_IDS: C }).available, false, 'the staging variable means nothing in production');
   assert.equal(shadowAvailability(C, { MAI_ENV: 'staging', MAI_ENGINE_TEST_CLIENT_IDS: C }).code, 'staging_test_client');
   assert.equal(shadowAvailability(C, { MAI_ENV: 'staging' }).code, 'not_shadow_client');
