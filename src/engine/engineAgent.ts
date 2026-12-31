@@ -385,11 +385,12 @@ export class EngineAgent implements TurnAgent {
     const anchor = request && request.within === undefined
       ? new Date(Math.min(turn.firstInboundAt.getTime(), turn.createdAt.getTime()))
       : choice ? new Date(choice.recorded_at) : preceding?.created_at;
+    const pack = packOf(assembled.packVersion);
     const toolCtx: EngineToolContext = {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
-      availabilityFirst: packOf(assembled.packVersion).availabilityFirst,
+      availabilityFirst: pack.availabilityFirst, concreteAlternatives: pack.concreteAlternatives,
       writerContactId: conversation.contactId,
       bookingName: nameEvidence(
         history,

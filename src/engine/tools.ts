@@ -67,6 +67,7 @@ export interface EngineToolContext {
   /** Present only on a shadow turn. Other drafts keep their existing fail-safe output. */
   shadowAgenda?: ShadowAgenda;
   availabilityFirst?: boolean;
+  concreteAlternatives?: boolean;
   bookingName?: NameEvidence;
   writerContactId?: string | null;
   checkpoint(): Promise<void>;
@@ -172,7 +173,7 @@ const TOOLS: Record<ToolName, ToolDef> = {
       site_id: ctx.siteId, service: arg(a, 'servicio') ?? null, staff: arg(a, 'barbero') ?? null,
       from: dayBound(arg(a, 'fecha_desde'), 'T00:00:00', ctx.timeZone), to: dayBound(arg(a, 'fecha_hasta'), 'T23:59:59', ctx.timeZone),
       compact: 'true', explain: 'true',
-    }, { availabilityFirst: ctx.availabilityFirst }),
+    }, { availabilityFirst: ctx.availabilityFirst, concreteAlternatives: ctx.concreteAlternatives }),
   },
   agendar_cita: {
     module: 'scheduling', writes: true,

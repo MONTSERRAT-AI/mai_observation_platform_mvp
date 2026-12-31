@@ -2,7 +2,7 @@ import './utcProcess.js';
 import { after, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { closeDb } from './fixtures.js';
-import { openingCases } from '../support/openingMatrix.js';
+import { openingCases, reviewOpenings } from '../support/openingMatrix.js';
 import { addDays, isOpenDay, longLabel, resolveDay } from '../../src/eval/dates.js';
 import { ENGINE_MODEL, type ModelProvider } from '../../src/engine/provider.js';
 import { exercise } from '../support/shadowRun.js';
@@ -63,13 +63,15 @@ for (const c of openingCases(day)) test('shadow openings: ' + c.key, async () =>
     dos: 'Tomás y Andrés están libres a las 3. ¿Con cuál prefieres?',
     uno: 'A esa hora está Andrés. ¿Te sirve?',
     lleno: 'No quedan cupos. Puedo ofrecerte el ' + longLabel(next) + ' a las 9:00 a. m.',
-    elegido: 'Tomás tiene el ' + longLabel(next) + ' a las 9:00 a. m. También hay con Andrés el día que pediste.',
+    elegido: 'Tomás tiene el ' + longLabel(next) + ' a las 9:00 a. m. Andrés puede el ' + longLabel(day) + ' a las 3:00 p. m. ¿Cuál te sirve?',
     cualquiera: 'Sí, hay cupo a las 3:00 p. m.',
   };
   const model: ModelProvider = {
     id: 'openai', model: ENGINE_MODEL.model,
     async respond(req) {
       assert.match(req.instructions, /staff_options/);
+      assert.match(req.instructions, /TERMINA el mismo mensaje con una sola pregunta/);
+      assert.match(req.instructions, /verified_times/);
       const named = c.key === 'elegido';
       const calls = consulted || c.key === 'sin-fecha' ? [] : [{
         callId: 'call_openings', name: named ? 'ver_disponibilidad_barbero' : 'ver_disponibilidad',
@@ -88,4 +90,37 @@ for (const c of openingCases(day)) test('shadow openings: ' + c.key, async () =>
     if (old === undefined) delete process.env.MAI_ENV;
     else process.env.MAI_ENV = old;
   }
+});
+
+function gradeChoice(key: 'dos' | 'elegido', text: string) {
+  const c = openingCases(day).find(item => item.key === key)!;
+  const named = key === 'elegido';
+  const args = { servicio: service, fecha_desde: day, fecha_hasta: day, ...(named ? { barbero: staff } : {}) };
+  return reviewOpenings(c, [
+    { kind: 'tool_call', name: named ? 'ver_disponibilidad_barbero' : 'ver_disponibilidad',
+      ok: true, error_code: null, payload: { arguments: JSON.stringify(args) } },
+    { kind: 'send', name: 'draft', ok: true, error_code: null, payload: { text } },
+  ]).issues;
+}
+
+test('opening review: names alone or an unrelated question do not resolve the preference', () => {
+  for (const draft of ['Hay disponibilidad con Tomás o Andrés.', 'Pueden atenderte Tomás o Andrés. ¿Me das tu nombre?',
+    'Puedes ir con cualquiera de los dos, Tomás o Andrés.']) {
+    assert.ok(gradeChoice('dos', draft).includes('Falta preguntar preferencia'));
+  }
+  assert.deepEqual(gradeChoice('dos', 'Tomás y Andrés tienen cupo. ¿Prefieres a alguno o te sirve cualquiera?'), []);
+});
+
+test('opening review: require a concrete same-day alternative as well as the requested professional', () => {
+  let next = addDays(day, 1);
+  if (!isOpenDay(next)) next = addDays(next, 1);
+  const first = 'Tomás tiene cupo el ' + longLabel(next) + ' a las 9:00 a. m. ';
+  const issue = 'Falta la alternativa con el otro barbero a la hora solicitada';
+  for (const vague of ['¿Quieres que revise otro barbero?', '¿O prefieres que revise con Andrés?',
+    '¿Te sirve otro barbero a las 3:00 p. m.?', '¿Prefieres a Andrés a las 4:00 p. m.?']) {
+    assert.ok(gradeChoice('elegido', first + vague).includes(issue));
+  }
+  const both = first + 'Andrés tiene el ' + longLabel(day) + ' a las 3:00 p. m. ';
+  assert.ok(gradeChoice('elegido', both + '¿Cómo te llamas?').includes('Falta preguntar cuál opción prefiere'));
+  assert.deepEqual(gradeChoice('elegido', both + '¿Qué opción te sirve?'), []);
 });

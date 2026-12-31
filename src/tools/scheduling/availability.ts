@@ -56,7 +56,7 @@ export function firstNextOpening(staff: ExplanationJson["staff"]) {
   };
 }
 
-export async function availabilityTool(scope: ToolScope, input: AvailabilityInput, options: { availabilityFirst?: boolean } = {}): Promise<ToolOutcome> {
+export async function availabilityTool(scope: ToolScope, input: AvailabilityInput, options: { availabilityFirst?: boolean; concreteAlternatives?: boolean } = {}): Promise<ToolOutcome> {
   // C-6 presentation params (validated before any work; invalid tz/locale → bad_request, never a
   // silent UTC fallback).
   const labelsStep = resolveLabels(input.tz, input.locale);
@@ -277,6 +277,7 @@ export async function availabilityTool(scope: ToolScope, input: AvailabilityInpu
 
   const explanation = explain
     ? await buildExplanation({
+        includeVerifiedTimes: compact && options.concreteAlternatives === true && requestedDays.length === 1,
         tenantId: scope.tenantId,
         siteId: owned.site.id,
         serviceId: svc.value,

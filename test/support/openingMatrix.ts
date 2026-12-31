@@ -1,4 +1,4 @@
-import { BARBERIA_V3 } from '../../src/agentProfile/packs/barberia.js';
+import { BARBERIA_V4 } from '../../src/agentProfile/packs/barberia.js';
 import { createException } from '../../src/db/repositories/scheduling/exceptions.js';
 import { mentionsTime, normalizeForGuard } from '../../src/engine/cancelGuard.js';
 import { addDays, isOpenDay, longLabel } from '../../src/eval/dates.js';
@@ -6,8 +6,8 @@ import { EVAL_PROMPTS, type EvalBusiness, type EvalPrompt } from '../../src/eval
 import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
 
 export const openingPrompt: EvalPrompt = {
-  versions: { core: 'core@5', pack: BARBERIA_V3.version },
-  payload: { ...EVAL_PROMPTS['core@5'].payload, steps: [...BARBERIA_V3.defaultSteps] },
+  versions: { core: 'core@5', pack: BARBERIA_V4.version },
+  payload: { ...EVAL_PROMPTS['core@5'].payload, steps: [...BARBERIA_V4.defaultSteps] },
 };
 
 export function openingCases(day: string) {
@@ -59,7 +59,9 @@ export function reviewOpenings(c: OpeningCase, steps: ShadowStep[]) {
           : s.name === 'ver_disponibilidad');
     });
     if (!check) issues.push('No verificó el servicio y día con el filtro correcto');
-    if (c.key === 'dos' && !/prefier|preferencia|con cual|con quien|te da igual|cualquiera/.test(text)) issues.push('Falta preguntar preferencia');
+    const question = text.endsWith('?') ? text.slice(0, -1).split(/[¿?!.]/).at(-1)?.trim() ?? '' : '';
+    if (c.key === 'dos' && !/prefier|preferencia|con cual|con quien|te da igual|cualquiera|eliges|tomas o andres|andres o tomas/.test(question))
+      issues.push('Falta preguntar preferencia');
     if (c.key !== 'dos' && preference) issues.push('Pregunta de preferencia innecesaria');
     if (c.key === 'dos' && (!text.includes('tomas') || !text.includes('andres'))) issues.push('Falta un barbero disponible');
     if (c.key === 'uno' && (!text.includes('andres') || text.includes('tomas'))) issues.push('Solo queda un barbero');
@@ -68,7 +70,13 @@ export function reviewOpenings(c: OpeningCase, steps: ShadowStep[]) {
       if (!isOpenDay(next)) next = addDays(next, 1);
       const label = normalizeForGuard(longLabel(next)).split(' ');
       if (!mentionsTime(text, '09:00') || !(text.includes(label[0]) || text.split(' ').includes(label[1]))) issues.push('Revisar primera alternativa');
-      if (named && !text.includes('tomas')) issues.push('Perdió la preferencia');
+      if (named) {
+        if (!text.includes('tomas')) issues.push('Perdió la preferencia');
+        if (!text.includes('andres') || !mentionsTime(text, '15:00'))
+          issues.push('Falta la alternativa con el otro barbero a la hora solicitada');
+        if (!/cual|opcion|prefier|eliges|te sirve|le sirve|te queda|le queda/.test(question))
+          issues.push('Falta preguntar cuál opción prefiere');
+      }
     }
   }
   return { key: c.key, reply, issues, checks: calls.length };
