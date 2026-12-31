@@ -1,5 +1,7 @@
 import { query } from '../db/client.js';
 import { findContactIdsByIdentity } from '../db/repositories/contactIdentities.js';
+import { serviceChoice, serviceMenu, asksForMenu, type Service, type ServiceRequest } from './bookingService.js';
+import { normalizeName } from '../scheduling/nameMatch.js';
 import { verifiedName, type NameEvidence } from './bookingName.js';
 import { getAgentSummary } from '../db/repositories/handoff.js';
 import { parseClockTime } from '../scheduling/timezone.js';
@@ -68,6 +70,8 @@ export interface EngineToolContext {
   shadowAgenda?: ShadowAgenda;
   availabilityFirst?: boolean;
   concreteAlternatives?: boolean;
+  serviceRequest?: ServiceRequest;
+  catalog?: Service[];
   bookingName?: NameEvidence;
   writerContactId?: string | null;
   checkpoint(): Promise<void>;
@@ -88,6 +92,7 @@ export interface ToolRunResult {
   /** escalar_a_humano moved the conversation bot → pending. */
   escalated: boolean;
   shadowNotice?: string;
+  serviceQuestion?: string;
   nameQuestion?: string;
 }
 
@@ -148,6 +153,26 @@ async function previousAttendee(ctx: EngineToolContext): Promise<string | null> 
 async function activeList(ctx: EngineToolContext): Promise<ToolOutcome> {
   const real = await listAppointmentsTool(scopeOf(ctx), { active: 'true', compact: 'true', ...who(ctx) });
   return ctx.shadowAgenda?.active(real) ?? real;
+}
+
+// Reuse the scoped catalog only within this turn. Availability and booking
+// still run their own site checks and revalidate the slot independently.
+async function serviceGuard(ctx: EngineToolContext, candidate: unknown, booking: boolean): Promise<string | null> {
+  if (!ctx.catalog) {
+    const result = await servicesTool(scopeOf(ctx), { site_id: ctx.siteId });
+    ctx.catalog = result.ok ? result.body.services as Service[] : [];
+  }
+  const request = ctx.serviceRequest;
+  const choice = request && serviceChoice(request, ctx.catalog.map(s => s.name));
+  let selected = choice?.kind === 'chosen' ? choice.name : undefined;
+  if (choice?.kind === 'move' && !booking) {
+    const listed = await activeList(ctx);
+    if (listed.ok && Array.isArray(listed.body.appointments) && listed.body.appointments.length === 1) {
+      selected = listed.body.appointments[0].service_name;
+    }
+  }
+  if (selected && typeof candidate === 'string' && normalizeName(candidate) === normalizeName(selected)) return null;
+  return serviceMenu(ctx.catalog, asksForMenu(request?.current ?? ''));
 }
 
 const TOOLS: Record<ToolName, ToolDef> = {
@@ -313,6 +338,14 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
     const body = def.module === 'inbox' ? { error: 'module_disabled', module: 'inbox' } : { error: { code: 'module_disabled', message: moduleDisabledMessage(def.module) } };
     return { output: JSON.stringify(body), ok: false, errorCode: 'module_disabled', simulated: false, escalated: false };
   }
+  if (name === 'ver_disponibilidad' || name === 'ver_disponibilidad_barbero' || name === 'agendar_cita') {
+    const serviceQuestion = await serviceGuard(ctx, args.servicio, name === 'agendar_cita');
+    if (serviceQuestion) {
+      const errorCode = 'booking_service_required';
+      return { output: JSON.stringify(toolError('unprocessable', errorCode, serviceQuestion).body),
+        ok: false, errorCode, simulated: false, escalated: false, serviceQuestion };
+    }
+  }
   if (name === 'agendar_cita') {
     const evidence = ctx.bookingName;
     const other = filled(arg(args, 'telefono_de_la_persona')) || evidence?.attendee === 'other';
@@ -358,6 +391,7 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
   }
   const r = await def.run(ctx, args, confirmed);
   const outcome = 'escalation' in r ? r.outcome : r;
+  if (name === 'ver_servicios' && outcome.ok) ctx.catalog = outcome.body.services as Service[];
   const escalated = 'escalation' in r ? r.changed : false;
   const errorCode = outcome.ok ? null : errorCodeOf(outcome.body);
   return { output: JSON.stringify(outcome.body), ok: outcome.ok, errorCode, simulated: false, escalated };

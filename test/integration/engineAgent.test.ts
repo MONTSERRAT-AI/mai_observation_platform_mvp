@@ -147,7 +147,7 @@ async function book(c: ToolCtx, time = '10:00'): Promise<string> {
 
 // ── the turn, in draft ────────────────────────────────────────────────────────────────────────
 
-test('a text turn: the published prompt and the 13 tools go to the model; its answer is the draft; tokens, cost and versions are logged', async () => {
+test('a text turn: the published prompt and the 13 tools go to the model; its service question uses the catalog; tokens, cost and versions are logged', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
   const model = new ScriptedModel([{ text: '  ¡Hola! ¿Qué servicio te gustaría?  ' }]);
@@ -184,12 +184,15 @@ test('a text turn: the published prompt and the 13 tools go to the model; its an
   assert.equal(Number(call.cost_usd), 0.000224);
   assert.equal(call.payload.tools_hash.length, 64);
   const draft = steps.find((s) => s.name === 'draft');
-  assert.equal(draft?.payload.text, '¡Hola! ¿Qué servicio te gustaría?');
+  assert.equal(call.payload.text.trim(), '¡Hola! ¿Qué servicio te gustaría?');
+  assert.equal(draft?.payload.text, '¡Hola!\n\nTenemos:\n* Beard trim | 30 min | $15\n* Color | 90 min | $80\n* Haircut | 60 min | $30\n\n¿Qué servicio quieres reservar?');
 });
 
 test('a tool round trip: ver_servicios runs the shared function and the model reads its body on the next round', async () => {
   const c = await setup();
   const clock = new ManualClock(Date.now());
+  await query('UPDATE site_services SET price_override = 27500, duration_override_min = 40 WHERE tenant_id=$1 AND site_id=$2 AND service_id=$3',
+    [c.s.tenantId, c.s.siteId, c.s.serviceBeard]);
   const model = new ScriptedModel([{ calls: [{ name: 'ver_servicios', args: {} }] }, { text: 'Tenemos Haircut, Beard trim y Color.' }]);
   const { turnId } = await register(c, '¿qué servicios tienen?');
   await runDue(runtime(c, clock, model), clock);
@@ -201,6 +204,8 @@ test('a tool round trip: ver_servicios runs the shared function and the model re
   assert.ok(out.output.includes('Haircut') && out.output.includes('Beard trim'));
   assert.ok(model.requests[1].input.some((i) => i.type === 'function_call' && i.name === 'ver_servicios'), 'the call goes back with its output');
   const tool = (await stepsOf(turnId)).find((s) => s.kind === 'tool_call');
+  const draft = (await stepsOf(turnId)).find(s => s.name === 'draft');
+  assert.match(draft?.payload.text, /\* Beard trim \| 40 min \| \$27\.500/);
   assert.equal(tool?.name, 'ver_servicios');
   assert.equal(tool?.ok, true);
   assert.equal(tool?.payload.simulated, false);
@@ -213,7 +218,7 @@ test('draft: agendar_cita is simulated — the model is told so and the agenda d
     { calls: [{ name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Beto', telefono_de_la_persona: '' } }] },
     { text: 'Listo, te agendé.' },
   ]);
-  const { turnId } = await register(c, 'Soy Ana, mañana a las 11 con Beto');
+  const { turnId } = await register(c, 'Soy Ana, Haircut mañana a las 11 con Beto');
   await runDue(runtime(c, clock, model), clock);
 
   assert.equal((await turnRow(turnId)).status, 'drafted');
@@ -232,7 +237,7 @@ test('send (a test sender): agendar_cita books with origin bot and the turn\'s w
     { calls: [{ name: 'agendar_cita', args: { servicio: 'Haircut', dia: day(c, 0), hora: '11:00', nombre_cliente: 'Ana', barbero: 'Beto', telefono_de_la_persona: '' } }] },
     { calls: [{ name: 'escalar_a_humano', args: { motivo: 'queja', resumen: 'Quiere hablar con alguien.' } }, { name: 'ver_servicios', args: {} }] },
   ]);
-  const { turnId, conversationId, wamid } = await register(c, 'Soy Ana, agéndame y luego quiero hablar con alguien');
+  const { turnId, conversationId, wamid } = await register(c, 'Soy Ana, agéndame Haircut y luego quiero hablar con alguien');
   await runDue(runtime(c, clock, model, sender), clock);
 
   const appts = await appointmentsOf(c);
@@ -1085,6 +1090,7 @@ test('first booking: a WhatsApp profile and a yes cannot authorize a name, even 
   const c = await setup({ crm: true });
   const sender = recordingSender();
   const clock = new ManualClock(Date.now());
+  await register(c, 'Quiero Haircut');
   const { turnId } = await register(c, 'Sí', { profileName: 'Sol Azul' });
   const m = new ScriptedModel([{ calls: [nameBooking(c, 'Sol Azul'), { name: 'escalar_a_humano', args: {} }] }]);
   await runDue(runtime(c, clock, m, sender), clock);
@@ -1101,7 +1107,7 @@ test('returning contact: an earlier booking allows the same recorded name, witho
   await book(c);
   const sender = recordingSender();
   const clock = new ManualClock(Date.now());
-  const { turnId } = await register(c, 'Quiero otra cita con Beto a las 11');
+  const { turnId } = await register(c, 'Quiero otra cita de Haircut con Beto a las 11');
   await runDue(runtime(c, clock, new ScriptedModel([{ calls: [nameBooking(c, 'Ana')] }, { text: 'Reservada.' }]), sender), clock);
   assert.equal((await appointmentsOf(c)).length, 2);
   assert.equal((await stepsOf(turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
@@ -1113,7 +1119,7 @@ test('returning contact: a third party cannot inherit the writer name', async ()
   await book(c);
   const sender = recordingSender();
   const clock = new ManualClock(Date.now());
-  await register(c, 'Reserva para mi hermano a las 11');
+  await register(c, 'Reserva Haircut para mi hermano a las 11');
   await runDue(runtime(c, clock, new ScriptedModel([{ calls: [nameBooking(c, 'Ana')] }]), sender), clock);
   assert.equal((await appointmentsOf(c)).length, 1);
   assert.match(sender.sent[0], /nombre.*asist/i);
@@ -1124,7 +1130,7 @@ test('a name in a separate message is valid, but never overrides the availabilit
   await book(c);
   const sender = recordingSender();
   const clock = new ManualClock(Date.now());
-  await register(c, 'Agéndame a las 10 con Ana');
+  await register(c, 'Agéndame Haircut a las 10 con Ana');
   const { turnId } = await register(c, 'Mi nombre es Sol');
   const call = nameBooking(c, 'Sol', '10:00');
   call.args.barbero = 'Ana';
@@ -1137,7 +1143,7 @@ test('a name in a separate message is valid, but never overrides the availabilit
 test('first booking: an explicit name after the prompt replaces the profile alias on the scheduled appointment', async () => {
   const c = await setup({ crm: true });
   const sender = recordingSender();
-  const first = await register(c, 'Quiero el corte a las once con Beto', { profileName: 'Sol Azul' });
+  const first = await register(c, 'Quiero Haircut a las once con Beto', { profileName: 'Sol Azul' });
   const attempt = new ScriptedModel([{ calls: [nameBooking(c, 'Sol Azul')] }]);
   const firstClock = new ManualClock(Date.now());
   await runDue(runtime(c, firstClock, attempt, {
@@ -1160,7 +1166,7 @@ test('third-party booking: only the named guest receives the appointment', async
   const clock = new ManualClock(Date.now());
   const call = nameBooking(c, 'Nico');
   const guest = '3005558721';
-  await register(c, 'La cita es para mi hijo, se llama Nico. Su teléfono es ' + guest);
+  await register(c, 'La cita de Haircut es para mi hijo, se llama Nico. Su teléfono es ' + guest);
   const model = new ScriptedModel([{ calls: [{ ...call, args: { ...call.args, telefono_de_la_persona: guest } }] }, { text: 'Listo.' }]);
   await runDue(runtime(c, clock, model, recordingSender()), clock);
   const rows = await query(`SELECT ct.name, a.id=$2 AS original FROM appointments a JOIN contacts ct
@@ -1175,7 +1181,7 @@ test('first booking: no name can be borrowed from a different business', async (
   const other = await setup({ crm: true });
   const sender = recordingSender();
   const clock = new ManualClock(Date.now());
-  await register(other, 'Quiero un corte a las 11 con Beto');
+  await register(other, 'Quiero Haircut a las 11 con Beto');
   await runDue(runtime(other, clock, new ScriptedModel([{ calls: [nameBooking(other, 'Ana')] }]), sender), clock);
   assert.equal((await appointmentsOf(other)).length, 0);
   assert.match(sender.sent[0], /nombre/i);
@@ -1194,7 +1200,7 @@ test('returning writer: successful correction changes the shared contact for bot
   await book(c);
   assert.deepEqual(await namesOnAppointments(c), ['Ana']);
   const clock = new ManualClock(Date.now());
-  const { turnId } = await register(c, 'Mi nombre es Ángela, agéndame a las once');
+  const { turnId } = await register(c, 'Mi nombre es Ángela, agéndame Haircut a las once');
   const model = new ScriptedModel([{ calls: [nameBooking(c, 'Angela')] }, { text: 'Listo.' }]);
   await runDue(runtime(c, clock, model, recordingSender()), clock);
   assert.equal((await stepsOf(turnId)).find(s => s.name === 'agendar_cita')?.ok, true);
@@ -1369,4 +1375,69 @@ test('availability first: v4 can offer a verified afternoon alternative, never a
   const noOther = await checkDay(c, 0, 'Ana', 'Color', version);
   assert.deepEqual(noOther.explanation.alternatives, []);
   assert.deepEqual(await appointmentsOf(c), []);
+});
+
+for (const name of ['ver_disponibilidad', 'ver_disponibilidad_barbero', 'agendar_cita']) {
+  test('service guard: ' + name + ' cannot assume the service or continue the batch', async () => {
+    const c = await setupAvailabilityFirst('barberia@4');
+    const clock = new ManualClock(Date.now());
+    const sender = recordingSender();
+    const model = new ScriptedModel([{ calls: [
+      { name, args: { ...nameBooking(c, 'Lina').args, fecha_desde: day(c, 0), fecha_hasta: day(c, 0) } },
+      nameBooking(c, 'Lina'), { name: 'escalar_a_humano', args: {} },
+    ] }]);
+    const { turnId } = await register(c, 'Soy Lina, quiero una cita hoy a las 11 con Beto');
+    await runDue(runtime(c, clock, model, sender), clock);
+    const calls = (await stepsOf(turnId)).filter(s => s.kind === 'tool_call');
+    assert.deepEqual(calls.map(s => [s.name, s.ok, s.error_code]), [[name, false, 'booking_service_required']]);
+    assert.ok(!JSON.parse(calls[0].payload.output).slots);
+    assert.equal(model.requests.length, 1);
+    assert.equal(sender.sent.length, 1);
+    assert.match(sender.sent[0], /^Tenemos:\n\* Beard trim \| 30 min \| \$15\n/);
+    assert.deepEqual(await appointmentsOf(c), []);
+  });
+}
+
+test('service guard: vague generated offer without a tool becomes a real menu, then the choice allows booking', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  await register(c, 'Necesito una cita mañana');
+  await runDue(runtime(c, clock, new ScriptedModel([{ text: 'Tenemos corte, barba y otros servicios.' }]), {
+    async send({ text }) {
+      sender.sent.push(text);
+      return { ok: true, replyMessageId: await registerBot(c, text) };
+    },
+  }), clock);
+  assert.match(sender.sent[0], /\* Haircut \| 60 min \| \$30/);
+  assert.doesNotMatch(sender.sent[0], /otros servicios/);
+  const { turnId } = await register(c, 'Haircut a las 11 con Beto, soy Lina');
+  const next = new ManualClock(Date.now());
+  await runDue(runtime(c, next, new ScriptedModel([{ calls: [nameBooking(c, 'Lina')] }, { text: 'Listo.' }]), sender), next);
+  assert.equal((await appointmentsOf(c)).length, 1, JSON.stringify((await stepsOf(turnId)).map(s => [s.name, s.error_code])));
+});
+
+test('service guard: a new booking cannot use a different service after checking the correct one', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender();
+  const checked = { name: 'ver_disponibilidad', args: { servicio: 'Color', fecha_desde: day(c, 0), fecha_hasta: day(c, 0) } };
+  const { turnId } = await register(c, 'Soy Lina. Reserva Color para mañana');
+  await runDue(runtime(c, clock, new ScriptedModel([{ calls: [checked, nameBooking(c, 'Lina')] }]), sender), clock);
+  const calls = (await stepsOf(turnId)).filter(s => s.kind === 'tool_call');
+  assert.deepEqual(calls.map(s => [s.name, s.ok]), [['ver_disponibilidad', true], ['agendar_cita', false]]);
+  assert.equal(calls[1].error_code, 'booking_service_required');
+  assert.deepEqual(await appointmentsOf(c), []);
+});
+
+test('service guard: a move can check the single active service but cannot create a new booking with it', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const original = await book(c);
+  const clock = new ManualClock(Date.now());
+  const lookup = { name: 'ver_disponibilidad', args: { servicio: 'Haircut', fecha_desde: day(c, 0), fecha_hasta: day(c, 0) } };
+  const { turnId } = await register(c, 'Soy Lina. Quiero reprogramar mi cita');
+  await runDue(runtime(c, clock, new ScriptedModel([{ calls: [lookup, nameBooking(c, 'Lina')] }]), recordingSender()), clock);
+  const calls = (await stepsOf(turnId)).filter(s => s.kind === 'tool_call');
+  assert.deepEqual(calls.map(s => [s.name, s.ok]), [['ver_disponibilidad', true], ['agendar_cita', false]]);
+  assert.deepEqual((await appointmentsOf(c)).map(x => x.id), [original]);
 });
