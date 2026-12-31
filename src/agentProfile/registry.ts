@@ -3,7 +3,7 @@ import { CORE_V2 } from './core/v2.js';
 import { CORE_V3 } from './core/v3.js';
 import { CORE_V5 } from './core/v5.js';
 import { CORE_V4 } from './core/v4.js';
-import { BARBERIA_V1, BARBERIA_V2, type VerticalPack } from './packs/barberia.js';
+import { BARBERIA_V1, BARBERIA_V2, BARBERIA_V3, type VerticalPack } from './packs/barberia.js';
 import type { Vertical } from './schema.js';
 
 /**
@@ -14,7 +14,7 @@ import type { Vertical } from './schema.js';
  */
 
 export const CORES: Readonly<Record<string, CoreDefinition>> = Object.freeze({ 'core@1': CORE_V1, 'core@2': CORE_V2, 'core@3': CORE_V3, 'core@4': CORE_V4, 'core@5': CORE_V5 });
-export const PACKS: Readonly<Record<string, VerticalPack>> = Object.freeze({ 'barberia@1': BARBERIA_V1, 'barberia@2': BARBERIA_V2 });
+export const PACKS: Readonly<Record<string, VerticalPack>> = Object.freeze({ 'barberia@1': BARBERIA_V1, 'barberia@2': BARBERIA_V2, 'barberia@3': BARBERIA_V3 });
 
 /**
  * What a new publication is built against by default. saas-3.6: still core@1 — Gallery stays on it

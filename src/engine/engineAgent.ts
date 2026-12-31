@@ -1,6 +1,7 @@
 import { query } from '../db/client.js';
 import { deletedOnWhatsappSql, latestTextSql } from '../messaging/whatsappUpdateSql.js';
 import { readConversationOrigin, readEngineConversationContext } from '../db/repositories/handoffContext.js';
+import { packOf } from '../agentProfile/registry.js';
 import { assemblePrompt, assembleTools, AssemblyError } from '../agentProfile/assemble.js';
 import { loadBusinessSnapshot } from '../agentProfile/businessData.js';
 import { getPublishedProfile } from '../agentProfile/versions.js';
@@ -388,6 +389,7 @@ export class EngineAgent implements TurnAgent {
       tenantId: turn.tenantId, clientId: turn.clientId, conversationId: conversation.id, workflowRef: conversation.workflowRef,
       conversationRef: conversation.ref, siteId: business.siteId, timeZone: business.timeZone, lastWamid: cursor.wamid,
       writes, checkpoint: () => ctx.checkpoint(), sendEmail: this.o.sendEmail,
+      availabilityFirst: packOf(assembled.packVersion).availabilityFirst,
       writerContactId: conversation.contactId,
       bookingName: nameEvidence(
         history,

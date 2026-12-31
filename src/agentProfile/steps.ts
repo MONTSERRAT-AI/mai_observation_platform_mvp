@@ -58,7 +58,7 @@ export const STEP_ISSUE_TEXT: Record<StepIssue['code'], string> = {
  * Validates a list of steps. Every one of the nine keys must appear exactly once (on or off). With
  * more than one active site `sede` is mandatory; with one it is automatic (it may be on or off).
  */
-export function validateSteps(steps: unknown, opts: { activeSites: number }): StepsValidation {
+export function validateSteps(steps: unknown, opts: { activeSites: number; availabilityFirst?: boolean }): StepsValidation {
   if (!Array.isArray(steps)) return { ok: false, issues: [{ code: 'not_a_list' }] };
   const issues: StepIssue[] = [];
   const seen = new Set<StepKey>();
@@ -91,7 +91,10 @@ export function validateSteps(steps: unknown, opts: { activeSites: number }): St
     if (k !== 'saludo') before('saludo', k);
     if (k !== 'despedida') before(k, 'despedida');
   }
-  for (const [a, b] of STEP_PRECEDENCE) before(a, b);
+  for (const [a, b] of STEP_PRECEDENCE) {
+    if (opts.availabilityFirst && a === 'profesional' && b === 'fecha_hora') before(b, a);
+    else before(a, b);
+  }
   return issues.length ? { ok: false, issues } : { ok: true };
 }
 

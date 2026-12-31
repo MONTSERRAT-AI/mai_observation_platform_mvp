@@ -7,7 +7,7 @@ import { localClock24, localDay, localTimeFields, timeLabel } from "../lib/local
 import { prepareAvailability } from "../../db/repositories/scheduling/availabilityData.js";
 import { computeAvailability, isOnGrid, nearestSlots } from "../../scheduling/availability.js";
 import { projectAlternatives, type AlternativeStart } from "../lib/bookingAlternatives.js";
-import { buildExplanation } from "../lib/availabilityExplainBuild.js";
+import { buildExplanation, type ExplanationJson } from "../lib/availabilityExplainBuild.js";
 import { EXPLANATION_VERSION } from "../lib/availabilityExplanation.js";
 import { listStaff, listStaffForService } from "../../db/repositories/scheduling/staff.js";
 import { getServiceById } from "../../db/repositories/scheduling/services.js";
@@ -43,7 +43,20 @@ const MAX_WINDOW_MS = 45 * 24 * 60 * 60 * 1000; // hard cap on a single query sp
 const MAX_START_WINDOWS = 1000;
 const AT_RE = /^([01]?\d|2[0-3]):[0-5]\d$/; // exact-time check: HH:MM (24h)
 
-export async function availabilityTool(scope: ToolScope, input: AvailabilityInput): Promise<ToolOutcome> {
+// Only the engine opts in. Never treat a compact slot's default assignee as the full team.
+export function firstNextOpening(staff: ExplanationJson["staff"]) {
+  const choices = staff.flatMap(({ staff_name, next_available }) =>
+    staff_name && next_available ? [{ name: staff_name, slot: next_available }] : []);
+  choices.sort((a, b) => Date.parse(a.slot.start_at) - Date.parse(b.slot.start_at));
+  const first = choices[0]?.slot;
+  if (!first) return null;
+  return {
+    day: first.day, time: first.time, start_label: first.start_label,
+    staff_options: choices.filter(c => c.slot.start_at === first.start_at).map(c => c.name),
+  };
+}
+
+export async function availabilityTool(scope: ToolScope, input: AvailabilityInput, options: { availabilityFirst?: boolean } = {}): Promise<ToolOutcome> {
   // C-6 presentation params (validated before any work; invalid tz/locale → bad_request, never a
   // silent UTC fallback).
   const labelsStep = resolveLabels(input.tz, input.locale);
@@ -244,6 +257,9 @@ export async function availabilityTool(scope: ToolScope, input: AvailabilityInpu
           end_label: localTimeFields(s.start_at, s.service_end_at, tz, labels.locale).end_label,
           time: localClock24(s.start_at, tz),
           staff_name: nameById.get(s.staff_id) ?? null,
+          ...(options.availabilityFirst ? {
+            staff_options: s.available_staff_ids.flatMap(id => nameById.get(id) ?? []),
+          } : {}),
         }
       : {
           start_at: s.start_at,
@@ -291,5 +307,7 @@ export async function availabilityTool(scope: ToolScope, input: AvailabilityInpu
     // carried per slot rather than a single value.
     slots,
     ...(explanation ? { explanation } : {}),
+    ...(compact && options.availabilityFirst && explanation && !slots.length
+      ? { first_next: firstNextOpening(explanation.staff) } : {}),
   });
 }
