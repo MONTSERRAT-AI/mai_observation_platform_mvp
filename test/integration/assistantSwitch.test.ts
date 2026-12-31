@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, beforeEach, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { changeAssistantMode, buildAssistantSwitchView } from '../../src/assistant/switch.js';
-import { getAssistantMode } from '../../src/assistant/mode.js';
+import { engineClientIds, liveEngineAvailable, getAssistantMode } from '../../src/assistant/mode.js';
 import { cleanupTenant, closeDb, seedMember, seedScenario, type Scenario } from './fixtures.js';
 
 /**
@@ -128,8 +128,9 @@ test('shadow (saas-S) needs the client on the shadow list — not a connection: 
   delete process.env.MAI_ENGINE_SHADOW_CLIENT_IDS;
 });
 
-test('production: mai is refused even with a ready connection and the client listed in the staging variable', async () => {
+test('an inconsistent environment refuses mai even with a ready connection and a test client', async () => {
   production();
+  process.env.MAI_ENV = 'stagin';
   process.env.MAI_ENGINE_TEST_CLIENT_IDS = s.clientId;
   await connection(s.clientId, 'ready');
   const r = await change('mai');
@@ -147,28 +148,36 @@ test('production: mai is refused even with a ready connection and the client lis
   }
 });
 
-test('production (saas-C2-3): mai only for a client on MAI_ENGINE_LIVE_CLIENT_IDS, and still only with a ready connection', async () => {
-  production();
-  process.env.MAI_ENGINE_LIVE_CLIENT_IDS = s.clientId;
+test('production without a list: independent, audited switches for every ready business, including a new one', async () => {
+  const ids = async () => (await engineClientIds()).filter(id => [s.clientId, s.otherClientId].includes(id)).sort();
   const noConnection = await change('mai');
   assert.ok(!noConnection.ok && noConnection.code === 'refused' && noConnection.refusal === 'connection_ready');
-  // Another client with a ready connection, not on the list.
-  await connection(s.otherClientId, 'ready');
-  const notListed = await change('mai', 'x', s.otherClientId);
-  assert.ok(!notListed.ok && notListed.code === 'refused' && notListed.refusal === 'engine');
-  assert.match(notListed.error, /habilitó/);
-  // The listed client with a ready connection: applied, audited as production.
   await connection(s.clientId, 'ready');
-  const ok = await change('mai', 'cambio de Gallery (C1)');
+  assert.deepEqual(await ids(), [], 'readiness does not activate anyone');
+  const view = await buildAssistantSwitchView(s.tenantId, s.clientId, 'Prueba');
+  assert.equal(view.options.find(o => o.mode === 'mai')?.allowed, true);
+  const ok = await change('mai');
   assert.ok(ok.ok && ok.changed);
-  assert.equal(await getAssistantMode(s.tenantId, s.clientId), 'mai');
+  assert.deepEqual(await ids(), [s.clientId]);
+  assert.equal(await getAssistantMode(s.tenantId, s.otherClientId), 'n8n');
   const [row] = await audit();
   assert.deepEqual([row.to_mode, row.outcome, row.environment], ['mai', 'applied', 'production']);
   assert.deepEqual(row.checks.map((c) => [c.key, c.ok]), [['connection_ready', true], ['engine', true]]);
-  // Taking it off the list never blocks the way back.
-  delete process.env.MAI_ENGINE_LIVE_CLIENT_IDS;
-  const back = await change('n8n', null);
-  assert.ok(back.ok && back.changed);
+  process.env.MAI_ENGINE_LIVE_CLIENT_IDS = s.clientId;
+  await connection(s.otherClientId, 'checked');
+  const checked = await change('mai', 'prueba', s.otherClientId);
+  assert.ok(!checked.ok && checked.code === 'refused' && checked.refusal === 'connection_ready');
+  await query('UPDATE inbox_channel_accounts SET send_verified_at=now() WHERE client_id=$1', [s.otherClientId]);
+  assert.ok((await change('mai', 'prueba', s.otherClientId)).ok);
+  assert.deepEqual(await ids(), [s.clientId, s.otherClientId].sort());
+  assert.equal(await liveEngineAvailable(other.tenantId, s.clientId), false);
+  assert.deepEqual(await engineClientIds({ MAI_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'staging' }), []);
+  assert.ok((await change('n8n', null)).ok);
+  assert.deepEqual(await ids(), [s.otherClientId]);
+  await query("UPDATE inbox_channel_accounts SET state='attention' WHERE client_id=$1", [s.otherClientId]);
+  assert.equal(await liveEngineAvailable(s.tenantId, s.otherClientId), false);
+  assert.deepEqual(await ids(), []);
+  assert.ok((await change('n8n', null, s.otherClientId)).ok);
 });
 
 test('staging: mai needs the test client AND a connection «lista para enviar» or «conectada»', async () => {
@@ -201,7 +210,8 @@ test('back to n8n is always allowed: no reason needed, even with the connection 
   await connection(s.clientId, 'ready');
   assert.ok((await change('mai')).ok);
   await query(`UPDATE inbox_channel_accounts SET state='attention', send_verified_at=NULL WHERE client_id=$1`, [s.clientId]);
-  production(); // the engine is no longer available anywhere
+  production();
+  process.env.MAI_ENV = 'stagin'; // even a broken configuration must allow rollback
   const back = await change('n8n', null);
   assert.ok(back.ok && back.changed);
   assert.deepEqual(back.checks, []);

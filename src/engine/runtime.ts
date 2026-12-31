@@ -25,7 +25,7 @@ import { budgetDayStart, ENGINE_RULES, isStale, STALE_NOTE, usageGate } from './
  *   draft: recorded, never sent  |  send: 'sending' → sender (3.4c) → sent / failed
  *
  * What never happens:
- *   - a turn of a client outside `clientIds()` (production: none — src/assistant/mode.ts);
+ *   - a turn of a client outside `clientIds()` or the separate shadow list;
  *   - a turn without an agent: with `agent: null` (3.4a's service) the loop sweeps leases and keeps
  *     its health, but takes nothing;
  *   - a send without a sender, or in draft mode: the reply is recorded as a draft instead;
@@ -46,7 +46,7 @@ export interface EngineRuntimeOptions {
   sender: ReplySender | null;
   sendEmail: EscalationMailer;
   /** The clients this process may serve (every kind), read on every tick (env may be reloaded by tests). */
-  clientIds: () => string[];
+  clientIds: () => string[] | Promise<string[]>;
   /** saas-S: clients whose shadow (draft) turns only this process may take (src/assistant/mode.ts engineShadowClientIds). */
   shadowClientIds?: () => string[];
   env?: NodeJS.ProcessEnv;
@@ -90,6 +90,7 @@ export class EngineRuntime {
   private readonly startedAt: Date;
   private lastTickAt: Date | null = null;
   private lastTickOk = true;
+  private servedClients = 0;
   private consecutiveTickErrors = 0;
   private lastOldestDueMs = 0;
   readonly counts: Record<string, number> = {};
@@ -130,10 +131,11 @@ export class EngineRuntime {
   private async tickOnce(): Promise<void> {
     if (this.stopping) return;
     const now = this.o.clock.now();
-    const clientIds = this.o.clientIds();
-    const shadowClientIds = this.o.shadowClientIds();
-    const allIds = this.allClientIds();
     try {
+      const clientIds = await this.o.clientIds();
+      const shadowClientIds = this.o.shadowClientIds();
+      const allIds = [...new Set([...clientIds, ...shadowClientIds])];
+      this.servedClients = allIds.length;
       if (now.getTime() - this.lastSweepAt >= this.o.sweepMs) {
         this.lastSweepAt = now.getTime();
         await this.sweep(allIds, now);
@@ -210,13 +212,8 @@ export class EngineRuntime {
     }
   }
 
-  /** Every client this process serves in some way (sweeps, health): all kinds + shadow-only. */
-  private allClientIds(): string[] {
-    return [...new Set([...this.o.clientIds(), ...(this.o.shadowClientIds())])];
-  }
-
   health(): EngineHealth {
-    const clients = this.allClientIds().length;
+    const clients = this.servedClients;
     const idleReason = !this.o.agent ? 'agent_not_built' : clients === 0 ? 'no_clients' : null;
     const status = this.stopping ? 'stopping' : this.consecutiveTickErrors >= 3 ? 'error' : idleReason ? 'idle' : 'ok';
     return {

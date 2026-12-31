@@ -4,6 +4,9 @@ import { after, before, test } from 'node:test';
 import { query } from '../../src/db/client.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { registerInboundMessage } from '../../src/messaging/register.js';
+import { changeAssistantMode } from '../../src/assistant/switch.js';
+import { encrypt } from '../../src/crypto.js';
+import { engineClientIds } from '../../src/assistant/mode.js';
 import { ManualClock } from '../../src/engine/clock.js';
 import { EngineRuntime } from '../../src/engine/runtime.js';
 import { engineEscalationMailer, escalateConversation } from '../../src/engine/escalate.js';
@@ -129,6 +132,61 @@ async function runOnce(rt: EngineRuntime) {
 }
 const claim = (c: Ctx, clock: ManualClock, extra: Partial<Parameters<typeof claimNextTurn>[0]> = {}) =>
   claimNextTurn({ clientIds: [c.clientId], now: clock.now(), ...extra });
+
+test('production: the same running service picks up a new business, hands over once and stops on rollback', async () => {
+  const c = await setup({ mode: 'n8n', allow: false });
+  const other = await setup({ mode: 'n8n', allow: false });
+  const env = { RAILWAY_ENVIRONMENT_NAME: 'production' };
+  const clock = new ManualClock(Date.now());
+  const sender = recordingSender(c);
+  const rt = new EngineRuntime({
+    clock, agent: replyAgent(), sender, sendEmail: engineEscalationMailer,
+    clientIds: () => engineClientIds(env), env,
+  });
+  const set = (to: 'mai' | 'n8n') => changeAssistantMode({
+    tenantId: c.tenantId, clientId: c.clientId, actorUserId: c.staff, reason: 'prueba', to,
+  }, env);
+  const ref = newRef();
+  const before = { MAI_ENV: process.env.MAI_ENV, RAILWAY_ENVIRONMENT_NAME: process.env.RAILWAY_ENVIRONMENT_NAME };
+  try {
+    delete process.env.MAI_ENV;
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+    await runOnce(rt);
+    assert.equal((await engineClientIds(env)).includes(c.clientId), false);
+    await query(
+      `INSERT INTO inbox_channel_accounts (tenant_id, client_id, kind, transport, label, state, external_account_id, origin, send_verified_at, thread_namespace, waba_id, access_token_encrypted, last_verified_at)
+       VALUES ($1,$2,'whatsapp','meta','Prueba','verification_pending',$3,'manual',now(),$4,$5,$6,now())`,
+      [c.tenantId, c.clientId, String(Math.floor(Math.random() * 1e12)), c.wfRef, '1000000000099', encrypt('synthetic-not-usable')]);
+    assert.ok((await set('mai')).ok);
+    const waiting = await register(c, ref);
+    assert.equal(waiting.engine.triggered, false, 'n8n still answers during verification');
+    await runOnce(rt);
+    assert.ok((await engineClientIds(env)).includes(c.clientId));
+    assert.equal(sender.sent.length, 0);
+    await query("UPDATE inbox_channel_accounts SET state='connected',webhook_verified_at=now(),connected_at=now() WHERE tenant_id=$1 AND client_id=$2", [c.tenantId, c.clientId]);
+    const first = await register(c, ref, { wamid: 'wamid.test.first' });
+    assert.equal(first.conversationId, waiting.conversationId);
+    assert.ok(first.engine.triggered);
+    assert.equal((await register(c, ref, { wamid: 'wamid.test.first' })).engine.triggered, false);
+    assert.equal((await register(other, ref)).engine.triggered, false);
+    clock.advance(9_000);
+    await runOnce(rt);
+    assert.equal((await turnRow(first.engine.turnId)).status, 'sent');
+    assert.equal(sender.sent.length, 1);
+    const pending = await register(c, ref);
+    assert.ok(pending.engine.triggered);
+    assert.ok((await set('n8n')).ok);
+    clock.advance(9_000);
+    await runOnce(rt);
+    assert.equal((await turnRow(pending.engine.turnId)).status, 'skipped_mode');
+    assert.equal(sender.sent.length, 1);
+    assert.equal((await engineClientIds(env)).includes(c.clientId), false);
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
 
 // ── the hook (R9, R10, the switch) ──────────────────────────────────────────────────────────────
 

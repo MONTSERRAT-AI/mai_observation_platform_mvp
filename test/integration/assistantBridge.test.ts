@@ -347,7 +347,8 @@ test('isolation: only the switched client is relayed — another client of the t
 
 test('a stored mai without an available engine (only by hand-editing the table) never silences n8n', async () => {
   const c = await setup();
-  // Production: no variable can make the engine available.
+  // A stored mode without a verified production connection cannot take over.
+  process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
   process.env.MAI_ENV = 'production';
   process.env.MAI_ENGINE_TEST_CLIENT_IDS = c.clientId;
   try {
@@ -355,6 +356,7 @@ test('a stored mai without an available engine (only by hand-editing the table) 
     assert.deepEqual((await run(c, '573001010001', 'wamid.noengine.1')).verdicts, all(true));
   } finally {
     process.env.MAI_ENV = 'staging';
+    delete process.env.RAILWAY_ENVIRONMENT_NAME;
     process.env.MAI_ENGINE_TEST_CLIENT_IDS = [...engineClients].join(',');
   }
 });

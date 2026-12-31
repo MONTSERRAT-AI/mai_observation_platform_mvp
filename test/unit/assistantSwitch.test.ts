@@ -10,7 +10,7 @@ import { assistantModeConsequence } from '../../src/assistant/types.js';
 
 const C = '63854347-0000-4000-8000-000000000001';
 
-test('production: no client has an engine unless it is on MAI_ENGINE_LIVE_CLIENT_IDS (saas-C2-3)', () => {
+test('missing or conflicting environments never enable live work, even with the old variable', async () => {
   for (const env of [
     {}, { MAI_ENV: 'production' }, { MAI_ENV: 'Production', MAI_ENGINE_TEST_CLIENT_IDS: C },
     { MAI_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENGINE_TEST_CLIENT_IDS: C },
@@ -20,22 +20,23 @@ test('production: no client has an engine unless it is on MAI_ENGINE_LIVE_CLIENT
     assert.equal(assistantEnvironment(env), 'production', JSON.stringify(env));
     assert.deepEqual(engineAvailability(C, env).available, false, JSON.stringify(env));
     assert.equal(engineAvailability(C, env).code, 'not_live_client');
-    assert.deepEqual(engineClientIds(env).includes(C), false, JSON.stringify(env));
+    assert.deepEqual((await engineClientIds(env)).includes(C), false, JSON.stringify(env));
   }
 });
 
-test('production: a client on MAI_ENGINE_LIVE_CLIENT_IDS has an engine and is in the Engine\'s claim list', () => {
-  const env = { MAI_ENV: 'production', MAI_ENGINE_LIVE_CLIENT_IDS: ` ${C.toUpperCase()} , junk, 11111111-1111-4111-8111-111111111111 ` };
-  assert.equal(engineAvailability(C, env).available, true);
-  assert.equal(engineAvailability(C, env).code, 'live_client');
-  assert.deepEqual(engineClientIds(env), [C, '11111111-1111-4111-8111-111111111111']);
-  assert.equal(engineAvailability('22222222-2222-4222-8222-222222222222', env).code, 'not_live_client');
+test('every production business is eligible without a list, even if an obsolete list is still present', () => {
+  for (const env of [{ RAILWAY_ENVIRONMENT_NAME: 'production' },
+    { RAILWAY_ENVIRONMENT_NAME: 'production', MAI_ENV: 'production', MAI_ENGINE_LIVE_CLIENT_IDS: C }]) {
+    assert.equal(engineAvailability(C, env).code, 'live_client');
+    assert.ok(engineAvailability('22222222-2222-4222-8222-222222222222', env).available);
+    assert.equal(engineAvailability('invalid', env).available, false);
+  }
 });
 
-test('staging never reads the live list: only MAI\'s test client, so a copy of a real client cannot go live', () => {
+test('staging ignores the retired production list even for a copy of a live client', async () => {
   const env = { MAI_ENV: 'staging', RAILWAY_ENVIRONMENT_NAME: 'staging', MAI_ENGINE_LIVE_CLIENT_IDS: C };
   assert.equal(engineAvailability(C, env).code, 'not_test_client');
-  assert.deepEqual(engineClientIds(env), []);
+  assert.deepEqual(await engineClientIds(env), []);
 });
 
 test('staging: only the listed test client has an engine', () => {
