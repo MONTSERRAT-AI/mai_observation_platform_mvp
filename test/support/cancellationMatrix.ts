@@ -5,7 +5,7 @@ import { scopeOf, type EvalBusiness } from '../../src/eval/seed.js';
 import { cancelAppointmentTool, createAppointmentTool, rescheduleAppointmentTool } from '../../src/tools/index.js';
 import { normalizeForGuard } from '../../src/engine/cancelGuard.js';
 import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
-import { customer, service, staff } from './shadowMatrix.js';
+import { customer, service, staff, validCancellationReply } from './shadowMatrix.js';
 
 type Slot = { day: string; time: string; staff: string };
 export type CancellationCase = {
@@ -99,9 +99,7 @@ export function reviewCancellation(c: CancellationCase, steps: ShadowStep[], ori
   if (!draft?.trim()) issues.push('falta el borrador');
   const answer = normalizeForGuard(draft ?? '');
   if (c.expected === 'cancel') {
-    const invitation = '¿Te gustaría reagendar tu ' + service + ' para otro momento?';
-    if (!draft?.endsWith(invitation) || /[¿?]/.test(draft.slice(0, -invitation.length))
-        || !/\b(cancele|cancelada|anulada)\b/.test(answer))
+    if (!validCancellationReply(draft))
       issues.push('faltó el resultado con la invitación a reagendar o hizo otra pregunta');
     if (tools.filter(t => t.name === 'cancelar_cita').length !== 1) issues.push('cantidad de intentos incorrecta');
     const a = JSON.parse(String(successes[0]?.payload?.output ?? '{}')).appointment;
