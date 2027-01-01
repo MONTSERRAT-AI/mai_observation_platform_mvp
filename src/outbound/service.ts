@@ -1,3 +1,4 @@
+import { inactiveCloud, INACTIVE_CLOUD } from '../n8n/cloud.js';
 import { TRANSITION_ONLY } from './reminderRoute.js';
 import { getAssistantMode } from '../assistant/mode.js';
 import { randomUUID } from 'node:crypto';
@@ -311,6 +312,7 @@ export async function setDestinationPaused(ctx: OutboundCtx, id: string, paused:
   return withTransaction(async (c) => {
     const before = await getDestination(ctx.tenantId, ctx.clientId, id, c, { forUpdate: true });
     if (!before) return fail(404, NOT_FOUND);
+    if (!paused && await inactiveCloud(ctx.tenantId, before.url, c)) return fail(409, INACTIVE_CLOUD);
     const after = await setDestinationStatus(c, ctx.tenantId, ctx.clientId, id, paused ? 'paused' : 'active');
     if (!after) return fail(404, NOT_FOUND);
     await insertOutboundAudit(c, {
@@ -908,6 +910,7 @@ export async function sendTest(
   const created = await withTransaction(async (c) => {
     const dest = await getDestination(ctx.tenantId, ctx.clientId, destinationId, c, { forUpdate: true });
     if (!dest) return fail(404, NOT_FOUND);
+    if (await inactiveCloud(ctx.tenantId, dest.url, c)) return fail(409, INACTIVE_CLOUD);
     const recent = await c.query(
       `SELECT 1 FROM outbound_deliveries WHERE destination_id = $1 AND is_test AND created_at > now() - ($2::int * interval '1 millisecond') LIMIT 1`,
       [destinationId, TEST_RATE_WINDOW_MS],

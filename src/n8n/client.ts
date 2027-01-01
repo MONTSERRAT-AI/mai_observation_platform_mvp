@@ -16,6 +16,8 @@ export interface N8nClientOptions {
   apiKey: string;
   /** Per-request timeout in milliseconds. Defaults to 30_000. */
   timeoutMs?: number;
+  /** The worker may still hold a page or batch from before an operator retired the instance. */
+  canRequest?: () => Promise<boolean>;
 }
 
 export interface ListExecutionsParams {
@@ -82,6 +84,7 @@ export function createN8nClient(options: N8nClientOptions): N8nClient {
     // a normal per-connection failure, so the reason shows wherever sync errors are recorded.
     if (!checkEgress(url, 'n8n_api')) throw new N8nApiError(STAGING_BLOCKED_MESSAGE, 0);
 
+    if (options.canRequest && !(await options.canRequest())) throw new N8nApiError('La conexión está inactiva.', 0);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 

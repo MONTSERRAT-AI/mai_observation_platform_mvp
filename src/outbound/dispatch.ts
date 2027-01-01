@@ -1,3 +1,4 @@
+import { inactiveCloud, INACTIVE_CLOUD } from '../n8n/cloud.js';
 import { INTERNAL_REMINDER } from './reminderRoute.js';
 import { query, withTransaction } from '../db/client.js';
 import { decrypt } from '../crypto.js';
@@ -318,6 +319,8 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
 
   if (!d.payload) {
     outcome = { kind: 'fail', statusCode: null, error: 'La entrega no tiene contenido para enviar.', excerpt: null };
+  } else if (await inactiveCloud(d.tenant_id, row.url)) {
+    outcome = { kind: 'fail', statusCode: null, error: INACTIVE_CLOUD, excerpt: null };
   } else if (!checkEgress(row.url, 'outbound_webhook', { method: 'POST' })) {
     // Staging kill switch (src/egress.ts): nothing leaves; the delivery is recorded as blocked.
     outcome = { kind: 'fail', statusCode: null, error: STAGING_BLOCKED_MESSAGE, excerpt: null };

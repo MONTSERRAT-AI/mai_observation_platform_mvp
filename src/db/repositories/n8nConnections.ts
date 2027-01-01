@@ -132,3 +132,9 @@ export async function touchConnection(id: string): Promise<N8nConnectionRow | nu
   );
   return result.rows[0] ?? null;
 }
+
+/** Recheck a polled connection at the request boundary, even between pages of the same run. */
+export async function connectionStillActive(tenantId: string, id: string): Promise<boolean> {
+  const r = await query('SELECT 1 FROM n8n_connections WHERE tenant_id=$1 AND id=$2 AND is_active', [tenantId, id]);
+  return r.rows.length === 1;
+}

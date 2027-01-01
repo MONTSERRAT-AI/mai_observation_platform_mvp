@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { requireFullAccessForAction } from "./access";
 import { createConnectionForTenant } from "@worker/connections/createConnection.js";
-import { setConnectionActiveForTenant } from "@worker/db/repositories/n8nConnections.js";
+import { retireN8nCloud } from "@worker/connections/retireN8n.js";
+import { cloudHost } from "@worker/n8n/cloudHost.js";
+import { listConnectionsForTenant, setConnectionActiveForTenant } from "@worker/db/repositories/n8nConnections.js";
 
 /**
  * Connection server actions. AGENCY-ONLY: gated by requireFullAccessForAction (owner/admin),
@@ -38,8 +40,25 @@ export async function setConnectionActiveAction(input: {
   isActive: boolean;
 }): Promise<{ ok: boolean }> {
   const { tenantId } = await requireFullAccessForAction();
-  await setConnectionActiveForTenant({ tenantId, id: input.id, isActive: input.isActive });
+  if (typeof input.isActive !== "boolean" || typeof input.id !== "string") return { ok: false };
+  if (!input.isActive) {
+    // An old tab must not skip the Cloud retirement checks.
+    const conn = (await listConnectionsForTenant(tenantId)).find(c => c.id === input.id);
+    if (!conn || cloudHost(conn.n8n_base_url)) return { ok: false };
+  }
+  if (!await setConnectionActiveForTenant({ tenantId, id: input.id, isActive: input.isActive })) return { ok: false };
   revalidatePath("/settings/connections");
   revalidatePath("/");
   return { ok: true };
+}
+
+export async function retireConnectionAction(id: string) {
+  const { tenantId, userId } = await requireFullAccessForAction();
+  if (typeof id !== "string") throw new Error("Identificador no válido.");
+  const result = await retireN8nCloud(tenantId, userId, id);
+  if (result.ok) {
+    revalidatePath("/settings/connections");
+    revalidatePath("/");
+  }
+  return result;
 }

@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { createHmac, randomUUID } from 'node:crypto';
 import { after, afterEach, test } from 'node:test';
 import { query } from '../../src/db/client.js';
+import { retireN8nCloud } from '../../src/connections/retireN8n.js';
 import { encrypt } from '../../src/crypto.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { listDeliveries } from '../../src/db/repositories/outbound.js';
@@ -493,4 +494,27 @@ test('a native reminder can be created, edited and enabled without a destination
   assert.equal((await createTrigger(ctx, { ...input, whatsapp_template: null })).ok, false);
   await query("UPDATE client_assistant_settings SET mode='n8n' WHERE client_id=$1", [ctx.clientId]);
   assert.equal((await createTrigger(ctx, { ...input, name: 'Sin conexión' })).ok, false);
+});
+
+test('retiro: no interrumpir la cola, conservar la cita y enviar una sola vez por Meta cuando el destino quede pausado', async () => {
+  const c = await fixture();
+  const { tenantId } = c.s;
+  const actor = await seedMember(tenantId, { role: 'owner' });
+  const base = 'https://synthetic-304.app.n8n.cloud';
+  const id = (await query('UPDATE n8n_connections SET n8n_base_url=$2 WHERE tenant_id=$1 RETURNING id', [tenantId, base])).rows[0].id;
+  await query('UPDATE outbound_destinations SET url=$2 WHERE id=$1', [c.dst, base + '/webhook/demo']);
+  await customer(c, { phone: '+573000000001', channelUserId: '573000000001' }, mins(45));
+  await runSchedulerOnce({ tenantId });
+  const [pending] = await deliveries(c.trigger);
+  await query('UPDATE outbound_deliveries SET destination_id=$2 WHERE id=$1', [pending.id, c.dst]);
+  assert.equal((await retireN8nCloud(tenantId, actor, id)).ok, false);
+  assert.equal((await query('SELECT status FROM outbound_destinations WHERE id=$1', [c.dst])).rows[0].status, 'active');
+  const f = fakes(() => SENT('wamid.' + randomUUID()));
+  await runDispatchOnce(f.deps, { tenantId });
+  assert.deepEqual(await retireN8nCloud(tenantId, actor, id), { ok: true, destinations: 1, webhooks: 0 });
+  await customer({ ...c, s: { ...c.s, staffA: c.s.staffB } }, { phone: '+573000000002', channelUserId: '573000000002' }, mins(55));
+  await runSchedulerOnce({ tenantId });
+  await Promise.all([runDispatchOnce(f.deps, { tenantId }), runDispatchOnce(f.deps, { tenantId })]);
+  assert.deepEqual([f.metaCalls.length, f.webhookCalls.length], [2, 0]);
+  assert.deepEqual((await deliveries(c.trigger)).map(r => r.status), ['succeeded', 'succeeded']);
 });

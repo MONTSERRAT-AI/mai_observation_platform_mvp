@@ -7,8 +7,8 @@ Los pasos para llevar a Gallery de n8n a MAI en producción, **en este orden**. 
 | 1 | [Publicación después de la sombra](1-publicacion-despues-de-la-sombra.md) | Después del viernes 18 de diciembre de 2026, 11:59 p. m. (Colombia), con la sombra cerrada | No |
 | 2 | [Encender Meta en producción](2-encender-meta.md) | Después del 1; **el mismo día que el 3, uno detrás del otro** | No (su dueño ve la página «Conexión de WhatsApp», nunca el botón «Conectar WhatsApp» que funciona: `META_CHANNELS_ENABLED` sigue apagado hasta lanzar la ES) |
 | 3 | [Crear la conexión de Gallery](3-conexion-de-gallery.md) | Justo después del 2, con la 4A-2 en producción (el 1) | No |
-| 4 | [El cambio de Gallery](4-cambio-de-gallery.md) | Con el 3 «lista para enviar» y las piezas que faltan construidas | **Sí**: contesta MAI. Se vuelve a n8n en minutos |
-| 5 | [El apagado de n8n](5-apagado-de-n8n.md) | Una semana estable después del 4. Orden aprobado por Juan Pablo (2026-12-16) | No, si se sigue el orden |
+| 4 | [El cambio de Gallery](4-cambio-de-gallery.md) | Con el 3 «lista para enviar» y las piezas que faltan construidas | **Sí**: contesta MAI. La recuperación tras cancelar el proveedor se hace en MAI |
+| 5 | [Retiro de n8n en MAI](5-apagado-de-n8n.md) | Después de probar la entrada y los envíos directos, con autorización del operador | Detiene las consultas y las salidas antiguas. Conserva el historial |
 
 ## Quién es quién
 

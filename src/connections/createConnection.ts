@@ -1,4 +1,5 @@
 import { encrypt } from '../crypto.js';
+import { inactiveCloud, INACTIVE_CLOUD } from '../n8n/cloud.js';
 import { createN8nClient } from '../n8n/client.js';
 import { insertConnection } from '../db/repositories/n8nConnections.js';
 import { logger } from '../logger.js';
@@ -42,6 +43,8 @@ export async function createConnectionForTenant(
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return { ok: false, error: 'The n8n URL must start with http:// or https://' };
   }
+
+  if (await inactiveCloud(input.tenantId, baseUrl)) return { ok: false, error: INACTIVE_CLOUD };
 
   // Verify the URL + key actually work before persisting (server-side only).
   try {
