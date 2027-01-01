@@ -1,8 +1,9 @@
 "use client";
 
+import { cloudHost } from "@worker/n8n/cloudHost.js";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addConnectionAction, setConnectionActiveAction } from "@/lib/connectionActions";
+import { addConnectionAction, retireConnectionAction, setConnectionActiveAction } from "@/lib/connectionActions";
 
 export interface ConnectionView {
   id: string;
@@ -44,10 +45,30 @@ export function ConnectionsManager({ connections }: { connections: ConnectionVie
     }
   }
 
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function retire(c: ConnectionView) {
+    if (!window.confirm(`¿Retirar de MAI la instancia ${c.name}? Se detendrán la sincronización, las solicitudes de esa instancia y las salidas a su dominio para todos los negocios de la cuenta. Se conservará el historial. Las salidas quedarán pausadas aunque vuelvas a activar la conexión.`)) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await retireConnectionAction(c.id);
+      if (!result.ok) return setNotice(result.error);
+      setNotice(`Conexión retirada. Se pausaron ${result.destinations} destinos y ${result.webhooks} salidas del Inbox. El historial sigue disponible.`);
+      router.refresh();
+    } catch {
+      setNotice("No se pudo confirmar el retiro. Verifica el estado antes de volver a intentarlo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggle(id: string, isActive: boolean) {
+    setNotice(null);
     setBusy(true);
     try {
-      await setConnectionActiveAction({ id, isActive });
+      const result = await setConnectionActiveAction({ id, isActive });
+      if (!result.ok) setNotice("Revisa el estado de la conexión y vuelve a intentarlo.");
       router.refresh();
     } finally {
       setBusy(false);
@@ -56,6 +77,7 @@ export function ConnectionsManager({ connections }: { connections: ConnectionVie
 
   return (
     <div className="flex flex-col gap-6">
+      {notice && <p role="status" className="text-sm">{notice}</p>}
       {connections.length > 0 ? (
         <ul className="divide-y divide-black/5 overflow-hidden rounded-xl border border-black/10 dark:divide-white/5 dark:border-line">
           {connections.map((c) => (
@@ -77,14 +99,27 @@ export function ConnectionsManager({ connections }: { connections: ConnectionVie
                   {c.n8n_base_url} · clave ••••••••
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => toggle(c.id, !c.is_active)}
-                className="shrink-0 rounded-lg border border-black/10 px-3 py-1.5 text-sm transition-colors hover:bg-black/[0.04] disabled:opacity-50 dark:border-line-strong dark:hover:bg-subtle"
-              >
-                {c.is_active ? "Desactivar" : "Activar"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {cloudHost(c.n8n_base_url) && c.is_active ? (
+                  <button type="button" disabled={busy} onClick={() => retire(c)}
+                    className="rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-subtle disabled:opacity-50">
+                    Retirar de MAI
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (!c.is_active && cloudHost(c.n8n_base_url) &&
+                          !window.confirm("¿Reactivar las consultas y el acceso de esta instancia? Las salidas pausadas no se reactivarán.")) return;
+                      void toggle(c.id, !c.is_active);
+                    }}
+                    className="rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-subtle disabled:opacity-50"
+                  >
+                    {c.is_active ? "Desactivar" : "Activar"}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>

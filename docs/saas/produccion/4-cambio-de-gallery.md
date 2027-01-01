@@ -1,5 +1,7 @@
 # 4. El cambio de Gallery a MAI
 
+> El cambio ya se realizó. Los pasos de transición se conservan como referencia histórica. Para el estado actual y ante incidentes, usar el [procedimiento 5](5-apagado-de-n8n.md). No volver a enrutar mensajes a la instancia cancelada.
+
 **Qué es:** que el asistente de MAI conteste por Gallery. Se hace en dos movimientos separados y reversibles (diseño `saas-1-diseno.md` §5.3):
 
 1. **Quién contesta.** Al pasar el interruptor a «mai», si la conexión de los hilos compartidos está «Lista para enviar», n8n sigue respondiendo a lo que recibe. El primer mensaje directo válido verifica la entrada. Una vez «Conectada», MAI contesta y n8n solo registra los mensajes nuevos que aún le lleguen.
@@ -93,18 +95,6 @@ Cada 10 minutos, solo lectura:
 - **Costo del día** por debajo de 2 USD; resumen diario sin sorpresas.
 - **Al cierre del día:** Juan Pablo decide si sigue. Si sigue, empieza la semana estable que exige el procedimiento 5.
 
-## Cómo se revierte (volver a n8n en minutos)
+## Incidentes después de cancelar n8n Cloud
 
-**El orden importa: primero la entrada, después el interruptor.** Así ningún mensaje queda sin respuesta.
-
-| # | Qué se hace | Quién | Qué pasa con los mensajes | Tarda |
-|---|---|---|---|---|
-| V1 | **«Devolver entrada a n8n»** y comprobar que la ruta vuelve a la app | Juan Pablo | Si la conexión sigue pendiente, n8n ya responde. Si está conectada, MAI sigue respondiendo a través del puente hasta V2. | 1 min más propagación |
-| V2 | **Interruptor de Gallery → «n8n»** | Juan Pablo | n8n vuelve a contestar. Los turnos del motor en curso comprueban el interruptor justo antes de enviar y se cancelan | Inmediato |
-| V3 | Comprobar: el siguiente mensaje lo contesta n8n, una sola respuesta, y el vigía dice número `ok` sin desvío | Claude | — | 10 min |
-
-**Si no hay tiempo para nada, basta V2**: n8n vuelve a contestar los mensajes que le llegan. Los que todavía entren por el desvío quedan en el Inbox, sin respuesta del bot, hasta hacer V1. El equipo de Gallery los ve y puede contestarlos a mano.
-
-**n8n no se toca en todo el proceso:** su workflow sigue activo y sin cambios. Por eso volver atrás está siempre a mano, hasta el procedimiento 5.
-
-**Regla hasta el procedimiento 5:** nadie activa, desactiva ni edita en n8n un workflow con disparador de WhatsApp. Al desactivarlo, n8n borra la suscripción de la app y puede cortar la entrada de Gallery.
+La entrada general ya apunta a MAI. No devolver la entrada ni el interruptor a una instancia cancelada. Mantener el desvío del número y seguir [el procedimiento de retiro y recuperación en MAI](5-apagado-de-n8n.md#si-ocurre-un-incidente). No activar, desactivar ni editar los flujos de WhatsApp anteriores.

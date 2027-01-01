@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, mock, test } from 'node:test';
 import { query } from '../../src/db/client.js';
+import { retireN8nCloud } from '../../src/connections/retireN8n.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { getOrCreateConversation } from '../../src/db/repositories/handoff.js';
 import { getChannelAccount, getConversationChannel } from '../../src/db/repositories/inboxChannels.js';
@@ -245,4 +246,28 @@ test('«Reintentar» follows the same rule: a failed direct reply is retried dir
   hookMode = 'sent';
   assert.ok((await retrySendAction(w.s.clientId, w.conversationId, wf.id)).ok);
   assert.deepEqual([graph.length, hook.length], [0, 2]);
+});
+
+test('retiro de la instancia: mismo hilo histórico, envío humano directo y ningún desvío si se pierde el enlace', async () => {
+  const f = await fixture({ mode: 'mai' });
+  const { tenantId, clientId } = f.s;
+  const actor = await seedMember(tenantId, { role: 'owner' });
+  const base = 'https://synthetic-304.app.n8n.cloud';
+  const id = (await query('UPDATE n8n_connections SET n8n_base_url=$2 WHERE tenant_id=$1 RETURNING id', [tenantId, base])).rows[0].id;
+  await query('UPDATE handoff_webhooks SET url=$2 WHERE tenant_id=$1', [tenantId, base + '/webhook/test']);
+  await query("UPDATE inbox_channel_accounts SET state='verification_pending',send_verified_at=now(),webhook_verified_at=NULL WHERE id=$1", [f.accountId]);
+  assert.equal((await retireN8nCloud(tenantId, actor, id)).ok, false);
+  assert.equal((await query('SELECT enabled FROM handoff_webhooks WHERE tenant_id=$1', [tenantId])).rows[0].enabled, true);
+  await query("UPDATE inbox_channel_accounts SET state='connected',webhook_verified_at=now() WHERE id=$1", [f.accountId]);
+  assert.deepEqual(await retireN8nCloud(tenantId, actor, id), { ok: true, webhooks: 1, destinations: 0 });
+  assert.equal((await query("SELECT 1 FROM handoff_webhook_audit WHERE tenant_id=$1 AND action='disabled'", [tenantId])).rowCount, 1);
+  assert.ok((await sendMessageAction(clientId, f.conversationId, 'Prueba de continuidad')).ok);
+  assert.equal((await rows(f.conversationId))[0].metadata?.reply_route, 'direct');
+  assert.deepEqual([graph.length, hook.length], [1, 0]);
+  const other = await getOrCreateConversation(tenantId, f.wf, 'missing-recipient');
+  await query("UPDATE conversations SET mode='human',assigned_agent_user_id=$2,last_user_message_at=now() WHERE id=$1", [other.id, f.userId]);
+  const blocked = await sendMessageAction(clientId, other.id, 'No debe salir');
+  assert.ok(!blocked.ok && blocked.code === 'disabled');
+  assert.deepEqual([graph.length, hook.length], [1, 0]);
+  assert.equal((await rows(other.id)).length, 0);
 });

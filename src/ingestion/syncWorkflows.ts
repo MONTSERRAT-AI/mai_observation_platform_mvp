@@ -1,5 +1,6 @@
 import { decrypt } from '../crypto.js';
 import { logger } from '../logger.js';
+import { connectionStillActive } from '../db/repositories/n8nConnections.js';
 import { createN8nClient } from '../n8n/client.js';
 import { upsertWorkflows, type WorkflowUpsert } from '../db/repositories/workflows.js';
 import { getDefaultClientForTenant } from '../db/repositories/clients.js';
@@ -42,7 +43,10 @@ export async function syncWorkflowsForConnection(
     }
 
     const apiKey = decrypt(connection.n8n_api_key_encrypted);
-    const n8n = createN8nClient({ baseUrl: connection.n8n_base_url, apiKey });
+    const n8n = createN8nClient({
+      baseUrl: connection.n8n_base_url, apiKey,
+      canRequest: () => connectionStillActive(tenantId, connectionId),
+    });
 
     // Page through all workflows.
     const toUpsert: WorkflowUpsert[] = [];

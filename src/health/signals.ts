@@ -57,7 +57,9 @@ async function ingestionHealth(): Promise<Ingestion> {
          WHERE (last_successful_poll_at IS NOT NULL AND last_successful_poll_at < now() - make_interval(secs => $1))
             OR consecutive_failures >= $2
        )::int AS stale_connections
-     FROM ingestion_state`,
+     FROM ingestion_state i
+     JOIN n8n_connections n ON n.id=i.n8n_connection_id AND n.tenant_id=i.tenant_id
+     WHERE n.is_active`,
     [INGESTION_STALE_SECONDS, INGESTION_FAILURE_LIMIT],
   )
     .then((r): Ingestion => {

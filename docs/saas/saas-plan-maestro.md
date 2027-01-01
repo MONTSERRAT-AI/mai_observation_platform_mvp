@@ -69,7 +69,7 @@ Orden ajustado tras el diseño (fase 1). El detalle por pieza está en `docs/saa
 | 4A | Lo que hoy vive en n8n y bloquea el cambio: envío, respuestas humanas y recordatorios desde MAI | Funciona en la barbería de prueba. **Construida en staging** (#223 a #232), con la parada C pasada (según el operador); falta publicarla |
 | 5 | Pantallas de agencia: turnos del asistente, comparación de sombra, configuración del asistente | La agencia opera la barbería de prueba sin tocar código. Hechas: `/sombra` (#214, en producción) y «Turnos del asistente» (#234, #235, en staging). Falta la configuración del asistente (personalización del agente) |
 | 6 | Barbería de prueba en vivo, en staging y en producción | El equipo la usa a diario sin incidentes |
-| 7 | Cambio de Gallery, **una semana estable** y retiro de n8n. La semana vuelve a empezar si hay un incidente serio. El apagado de n8n sigue su propio procedimiento (ver «Apagado de n8n» en las decisiones) | n8n cancelado |
+| 7 | Cambio de Gallery, observación y retiro de n8n conforme a la decisión de cierre del operador. Ver «Retiro operativo de n8n Cloud» en las decisiones. | Sin llamadas a la instancia retirada y con historial disponible |
 | 4B | Imágenes y audios. No bloquea el cambio; se enciende para Gallery después de dos semanas estables | Encendido en Gallery |
 | 8 | Versión 2 de la configuración (sedes, productos, medios de pago, contradicciones del prompt), asistente de cinco pasos para el cliente y segundo paquete de vertical | Una barbería nueva queda lista en menos de un día |
 
@@ -94,9 +94,9 @@ Cada paso empieza solo cuando el anterior terminó bien. Los pasos 2 a 5 siguen 
 
 1. **Informe de la sombra revisado.** El operador aprobó el 2026-12-30 acortar la observación de esta transición. El criterio habitual ante un problema grave sigue siendo corregir y repetir la sombra.
 2. **Publicado en sombra** mediante la #277 con las diez migraciones previstas. Ver el Registro del 2026-12-30.
-3. **Meta configurado en producción y conexión de Gallery lista para enviar** (procedimientos 2 y 3, el mismo día). La entrada sigue en n8n. `META_CHANNELS_ENABLED` sigue apagado en producción.
-4. **Cambio de Gallery** (procedimiento 4, corrección del intervalo publicada en la #281, pendiente de comprobaciones y aprobación del operador antes de C1): el interruptor a «mai» y después «Mover entrada a MAI». Gallery cambia con la configuración publicada para la sombra: núcleo@2 + barbería@2, «Siempre tú» y la confirmación antes de agendar apagada (operador).
-5. **Una semana estable** (vuelve a empezar después de un incidente serio) y **apagado de n8n** (procedimiento 5).
+3. **Conexión de producción verificada.** La entrada general ya apunta a MAI. Se conserva el desvío del número y los hilos históricos.
+4. **Gallery atiende con MAI.** El cambio de atención ya se realizó. Los recordatorios salen directamente por la conexión de WhatsApp según la #302.
+5. **Retiro operativo de n8n** (procedimiento 5). Renovación cancelada por decisión del operador. Falta validar en staging, publicar la limpieza, ejecutar el retiro en MAI y comprobar la continuidad en producción. Vigilar la entrada cuando termine el servicio anterior.
 6. **Abrir «Conectar WhatsApp» a barberías nuevas**, solo con las condiciones de abajo.
 7. **Personalización del agente:** la pantalla de configuración del asistente para el dueño.
 
@@ -157,8 +157,8 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 | Costo de IA | Incluido en el precio de MAI, con tope de uso. |
 | Costo de Meta | Lo paga el cliente directamente a Meta, con su propio medio de pago. Desde el 2026-10-01 Meta cobra los mensajes de servicio después de 1.000 gratis por número al mes, y sin medio de pago deja de entregarlos. MAI muestra al cliente su consumo del mes y el motor responde en un solo mensaje cuando puede. Tener medio de pago en Meta es requisito de alta. |
 | Regla operativa desde hoy | Nadie activa, desactiva ni edita un workflow de n8n con disparador de WhatsApp hasta la fase 7: al desactivarse, n8n borra la suscripción de la app en Meta y corta la entrada de todos los números. |
-| Fin de la sombra y estabilidad antes de apagar n8n | La sombra dura una semana y termina el viernes 18 de diciembre de 2026 a las 11:59 p. m. (hora de Colombia). Después del cambio de Gallery, n8n se apaga tras **una semana estable**; si hay un incidente serio, la semana empieza de nuevo. Decidido por el operador el 2026-12-15. |
-| Apagado de n8n | Necesita un **procedimiento propio**, escrito y aprobado antes de la fase 7: al desactivar el workflow con disparador de WhatsApp, n8n borra la suscripción de la app en Meta (`DELETE /{app}/subscriptions`) y con ella la URL general del webhook. El procedimiento tiene que dejar la entrada de MAI confirmada antes de tocar n8n. Decidido por el operador el 2026-12-15. |
+| Fin de la sombra y estabilidad | La sombra terminó el 18 de diciembre de 2026. El operador autorizó acortar la observación previa el 30 de diciembre. Mantener la vigilancia después del retiro y verificar la entrada cuando termine el servicio de n8n. |
+| Retiro operativo de n8n Cloud | El operador aprobó acortar la observación y canceló la renovación sin desactivar flujos. El retiro desde MAI es un paso separado, con autorización expresa según el [procedimiento 5](produccion/5-apagado-de-n8n.md). Mantener el historial, los hilos, la entrada y los envíos directos. La instancia cancelada deja de ser una ruta de recuperación. No tocar los disparadores de WhatsApp ni modificar Meta. |
 | Dónde corre el motor | En su propio servicio de Railway («engine»), con el mismo código y el mismo repo que Web y Worker. Así, si el motor se cuelga o se queda sin memoria, no se lleva consigo al vigía ni a las alertas, y escala por su cuenta. Se construye así en la pieza 3.4. Decidido el 2026-12-09. Así corre en staging y en producción (en producción, según el operador). |
 | Rotación de los secretos de n8n (2.8) | No se hace. Los receptores de n8n se retiran en la fase 7 y la exposición está limitada a la cuenta de n8n y al Mac de Juan Pablo. A cambio: se borran o cifran las exportaciones locales y se revisa quién tiene acceso a n8n. El mecanismo queda construido por si hace falta. Decidido el 2026-12-09. |
 | «Sobre el negocio» de Gallery v1 (3.3) | Queda como está: concepto, lema, Instagram, sede única y «el servicio a domicilio lo coordina el equipo». Se edita desde MAI cuando exista la pantalla de configuración. Decidido el 2026-12-10. |

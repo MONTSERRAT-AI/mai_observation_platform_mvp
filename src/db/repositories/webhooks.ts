@@ -306,23 +306,31 @@ export async function setWebhookEnabled(
   enabled: boolean,
   actor: WebhookActor,
 ): Promise<boolean> {
-  return withTransaction(async (c) => {
-    const r = await c.query<{ id: string; tenant_id: string; n8n_workflow_id: string }>(
-      `UPDATE handoff_webhooks SET enabled = $3, updated_at = now()
-        WHERE tenant_id = $1 AND n8n_workflow_id = $2 AND enabled IS DISTINCT FROM $3
-        RETURNING id, tenant_id, n8n_workflow_id`,
-      [tenantId, n8nWorkflowId, enabled],
-    );
-    if (r.rows[0]) {
-      await audit(c, r.rows[0], actor, enabled ? 'enabled' : 'disabled');
-      return true;
-    }
-    const exists = await c.query(`SELECT 1 FROM handoff_webhooks WHERE tenant_id = $1 AND n8n_workflow_id = $2`, [
-      tenantId,
-      n8nWorkflowId,
-    ]);
-    return (exists.rowCount ?? 0) > 0;
-  });
+  return withTransaction(c => setWebhookEnabledInTransaction(c, tenantId, n8nWorkflowId, enabled, actor));
+}
+
+export async function setWebhookEnabledInTransaction(
+  c: PoolClient,
+  tenantId: string,
+  n8nWorkflowId: string,
+  enabled: boolean,
+  actor: WebhookActor,
+): Promise<boolean> {
+  const r = await c.query<{ id: string; tenant_id: string; n8n_workflow_id: string }>(
+    `UPDATE handoff_webhooks SET enabled = $3, updated_at = now()
+      WHERE tenant_id = $1 AND n8n_workflow_id = $2 AND enabled IS DISTINCT FROM $3
+      RETURNING id, tenant_id, n8n_workflow_id`,
+    [tenantId, n8nWorkflowId, enabled],
+  );
+  if (r.rows[0]) {
+    await audit(c, r.rows[0], actor, enabled ? 'enabled' : 'disabled');
+    return true;
+  }
+  const exists = await c.query(`SELECT 1 FROM handoff_webhooks WHERE tenant_id = $1 AND n8n_workflow_id = $2`, [
+    tenantId,
+    n8nWorkflowId,
+  ]);
+  return (exists.rowCount ?? 0) > 0;
 }
 
 /** Record the outcome of the most recent delivery attempt (cheap health signal). */

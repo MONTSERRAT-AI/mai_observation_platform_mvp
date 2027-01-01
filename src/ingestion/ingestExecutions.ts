@@ -1,5 +1,6 @@
 import { decrypt } from '../crypto.js';
 import { logger } from '../logger.js';
+import { connectionStillActive } from '../db/repositories/n8nConnections.js';
 import { createN8nClient, type N8nClient } from '../n8n/client.js';
 import type { N8nExecutionDetail, N8nExecutionSummary } from '../n8n/types.js';
 import { upsertMany, type NewExecution } from '../db/repositories/executions.js';
@@ -114,7 +115,10 @@ export async function ingestExecutionsForConnection(
   const connectionId = connection.id;
 
   const apiKey = decrypt(connection.n8n_api_key_encrypted);
-  const n8n = createN8nClient({ baseUrl: connection.n8n_base_url, apiKey });
+  const n8n = createN8nClient({
+    baseUrl: connection.n8n_base_url, apiKey,
+    canRequest: () => connectionStillActive(tenantId, connectionId),
+  });
 
   const state = await getIngestionState(connectionId);
   const prevLastSeen = state?.last_seen_execution_id ?? null;

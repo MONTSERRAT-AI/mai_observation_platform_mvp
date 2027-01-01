@@ -345,6 +345,15 @@ test('health: stale n8n ingestion fails production (old body fields kept) but is
     const stg = await computeHealth({ env: STAGING });
     assert.ok(!stg.failing.includes('ingestion'), 'staging cannot reach n8n by design');
     assert.equal(stg.body.ingestion, 'stale');
+    // Retirement preserves the old polling record. It cannot make MAI look down.
+    await query('UPDATE n8n_connections SET is_active=false WHERE id=$1', [conn]);
+    const retired = await computeHealth({ env: PROD });
+    assert.equal(retired.body.ingestion, 'ok');
+    assert.equal(retired.failing.includes('ingestion'), false);
+    assert.equal((await query('SELECT 1 FROM ingestion_state WHERE n8n_connection_id=$1', [conn])).rowCount, 1);
+    await query('UPDATE n8n_connections SET is_active=true WHERE id=$1', [conn]);
+    assert.ok((await computeHealth({ env: PROD })).failing.includes('ingestion'));
+
     assert.equal(stg.body.ingestion_enforced, false);
   } finally {
     await query(`DELETE FROM n8n_connections WHERE id = $1`, [conn]);
