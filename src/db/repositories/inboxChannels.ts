@@ -217,8 +217,9 @@ export async function listClientsWithCatalogCandidatesWithoutState(limit:number)
  * in src/inboxChannels/credentials.ts; keep them in step). No token here.
  */
 export interface SendableAccount{id:string;phone_number_id:string;thread_namespace:string|null}
-export async function listSendableWhatsappAccounts(tenantId:string,clientId:string):Promise<SendableAccount[]>{
-  const r=await query<SendableAccount>(`SELECT a.id,a.external_account_id AS phone_number_id,a.thread_namespace FROM inbox_channel_accounts a
+export async function listSendableWhatsappAccounts(tenantId:string,clientId:string,db?:PoolClient):Promise<SendableAccount[]>{
+  const run = db ? db.query.bind(db) : query;
+  const r=await run<SendableAccount>(`SELECT a.id,a.external_account_id AS phone_number_id,a.thread_namespace FROM inbox_channel_accounts a
     WHERE a.tenant_id=$1 AND a.client_id=$2 AND a.kind='whatsapp' AND a.transport='meta' AND a.state='connected'
       AND a.last_verified_at IS NOT NULL AND a.webhook_verified_at IS NOT NULL AND a.waba_id IS NOT NULL
       AND a.external_account_id IS NOT NULL AND a.access_token_encrypted IS NOT NULL

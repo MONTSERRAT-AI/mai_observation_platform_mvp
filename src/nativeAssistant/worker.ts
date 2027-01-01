@@ -1,3 +1,4 @@
+import { inactiveCloud } from '../n8n/cloud.js';
 import {randomUUID} from 'node:crypto';
 import {query,withTransaction} from '../db/client.js';
 import {logger} from '../logger.js';
@@ -16,6 +17,10 @@ import {paceWhatsappSend} from '../connections/sendPace.js';
 export async function dispatchNativeAssistantOnce(fetcher:typeof fetch=fetch):Promise<boolean>{
   const config=readNativeAssistantConfiguration();if(!config)return false;
   const j=await claimNativeAssistantDispatch();if(!j)return false;
+  if (await inactiveCloud(j.tenant_id, config.webhookUrl)) {
+    await finishNativeAssistantDispatch(j, false);
+    return true;
+  }
   const payload=await withCurrentNativeJob(identityForJob(j),async(db,current)=>{
     if(current.state!=='dispatching'||current.lease_token!==j.lease_token)return null;
     const a=await getNativeAssistantAttempt(j.id,j.attempt_no);if(!a)return null;

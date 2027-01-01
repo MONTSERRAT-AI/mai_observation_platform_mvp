@@ -20,6 +20,7 @@ import {
   updateMessageDelivery,
   type InboxConversationDetail,
 } from "@worker/db/repositories/handoff.js";
+import { inactiveCloud } from "@worker/n8n/cloud.js";
 import { getWebhookForWorkflow, setDeliveryResult } from "@worker/db/repositories/webhooks.js";
 
 /**
@@ -216,10 +217,10 @@ async function resolveEnabledWebhook(tenantId: string, n8nWorkflowId: string): P
       result: { ok: false, code: "no_webhook", error: "Este flujo no tiene configurado el envío de mensajes." },
     };
   }
-  if (!webhook.enabled) {
+  if (!webhook.enabled || await inactiveCloud(tenantId, webhook.url)) {
     return {
       ok: false,
-      result: { ok: false, code: "disabled", error: "El envío está desactivado para este flujo." },
+      result: { ok: false, code: "disabled", error: "El envío anterior está desactivado. Revisa la conexión de WhatsApp de este hilo. No se envió el mensaje." },
     };
   }
   return { ok: true, webhook: { url: webhook.url, secret: webhook.secret } };

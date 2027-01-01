@@ -1,3 +1,4 @@
+import { cloudHost } from '../../n8n/cloudHost.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { query, firstRowOrThrow } from '../client.js';
 import {
@@ -103,11 +104,17 @@ export async function updateTokenCapabilities(
  * The caller hashes the raw token via hashHandoffToken().
  */
 export async function findActiveByHash(tokenHash: string): Promise<HandoffTokenRow | null> {
-  const r = await query<HandoffTokenRow>(
-    `SELECT * FROM handoff_tokens WHERE token_hash = $1 AND revoked_at IS NULL`,
+  // A retired Cloud instance cannot write via MAI's old machine API.
+  // Keep the token record unchanged and never include the URL in the result.
+  const r = await query<HandoffTokenRow & { inactive_url: string | null }>(
+    `SELECT h.*, CASE WHEN NOT n.is_active THEN n.n8n_base_url END AS inactive_url
+       FROM handoff_tokens h JOIN n8n_connections n ON n.tenant_id=h.tenant_id AND n.id=h.n8n_connection_id
+      WHERE h.token_hash=$1 AND h.revoked_at IS NULL`,
     [tokenHash],
   );
-  return r.rows[0] ?? null;
+  if (!r.rows[0]) return null;
+  const { inactive_url, ...token } = r.rows[0];
+  return inactive_url && cloudHost(inactive_url) ? null : token;
 }
 
 /** Revoke a token (tenant-scoped). Returns true iff an active token was revoked. */
