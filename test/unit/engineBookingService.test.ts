@@ -120,3 +120,56 @@ test('a move is separate from a new appointment', () => {
   assert.deepEqual(choose('¿Puedo mover mi cita?'), { kind: 'move' });
   assert.deepEqual(serviceChoice({ current: 'Corte', history: [], reminderChange: true }, names), { kind: 'move' });
 });
+
+const proposal = 'Tenemos Corte clásico por $35.000. Dura 45 minutos. ¿Te reviso horarios para el Corte clásico mañana?';
+const invitation = 'Listo, cancelé tu cita del lunes a las 10 con Alex. ¿Te gustaría reagendar tu Corte clásico para otro momento?';
+const offered = (current: string, history: ServiceRequest['history'] = [bot(proposal)], list = catalog) =>
+  serviceChoice({ history, current, reminderChange: false }, list.map(s => s.name), list);
+
+test('a short yes selects one verified offer, including the day or time in the reply', () => {
+  assert.ok(!offersServices(proposal, catalog));
+  for (const yes of ['Sí, dale', 'Sí porfa', 'Siii', 'Sí, para el sábado', 'De una', '👍', 'Sí\nmañana a las 3 p. m.']) {
+    assert.deepEqual(offered(yes), { ...chosen(0), offer: 'availability', justAccepted: true }, yes);
+  }
+  assert.deepEqual(offered('Sí', [bot(proposal.replaceAll('Corte clásico', 'Corte'))],
+    [{ ...catalog[0], name: 'Corte' }, catalog[2]]), { kind: 'chosen', name: 'Corte', offer: 'availability', justAccepted: true });
+});
+
+test('no implicit choice from a menu, other question, different site, stale price or duration', () => {
+  for (const text of [serviceMenu(catalog), '¿Corte clásico?', proposal.replace('45', '60'),
+    proposal.replace('35.000', '36.000'), proposal.replace('Corte clásico por', 'Corte clásico o Arreglo de barba por'),
+    proposal.replace('Corte clásico por', 'Corte clásico o barba por'), proposal.replace('reviso horarios', 'cuento más'),
+    proposal + ' ¿Tienes otra cita?', proposal.replace('por $35.000', ''), proposal.replace('45 minutos', 'poco')]) {
+    assert.deepEqual(offered('Sí', [bot(text)]), missing, text);
+  }
+  assert.deepEqual(offered('Sí', [bot(proposal)], catalog.slice(1)), missing);
+  assert.deepEqual(offered('Sí', [bot(invitation)], catalog.slice(1)), missing);
+  assert.deepEqual(offered('Sí', [bot(proposal)], [...catalog, catalog[0]]), missing);
+});
+
+test('only the immediate response accepts an offer and the customer may change their mind', () => {
+  for (const message of ['No, gracias', 'Sí pero no', '¿Sí?', 'Sí, cancela', 'Sí\nNo', 'Gracias', 'Sí, ¿cuánto cuesta?']) {
+    assert.deepEqual(offered(message), missing, message);
+  }
+  assert.deepEqual(offered('Mejor barba'), chosen(1));
+  assert.deepEqual(offered('Sí', [bot(proposal), bot('¿Eres cliente?')]), missing);
+  assert.deepEqual(offered('Sí', [bot(proposal), user('No')]), missing);
+  const history = [bot(proposal), user('Dale'), bot('¿Qué día?')];
+  assert.deepEqual(offered('Mañana', history), { ...chosen(0), offer: 'availability', justAccepted: false });
+  assert.deepEqual(offered('Arreglo de barba', history), chosen(1));
+  assert.deepEqual(offered('Otra cita', history), missing);
+  assert.deepEqual(offered('Sí', [...history, bot('Tu cita quedó agendada')]), missing);
+  assert.deepEqual(offered('Sí', [...history, { sender: 'human_agent', text: '¿Sigo?' }]), missing);
+});
+
+test('the invitation starts a new booking only after acceptance, without reviving earlier choices', () => {
+  const history = [user('Arreglo de barba'), bot(invitation)];
+  assert.deepEqual(offered('No gracias', history), missing);
+  for (const yes of ['Sí', 'Sí, quiero reagendar', 'Reagendemos', 'Sí, para el lunes']) {
+    assert.deepEqual(offered(yes, history), { ...chosen(0), offer: 'rebook', justAccepted: true });
+  }
+  assert.deepEqual(offered('El viernes', [...history, user('Sí'), bot('¿Para qué día quieres reservar Corte clásico?')]),
+    { ...chosen(0), offer: 'rebook', justAccepted: false });
+  assert.deepEqual(offered('Sí', [bot('¿Te gustaría reagendar tu Corte clásico para otro momento?')]), missing);
+  assert.deepEqual(serviceChoice({ current: 'Sí', history, reminderChange: true }, names, catalog), { kind: 'move' });
+});

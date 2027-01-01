@@ -503,6 +503,7 @@ test('shadow: a policy question cannot cancel, a confirmed appointment disappear
   const result = JSON.parse(write.payload!.output);
   assert.equal(result.appointment.id, id);
   assert.equal(result.appointment.status, 'cancelled');
+  assert.match(steps.find(s => s.name === 'draft')?.payload?.text, /¿Te gustaría reagendar tu Haircut para otro momento\?$/);
   // The direct path ends after the write. Check the preview list independently.
   const agenda = new ShadowAgenda({ tenantId: c.s.tenantId, clientId: c.s.clientId, workflowRef: WF }, () => new Date());
   const listed = { ok: true as const, body: JSON.parse(read.payload!.output) };
