@@ -96,7 +96,7 @@ Cada paso empieza solo cuando el anterior terminó bien. Los pasos 2 a 5 siguen 
 2. **Publicado en sombra** mediante la #277 con las diez migraciones previstas. Ver el Registro del 2026-12-30.
 3. **Conexión de producción verificada.** La entrada general ya apunta a MAI. Se conserva el desvío del número y los hilos históricos.
 4. **Gallery atiende con MAI.** El cambio de atención ya se realizó. Los recordatorios salen directamente por la conexión de WhatsApp según la #302.
-5. **Retiro operativo de n8n** (procedimiento 5). Renovación cancelada por decisión del operador. La #304 se ensayó en staging y se publicó con la #306. Falta autorizar y ejecutar el retiro en MAI y comprobar la continuidad en producción. Vigilar la entrada cuando termine el servicio anterior.
+5. **Retiro operativo de n8n** (procedimiento 5). Renovación cancelada por decisión del operador. La conexión se retiró desde MAI el 2027-01-01 tras publicar la #306. El historial se conserva. Falta validar la atención por WhatsApp y el primer recordatorio natural con sus botones. Vigilar la entrada cuando termine el servicio anterior.
 6. **Abrir «Conectar WhatsApp» a barberías nuevas**, solo con las condiciones de abajo.
 7. **Personalización del agente:** la pantalla de configuración del asistente para el dueño.
 
@@ -449,6 +449,11 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
 - 2027-01-01. **Publicación de la limpieza de n8n Cloud.** La #306 publicó las #303, #304 y #305 en producción en `a4ec4ca`, con autorización del operador y sin nuevas migraciones. Los archivos publicados coincidieron con staging. La web, el Worker y el motor quedaron en la misma versión. La comprobación de migraciones terminó, la web y el motor respondieron 200 y no hubo fallos de servidor durante la revisión.
   - Los cinco controles del dueño del hilo no mostraron diferencias. Coincidieron las 24 comparaciones del tablero y, con fecha fija, los totales de citas, ventas por cantidad de visitas, tiempos de ocupación y ejecuciones. El vigía confirmó la suscripción activa, los campos y la entrada directa. La alerta del cambio previo de entrada seguía abierta.
   - Publicar no retiró la conexión. No hubo mensajes entrantes de WhatsApp durante esta comprobación. Quedan el inventario final de dependencias externas con el operador, la autorización del retiro, la verificación por WhatsApp, el primer recordatorio natural con sus botones y la vigilancia del fin del servicio anterior.
+
+- 2027-01-01. **Retiro operativo de n8n Cloud en producción.** El operador confirmó que ningún negocio dependía de la instancia y autorizó el retiro desde MAI. La conexión quedó inactiva, sus cuatro destinos pausados y la salida antigua del Inbox deshabilitada. No se modificaron Meta, los flujos de n8n ni las credenciales.
+  - Coincidieron los conteos por negocio de conversaciones, mensajes, citas y ejecuciones anteriores al corte. Los cinco controles de asignación de hilos dieron cero diferencias, las 24 comparaciones del tablero coincidieron y los reportes conservaron los mismos totales para el periodo revisado.
+  - Pasados más de diez minutos, la última sincronización seguía siendo anterior al retiro. Sin entregas nuevas a los destinos retirados ni trabajos pendientes para ellos. Web, motor y vigía sanos, suscripción de entrada activa y campos intactos. La alerta del cambio anterior de entrada seguía abierta. El hilo histórico conserva la ruta directa y el recordatorio sigue habilitado en MAI.
+  - Durante esa revisión aún no hubo tráfico entrante para comprobar la atención real. Faltan el ensayo por WhatsApp desde un hilo anterior, la toma y devolución al asistente, la comprobación de agenda y el primer recordatorio natural con sus botones. Volver a revisar la suscripción al terminar el servicio anterior.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
