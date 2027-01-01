@@ -96,7 +96,7 @@ Cada paso empieza solo cuando el anterior terminó bien. Los pasos 2 a 5 siguen 
 2. **Publicado en sombra** mediante la #277 con las diez migraciones previstas. Ver el Registro del 2026-12-30.
 3. **Conexión de producción verificada.** La entrada general ya apunta a MAI. Se conserva el desvío del número y los hilos históricos.
 4. **Gallery atiende con MAI.** El cambio de atención ya se realizó. Los recordatorios salen directamente por la conexión de WhatsApp según la #302.
-5. **Retiro operativo de n8n** (procedimiento 5). Renovación cancelada por decisión del operador. Falta validar en staging, publicar la limpieza, ejecutar el retiro en MAI y comprobar la continuidad en producción. Vigilar la entrada cuando termine el servicio anterior.
+5. **Retiro operativo de n8n** (procedimiento 5). Renovación cancelada por decisión del operador. Ensayo de la #304 completado en staging. Falta publicar la limpieza, autorizar y ejecutar el retiro en MAI y comprobar la continuidad en producción. Vigilar la entrada cuando termine el servicio anterior.
 6. **Abrir «Conectar WhatsApp» a barberías nuevas**, solo con las condiciones de abajo.
 7. **Personalización del agente:** la pantalla de configuración del asistente para el dueño.
 
@@ -439,6 +439,12 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - En staging se comprobó la migración y pasaron seis ensayos con una base temporal, citas ficticias y transportes simulados. Envío sin URL, destino previo pausado, falta de conexión, reintento tras fallo pasajero, resultado incierto sin reenvío y pausa en la ruta anterior. Dos procesos en paralelo, cero llamadas externas y una sola entrega por cita elegible. Se retiró la base temporal.
   - La #302 se publicó en `1873993` con autorización del operador. Los tres servicios quedaron en la misma versión, con la migración aplicada, web y motor sanos, cinco lectores sin diferencias y 24 comparaciones idénticas. Se verificó que la regla activa usa la cola de MAI y conserva el destino anterior para la vuelta. La primera comprobación no encontró entregas nuevas ni alertas de recordatorios. Falta observar un envío natural en esta versión.
   - No se modificó Meta ni n8n. El cierre de n8n sigue siendo una operación separada del procedimiento 5. Mantener la suscripción de entrada y comprobar que el cierre no la elimine antes de cancelar.
+
+- 2027-01-01. **Ensayo del retiro de n8n Cloud en staging.** La #304 quedó en `d77bbc9` con los tres servicios en la misma versión y sin migraciones nuevas. Publicar el código y retirar una conexión son dos operaciones separadas.
+  - En bases temporales de staging, el retiro se bloqueó por falta de enlace del hilo, cuenta ajena, modo anterior o entregas pendientes o en curso. Dos solicitudes simultáneas pausaron una sola vez los cuatro destinos ficticios y la salida antigua del Inbox. Se conservaron los identificadores de conversaciones, mensajes, citas, contactos, flujos y ejecuciones, y se comprobó el dueño del hilo.
+  - Con el modelo y los envíos simulados se comprobó la entrada al mismo hilo, la ruta directa de respuesta, la pausa y la vuelta del asistente, la reserva, el cambio y la cancelación. Funcionaron los botones de confirmar y reprogramar. Repetir la confirmación no duplicó la respuesta. Pasaron los seis escenarios de recordatorios sin llamadas a n8n.
+  - A los 612 segundos, el monitor con la regla de producción en la base temporal devolvió 200 para la conexión retirada y 503 para el control activo atrasado. Se eliminaron las bases de prueba. No se modificó ninguna conexión real.
+  - Pendientes de autorización por separado la publicación y el retiro del procedimiento 5. Verificar el chat real y el primer recordatorio natural con sus botones, y vigilar la suscripción de entrada cuando termine el periodo pagado.
 
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
