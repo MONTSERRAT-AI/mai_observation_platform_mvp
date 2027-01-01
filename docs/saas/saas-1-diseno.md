@@ -821,6 +821,9 @@ Lo que se agrega:
 
 ### 10.2 Recordatorios
 
+- **Cola por negocio.** Con MAI, una regla de WhatsApp programada puede crearse sin URL. La pausa del destino anterior no la detiene. Para detenerla se desactiva la regla. Cada entrega pendiente conserva su clave, intentos y plazo.
+- **Transición y vuelta.** Las reglas previas conservan el destino externo para n8n, sombra o la única línea con envío comprobado que sigue esperando su primera entrada verificada. Las reglas sin destino externo solo operan con MAI. Una conexión ausente o ambigua en MAI genera alerta sin probar otra ruta.
+
 - **Por dónde salen.** El trigger programado de Gallery (60 minutos antes, plantilla `recordatorio_cita_final`) deja de enviar a n8n y pasa a un **destino interno: «Enviar por la conexión de WhatsApp del cliente»**. El motor de salidas, su programación y su deduplicación por entrega siguen igual.
 - **El formato de la hora pasa a MAI.** Una función de MAI convierte las horas de los parámetros al mismo texto que produce hoy n8n («3:30 p.m.»). Usa la zona horaria de la sede, no un desfase fijo de −5 horas. Una prueba compara el resultado con la función de n8n en todas las horas del día.
 - **Deduplicación.** Cada entrega se marca «enviando» antes de llamar a Meta, y lleva su id como dato de correlación. Una entrega nunca se envía dos veces.

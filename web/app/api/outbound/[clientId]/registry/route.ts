@@ -3,6 +3,7 @@ import { ANCHORS, MAX_OFFSET_MINUTES, MIN_OFFSET_MINUTES } from "@worker/outboun
 import { QUICK_REPLY_MAX, QUICK_REPLY_PAYLOAD_MAX, QUICK_REPLY_TOKENS, WHATSAPP_LANGUAGES } from "@worker/outbound/whatsapp.js";
 import { MAX_DESTINATIONS_PER_CLIENT, MAX_TRIGGERS_PER_CLIENT } from "@worker/outbound/constants.js";
 import { BUTTON_ACTIONS } from "@worker/outbound/buttonActions.js";
+import { usesDirectReminders } from "@worker/outbound/service.js";
 import { json, withOutboundAccess } from "@/lib/outboundApi";
 
 /**
@@ -22,8 +23,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ clientId: string }> }): Promise<Response> {
   const { clientId } = await params;
-  return withOutboundAccess(req, clientId, { mutation: false }, async () =>
+  return withOutboundAccess(req, clientId, { mutation: false }, async (ctx) =>
     json({
+      ...((await usesDirectReminders(ctx)) ? { directReminders: true } : {}),
       api_version: OUTBOUND_API_VERSION,
       events: OUTBOUND_EVENTS.map((e) => ({
         type: e.type,

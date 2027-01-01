@@ -1,3 +1,4 @@
+import { INTERNAL_REMINDER } from './reminderRoute.js';
 import { query, withTransaction } from '../db/client.js';
 import { decrypt } from '../crypto.js';
 import { logger } from '../logger.js';
@@ -82,7 +83,7 @@ export interface ClaimedDelivery {
   id: string;
   tenant_id: string;
   client_id: string;
-  destination_id: string;
+  destination_id: string | null;
   trigger_id: string | null;
   is_test: boolean;
   attempt_count: number;
@@ -164,6 +165,24 @@ async function expireOverdue(tenantScope: string | undefined): Promise<number> {
   return r.rowCount ?? 0;
 }
 
+// Reuse the same occurrence across a deploy, retry or explicit switch back.
+// Only pending scheduled WhatsApp deliveries can move between queues. Never
+// move a sending/uncertain delivery or reset its attempts, deadline or backoff.
+async function routePendingReminders(tenantId?: string): Promise<void> {
+  await query(
+    `UPDATE outbound_deliveries d
+        SET destination_id = CASE WHEN ${INTERNAL_REMINDER} THEN NULL ELSE t.destination_id END, updated_at=now()
+       FROM outbound_triggers t
+      WHERE d.tenant_id=t.tenant_id AND d.client_id=t.client_id AND d.trigger_id=t.id
+        AND d.status='pending' AND NOT d.is_test AND d.occurrence_key IS NOT NULL
+        AND t.enabled AND t.deleted_at IS NULL AND t.kind='scheduled' AND t.whatsapp_template IS NOT NULL
+        AND ($1::uuid IS NULL OR d.tenant_id=$1)
+        AND CASE WHEN ${INTERNAL_REMINDER} THEN d.destination_id IS NOT NULL
+                 ELSE d.destination_id IS NULL AND t.destination_id IS NOT NULL END`,
+    [tenantId ?? null],
+  );
+}
+
 async function cancelOrphans(tenantScope: string | undefined): Promise<number> {
   const params: unknown[] = [];
   const scope = tenantScope ? (params.push(tenantScope), 'AND d.tenant_id = $1') : '';
@@ -186,18 +205,22 @@ async function cancelOrphans(tenantScope: string | undefined): Promise<number> {
 
 // ── 4: claim ──────────────────────────────────────────────────────────────────
 
-async function claimForDestination(dest: { destination_id: string; tenant_id: string; client_id: string }): Promise<ClaimedDelivery[]> {
+async function claimForDestination(dest: { destination_id: string | null; tenant_id: string; client_id: string }): Promise<ClaimedDelivery[]> {
   return withTransaction(async (c) => {
-    const lock = await c.query(
-      `SELECT id FROM outbound_destinations
-        WHERE id = $1 AND tenant_id = $2 AND client_id = $3 AND status = 'active' AND deleted_at IS NULL
-        FOR UPDATE SKIP LOCKED`,
-      [dest.destination_id, dest.tenant_id, dest.client_id],
-    );
-    if (lock.rowCount === 0) return []; // paused, deleted, or another instance is claiming for it now
+    // A direct queue belongs to exactly one business. Serialize claimers on
+    // that business, never on the old webhook or a global NULL destination.
+    const lock = dest.destination_id === null
+      ? await c.query(`SELECT id FROM clients WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE SKIP LOCKED`,
+        [dest.tenant_id, dest.client_id])
+      : await c.query(`SELECT id FROM outbound_destinations
+          WHERE id=$1 AND tenant_id=$2 AND client_id=$3 AND status='active' AND deleted_at IS NULL
+          FOR UPDATE SKIP LOCKED`, [dest.destination_id, dest.tenant_id, dest.client_id]);
+    if (!lock.rowCount) return [];
     const busy = await c.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM outbound_deliveries WHERE destination_id = $1 AND status = 'sending' AND is_test = false`,
-      [dest.destination_id],
+      `SELECT count(*)::int AS n FROM outbound_deliveries
+        WHERE destination_id IS NOT DISTINCT FROM $1::uuid AND tenant_id=$2 AND client_id=$3
+          AND status='sending' AND NOT is_test`,
+      [dest.destination_id, dest.tenant_id, dest.client_id],
     );
     const slots = MAX_IN_FLIGHT_PER_DESTINATION - (busy.rows[0]?.n ?? 0);
     if (slots <= 0) return [];
@@ -207,7 +230,7 @@ async function claimForDestination(dest: { destination_id: string; tenant_id: st
         WHERE id IN (
           SELECT d.id FROM outbound_deliveries d
             JOIN outbound_triggers t ON t.id = d.trigger_id AND t.tenant_id = d.tenant_id AND t.client_id = d.client_id
-           WHERE d.destination_id = $1 AND d.tenant_id = $2 AND d.client_id = $3
+           WHERE d.destination_id IS NOT DISTINCT FROM $1::uuid AND d.tenant_id = $2 AND d.client_id = $3
              AND d.status = 'pending' AND d.next_attempt_at <= now()
              AND COALESCE(d.deadline_at, d.created_at + ($5::bigint * interval '1 millisecond')) > now()
              AND t.enabled AND t.deleted_at IS NULL
@@ -242,22 +265,8 @@ export interface AttemptReport {
  *  and record the result. Never throws for a receiver problem; it records it. */
 export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Promise<AttemptReport> {
   const startedAt = deps.now();
-  const dest = await query<{ url: string; deleted_at: Date | null }>(
-    `SELECT url, deleted_at FROM outbound_destinations WHERE id = $1 AND tenant_id = $2 AND client_id = $3`,
-    [d.destination_id, d.tenant_id, d.client_id],
-  );
-  const row = dest.rows[0];
   let outcome: AttemptOutcome;
   let latencyMs: number | null = null;
-
-  if (!row || row.deleted_at) {
-    await query(
-      `UPDATE outbound_deliveries SET status = 'cancelled', sending_started_at = NULL, last_error = 'El destino se eliminó.', updated_at = now()
-        WHERE id = $1 AND status = 'sending'`,
-      [d.id],
-    );
-    return { outcome: { kind: 'fail', statusCode: null, error: 'El destino se eliminó.', excerpt: null }, latencyMs: null };
-  }
 
   if (d.occurrence_key && !d.is_test) {
     const built = await buildScheduledPayload(d, deps.decorate);
@@ -281,11 +290,30 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
   if (waMessage && !d.is_test) {
     const route = await resolveReminderTransport(d.tenant_id, d.client_id);
     if (route.kind === 'meta') return deliverDirect(deps, d, route.account, waMessage);
-    if (d.transport === 'meta') {
-      // An earlier attempt went direct; this one goes through the webhook (the client is back on n8n).
-      await query(`UPDATE outbound_deliveries SET transport = NULL, updated_at = now() WHERE id = $1 AND status = 'sending'`, [d.id]);
-      d = { ...d, transport: null };
-    }
+    if (route.kind === 'blocked') return failDirect(d, deps, startedAt, route.reason);
+  }
+
+  // No webhook lookup, URL, signature or secret on a direct attempt. A
+  // switch racing the claim must never cause an unverified fallback.
+  const destinationId = d.destination_id;
+  if (!destinationId) return failDirect(d, deps, startedAt, 'Este recordatorio no tiene una ruta de WhatsApp disponible.');
+  const dest = await query<{ url: string; status: string; deleted_at: Date | null }>(
+    `SELECT url, status, deleted_at FROM outbound_destinations WHERE id = $1 AND tenant_id = $2 AND client_id = $3`,
+    [d.destination_id, d.tenant_id, d.client_id],
+  );
+  const row = dest.rows[0];
+  if (!row || row.deleted_at) {
+    const error = 'El destino se eliminó.';
+    await query(
+      `UPDATE outbound_deliveries SET status='cancelled', sending_started_at=NULL, last_error=$2, updated_at=now()
+        WHERE id=$1 AND status='sending'`, [d.id, error],
+    );
+    return { outcome: { kind: 'fail', statusCode: null, error, excerpt: null }, latencyMs: null };
+  }
+  if (d.transport === 'meta') {
+    // An earlier attempt went direct; this one goes through the webhook (the client is back on n8n).
+    await query(`UPDATE outbound_deliveries SET transport = NULL, updated_at = now() WHERE id = $1 AND status = 'sending'`, [d.id]);
+    d = { ...d, transport: null };
   }
 
   if (!d.payload) {
@@ -304,7 +332,7 @@ export async function deliverClaimed(deps: DispatchDeps, d: ClaimedDelivery): Pr
           ? { kind: 'retry', statusCode: null, error: URL_POLICY_MESSAGE.dns_failed, excerpt: null, retryAfterMs: null }
           : { kind: 'fail', statusCode: null, error: URL_POLICY_MESSAGE[resolved.error], excerpt: null };
     } else {
-      const secrets = await getDestinationSecrets(d.tenant_id, d.client_id, d.destination_id);
+      const secrets = await getDestinationSecrets(d.tenant_id, d.client_id, destinationId);
       if (!secrets) {
         outcome = { kind: 'fail', statusCode: null, error: 'El destino no tiene una clave de firma.', excerpt: null };
       } else {
@@ -350,6 +378,14 @@ function whatsappMessageOf(payload: Record<string, unknown> | null): Record<stri
   const wa = data?.whatsapp as Record<string, unknown> | undefined;
   const m = wa?.message;
   return m && typeof m === 'object' && !Array.isArray(m) ? (m as Record<string, unknown>) : null;
+}
+
+async function failDirect(d: ClaimedDelivery, deps: DispatchDeps, startedAt: Date, error: string): Promise<AttemptReport> {
+  const outcome: AttemptOutcome = { kind: 'fail', statusCode: null, error, excerpt: null };
+  if (await recordOutcome(deps, d, startedAt, outcome, null, { direct: true, unconfirmed: false })) {
+    await alertReminderFailed(d, { route: 'meta', status: 'failed', statusCode: null, error });
+  }
+  return { outcome, latencyMs: null };
 }
 
 /**
@@ -445,7 +481,7 @@ async function recordOutcome(
     if (upd.rowCount === 0) return false;
     if (d.is_test) return true;
     // saas-4A-4: a direct attempt says nothing about the webhook destination's health.
-    if (direct.direct) return true;
+    if (direct.direct || d.destination_id === null) return true;
 
     if (outcome.kind === 'success') {
       await c.query(
@@ -501,15 +537,16 @@ export async function runDispatchOnce(
   const result: DispatchResult = { recovered: 0, expired: 0, cancelled: 0, claimed: 0, succeeded: 0, retried: 0, failed: 0 };
   result.recovered = await recoverStuck(opts.tenantId);
   result.expired = await expireOverdue(opts.tenantId);
+  await routePendingReminders(opts.tenantId);
   result.cancelled = await cancelOrphans(opts.tenantId);
 
   const params: unknown[] = [DISPATCH_DESTINATIONS_PER_CYCLE];
   const scope = opts.tenantId ? (params.push(opts.tenantId), 'AND d.tenant_id = $2') : '';
-  const due = await query<{ destination_id: string; tenant_id: string; client_id: string }>(
+  const due = await query<{ destination_id: string | null; tenant_id: string; client_id: string }>(
     `SELECT d.destination_id, d.tenant_id, d.client_id
        FROM outbound_deliveries d
-       JOIN outbound_destinations ds ON ds.id = d.destination_id AND ds.tenant_id = d.tenant_id AND ds.client_id = d.client_id
-      WHERE d.status = 'pending' AND d.next_attempt_at <= now() AND ds.status = 'active' AND ds.deleted_at IS NULL ${scope}
+       LEFT JOIN outbound_destinations ds ON ds.id = d.destination_id AND ds.tenant_id = d.tenant_id AND ds.client_id = d.client_id
+      WHERE d.status = 'pending' AND d.next_attempt_at <= now() AND (d.destination_id IS NULL OR (ds.status='active' AND ds.deleted_at IS NULL)) ${scope}
       GROUP BY d.destination_id, d.tenant_id, d.client_id
       ORDER BY min(d.next_attempt_at)
       LIMIT $1`,

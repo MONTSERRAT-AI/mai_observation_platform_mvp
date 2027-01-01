@@ -297,6 +297,7 @@ export function initialState(
 // ── step order ────────────────────────────────────────────────────────────────
 
 /** WhatsApp templates exist for appointment triggers only (event or scheduled). */
+export const DIRECT_REMINDER = "mai-whatsapp";
 export const offersWhatsapp = (eventType: string | null | undefined) => !!eventType && eventType.startsWith("appointment.");
 
 /** The steps this trigger shows, in display order. */
@@ -673,8 +674,8 @@ export function stepperReducer(s: StepperState, a: StepperAction): StepperState 
               }
             : null,
         filters: asFilters(t.filters),
-        destinationId: t.destination_id,
-        destinationName: a.destinationName ?? null,
+        destinationId: t.destination_id ?? DIRECT_REMINDER,
+        destinationName: t.destination_id == null ? "WhatsApp de MAI" : a.destinationName ?? null,
         fields: [...t.fields],
         whatsapp: t.whatsapp_template ? waFromTemplate(t.whatsapp_template) : null,
         templateKey: t.template_key ?? null,
@@ -704,10 +705,12 @@ export function canAdvance(step: StepId, s: StepperState): Check {
     case 2:
       return { ok: true };
     case 3:
+      if (s.destinationId === DIRECT_REMINDER && (s.kind !== "scheduled" || !offersWhatsapp(s.eventType))) return { ok: false, reason: REASON.destination };
       return s.destinationId ? { ok: true } : { ok: false, reason: REASON.destination };
     case 4:
       return s.fields.length > 0 ? { ok: true } : { ok: false, reason: REASON.fields };
     case 6:
+      if (s.destinationId === DIRECT_REMINDER && !s.whatsapp) return { ok: false, reason: "Elige una plantilla de WhatsApp para el envío directo." };
       return !s.whatsapp || !offersWhatsapp(s.eventType) ? { ok: true } : checkWhatsapp(s.whatsapp);
     case 5: {
       const n = s.name.trim().length;
@@ -762,7 +765,7 @@ export function testStale(s: StepperState): boolean {
 export function toCreateInput(s: StepperState): TriggerInput {
   const common = {
     name: s.name.trim(),
-    destination_id: s.destinationId ?? "",
+    destination_id: s.destinationId === DIRECT_REMINDER ? null : s.destinationId ?? "",
     fields: [...s.fields],
     filters: cleanFilters(s.filters),
     enabled: true,
@@ -784,7 +787,7 @@ export function toCreateInput(s: StepperState): TriggerInput {
  *  hooks-3: scheduled → `schedule`; appointment triggers → `whatsapp_template` (null removes it). */
 export function toUpdateInput(s: StepperState): {
   name: string;
-  destination_id: string;
+  destination_id: string | null;
   fields: string[];
   filters: TriggerFilters;
   schedule?: Schedule;
@@ -792,7 +795,7 @@ export function toUpdateInput(s: StepperState): {
 } {
   const out: ReturnType<typeof toUpdateInput> = {
     name: s.name.trim(),
-    destination_id: s.destinationId ?? "",
+    destination_id: s.destinationId === DIRECT_REMINDER ? null : s.destinationId ?? "",
     fields: [...s.fields],
     filters: cleanFilters(s.filters),
   };

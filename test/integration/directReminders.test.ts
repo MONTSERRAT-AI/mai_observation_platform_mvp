@@ -5,14 +5,14 @@ import { query } from '../../src/db/client.js';
 import { encrypt } from '../../src/crypto.js';
 import { setClientModuleEnabled } from '../../src/db/repositories/clientModules.js';
 import { listDeliveries } from '../../src/db/repositories/outbound.js';
-import { deliveryView } from '../../src/outbound/service.js';
+import { deliveryView, sendTest, createTrigger, updateTrigger, setTriggerEnabled } from '../../src/outbound/service.js';
 import { defaultDispatchDeps, runDispatchOnce, type DispatchDeps } from '../../src/outbound/dispatch.js';
 import { runSchedulerOnce } from '../../src/outbound/scheduler.js';
 import { STUCK_SENDING_MS } from '../../src/outbound/constants.js';
 import { STAGING_BLOCKED_MESSAGE } from '../../src/egress.js';
 import type { Schedule } from '../../src/outbound/schedule.js';
 import type { TransportRequest, TransportResult } from '../../src/outbound/transport.js';
-import { cleanupTenant, closeDb, seedScenario, seedWorkflow, type Scenario } from './fixtures.js';
+import { cleanupTenant, closeDb, seedMember, seedScenario, seedWorkflow, type Scenario } from './fixtures.js';
 
 /**
  * saas-4A-4 — REMINDERS SENT BY MAI STRAIGHT TO META for a client on «mai» with a WhatsApp connection
@@ -20,7 +20,7 @@ import { cleanupTenant, closeDb, seedScenario, seedWorkflow, type Scenario } fro
  * path (4A-1 contracts, test/integration/n8nSendContracts.test.ts, stay green), with n8n's readable
  * time («3:30 p.m.») applied by MAI. Every value is synthetic; Meta and the webhook are fakes.
  *
- *   route      «mai» + connection → Meta; n8n / sombra / «mai» without a connection → the webhook
+ *   route      «mai» + connection → Meta; n8n / shadow / transition → webhook, MAI without a connection → alert
  *   answers    sent; 5xx / 429 / 130429·131000·131016·131048 → retry; a refusal → failed;
  *              no answer / no message id → «Sin confirmar» (never retried)
  *   crash      a direct attempt interrupted mid-send is NEVER resent (unconfirmed), unlike n8n's
@@ -219,10 +219,9 @@ test('«mai» + connection: ONE direct Graph POST with n8n\'s message and readab
   assert.equal((await alerts(c.s.clientId)).length, 0);
 });
 
-test('the switch decides: n8n, sombra, no switch row, «mai» without a connection, or a Worker without the Meta configuration → the webhook as today', async () => {
-  for (const o of [{ mode: 'n8n' as const }, { mode: 'shadow' as const }, { mode: null }, { mode: 'mai' as const, connection: false }, { mode: 'mai' as const, noMetaConfig: true }]) {
+test('n8n, shadow and missing switch still use the webhook', async () => {
+  for (const o of [{ mode: 'n8n' as const }, { mode: 'shadow' as const }, { mode: null }]) {
     const c = await fixture(o);
-    if ('noMetaConfig' in o) setEnv({ META_APP_SECRET: undefined });
     await customer(c, { phone: '+573001234568', channelUserId: '573001234568' }, mins(46));
     await runSchedulerOnce({ tenantId: c.s.tenantId });
     const f = fakes(() => SENT('wamid.NO'));
@@ -396,4 +395,102 @@ test('pending shared entry: a reminder uses the existing destination exactly onc
   assert.equal(f.metaCalls.length, 0);
   assert.equal(f.webhookCalls.length, 1);
   assert.equal((await deliveries(c.trigger))[0].status, 'succeeded');
+});
+
+test('an active MAI reminder ignores a paused webhook, even with two schedulers and workers', async () => {
+  const c = await fixture();
+  await query("UPDATE outbound_destinations SET status='paused' WHERE id=$1", [c.dst]);
+  await customer(c, { phone: '+573000001190', channelUserId: '573000001190' }, mins(45));
+  const scope = { tenantId: c.s.tenantId };
+  await Promise.all([runSchedulerOnce(scope), runSchedulerOnce(scope)]);
+  const f = fakes(() => SENT('wamid.only-once'));
+  await Promise.all([runDispatchOnce(f.deps, scope), runDispatchOnce(f.deps, scope)]);
+  assert.equal(f.metaCalls.length, 1);
+  assert.equal(f.webhookCalls.length, 0);
+  assert.deepEqual((await deliveries(c.trigger)).map(d => [d.status, d.transport]), [['succeeded', 'meta']]);
+  const dest = await query('SELECT status, consecutive_failures FROM outbound_destinations WHERE id=$1', [c.dst]);
+  assert.deepEqual(dest.rows, [{ status: 'paused', consecutive_failures: 0 }]);
+});
+
+test('pausing the old destination after scheduling cannot strand a direct reminder', async () => {
+  const c = await fixture();
+  const scope = { tenantId: c.s.tenantId };
+  await customer(c, { phone: '+573000001191', channelUserId: '573000001191' }, mins(44));
+  await runSchedulerOnce(scope);
+  const [before] = await deliveries(c.trigger);
+  await query("UPDATE outbound_destinations SET status='auto_paused' WHERE id=$1", [c.dst]);
+  const f = fakes(() => SENT('wamid.after-pause'));
+  await runDispatchOnce(f.deps, scope);
+  assert.equal(f.metaCalls.length, 1);
+  assert.equal(f.webhookCalls.length, 0);
+  assert.deepEqual((await deliveries(c.trigger)).map(d => [d.id, d.status]), [[before.id, 'succeeded']]);
+});
+
+test('a paused webhook stays paused for a business on the legacy route', async () => {
+  const c = await fixture({ mode: 'n8n' });
+  await query("UPDATE outbound_destinations SET status='paused' WHERE id=$1", [c.dst]);
+  await customer(c, { phone: '+573000001192', channelUserId: '573000001192' }, mins(42));
+  await runSchedulerOnce({ tenantId: c.s.tenantId });
+  const f = fakes(() => SENT('wamid.unexpected'));
+  await runDispatchOnce(f.deps, { tenantId: c.s.tenantId });
+  assert.equal(f.metaCalls.length + f.webhookCalls.length, 0);
+  assert.deepEqual(await deliveries(c.trigger), []);
+});
+
+test('MAI without a connection or Worker configuration alerts and never calls the webhook', async () => {
+  for (const connection of [false, true]) {
+    const c = await fixture({ connection });
+    if (connection) setEnv({ META_APP_SECRET: undefined });
+    await customer(c, { phone: '+573001234568', channelUserId: '573001234568' }, mins(46));
+    await runSchedulerOnce({ tenantId: c.s.tenantId });
+    const f = fakes(() => SENT('wamid.NO'));
+    await runDispatchOnce(f.deps, { tenantId: c.s.tenantId });
+    assert.equal(f.metaCalls.length, 0);
+    assert.equal(f.webhookCalls.length, 0);
+    assert.equal((await deliveries(c.trigger))[0].status, 'failed');
+    assert.equal((await alerts(c.s.clientId)).length, 1);
+  }
+});
+
+test('no URL anywhere, and pending legacy deliveries survive a paused destination at cutover', async () => {
+  for (const legacy of [false, true]) {
+    const c = await fixture();
+    if (!legacy) {
+      await query('UPDATE outbound_triggers SET destination_id=NULL WHERE id=$1', [c.trigger]);
+      await query('DELETE FROM outbound_destinations WHERE id=$1', [c.dst]);
+      await assert.rejects(query('UPDATE outbound_triggers SET whatsapp_template=NULL WHERE id=$1', [c.trigger]), { code: '23514' });
+    }
+    await customer(c, { phone: '+573001234568', channelUserId: '573001234568' }, mins(46));
+    await runSchedulerOnce({ tenantId: c.s.tenantId });
+    const [d] = await deliveries(c.trigger);
+    if (legacy) {
+      await query('UPDATE outbound_deliveries SET destination_id=$2 WHERE id=$1', [d.id, c.dst]);
+      await query("UPDATE outbound_destinations SET status='paused' WHERE id=$1", [c.dst]);
+    }
+    const f = fakes(() => SENT('wamid.' + d.id));
+    await runDispatchOnce(f.deps, { tenantId: c.s.tenantId });
+    assert.equal(f.metaCalls.length, 1);
+    assert.equal(f.webhookCalls.length, 0);
+    assert.deepEqual((await query('SELECT id, destination_id, status FROM outbound_deliveries WHERE trigger_id=$1', [c.trigger])).rows,
+      [{ id: d.id, destination_id: null, status: 'succeeded' }]);
+  }
+});
+
+test('a native reminder can be created, edited and enabled without a destination, only with MAI and a template', async () => {
+  const c = await fixture();
+  const ctx = { tenantId: c.s.tenantId, clientId: c.s.clientId, actorUserId: await seedMember(c.s.tenantId, { role: 'owner' }) };
+  const input = { name: 'Prueba directa', kind: 'scheduled', schedule: REMINDER, fields: FIELDS, whatsapp_template: { name: 'aviso', language: 'es_CO', body_text: 'Te recordamos tu cita.', body_params: [], quick_reply_payloads: [] }, destination_id: null };
+  const blocked = await sendTest(ctx, c.dst, { trigger_id: c.trigger });
+  assert.ok(!blocked.ok && blocked.status === 409);
+  const created = await createTrigger(ctx, input);
+  assert.ok(created.ok, created.ok ? undefined : JSON.stringify(created));
+  assert.equal(created.value.destination_id, null);
+  const id = created.value.id;
+  assert.ok((await updateTrigger(ctx, id, { name: 'Aviso directo' })).ok);
+  assert.ok((await setTriggerEnabled(ctx, id, false)).ok);
+  assert.ok((await setTriggerEnabled(ctx, id, true)).ok);
+  assert.equal((await updateTrigger(ctx, id, { whatsapp_template: null })).ok, false);
+  assert.equal((await createTrigger(ctx, { ...input, whatsapp_template: null })).ok, false);
+  await query("UPDATE client_assistant_settings SET mode='n8n' WHERE client_id=$1", [ctx.clientId]);
+  assert.equal((await createTrigger(ctx, { ...input, name: 'Sin conexión' })).ok, false);
 });

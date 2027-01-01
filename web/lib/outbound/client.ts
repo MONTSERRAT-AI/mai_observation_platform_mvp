@@ -88,7 +88,7 @@ export interface TriggerInput {
   event_type?: string;
   kind?: "event" | "scheduled";
   schedule?: Schedule;
-  destination_id: string;
+  destination_id: string | null;
   fields: string[];
   filters: TriggerFilters;
   enabled?: boolean;

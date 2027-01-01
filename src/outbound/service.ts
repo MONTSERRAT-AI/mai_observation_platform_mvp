@@ -1,3 +1,5 @@
+import { TRANSITION_ONLY } from './reminderRoute.js';
+import { getAssistantMode } from '../assistant/mode.js';
 import { randomUUID } from 'node:crypto';
 import { pool, query, withTransaction } from '../db/client.js';
 import { localWallClockToUtc } from '../scheduling/timezone.js';
@@ -122,7 +124,7 @@ export interface TriggerView {
   event_type: string | null;
   filters: Record<string, unknown>;
   fields: string[];
-  destination_id: string;
+  destination_id: string | null;
   template_key: string | null;
   /** hooks-3: set for kind = 'scheduled' (null for event triggers). */
   schedule: Schedule | null;
@@ -178,7 +180,7 @@ export interface DeliveryView {
   /** Name of the trigger / destination, kept after they are deleted. null for a test without a
    *  trigger (its payload says "Prueba"). */
   trigger_name: string | null;
-  destination_id: string;
+  destination_id: string | null;
   destination_name: string | null;
   status: DeliveryRow['status'];
   attempt_count: number;
@@ -208,7 +210,7 @@ export function deliveryView(r: DeliveryListRow): DeliveryView {
     trigger_id: r.trigger_id,
     trigger_name: r.trigger_name,
     destination_id: r.destination_id,
-    destination_name: r.destination_name,
+    destination_name: r.destination_id === null ? 'WhatsApp de MAI' : r.destination_name,
     status: r.status,
     attempt_count: r.attempt_count,
     next_attempt_at: r.status === 'pending' ? iso(r.next_attempt_at) : null,
@@ -368,6 +370,13 @@ async function validateFiltersForClient(ctx: OutboundCtx, eventType: string, raw
   return { ok: true, value: parsed.value.filters as Record<string, string[]> };
 }
 
+export async function usesDirectReminders(ctx: Pick<OutboundCtx, 'tenantId' | 'clientId'>, db: Pick<typeof pool, 'query'> = pool): Promise<boolean> {
+  if ((await getAssistantMode(ctx.tenantId, ctx.clientId, db)) !== 'mai') return false;
+  const r = await db.query<{ pending: boolean }>(
+    `SELECT ${TRANSITION_ONLY} AS pending FROM (SELECT $1::uuid AS tenant_id, $2::uuid AS client_id) t`, [ctx.tenantId, ctx.clientId]);
+  return !r.rows[0].pending;
+}
+
 async function liveDestinationOrFail(ctx: OutboundCtx, id: unknown, c: Parameters<typeof getDestination>[3]): Promise<ServiceResult<DestinationRow>> {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return fail(422, 'Elige un destino.');
   const d = await getDestination(ctx.tenantId, ctx.clientId, id, c);
@@ -435,8 +444,14 @@ export async function createTrigger(
     if ((await countLiveTriggers(ctx.tenantId, ctx.clientId, c)) >= MAX_TRIGGERS_PER_CLIENT) {
       return fail(409, `Puedes tener hasta ${MAX_TRIGGERS_PER_CLIENT} disparadores.`);
     }
-    const dest = await liveDestinationOrFail(ctx, input.destination_id, c);
-    if (!dest.ok) return dest;
+    let destinationId: string | null = null;
+    if (input.destination_id == null && spec.value.kind === 'scheduled' && template.value) {
+      if (!(await usesDirectReminders(ctx, c))) return fail(422, 'El envío directo requiere que MAI responda.');
+    } else {
+      const dest = await liveDestinationOrFail(ctx, input.destination_id, c);
+      if (!dest.ok) return dest;
+      destinationId = dest.value.id;
+    }
     const row = await insertTrigger(c, {
       tenantId: ctx.tenantId,
       clientId: ctx.clientId,
@@ -449,7 +464,7 @@ export async function createTrigger(
       templateKey: (input.template_key as string | null | undefined) ?? null,
       filters: filters.value,
       fields: fields.fields,
-      destinationId: dest.value.id,
+      destinationId,
       createdBy: ctx.actorUserId,
     });
     await insertOutboundAudit(c, { ...auditBase(ctx), action: 'trigger.created', targetType: 'trigger', targetId: row.id, after: trigAudit(row) });
@@ -484,7 +499,7 @@ export async function updateTrigger(
     name?: string;
     fields?: string[];
     filters?: Record<string, unknown>;
-    destinationId?: string;
+    destinationId?: string | null;
     schedule?: Record<string, unknown>;
     whatsappTemplate?: Record<string, unknown> | null;
   } = {};
@@ -520,7 +535,13 @@ export async function updateTrigger(
   return withTransaction(async (c) => {
     const before = await getTrigger(ctx.tenantId, ctx.clientId, id, c, { forUpdate: true });
     if (!before) return fail(404, NOT_FOUND);
-    if (input.destination_id !== undefined) {
+    const finalTemplate = patch.whatsappTemplate === undefined ? before.whatsapp_template : patch.whatsappTemplate;
+    if (input.destination_id === null || (input.destination_id === undefined && before.destination_id === null)) {
+      if (before.kind !== 'scheduled' || !finalTemplate || !(await usesDirectReminders(ctx, c))) {
+        return fail(422, 'Elige un destino o configura un recordatorio de WhatsApp con MAI.');
+      }
+      patch.destinationId = null;
+    } else if (input.destination_id !== undefined) {
       const d = await liveDestinationOrFail(ctx, input.destination_id, c);
       if (!d.ok) return d;
       patch.destinationId = d.value.id;
@@ -536,7 +557,10 @@ export async function setTriggerEnabled(ctx: OutboundCtx, id: string, enabled: b
   return withTransaction(async (c) => {
     const before = await getTrigger(ctx.tenantId, ctx.clientId, id, c, { forUpdate: true });
     if (!before) return fail(404, NOT_FOUND);
-    if (enabled && !(await getDestination(ctx.tenantId, ctx.clientId, before.destination_id, c))) {
+    if (enabled && before.destination_id === null && !(await usesDirectReminders(ctx, c))) {
+      return fail(409, 'Este recordatorio necesita que MAI responda.');
+    }
+    if (enabled && before.destination_id !== null && !(await getDestination(ctx.tenantId, ctx.clientId, before.destination_id, c))) {
       return fail(409, 'El destino de este disparador se eliminó. Elige otro destino primero.');
     }
     const after = await updateTriggerFields(c, ctx.tenantId, ctx.clientId, id, { enabled });
@@ -848,6 +872,9 @@ export async function sendTest(
     if (!r.ok) return r;
     resolved = { ...r.value, trigger: { ...r.value.trigger, name: 'Prueba' } };
   }
+  if (resolved.spec.kind === 'scheduled' && resolved.template != null && await usesDirectReminders(ctx)) {
+    return fail(409, 'Los recordatorios de MAI no admiten pruebas por un destino externo.');
+  }
   const { spec, fields } = resolved;
   const tz = await siteTimezone(ctx);
   const snap = fabricatedSnapshot(spec.payloadType, ctx.clientId, new Date(), tz);
@@ -942,7 +969,7 @@ export async function resendDelivery(ctx: OutboundCtx, id: string): Promise<Serv
     if (scheduled && (!src.deadline_at || new Date(src.deadline_at).getTime() <= Date.now())) return fail(409, 'Ya pasó el plazo de este aviso; no se puede reenviar.');
     const trig = await getTrigger(ctx.tenantId, ctx.clientId, src.trigger_id, c);
     if (!trig || !trig.enabled) return fail(409, 'Activa el disparador para poder reenviar.');
-    if (!(await getDestination(ctx.tenantId, ctx.clientId, src.destination_id, c))) return fail(409, 'El destino de esta entrega se eliminó.');
+    if (src.destination_id !== null && !(await getDestination(ctx.tenantId, ctx.clientId, src.destination_id, c))) return fail(409, 'El destino de esta entrega se eliminó.');
     const recent = await c.query(
       `SELECT 1 FROM outbound_deliveries WHERE resent_from_delivery_id = $1 AND created_at > now() - ($2::int * interval '1 millisecond') LIMIT 1`,
       [id, RESEND_RATE_WINDOW_MS],

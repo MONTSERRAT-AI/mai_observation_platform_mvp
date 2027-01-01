@@ -1,22 +1,19 @@
 import { query } from '../db/client.js';
 import { listSendableWhatsappAccounts, type SendableAccount } from '../db/repositories/inboxChannels.js';
+import { TRANSITION_ONLY } from './reminderRoute.js';
 import { getAssistantMode } from '../assistant/mode.js';
 import { getChannelCredentials } from '../inboxChannels/credentials.js';
 import { appSecretProof, readMetaBaseConfiguration } from '../inboxChannels/meta.js';
 import { engineRecipientAllowed, fetchForWhatsappConnection, isEgressBlockedError, STAGING_BLOCKED_MESSAGE } from '../egress.js';
 import { utcToZonedParts } from '../scheduling/timezone.js';
-import { logger } from '../logger.js';
 import { paceWhatsappSend } from '../connections/sendPace.js';
 
 /**
  * saas-4A-4 — A REMINDER SENT BY MAI STRAIGHT TO META (no n8n in between).
  *
- * THE ROUTE (resolveReminderTransport): the client's switch decides, nothing else.
- *   «mai» + exactly one WhatsApp connection that may send (or one of several carrying the workflow
- *   thread namespace) + this process has the Meta configuration → 'meta'; anything else → 'webhook',
- *   the destination's n8n webhook as today (a Worker without the Meta variables keeps reminders
- *   flowing through n8n instead of failing them).
- *   Back to n8n = everything as before, without touching the trigger.
+ * The previous webhook is used only outside MAI or while a shared number
+ * still awaits its first verified inbound. Missing or ambiguous credentials
+ * after the switch fail closed and raise the existing reminder alert.
  *
  * WHAT IS SENT: the very `data.whatsapp.message` n8n receives (buildWhatsappMessage, same template,
  * params, buttons, `to`/`recipient`), with n8n's one transformation applied first — every text
@@ -81,22 +78,23 @@ export function humanizeMessageTimes<T extends Record<string, unknown>>(message:
 
 export type ReminderTransport =
   | { kind: 'meta'; account: SendableAccount }
-  | { kind: 'webhook'; reason: 'n8n_answers' | 'mai_without_connection' | 'mai_ambiguous_connection' | 'meta_not_configured' };
+  | { kind: 'webhook'; reason: 'n8n_answers' | 'transition' }
+  | { kind: 'blocked'; reason: string };
 
 export async function resolveReminderTransport(tenantId: string, clientId: string): Promise<ReminderTransport> {
   if ((await getAssistantMode(tenantId, clientId)) !== 'mai') return { kind: 'webhook', reason: 'n8n_answers' };
-  // The base Meta configuration (app id/secret, verify token, Graph version), like the engine's sender:
-  // the Worker sends on an existing connection and needs nothing from Embedded Signup.
-  if (!readMetaBaseConfiguration()) {
-    logger.warn({ clientId }, 'reminders: client on «mai» but this process has no Meta configuration; sent through the webhook');
-    return { kind: 'webhook', reason: 'meta_not_configured' };
-  }
   const accounts = await listSendableWhatsappAccounts(tenantId, clientId);
+  if (!accounts.length) {
+    const pending = await query<{ transitioning: boolean }>(
+      `SELECT ${TRANSITION_ONLY} AS transitioning FROM (SELECT $1::uuid AS tenant_id, $2::uuid AS client_id) t`, [tenantId, clientId]);
+    if (pending.rows[0]?.transitioning) return { kind: 'webhook', reason: 'transition' };
+    return { kind: 'blocked', reason: 'No hay una conexión de WhatsApp disponible para el recordatorio.' };
+  }
+  if (!readMetaBaseConfiguration()) return { kind: 'blocked', reason: 'Falta la configuración de Meta para el recordatorio.' };
   if (accounts.length === 1) return { kind: 'meta', account: accounts[0] };
   const threaded = accounts.filter((a) => a.thread_namespace);
   if (threaded.length === 1) return { kind: 'meta', account: threaded[0] };
-  if (accounts.length > 1) logger.warn({ clientId, accounts: accounts.length }, 'reminders: several WhatsApp connections and none is the thread one; sent through the webhook');
-  return { kind: 'webhook', reason: accounts.length ? 'mai_ambiguous_connection' : 'mai_without_connection' };
+  return { kind: 'blocked', reason: 'No se puede identificar una única conexión de WhatsApp para el recordatorio.' };
 }
 
 /** The timezone a delivery's times are read in: its appointment's site, else the client's first site. */

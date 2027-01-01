@@ -5,6 +5,7 @@
  * inline. A new destination's signing secret is shown ONCE in <SecretPanel>, which only «Ya la
  * guardé» dismisses; the new destination is then the selected one.
  */
+import { DIRECT_REMINDER } from "@/lib/outbound/stepper";
 import { useState } from "react";
 import { Notice } from "@/components/ui/module/FormKit";
 import { SkeletonRows, LoadError } from "@/components/ui/module/States";
@@ -25,7 +26,9 @@ export function DestinationStep({
   value,
   onSelect,
   onCreateNew,
+  onDirect,
 }: {
+  onDirect?: () => void;
   value: string | null;
   onSelect: (d: DestinationView) => void;
   /** «Crear uno nuevo» chosen: nothing is selected until the new one exists. */
@@ -46,7 +49,7 @@ export function DestinationStep({
   const list = destinations.data;
   const limit = registry.state === "ready" ? registry.data.limits.destinations : Infinity;
   const atLimit = list.length >= limit;
-  const showForm = !atLimit && (creating || list.length === 0);
+  const showForm = !atLimit && (creating || (!onDirect && list.length === 0));
   const selected = list.find((d) => d.id === value) ?? null;
 
   function created(r: DestinationWithSecret) {
@@ -57,9 +60,16 @@ export function DestinationStep({
 
   return (
     <div className="flex flex-col gap-4">
-      {list.length > 0 ? (
+      {list.length > 0 || onDirect ? (
         <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="sr-only">Destinos</legend>
+          {onDirect ? (
+            <label className="flex min-h-[56px] cursor-pointer items-center gap-3 rounded-sch-card border border-line px-3.5 py-2.5">
+              <input type="radio" name="destino" checked={value === DIRECT_REMINDER && !creating}
+                onChange={() => { setCreating(false); onDirect(); }} className="u-focus size-4 accent-[var(--ink)]" />
+              <span>WhatsApp de MAI <span className="block text-xs text-muted">Envío directo con una plantilla, sin URL.</span></span>
+            </label>
+          ) : null}
           {list.map((d) => {
             const st = DESTINATION_STATUS[d.status];
             const { host, path } = splitUrl(d.url);

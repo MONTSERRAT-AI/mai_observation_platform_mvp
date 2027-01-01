@@ -54,7 +54,7 @@ export interface TriggerRow {
   schedule: Record<string, unknown> | null;
   filters: Record<string, unknown>;
   fields: string[];
-  destination_id: string;
+  destination_id: string | null;
   template_key: string | null;
   /** HOOKS-3: optional WhatsApp Cloud API template mapping (src/outbound/whatsapp.ts). */
   whatsapp_template: Record<string, unknown> | null;
@@ -76,7 +76,7 @@ export interface DeliveryRow {
   tenant_id: string;
   client_id: string;
   trigger_id: string | null;
-  destination_id: string;
+  destination_id: string | null;
   event_id: string | null;
   event_type: string | null;
   status: DeliveryStatus;
@@ -309,7 +309,7 @@ export async function insertTrigger(
     templateKey?: string | null;
     filters: Record<string, unknown>;
     fields: string[];
-    destinationId: string;
+    destinationId: string | null;
     createdBy: string | null;
   },
 ): Promise<TriggerRow> {
@@ -345,7 +345,7 @@ export async function updateTriggerFields(
     name?: string;
     filters?: Record<string, unknown>;
     fields?: string[];
-    destinationId?: string;
+    destinationId?: string | null;
     enabled?: boolean;
     schedule?: Record<string, unknown>;
     /** undefined = unchanged; null = remove the template. */
@@ -357,7 +357,7 @@ export async function updateTriggerFields(
         SET name = COALESCE($4, name),
             filters = COALESCE($5::jsonb, filters),
             fields = COALESCE($6::text[], fields),
-            destination_id = COALESCE($7, destination_id),
+            destination_id = CASE WHEN $12::boolean THEN $7::uuid ELSE destination_id END,
             -- Enabling stamps enabled_at (no backfill of what was due while it was off).
             -- A schedule change on an enabled trigger restarts it too (a longer offset must not make
             -- occurrences already past their new fire time go out late).
@@ -385,6 +385,7 @@ export async function updateTriggerFields(
       patch.schedule ? JSON.stringify(patch.schedule) : null,
       patch.whatsappTemplate !== undefined,
       patch.whatsappTemplate ? JSON.stringify(patch.whatsappTemplate) : null,
+      patch.destinationId !== undefined,
     ],
   );
   return r.rows[0] ?? null;
