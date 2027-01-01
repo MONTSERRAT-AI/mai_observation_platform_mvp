@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { query, withTransaction } from '../db/client.js';
+import { INTERNAL_REMINDER } from './reminderRoute.js';
 import { matchesFilters } from './filters.js';
 import {
   MISSED_LOOKBACK_MS,
@@ -48,7 +49,7 @@ interface TriggerRowLite {
   client_id: string;
   schedule: unknown;
   filters: Record<string, unknown>;
-  destination_id: string;
+  destination_id: string | null;
   enabled_at: Date | null;
 }
 
@@ -173,9 +174,9 @@ export async function runSchedulerOnce(opts: { tenantId?: string; now?: () => Da
   const scope = opts.tenantId ? (params.push(opts.tenantId), 'AND t.tenant_id = $1') : '';
   const triggers = await query<{ id: string }>(
     `SELECT t.id FROM outbound_triggers t
-       JOIN outbound_destinations ds ON ds.id = t.destination_id AND ds.tenant_id = t.tenant_id AND ds.client_id = t.client_id
+       LEFT JOIN outbound_destinations ds ON ds.id = t.destination_id AND ds.tenant_id = t.tenant_id AND ds.client_id = t.client_id
       WHERE t.kind = 'scheduled' AND t.enabled AND t.deleted_at IS NULL
-        AND ds.status = 'active' AND ds.deleted_at IS NULL ${scope}
+        AND ((ds.status = 'active' AND ds.deleted_at IS NULL) OR ${INTERNAL_REMINDER}) ${scope}
       ORDER BY t.id`,
     params,
   );
@@ -183,10 +184,13 @@ export async function runSchedulerOnce(opts: { tenantId?: string; now?: () => Da
     await withTransaction(async (c) => {
       // Re-read under a row lock (SKIP LOCKED: another instance is doing this trigger right now).
       const locked = await c.query<TriggerRowLite>(
-        `SELECT id, tenant_id, client_id, schedule, filters, destination_id, enabled_at
-           FROM outbound_triggers
-          WHERE id = $1 AND kind = 'scheduled' AND enabled AND deleted_at IS NULL
-          FOR UPDATE SKIP LOCKED`,
+        `SELECT t.id, t.tenant_id, t.client_id, t.schedule, t.filters, t.enabled_at,
+                CASE WHEN ${INTERNAL_REMINDER} THEN NULL ELSE t.destination_id END AS destination_id
+           FROM outbound_triggers t
+           LEFT JOIN outbound_destinations ds ON ds.id=t.destination_id AND ds.tenant_id=t.tenant_id AND ds.client_id=t.client_id
+          WHERE t.id = $1 AND t.kind = 'scheduled' AND t.enabled AND t.deleted_at IS NULL
+            AND ((ds.status = 'active' AND ds.deleted_at IS NULL) OR ${INTERNAL_REMINDER})
+          FOR UPDATE OF t SKIP LOCKED`,
         [id],
       );
       const t = locked.rows[0];

@@ -62,7 +62,7 @@ const D = DESTINATION_DRAWER_COPY;
 type Confirm = "rotate" | "pause" | "delete" | null;
 
 /** Enabled automatizaciones that point at the destination — the API refuses DELETE while > 0. */
-export function enabledUsers(triggers: readonly { destination_id: string; enabled: boolean }[], destinationId: string): number {
+export function enabledUsers(triggers: readonly { destination_id: string | null; enabled: boolean }[], destinationId: string): number {
   return triggers.filter((t) => t.destination_id === destinationId && t.enabled).length;
 }
 

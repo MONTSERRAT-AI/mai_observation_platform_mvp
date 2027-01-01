@@ -109,7 +109,7 @@ export function tabAttention(
   const destinationsTone: AttentionTone = paused.size > 0 ? "danger" : null;
   let triggersTone: AttentionTone = null;
   if (triggers) {
-    if (triggers.some((t) => t.enabled && paused.has(t.destination_id))) triggersTone = "danger";
+    if (triggers.some((t) => t.enabled && t.destination_id !== null && paused.has(t.destination_id))) triggersTone = "danger";
     else {
       const failing = new Set((summary?.triggers ?? []).filter((r) => r.failed_24h > 0).map((r) => r.id));
       if (triggers.some((t) => failing.has(t.id))) triggersTone = "warn";
