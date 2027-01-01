@@ -81,6 +81,7 @@ export interface RegistryButtonAction {
 }
 
 export interface Registry {
+  directReminders?: boolean;
   api_version: string;
   events: RegistryEvent[];
   /** hooks-3 (absent from older fixtures). */

@@ -49,7 +49,7 @@ export type DataDecorator = (input: {
 export async function buildScheduledPayload(d: ScheduledDeliveryRef, decorate?: DataDecorator): Promise<ScheduledBuild> {
   if (!d.trigger_id || !d.occurrence_key || !d.entity_id || d.entity_type !== 'appointment') return { ok: false, reason: REASON.gone };
   const trigger = await getTrigger(d.tenant_id, d.client_id, d.trigger_id);
-  if (!trigger) return { ok: false, reason: 'El disparador se desactivó o se eliminó.' };
+  if (!trigger || !trigger.enabled) return { ok: false, reason: 'El disparador se desactivó o se eliminó.' };
   const parsed = parseSchedule(trigger.schedule);
   if (!parsed.ok) return { ok: false, reason: 'El disparador ya no tiene un momento válido.' };
   const def = anchorDef(parsed.value.anchor)!;

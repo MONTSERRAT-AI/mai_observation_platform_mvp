@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { normalizeMetaTemplate } from '../../src/whatsappMeta/catalog.js';
 import { parseWhatsappTemplate } from '../../src/outbound/whatsapp.js';
-import { canAdvance, initialState, stepperReducer, toCreateInput, toUpdateInput, type StepperAction, type StepperState } from '../../web/lib/outbound/stepper.js';
+import { DIRECT_REMINDER, canAdvance, initialState, stepperReducer, toCreateInput, toUpdateInput, type StepperAction, type StepperState } from '../../web/lib/outbound/stepper.js';
 
 /**
  * WA-1 — the stepper state for «Mensaje de WhatsApp» with templates read from Meta: picking one fills
@@ -100,4 +100,14 @@ test('«Configurar a mano» keeps the hooks-3 form, marked explicit (never linke
   const p = parseWhatsappTemplate(t, 'appointment.created');
   assert.ok(p.ok);
   assert.equal(p.value.source, 'manual');
+});
+
+test('a direct reminder requires a scheduled appointment and a template, and never serializes a fake URL or id', () => {
+  const event = run(base(), { type: 'selectDestination', id: DIRECT_REMINDER, name: 'WhatsApp de MAI' });
+  assert.equal(canAdvance(3, event).ok, false);
+  const state: StepperState = { ...event, kind: 'scheduled' };
+  assert.ok(canAdvance(3, state).ok);
+  assert.equal(canAdvance(6, { ...state, whatsapp: null }).ok, false);
+  assert.equal(toCreateInput(state).destination_id, null);
+  assert.equal(toUpdateInput(state).destination_id, null);
 });

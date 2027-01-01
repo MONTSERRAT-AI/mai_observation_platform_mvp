@@ -214,6 +214,7 @@ export function TriggersTab({
     const destination = o.destinationById(t.destination_id);
     return {
       t,
+      direct: !!(t.kind === "scheduled" && t.whatsapp_template && o.registry.state === "ready" && o.registry.data.directReminders),
       checked: pendingSwitch[t.id] ?? t.enabled,
       busy: t.id in pendingSwitch,
       destination,
@@ -330,6 +331,7 @@ export function TriggersTab({
 // ── row model + pieces ───────────────────────────────────────────────────────
 
 interface RowModel {
+  direct: boolean;
   t: TriggerView;
   checked: boolean;
   busy: boolean;
@@ -353,6 +355,7 @@ const TEXT_LINK = "u-focus relative z-[1] rounded-sm text-left font-medium under
 /** The destination name plus, when it matters, its state. Red only when the owner must act. */
 function DestinationCell({ row, a }: { row: RowModel; a: RowActions }) {
   const { destination: d, t } = row;
+  if (row.direct) return <span>WhatsApp de MAI</span>;
   if (!d) return <span className="text-muted">{TRIGGERS_COPY.destinationMissing}</span>;
   return (
     <span className="flex min-w-0 flex-col gap-1">

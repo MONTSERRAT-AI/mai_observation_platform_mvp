@@ -27,6 +27,8 @@ import {
   stepsFor,
   testKey,
   testPassed,
+  DIRECT_REMINDER,
+  offersWhatsapp,
   toCreateInput,
   toUnsaved,
   toUpdateInput,
@@ -167,6 +169,8 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
   const reg = registry.state === "ready" ? registry.data : null;
   const event = eventDef(state.eventType);
   const destination = destinationById(state.destinationId);
+  const direct = state.destinationId === DIRECT_REMINDER ||
+    !!(reg?.directReminders && state.kind === "scheduled" && state.whatsapp && offersWhatsapp(state.eventType));
 
   useEffect(() => {
     if (firstRender.current) {
@@ -190,7 +194,7 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
   }
 
   async function sendTest() {
-    if (!state.destinationId || !state.eventType || testing) return;
+    if (!state.destinationId || direct || !state.eventType || testing) return;
     setTesting(true);
     setTestError(null);
     // Key the result to what is SENT: the owner may change destination / fields while it runs.
@@ -235,7 +239,7 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
   }
 
   const passed = testPassed(state);
-  const finalLabel = edit ? COPY.saveChanges : passed ? COPY.activate : COPY.activateUntested;
+  const finalLabel = edit ? COPY.saveChanges : passed || direct ? COPY.activate : COPY.activateUntested;
   const footerError = stepError ?? saveError?.message ?? null;
 
   let content;
@@ -285,6 +289,11 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
     content = (
       <DestinationStep
         value={state.destinationId}
+        onDirect={reg.directReminders && state.kind === "scheduled" && offersWhatsapp(state.eventType) && !trigger?.destination_id ? () => {
+          setStepError(null);
+          dispatch({ type: "selectDestination", id: DIRECT_REMINDER, name: "WhatsApp de MAI" });
+          dispatch({ type: "enableWhatsapp", mode: "meta", language: reg.whatsapp?.default_language ?? "es_CO" });
+        } : undefined}
         onSelect={(d) => {
           setStepError(null);
           dispatch({ type: "selectDestination", id: d.id, name: d.name });
@@ -355,6 +364,7 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
         state={state}
         catalog={catalog}
         destination={destination}
+        direct={direct}
         testing={testing}
         testError={testError}
         anchorLabel={anchors.find((a) => a.key === state.schedule?.anchor)?.label ?? null}
@@ -421,7 +431,7 @@ function StepperBody({ trigger, presetKey, onDone }: { trigger: TriggerView | nu
             </Button>
           ) : (
             <Button
-              variant={edit || passed ? "primary" : "secondary"}
+              variant={edit || passed || direct ? "primary" : "secondary"}
               onClick={() => void save()}
               loading={saving}
               loadingLabel={edit ? STEPPER_COPY.saving : STEPPER_COPY.activating}

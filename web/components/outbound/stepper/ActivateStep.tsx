@@ -37,6 +37,7 @@ export function ActivateStep({
   state,
   catalog,
   destination,
+  direct = false,
   nameError,
   testing,
   testError,
@@ -50,6 +51,7 @@ export function ActivateStep({
   state: StepperState;
   catalog: OutboundCatalog;
   destination: DestinationView | null;
+  direct?: boolean;
   nameError?: string | null;
   testing: boolean;
   testError: string | null;
@@ -80,7 +82,7 @@ export function ActivateStep({
           {when}
         </Recap>
         <Recap label="A dónde" step={3} onGo={onGo}>
-          {destination ? (
+          {direct ? "WhatsApp de MAI" : destination ? (
             <>
               {destination.name} <span className="u-mono text-xs text-muted">{splitUrl(destination.url).host}</span>
             </>
@@ -98,7 +100,7 @@ export function ActivateStep({
         ) : null}
       </dl>
 
-      <section aria-label="Prueba" className="flex flex-col gap-3">
+      {!direct && <section aria-label="Prueba" className="flex flex-col gap-3">
         {template ? (
           <Field label={WHATSAPP_COPY.testPhone} hint={WHATSAPP_COPY.testPhoneHint}>
             <input
@@ -148,7 +150,7 @@ export function ActivateStep({
             </div>
           ) : null}
         </div>
-      </section>
+      </section>}
     </div>
   );
 }
