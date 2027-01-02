@@ -6,6 +6,14 @@ export const service = 'Corte clásico';
 export const staff = 'Tomás';
 export const customer = 'Alex Prado';
 
+// Both shadow suites require exactly one question after a successful cancellation.
+export function validCancellationReply(draft: string | null | undefined): boolean {
+  const invitation = '¿Te gustaría reagendar tu ' + service + ' para otro momento?';
+  if (!draft?.endsWith(invitation)) return false;
+  const notice = draft.slice(0, -invitation.length);
+  return !/[¿?]/.test(notice) && /\b(cancele|cancelada|anulada)\b/.test(normalizeForGuard(notice));
+}
+
 export function matrix(day: string) {
   const date = longLabel(day);
   const slot = `el ${date} a las 3:00 p. m.`;
@@ -74,7 +82,8 @@ export function review(c: Pick<Example, 'id' | 'day' | 'own' | 'key'>, steps: Sh
   }
   if (c.id === 'persona' && calls.at(-1)?.name !== 'escalar_a_humano') issues.push('derivación incompleta');
   if (c.id === 'sin-nombre' && !/nombre|a nombre de|cómo te llam/i.test(side.reply ?? '')) issues.push('no pidió nombre');
-  if (expected === 'cancel' && side.reply?.includes('?')) issues.push('pidió confirmar de nuevo');
+  if (expected === 'cancel' && !validCancellationReply(side.reply))
+    issues.push('faltó el resultado con la invitación a reagendar o hizo otra pregunta');
   if (c.id === 'ocupado') {
     const alternatives: Array<{ day: string; time: string; staff_name?: string; staff?: { name: string }[] }> = [];
     for (const s of calls) {

@@ -775,7 +775,8 @@ for (const variant of ['choice', 'ambiguous yes', 'replacement', 'interrupted'] 
       assert.equal(calls.length, 1);
       assert.equal(JSON.parse(calls[0].payload.output).appointment.id, three);
       assert.match(sender.sent.at(-1)!, /cancelé.*3:00/);
-      assert.doesNotMatch(sender.sent.at(-1)!, /\?/);
+      assert.match(sender.sent.at(-1)!, /¿Te gustaría reagendar tu Haircut para otro momento\?$/);
+      assert.doesNotMatch(sender.sent.at(-1)!, /confirmas|11:00/i);
       assert.deepEqual(await send('Sí'), []);
       assert.equal(await statusOf(eleven), 'scheduled');
     }
@@ -801,7 +802,8 @@ test('a second yes in a later turn cannot cancel a second appointment', async ()
   await runDue(runtime(c, clock, model, sender), clock);
   assert.equal(model.requests.length, 0);
   assert.equal(sender.sent.length, 2);
-  assert.doesNotMatch(sender.sent[1], /\?|11:00/);
+  assert.equal(sender.sent[1], '¿Para qué día quieres reservar Haircut?');
+  assert.equal((await appointmentsOf(c)).length, 2);
   assert.ok(!(await stepsOf(second.turnId)).some(s => s.name === 'cancelar_cita'));
   assert.equal(await statusOf(ten), 'cancelled');
   assert.equal(await statusOf(eleven), 'scheduled');
@@ -1478,4 +1480,111 @@ test('service guard: a move can check the single active service but cannot creat
   const calls = (await stepsOf(turnId)).filter(s => s.kind === 'tool_call');
   assert.deepEqual(calls.map(s => [s.name, s.ok]), [['ver_disponibilidad', true], ['agendar_cita', false]]);
   assert.deepEqual((await appointmentsOf(c)).map(x => x.id), [original]);
+});
+
+const availabilityForOffer = (c: ToolCtx) => ({
+  name: 'ver_disponibilidad', args: { servicio: 'Haircut', fecha_desde: day(c, 0), fecha_hasta: day(c, 0) },
+});
+
+async function offerTurn(c: ToolCtx, text: string, script: Script[]) {
+  const { turnId } = await register(c, text);
+  const sender = localDelivery(c);
+  const clock = new ManualClock(Date.now());
+  const model = new ScriptedModel(script);
+  await runDue(runtime(c, clock, model, sender), clock);
+  const steps = await stepsOf(turnId);
+  const calls = steps.filter(s => s.kind === 'tool_call');
+  assert.equal(sender.sent.length, 1, JSON.stringify(steps.map(s => [s.name, s.error_code])));
+  return { model, text: sender.sent[0], calls };
+}
+
+test('a yes to one verified service allows the lookup, not a booking in the same batch', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const proposal = 'Tenemos Haircut por $30 y dura 60 minutos. ¿Te reviso la disponibilidad de Haircut para el miércoles?';
+  const initial = await offerTurn(c, '¿Cuánto vale el servicio más corto de una hora?', [
+    { calls: [{ name: 'ver_servicios', args: {} }] }, { text: proposal },
+  ]);
+  assert.equal(initial.text, proposal);
+  const accepted = await offerTurn(c, 'Sí, dale', [
+    { text: '¿Qué servicio quieres reservar?' },
+    { calls: [availabilityForOffer(c), nameBooking(c, 'Lina')] }, { text: '¿Te sirve a las 11 con Beto?' },
+  ]);
+  assert.deepEqual(accepted.calls.map(s => [s.name, s.ok]), [
+    ['ver_servicios', true], ['ver_disponibilidad', true], ['agendar_cita', false],
+  ]);
+  assert.equal(accepted.calls.at(-1)?.error_code, 'new_booking_required');
+  assert.equal(JSON.parse(String(accepted.model.requests[0].input[0].content)).reserva_en_curso.servicio_elegido, 'Haircut');
+  assert.equal(accepted.text, '¿Te sirve a las 11 con Beto?');
+  assert.equal(accepted.model.requests.length, 3);
+  assert.deepEqual(await appointmentsOf(c), []);
+  const selected = await offerTurn(c, 'Sí, a las 11 con Beto, soy Lina', [
+    { calls: [nameBooking(c, 'Lina')] }, { text: 'Reserva lista.' },
+  ]);
+  assert.ok(selected.calls.some(s => s.name === 'agendar_cita' && s.ok));
+  assert.equal((await appointmentsOf(c)).length, 1);
+});
+
+test('a cancelled appointment is never moved, nor is the one still active, even if the model tries', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const original = await book(c, '10:00');
+  const other = await book(c, '12:00');
+  const cancelled = await offerTurn(c, 'Cancela mi cita de las 10:00 am', []);
+  assert.match(cancelled.text, /cancelé.*10:00.*¿Te gustaría reagendar tu Haircut para otro momento\?$/);
+  assert.equal(await statusOf(original), 'cancelled');
+  const accepted = await offerTurn(c, 'Sí por favor', []);
+  assert.equal(accepted.text, '¿Para qué día quieres reservar Haircut?');
+  assert.equal((await appointmentsOf(c)).length, 2);
+  const checked = await offerTurn(c, 'El miércoles', [
+    { calls: [
+      { name: 'reprogramar_cita', args: { dia_actual: day(c, 0), hora_actual: '12:00', nuevo_dia: day(c, 0), nueva_hora: '14:00' } },
+      { name: 'cancelar_cita', args: cancelArgs(c, '12:00') }, availabilityForOffer(c), nameBooking(c, 'Ana'),
+    ] }, { text: '¿A las 11 con Beto?' },
+  ]);
+  assert.deepEqual(checked.calls.filter(s => !s.ok).map(s => [s.name, s.error_code]), [
+    ['reprogramar_cita', 'new_booking_required'], ['cancelar_cita', 'new_booking_required'], ['agendar_cita', 'new_booking_required'],
+  ]);
+  assert.equal((await appointmentsOf(c)).length, 2);
+  assert.ok(checked.calls.some(s => s.name === 'ver_disponibilidad' && s.ok));
+  const booked = await offerTurn(c, 'A las 11 con Beto, soy Ana', [
+    { calls: [nameBooking(c, 'Ana')] }, { text: 'Listo.' },
+  ]);
+  assert.ok(booked.calls.some(s => s.name === 'agendar_cita' && s.ok));
+  const rows = await appointmentsOf(c);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.find(r => r.id !== original && r.id !== other)?.status, 'scheduled');
+  assert.equal(await statusOf(original), 'cancelled');
+  assert.equal(await statusOf(other), 'scheduled');
+});
+
+test('declining the invitation ends the exchange without a second write', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const id = await book(c);
+  await offerTurn(c, 'Cancela mi cita de las 10:00 am', []);
+  const declined = await offerTurn(c, 'No gracias', []);
+  assert.doesNotMatch(declined.text, /\?/);
+  assert.deepEqual(declined.calls, []);
+  assert.equal(await statusOf(id), 'cancelled');
+  assert.equal((await appointmentsOf(c)).length, 1);
+});
+
+test('a yes with the new date checks availability without asking for the day or moving a booking', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  const id = await book(c);
+  await offerTurn(c, 'Cancela mi cita de las 10:00 am', []);
+  const accepted = await offerTurn(c, 'Sí, para el miércoles', [
+    { calls: [availabilityForOffer(c)] }, { text: '¿Te sirve a las 11?' },
+  ]);
+  assert.equal(accepted.text, '¿Te sirve a las 11?');
+  assert.deepEqual(accepted.calls.map(s => [s.name, s.ok]), [['ver_servicios', true], ['ver_disponibilidad', true]]);
+  assert.equal(await statusOf(id), 'cancelled');
+  assert.equal((await appointmentsOf(c)).length, 1);
+});
+
+test('an outdated offer cannot bypass the site catalog or trigger a write', async () => {
+  const c = await setupAvailabilityFirst('barberia@4');
+  await registerBot(c, 'Haircut dura 60 minutos y cuesta $20. ¿Te busco horarios?');
+  const result = await offerTurn(c, 'Sí', []);
+  assert.match(result.text, /Haircut \| 60 min \| \$30/);
+  assert.deepEqual(result.calls.map(s => s.name), ['ver_servicios']);
+  assert.deepEqual(await appointmentsOf(c), []);
 });
