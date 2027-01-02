@@ -456,6 +456,12 @@ Clínicas, Instagram, e-commerce y editor visual de flujos. El trámite de Tech 
   - Pasados más de diez minutos, la última sincronización seguía siendo anterior al retiro. Sin entregas nuevas a los destinos retirados ni trabajos pendientes para ellos. Web, motor y vigía sanos, suscripción de entrada activa y campos intactos. La alerta del cambio anterior de entrada seguía abierta. El hilo histórico conserva la ruta directa y el recordatorio sigue habilitado en MAI.
   - Durante esa revisión aún no hubo tráfico entrante para comprobar la atención real. Faltan el ensayo por WhatsApp desde un hilo anterior, la toma y devolución al asistente, la comprobación de agenda y el primer recordatorio natural con sus botones. Volver a revisar la suscripción al terminar el servicio anterior.
 
+- 2027-01-01. **Continuidad de la reserva por WhatsApp en staging.** Con aprobación del operador, se unió la #309 en `3985037`. La aceptación inmediata de un servicio único con precio y duración vigentes permite consultar horarios. Tras una cancelación verificada se ofrece reagendar en el mismo mensaje. Aceptar inicia una reserva nueva sin mover otras citas.
+  - Pasaron 2.783 pruebas unitarias locales y 209 de integración del motor. En dos evaluadores de sombra se distinguió la invitación de una segunda confirmación. Pasaron los 55 escenarios de ambas suites locales y los tres controles finales de GitHub. En la prueba con dos citas, los intentos de mover o cancelar la otra y de reservar una hora inventada quedaron bloqueados.
+  - Web, Worker y motor en la misma versión. Salud del motor correcta, perfil de prueba publicado y línea habilitada. Sin migraciones, cambios de perfil ni publicación a producción. Falta probar los dos recorridos por WhatsApp con el modelo real y revisar sus registros antes de promoverlos.
+
+- 2027-01-01. **Pruebas de botones de recordatorios.** La #311 quedó en staging en `581bab7`. Al usar el día siguiente en UTC, ocho casos podían intentar reservar en domingo con la sede ficticia cerrada. Se reprodujeron los ocho fallos y al usar el miércoles hábil del escenario pasaron las 15 pruebas y los tres controles de GitHub. Sin cambios en el producto.
+
 ## Requisitos para la pieza 3.4 (el motor), salidos de la 3.1
 
 - ~~Los permisos por módulo y el permiso del Inbox viven hoy en la capa HTTP, no en las herramientas. El motor debe aplicarlos en un único envoltorio común a la ruta web y al motor, para que ningún camino se los salte.~~ Hecho en la 3.4b (`src/tools/gate.ts`).
