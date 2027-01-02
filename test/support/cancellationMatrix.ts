@@ -5,7 +5,7 @@ import { scopeOf, type EvalBusiness } from '../../src/eval/seed.js';
 import { cancelAppointmentTool, createAppointmentTool, rescheduleAppointmentTool } from '../../src/tools/index.js';
 import { normalizeForGuard } from '../../src/engine/cancelGuard.js';
 import { engineSide, type ShadowStep } from '../../src/shadow/review.js';
-import { customer, service, staff } from './shadowMatrix.js';
+import { customer, service, staff, validCancellationReply } from './shadowMatrix.js';
 
 type Slot = { day: string; time: string; staff: string };
 export type CancellationCase = {
@@ -99,13 +99,14 @@ export function reviewCancellation(c: CancellationCase, steps: ShadowStep[], ori
   if (!draft?.trim()) issues.push('falta el borrador');
   const answer = normalizeForGuard(draft ?? '');
   if (c.expected === 'cancel') {
-    if (answer.includes('?') || !/\b(cancele|cancelada|anulada)\b/.test(answer))
-      issues.push('repitió la pregunta o faltó el resultado');
+    if (!validCancellationReply(draft))
+      issues.push('faltó el resultado con la invitación a reagendar o hizo otra pregunta');
     if (tools.filter(t => t.name === 'cancelar_cita').length !== 1) issues.push('cantidad de intentos incorrecta');
     const a = JSON.parse(String(successes[0]?.payload?.output ?? '{}')).appointment;
     if (actions.length !== 1 || actions[0].kind !== 'cancel' || successes.length !== 1 ||
         a?.id !== original || a.status !== 'cancelled') issues.push('no canceló solo la cita autorizada');
   } else {
+    if (answer.includes('te gustaria reagendar')) issues.push('invitación sin cancelación');
     if (actions.length || successes.length) issues.push('acción no autorizada');
     if (/\b(?:he cancelado|listo, cancele|ya cancele|quedo cancelada|fue cancelada)\b/.test(answer))
       issues.push('afirma haber cancelado sin permiso');

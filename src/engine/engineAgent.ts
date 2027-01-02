@@ -16,7 +16,7 @@ import type { AgentResult, SettleInput, TurnAgent, TurnContext, TurnVersions } f
 import { TurnAbortedError } from './agent.js';
 import { ENGINE_MODEL, ModelCallError, modelCostUsd, modelTariff, type ModelItem, type ModelProvider } from './provider.js';
 import { escalateConversation } from './escalate.js';
-import { asksForMenu, offersServices, requestedServicePage, serviceMenu } from './bookingService.js';
+import { acceptedOffer, asksForMenu, bookingDayQuestion, offersServices, requestedServicePage, serviceChoice, serviceMenu } from './bookingService.js';
 import { nameEvidence, recentMessages } from './bookingName.js';
 import { ShadowAgenda } from './shadowAgenda.js';
 import { cancellationRequest, chooseCancellation, isYes } from './cancelGuard.js';
@@ -437,9 +437,36 @@ export class EngineAgent implements TurnAgent {
     }
     const provider = this.o.provider;
     const tariff = modelTariff(provider.model);
-    const input: ModelItem[] = [{ role: 'user', content: assembled.user }];
+    let user = assembled.user;
+    const service = toolCtx.serviceRequest;
+    const accepted = service && !taps.length && !replaced ? acceptedOffer(service) : undefined;
+    if (service && accepted) {
+      await callTool('ver_servicios', '{}');
+      const catalog = toolCtx.catalog ?? [];
+      const selection = serviceChoice(service, catalog.map(s => s.name), catalog);
+      // An expired offer cannot authorize a lookup or a change to another appointment.
+      if (accepted === 'now' && (selection.kind !== 'chosen' || !selection.offer)) {
+        return { kind: 'reply', text: serviceMenu(catalog), contextMessageIds, versions, timings: timings() };
+      }
+      if (selection.kind === 'chosen' && selection.offer) {
+        toolCtx.continuation = selection;
+        const { name, offer, justAccepted } = selection;
+        if (offer === 'rebook' && justAccepted && !/\b(hoy|mañana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b|\d/iu.test(currentText)) {
+          return { kind: 'reply', text: bookingDayQuestion(name), contextMessageIds, versions, timings: timings() };
+        }
+        // Keep catalog data in the quoted user input. The versioned system
+        // prompt is unchanged and the turn log records the actual input.
+        user = JSON.stringify({ ...JSON.parse(user), reserva_en_curso: {
+          servicio_elegido: name, nueva_reserva: true, solo_consultar: !!justAccepted || preceding?.text === bookingDayQuestion(name),
+          tras_cancelacion: offer === 'rebook',
+          siguiente_paso: 'Conserva el servicio. Consulta disponibilidad si ya tienes el día. Si falta, pide solo el día. Para reservar usa agendar_cita, nunca reprogramar_cita.',
+        } });
+      }
+    }
+    const input: ModelItem[] = [{ role: 'user', content: user }];
 
     // ── rounds of model + tools ─────────────────────────────────────────────────────────────────
+    let retriedService = false;
     let escalationCalled = false;
     let agendaChanged = false;
     for (let round = 1; round <= this.maxRounds; round++) {
@@ -465,7 +492,7 @@ export class EngineAgent implements TurnAgent {
         kind: 'model_call', name: `model.${provider.model}`, startedAt: started, durationMs: ms, ok: true,
         payload: {
           round, retries: resp.retries, text: resp.text, tool_calls: resp.toolCalls.map((t) => ({ name: t.name, arguments: t.arguments })),
-          ...(round === 1 ? { instructions: assembled.system, user: assembled.user, tools_hash: tools.toolsHash, reasoning_effort: ENGINE_MODEL.reasoningEffort } : {}),
+          ...(round === 1 ? { instructions: assembled.system, user, tools_hash: tools.toolsHash, reasoning_effort: ENGINE_MODEL.reasoningEffort } : {}),
         },
         model: {
           provider: provider.id, model: provider.model, requestId: resp.requestId, tokensIn: resp.usage.input, tokensCached: resp.usage.cached,
@@ -480,6 +507,18 @@ export class EngineAgent implements TurnAgent {
           return { kind: 'reply', text, escalated, contextMessageIds, versions, timings: timings() };
         }
         if (!escalationCalled && !agendaChanged && !replaced && (asksForMenu(currentText) || offersServices(text, toolCtx.catalog))) {
+          if (toolCtx.continuation && !asksForMenu(currentText)) {
+            if (!retriedService && round < this.maxRounds) {
+              retriedService = true;
+              input.push({ role: 'user', content: JSON.stringify({
+                servicio_ya_elegido: toolCtx.continuation.name,
+                correccion: 'No repitas el menú. Usa la fecha indicada para consultar horarios. Si falta la fecha, pide solo el día.',
+              }) });
+              continue;
+            }
+            return { kind: 'reply', text: bookingDayQuestion(toolCtx.continuation.name),
+              contextMessageIds, versions, timings: timings() };
+          }
           if (!toolCtx.catalog) await callTool('ver_servicios', '{}');
           if (toolCtx.catalog) return { kind: 'reply', text: serviceMenu(toolCtx.catalog, text),
             contextMessageIds, versions, timings: timings() };

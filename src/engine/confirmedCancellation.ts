@@ -3,6 +3,7 @@ import { localClock24, localDay } from '../tools/lib/localTime.js';
 import { resolveContactIds } from '../tools/scheduling/params.js';
 import type { AgentResult, TurnContext } from './agent.js';
 import { chooseCancellation, requestedTarget, cancellationTarget, confirmationRequiredBody, isCancellationQuestion, isYes, normalizeForGuard, type GuardAppointment } from './cancelGuard.js';
+import { acceptsOffer, rebookingQuestion, rebookingService } from './bookingService.js';
 import { newerInbound } from './queue.js';
 import { senderIdentity, type EngineToolContext, type ToolRunResult } from './tools.js';
 
@@ -86,6 +87,12 @@ export async function confirmedCancellation(ctx: TurnContext, tools: EngineToolC
   const yes = isYes(check.currentText);
   const repeated = yes || request?.clause === '';
   if (repeated && previous === missingAppointment) return reply(missingAppointment);
+  if (rebookingService(previous)) {
+    if (acceptsOffer(check.currentText, true)) return null;
+    if (/^no(?: gracias)?$/.test(normalizeForGuard(check.currentText).replace(/[.,!]/g, '').trim())) {
+      return reply('Entendido. No hice más cambios.');
+    }
+  }
   if (repeated && normalizeForGuard(previous).startsWith('listo, cancele tu cita del ')) {
     return reply('Entendido. No hice más cambios.');
   }
@@ -132,5 +139,6 @@ export async function confirmedCancellation(ctx: TurnContext, tools: EngineToolC
   if (!r.ok) return reply(unavailable);
   const done = JSON.parse(r.output).appointment;
   if (done?.id !== active.id || done.status !== 'cancelled') return reply(unavailable);
-  return reply(`Listo, cancelé tu cita del ${active.date_label} a las ${active.start_label} con ${active.staff_name}.`);
+  const notice = `Listo, cancelé tu cita del ${active.date_label} a las ${active.start_label} con ${active.staff_name}.`;
+  return reply(notice + ' ' + rebookingQuestion(active.service_name));
 }

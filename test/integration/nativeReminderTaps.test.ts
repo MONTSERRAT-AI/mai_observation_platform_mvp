@@ -66,9 +66,9 @@ async function setup(): Promise<Ctx> {
   return { c, accountId, phoneId, waba };
 }
 
-/** The customer's appointment, tomorrow at 10:00 (booked through the shared tool, as the bot would). */
+/** The customer's appointment, at 10:00 on the fixture's open Wednesday (booked through the shared tool, as the bot would). */
 async function book(x: Ctx): Promise<string> {
-  const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const day = x.c.d0;
   const r = await createAppointmentTool({ tenantId: x.c.s.tenantId, clientId: x.c.s.clientId, workflowRef: WF }, {
     idempotencyKey: `setup-${randomUUID()}`,
     body: { site_id: x.c.s.siteId, service: 'Haircut', day, time: '10:00', staff: 'Ana', channel: 'whatsapp', channel_user_id: WA, conversation_ref: WA, customer_name: 'Ana' },

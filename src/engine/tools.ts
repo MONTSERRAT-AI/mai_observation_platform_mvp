@@ -1,6 +1,6 @@
 import { query } from '../db/client.js';
 import { findContactIdsByIdentity } from '../db/repositories/contactIdentities.js';
-import { serviceChoice, serviceMenu, type Service, type ServiceRequest } from './bookingService.js';
+import { bookingDayQuestion, serviceChoice, serviceMenu, type Service, type ServiceRequest, type ServiceChoice } from './bookingService.js';
 import { normalizeName } from '../scheduling/nameMatch.js';
 import { verifiedName, type NameEvidence } from './bookingName.js';
 import { getAgentSummary } from '../db/repositories/handoff.js';
@@ -28,7 +28,7 @@ import {
 import type { ShadowAgenda } from './shadowAgenda.js';
 import { resolveHandoffNotice, handoffNoticeContext } from './handoffNotice.js';
 import { escalateConversation } from './escalate.js';
-import { cancelGuard, confirmationRequiredBody, type CancellationRequest, type GuardAppointment } from './cancelGuard.js';
+import { cancelGuard, confirmationRequiredBody, mentionsTime, normalizeForGuard, type CancellationRequest, type GuardAppointment } from './cancelGuard.js';
 import type { EscalationMailer } from '../tools/handoff/escalationAlert.js';
 
 /**
@@ -71,6 +71,7 @@ export interface EngineToolContext {
   availabilityFirst?: boolean;
   concreteAlternatives?: boolean;
   serviceRequest?: ServiceRequest;
+  continuation?: Extract<ServiceChoice, { kind: 'chosen' }>;
   catalog?: Service[];
   bookingName?: NameEvidence;
   writerContactId?: string | null;
@@ -163,7 +164,7 @@ async function serviceGuard(ctx: EngineToolContext, candidate: unknown, booking:
     ctx.catalog = result.ok ? result.body.services as Service[] : [];
   }
   const request = ctx.serviceRequest;
-  const choice = request && serviceChoice(request, ctx.catalog.map(s => s.name));
+  const choice = request && serviceChoice(request, ctx.catalog.map(s => s.name), ctx.catalog);
   let selected = choice?.kind === 'chosen' ? choice.name : undefined;
   if (choice?.kind === 'move' && !booking) {
     const listed = await activeList(ctx);
@@ -332,6 +333,18 @@ export async function runEngineTool(ctx: EngineToolContext, name: string, rawArg
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
   } catch {
     return { output: JSON.stringify({ error: { code: 'invalid_arguments', message: 'Tool arguments must be a JSON object.' } }), ok: false, errorCode: 'invalid_arguments', simulated: false, escalated: false };
+  }
+  // Accepting a proposal is permission to look up slots, never to write.
+  // Even a misdirected model call cannot move another active appointment.
+  const follow = ctx.continuation;
+  const dayReply = follow && name === 'agendar_cita' && ctx.serviceRequest?.history.at(-1)?.text === bookingDayQuestion(follow.name);
+  const time = dayReply ? parseClockTime(arg(args, 'hora')) : null;
+  const dayOnly = dayReply && (!time || !mentionsTime(normalizeForGuard(ctx.serviceRequest?.current ?? ''), time));
+  if (follow && (name === 'reprogramar_cita' || name === 'cancelar_cita' || dayOnly || (follow.justAccepted && name === 'agendar_cita'))) {
+    const errorCode = 'new_booking_required';
+    const message = 'Es una reserva nueva. No se hizo ningún cambio. Consulta disponibilidad y espera la elección de un horario antes de agendar.';
+    return { output: JSON.stringify(toolError('unprocessable', errorCode, message).body),
+      ok: false, errorCode, simulated: false, escalated: false };
   }
   const def = TOOLS[name];
   if (!(await toolModuleEnabled(ctx.tenantId, ctx.clientId, def.module))) {
